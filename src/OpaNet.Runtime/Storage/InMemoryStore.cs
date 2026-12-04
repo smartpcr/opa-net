@@ -25,6 +25,8 @@ public sealed class InMemoryStore : IStore, IDisposable
         this.root = data ?? RegoObject.Empty;
     }
 
+    private bool IsDisposed => Volatile.Read(ref this.disposed) != 0;
+
     /// <inheritdoc/>
     /// <exception cref="ObjectDisposedException">The store has been disposed.</exception>
     public IStoreTransaction BeginRead()
@@ -52,6 +54,7 @@ public sealed class InMemoryStore : IStore, IDisposable
     /// <param name="cancellationToken">Cancels the wait.</param>
     /// <exception cref="TimeoutException">Another write transaction is still open after <paramref name="timeout"/>.</exception>
     /// <exception cref="OperationCanceledException">The wait was canceled; no transaction was started.</exception>
+    /// <exception cref="ObjectDisposedException">The store has been disposed.</exception>
     public IStoreTransaction BeginWrite(TimeSpan timeout, CancellationToken cancellationToken = default)
     {
         this.ThrowIfDisposed();
@@ -71,6 +74,7 @@ public sealed class InMemoryStore : IStore, IDisposable
     /// <summary>Asynchronously begins a write transaction, waiting at most <paramref name="timeout"/> for the previous writer.</summary>
     /// <exception cref="TimeoutException">Another write transaction is still open after <paramref name="timeout"/>.</exception>
     /// <exception cref="OperationCanceledException">The wait was canceled; no transaction was started.</exception>
+    /// <exception cref="ObjectDisposedException">The store has been disposed.</exception>
     public async Task<IStoreTransaction> BeginWriteAsync(TimeSpan timeout, CancellationToken cancellationToken = default)
     {
         this.ThrowIfDisposed();
@@ -134,14 +138,34 @@ public sealed class InMemoryStore : IStore, IDisposable
 
     /// <inheritdoc/>
     /// <remarks>
-    /// Open transactions are not committed. Disposing them afterwards is a no-op that does not throw; any other use
-    /// of them, or of the store, throws <see cref="ObjectDisposedException"/>.
+    /// Idempotent. Transactions still open keep working and may be committed or disposed afterwards without
+    /// throwing; only new transactions are rejected.
     /// </remarks>
     public void Dispose()
     {
         if (Interlocked.Exchange(ref this.disposed, 1) == 0)
         {
             this.writeLock.Dispose();
+        }
+    }
+
+    private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(this.IsDisposed, this);
+
+    // Called once per write transaction. After the store is disposed the lock is gone and nobody can wait on it,
+    // so skipping the release is safe; the catch covers a Dispose racing between the check and Release.
+    private void ReleaseWriteLock()
+    {
+        if (this.IsDisposed)
+        {
+            return;
+        }
+
+        try
+        {
+            this.writeLock.Release();
+        }
+        catch (ObjectDisposedException) when (this.IsDisposed)
+        {
         }
     }
 
@@ -185,22 +209,7 @@ public sealed class InMemoryStore : IStore, IDisposable
     }
 
     // Caller holds the write lock. Read the root only now so this writer starts from the last commit.
-    private Transaction StartWrite()
-    {
-        var transaction = new Transaction(this, Volatile.Read(ref this.root), isWrite: true);
-        if (this.IsDisposed)
-        {
-            // Disposed while this caller waited for the lock; give it back (if it still exists) and refuse.
-            transaction.End();
-            this.ThrowIfDisposed();
-        }
-
-        return transaction;
-    }
-
-    private bool IsDisposed => Volatile.Read(ref this.disposed) != 0;
-
-    private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(this.IsDisposed, this);
+    private Transaction StartWrite() => new(this, Volatile.Read(ref this.root), isWrite: true);
 
     private Transaction Own(IStoreTransaction transaction)
     {
@@ -210,7 +219,6 @@ public sealed class InMemoryStore : IStore, IDisposable
             throw new ArgumentException("The transaction does not belong to this store.", nameof(transaction));
         }
 
-        this.ThrowIfDisposed();
         ObjectDisposedException.ThrowIf(own.Ended, own);
         return own;
     }
@@ -227,22 +235,12 @@ public sealed class InMemoryStore : IStore, IDisposable
 
         public bool Ended => Volatile.Read(ref this.ended) != 0;
 
-        // Idempotent and never throws; a write transaction releases the store's write lock exactly once, unless the
-        // store (and so the lock) is already disposed, keeping using-blocks over transactions safe after disposal.
+        // Idempotent; a write transaction releases the store's write lock exactly once.
         public void End()
         {
-            if (Interlocked.Exchange(ref this.ended, 1) != 0 || !this.IsWrite || this.Store.IsDisposed)
+            if (Interlocked.Exchange(ref this.ended, 1) == 0 && this.IsWrite)
             {
-                return;
-            }
-
-            try
-            {
-                this.Store.writeLock.Release();
-            }
-            catch (ObjectDisposedException)
-            {
-                // The store was disposed between the check above and Release.
+                this.Store.ReleaseWriteLock();
             }
         }
 
