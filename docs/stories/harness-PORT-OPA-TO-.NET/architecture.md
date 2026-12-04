@@ -11,7 +11,7 @@ Sibling docs: `tech-spec.md` (detailed contracts, error codes, package versions)
 | Item | Current state of the repo (read 2026-12-03) | Consequence for this architecture |
 | --- | --- | --- |
 | Solution | `OpaNet.sln` with one project, `src/OpaNet/OpaNet.csproj`, which is an empty SDK project (no source files) | Greenfield. `src/OpaNet` becomes the public facade assembly (the brief's `Rego` project); every other project is new |
-| Target frameworks | `Directory.Build.props` sets `net462;net10.0` for every project | Engine needs `System.Text.Rune`, `RegexOptions.NonBacktracking`, `System.Net.IPNetwork`, `System.Formats.Tar`, ASP.NET Core -- none exist on `net462`. All new projects override to `net10.0` (decision D2, open question `tfm-net462`) |
+| Target frameworks | `Directory.Build.props` sets `net462;net10.0` for every project | Engine needs `System.Text.Rune`, `RegexOptions.NonBacktracking`, `System.Net.IPNetwork`, `System.Formats.Tar`, ASP.NET Core -- none exist on `net462`. All new projects and `src/OpaNet` override to `net10.0` only (decision D2, operator-confirmed) |
 | Test stack | `Directory.Build.props` auto-injects MSTest 3.6.3, FluentAssertions 6.12.0, Moq, coverlet when `IsTestProject=true` | Use MSTest, not the brief's xUnit. Data-driven conformance cases use `[DynamicData]` |
 | CLI parsing | `CommandLineParser` 2.9.1 already pinned in `Directory.Packages.props` | `OpaNet.Cli` uses it instead of the brief's System.CommandLine (D7) |
 | Telemetry | OpenTelemetry 1.9.0 packages pinned | Engine emits via `System.Diagnostics.ActivitySource`/`Meter` only (zero package dependency); only the host references OpenTelemetry |
@@ -25,13 +25,17 @@ Sibling docs: `tech-spec.md` (detailed contracts, error codes, package versions)
 | Id | Decision | Source |
 | --- | --- | --- |
 | D1 | Rego **v2 is the default** baseline everywhere (API, CLI, LSP, designer). v1 is supported as a baseline; **v0 is not**. The designer only emits v2. (Upstream keeps v1 as its default and makes v2 opt-in via `import rego.v2`; defaulting to v2 is a product decision of this port) | Brief; upstream facts Appendix A E3, E4 |
-| D2 | All new projects target `net10.0` only. `src/OpaNet` drops `net462` | Repo + brief tech stack |
+| D2 | All new projects target `net10.0` only. `src/OpaNet` drops `net462` | Operator decision `tfm-net462` (2026-12-03) |
 | D3 | Upstream pin: OPA tag **`v1.23.0`** (commit `7c0ba9d`) for `capabilities.json` (207 builtins) and `v1/test/cases/testdata/v1` (1,208 YAML files). The brief read `main` at commit `9849c20`; the tag is pinned because it is immutable and matches the capabilities version. Re-sync is a deliberate, reviewed change | Brief; Appendix A E1, E2, E5, E6 |
 | D4 | One parser, one compiler: the language server reuses `OpaNet.Syntax`/`OpaNet.Compiler`; the browser never generates Rego text | Brief, "Architecture" |
 | D5 | Rego source text is the **only** persisted state. The block canvas is a projection computed server-side (`rego/blockModel`) | Brief, "Web designer" |
 | D6 | Out of scope: OPA REST server, plugins, decision logs, discovery, Wasm, IR planner, disk store, partial evaluation, multi-user collaboration, policy deployment | Brief scope table |
 | D7 | Naming: assemblies are `OpaNet.*` (repo convention); root namespace `OpaNet.Rego.*`; public type names follow the brief (`RegoEngineBuilder`, `PreparedQuery`, `ResultSet`) | Repo + brief |
 | D8 | Test framework is MSTest + FluentAssertions (repo-injected); designer unit tests use Vitest; browser E2E uses Playwright (Node) | Repo + brief |
+| D9 | This story delivers the **vertical walking skeleton** defined in section 7; everything else in this document is target architecture for follow-on stories | Operator decision `story-increment-scope` (2026-12-03) |
+| D10 | Playwright browser E2E (A17) is **CI-only and never gate-blocking**; the gate's proof of designer behavior is A14 + A15 + A16 | Operator decision `playwright-on-gate` (2026-12-03) |
+| D11 | The designer host is a **local single-user tool** bound to `127.0.0.1`, no authentication, workspaces on the local file system (`FileSystemWorkspaceStore`) | Operator decision `designer-hosting` (2026-12-03) |
+| D12 | The engine advertises only the builtins it implements: default capabilities are the **supported profile** (section 2.3.1), never the full OPA 1.23.0 set | Architecture, follows from D9 |
 
 ---
 
@@ -57,7 +61,7 @@ Sibling docs: `tech-spec.md` (detailed contracts, error codes, package versions)
 +-------------------------------------v-------------------------------v----------+
 |  OpaNet.Designer.Host (ASP.NET Core minimal APIs, Kestrel)                     |
 |   - LspWebSocketEndpoint  -> StreamJsonRpc -> OpaNet.LanguageServer session    |
-|   - EvalEndpoints (/api/v1/eval, /api/v1/test)  -> OpaNet facade               |
+|   - EvalEndpoints (/api/v1/eval; /test follow-on) -> OpaNet facade             |
 |   - WorkspaceEndpoints (/api/v1/workspaces/...) -> IWorkspaceStore             |
 |   - Static files (built web/designer bundle), OpenTelemetry, health            |
 +-----------+---------------------------------------------+----------------------+
@@ -148,13 +152,45 @@ The LSP session and the evaluation API run in the **same host process**. Isolati
 - **Value model** (section 3.3): ordering null < boolean < number < string < array < object < set; numbers keep `long` fast path and fall back to `BigInteger` / in-repo `BigDecimal`; strings compare by Unicode code point.
 - **Evaluator**: port of `topdown/eval.go` -- continuation-passing, unification, virtual-document cache, early exit, comprehension indexing. Mirrors `evalNot`, `evalLogicalAnd`, `evalLogicalOr`; `and`/`or` short-circuit and yield at most one result.
 - **Tracer**: `ITracer` receiving `TraceEvent`s (Enter, Exit, Eval, Redo, Fail, Note, Unify, Index) -- port of `topdown/trace.go`. The designer run panel consumes these.
-- **BuiltinRegistry**: `name -> IBuiltinImplementation`; registry construction validates that every catalog entry required by the active capabilities has an implementation (fails fast at `Build()`).
+- **BuiltinRegistry**: `name -> IBuiltinImplementation`. Registry construction validates that every builtin named by the **active** capabilities has an implementation and fails fast at `Build()` with `RegoConfigurationException(MissingBuiltins[])`. Because the default active capabilities are the supported profile (2.3.1), an ordinary `Build()` always passes this check.
 - **InMemoryStore**: `IStore` with snapshot-isolated read transactions; data is a `RegoValue` tree. No disk store (D6).
 - **Cancellation**: `CancellationToken` checked at every rule entry and every builtin call; deadline via `EvalOptions.Timeout` -> linked CTS; surfaced as `RegoEvalException(code: "eval_cancel_error")`.
 
+#### 2.3.1 Supported capabilities profile (skeleton builtin set)
+
+`Capabilities` has two well-known instances:
+
+| Instance | Content | Used by |
+| --- | --- | --- |
+| `Capabilities.Opa_1_23_0` | The vendored OPA `capabilities.json` verbatim: 207 builtins, features `keywords_in_refs`, `rego_v1`, `rego_v2`, `rego_v2_import`, `template_strings` (Appendix A E5) | Explicit opt-in only (`WithCapabilities(Capabilities.Opa_1_23_0)`); conformance harness bookkeeping |
+| `Capabilities.Supported` (**default**) | All five OPA 1.23.0 features + only those OPA 1.23.0 builtins for which the configured `BuiltinRegistry` has an implementation. Computed at `Build()` as `Opa_1_23_0.Builtins INTERSECT registry.Names`; never hand-maintained | `RegoEngineBuilder` default, CLI default, designer host, LSP completion / hover / signature help |
+
+Consequences:
+
+- An ordinary `Build()` never fails registry validation and never advertises an unimplemented builtin.
+- A policy that calls a builtin outside the profile (e.g. `crypto.sha256` in this story) fails compilation with OPA's own undefined-function `rego_type_error`, exactly as `opa check --capabilities` would with a reduced capabilities file. LSP completion does not offer it.
+- `WithCapabilities(Capabilities.Opa_1_23_0)` on an engine missing implementations throws `RegoConfigurationException` listing the missing names (fail fast, no silent gaps).
+- The conformance harness classifies a case whose modules or query reference a builtin outside `Supported` as `Inconclusive("unsupported_builtin: <name>")`, reported separately from `exclusions.json`. Every other case must pass or be excluded.
+- As follow-on stories add implementations, the profile grows automatically; no contract changes.
+
+Skeleton builtin set registered by `OpaNet.Runtime` in this story (OPA builtin names):
+
+| Group | Builtins |
+| --- | --- |
+| Operators and comparison | `assign`, `eq`, `equal`, `neq`, `lt`, `lte`, `gt`, `gte`, `internal.member_2`, `internal.member_3` |
+| Numbers | `plus`, `minus`, `mul`, `div`, `rem`, `abs`, `round`, `ceil`, `floor`, `numbers.range`, `to_number`, `format_int` |
+| Aggregates | `count`, `sum`, `product`, `max`, `min`, `sort` |
+| Sets | `and`, `or`, `intersection`, `union` |
+| Strings | `concat`, `contains`, `startswith`, `endswith`, `lower`, `upper`, `split`, `trim_space`, `replace`, `indexof`, `substring`, `sprintf` |
+| Types | `is_string`, `is_number`, `is_boolean`, `is_array`, `is_set`, `is_object`, `is_null`, `type_name` |
+| Arrays and objects | `array.concat`, `array.slice`, `object.get`, `object.keys`, `object.remove`, `object.union`, `object.filter` |
+| Encoding | `json.marshal`, `json.unmarshal`, `base64.encode`, `base64.decode` |
+| Other | `walk`, `print`, `internal.print`, `trace`, `internal.template_string` (emitted by the compiler for v2 template strings) |
+| v2 coverage rule | Plus every builtin referenced by a corpus file that imports `rego.v2` (the harness lists them at M0; any missing one is added to this set), so A3 is never blocked by the profile |
+
 ### 2.4 Builtin plug-in packages
 
-`OpaNet.Builtins.{Crypto,Net,GraphQL,JsonSchema}` each expose `static IRegoBuilder AddXxxBuiltins(this IRegoBuilder)`. They exist so embedders can trim heavy dependencies. All side-effecting builtins take their effectful dependency by injection (`HttpMessageHandler`, `IDnsResolver`, `IClock`, `IRandom`) so tests stay `in-process` (section 9).
+`OpaNet.Builtins.{Crypto,Net,GraphQL,JsonSchema}` each expose `static IRegoBuilder AddXxxBuiltins(this IRegoBuilder)`. They exist so embedders can trim heavy dependencies. In this story they are created with their extension method and injection seams but register no builtins (section 7), so they add nothing to `Capabilities.Supported`. All side-effecting builtins take their effectful dependency by injection (`HttpMessageHandler`, `IDnsResolver`, `IClock`, `IRandom`) so tests stay `in-process` (section 9).
 
 ### 2.5 OpaNet.Bundles
 
@@ -192,7 +228,7 @@ React + TypeScript strict + Vite. Modules (each an adapter boundary so React Flo
 | `canvas/blockEditClient.ts` | `rego/applyBlockEdit` -> apply returned `TextEdit[]` to the Monaco model as one undo stop -> request `rego/blockModel` |
 | `schema/` | Schema tree for `input`/`data` from `rego/schemaTree` (section 4.4) |
 | `inspector/` | Selected block properties, operator/group kind changes |
-| `run/` | Input JSON editor, `POST /api/v1/eval`, result + trace overlay on canvas, `POST /api/v1/test` with coverage |
+| `run/` | Input JSON editor, `POST /api/v1/eval`, result + trace overlay on canvas; `POST /api/v1/test` with coverage is follow-on (7) |
 | `graph/` | Rule dependency graph (React Flow), read-only |
 | `workspace/` | File list; load/save via `/api/v1/workspaces` |
 
@@ -286,16 +322,16 @@ Node set mirrors `v1/ast` so the compiler port stays diffable.
 | --- | --- |
 | `DocumentState` | `Uri`, `Version`, `SourceText`, `SyntaxTree`, `LastGoodRules: Map<ruleKey, RuleBlock>` (per-rule last good projection, see 3.6.3), `SyntaxDiagnostics[]`, `CompileDiagnostics[]`, `IdMap` |
 | `Workspace` | `Id`, `RootUri`, `Documents[]`, `DataFiles[]`, `Schemas: SchemaSet`, `Capabilities`, `DefaultRegoVersion = V2` |
-| `ModuleModel` | `uri`, `version` (doc version it was computed from), `regoVersion: 1 or 2`, `package`, `rules: RuleBlock[]`, `stale: boolean` (true iff `staleRuleIds` is non-empty), `staleRuleIds: BlockId[]` (rules served from `LastGoodRules` because their current text has syntax errors) |
-| `RuleBlock` | `id`, `kind` (`boolean`, `value`, `set`, `object`, `function`, `default`), `name`, `range`, `body: GroupBlock or null` |
+| `ModuleModel` | `uri`, `version` (doc version it was computed from), `regoVersion: 1 or 2`, `package`, `rules: RuleBlock[]`, `staleScope` (`none`, `rules`, `module`; see 3.6.3), `stale: boolean` (true iff `staleScope` is not `none`), `staleRuleIds: BlockId[]` (rules served from `LastGoodRules` because their current text has syntax errors; every rule id when `staleScope` = `module`) |
+| `RuleBlock` | `id`, `kind` (`boolean`, `value`, `set`, `object`, `function`, `default`, `code`), `name` (for `code`: best-effort head name, else null), `range`, `body: GroupBlock or null` (always null for `code`), `text: string or null` (present iff `kind` = `code`: the exact current source text of the rule), `readOnly: boolean` (true for `code` rules and for every id in `staleRuleIds`; see 3.6.3 rule 3) |
 | `GroupBlock` | `id`, `kind` (`all`, `any`, `none`), `explicitBody`, `children: ConditionBlock[]`, `range` |
 | `ConditionBlock` | union: `GroupBlock`, `compare {op,left,right}`, `call {name,args}`, `iterate {form,vars,domain,body?}`, `assign {name,value}`, `code {text}` -- each with `id`, `range` |
 | `Operand` | `kind` (`ref`, `literal`, `call`, `template`, `empty`, `code`), `text`, `type?` (from type checker), `expectedType?` (slot type), `range`; `kind:'empty'` is the projection of a slot placeholder variable (3.6.3) |
 | `BlockEdit` | `uri`, `version`, `op` (see 4.4.2), `target: BlockId`, `parent?: BlockId`, `index?: int`, `payload` |
-| `BlockEditResult` | `edits: TextEdit[]` or `rejected {reason, code}` |
+| `BlockEditResult` | Discriminated union, both variants carry `version` (the document version the planner resolved against): `{ kind: "applied", version, edits: TextEdit[] }` or `{ kind: "rejected", version, code, reason }` |
 | `WorkspaceFile` (host) | `workspaceId`, `path`, `content`, `etag`; persisted by `IWorkspaceStore` |
 
-The wire types above are the brief's `ModuleModel` / `RuleBlock` / `GroupBlock` / `ConditionBlock` / `Operand` verbatim, plus additive fields: `ModuleModel.version`, `ModuleModel.stale`/`staleRuleIds`, `Operand.expectedType`, and `BlockEditResult.version`. They are generated once from C# records into `web/designer/src/lsp/protocol.ts` so the two sides cannot drift.
+The wire types above are the brief's `ModuleModel` / `RuleBlock` / `GroupBlock` / `ConditionBlock` / `Operand` verbatim, plus additive fields: `ModuleModel.version`, `ModuleModel.staleScope`/`stale`/`staleRuleIds`, `RuleBlock.kind = code` with `RuleBlock.text`/`readOnly`, `Operand.expectedType`, and `BlockEditResult.kind`/`version`. They are generated once from C# records into `web/designer/src/lsp/protocol.ts` so the two sides cannot drift.
 
 #### 3.6.1 Projection rules (text -> blocks)
 
@@ -319,10 +355,12 @@ The wire types above are the brief's `ModuleModel` / `RuleBlock` / `GroupBlock` 
 
 Canvas edits must never leave the document syntactically broken, otherwise the newly inserted block could not be projected. Two rules guarantee this:
 
-1. **Slot placeholders are valid Rego.** An `Operand{kind:'empty'}` in a `BlockEdit` payload is written to source as a reserved placeholder variable `__slot_<n>__` (n = per-document counter), e.g. dropping `input.user.role` onto a group produces `input.user.role == __slot_3__`. This parses cleanly. The projector maps any variable matching `__slot_<digits>__` back to `Operand{kind:'empty', expectedType}`, so the block appears immediately and stays editable; `setOperand` on that slot replaces the variable text. The compiler reports the slot as an ordinary `rego_unsafe_var_error`, which the LSP re-labels with the message "Empty slot: choose a value" and a code action that focuses the slot in the inspector. `/api/v1/eval` and `/api/v1/test` return `422` while any slot remains, because the module does not compile. The `__slot_` prefix is documented as reserved for the designer.
+1. **Slot placeholders are valid Rego.** An `Operand{kind:'empty'}` in a `BlockEdit` payload is written to source as a reserved placeholder variable `__slot_<n>__` (n = per-document counter), e.g. dropping `input.user.role` onto a group produces `input.user.role == __slot_3__`. This parses cleanly. The projector maps any variable matching `__slot_<digits>__` back to `Operand{kind:'empty', expectedType}`, so the block appears immediately and stays editable; `setOperand` on that slot replaces the variable text. The compiler reports the slot as an ordinary `rego_unsafe_var_error`, which the LSP re-labels with the message "Empty slot: choose a value" and the canvas focuses the slot in the inspector when the user clicks that diagnostic (no LSP code action needed). `/api/v1/eval` returns `422` while any slot remains, because the module does not compile. The `__slot_` prefix is documented as reserved for the designer.
 2. **Planner post-check.** `BlockEditPlanner` applies its `TextEdit[]` to an in-memory copy and reparses it before replying. If the result contains any error node that the original did not, the edit is rejected with `would_break_syntax` instead of being returned. A canvas edit therefore can never be the cause of a stale view.
 
-Syntax errors can still come from typing in Monaco. For those, projection is **per rule**, not per module: each top-level rule whose subtree has no error node is projected from the current text; a rule whose subtree contains an error node is served from `DocumentState.LastGoodRules[ruleKey]` (ruleKey = rule head name + ordinal among same-named rules) and its id is listed in `staleRuleIds`. A rule with errors and no previous good projection is returned as a `code` rule block showing its raw text. Package and import errors mark the whole model `stale` and return all rules from `LastGoodRules`.
+Syntax errors can still come from typing in Monaco. For those, projection is **per rule**, not per module: each top-level rule whose subtree has no error node is projected from the current text; a rule whose subtree contains an error node is served from `DocumentState.LastGoodRules[ruleKey]` (ruleKey = rule head name + ordinal among same-named rules) and its id is listed in `staleRuleIds`. A rule with errors and no previous good projection (or a rule head the projector does not model) is returned as `RuleBlock{kind:'code', text, body:null, readOnly:true}`. Package and import errors set `staleScope = module`: every rule is served from `LastGoodRules` (or as `code` when absent) and every rule id is listed in `staleRuleIds`. `staleScope` is `rules` when only some rules are stale and `none` otherwise.
+
+3. **Stale and code blocks are never edit targets.** A matching `version` proves only that the *document* is current, not that a cached range is. Therefore `BlockEditPlanner` resolves every id in a `BlockEdit` (`target`, `parent`, and any id inside `payload`) **only** against the fresh per-rule projection of that version; it never plans against a `LastGoodRules` range and never remaps cached ranges. Rejections: `stale_target` when any referenced id belongs to a rule in `staleRuleIds` (including blocks nested inside it, and moves whose source or destination is such a rule); `stale_model` for every op, including `insertRule`, while `staleScope` = `module` (the insertion point depends on package/import layout that cannot be trusted); `unmodelled_target` for any id inside a `code` rule or `code` condition. Client rendering contract: `code` rules render as a read-only monospace card showing `text` with an "Edit in text editor" action that reveals `range` in Monaco; stale rules render greyed with a "stale -- fix syntax errors" badge; neither exposes drop targets or drag handles, neither is used for canvas-to-Monaco selection sync, and the S6 trace overlay is not drawn on them (their ranges may not match the current text). When `staleScope` = `module` the whole canvas is read-only with a banner.
 
 ---
 
@@ -336,13 +374,13 @@ namespace OpaNet.Rego;
 public sealed class RegoEngineBuilder
 {
     public RegoEngineBuilder WithRegoVersion(RegoVersion version);           // default V2
-    public RegoEngineBuilder WithCapabilities(Capabilities capabilities);     // default: OPA 1.23.0
+    public RegoEngineBuilder WithCapabilities(Capabilities capabilities);     // default: Capabilities.Supported (2.3.1)
     public RegoEngineBuilder AddModule(string path, string text);
     public RegoEngineBuilder AddBundle(Bundle bundle);
     public RegoEngineBuilder AddData(JsonDocument data, string? path = null);
     public RegoEngineBuilder AddSchema(string reference, JsonDocument schema);
     public RegoEngineBuilder ConfigureBuiltins(Action<IBuiltinRegistryBuilder> configure);
-    public RegoEngine Build();                                               // throws RegoCompileException
+    public RegoEngine Build();                                               // throws RegoCompileException; RegoConfigurationException if explicit capabilities name unimplemented builtins
 }
 
 public sealed class RegoEngine
@@ -359,7 +397,7 @@ public sealed class PreparedQuery
                                          CancellationToken cancellationToken = default);
 }
 
-public static class RegoTestRunner                                           // used by CLI 'test' and /api/v1/test
+public static class RegoTestRunner                                           // FOLLOW-ON (7): used by CLI 'test' and /api/v1/test
 {
     public static Task<TestReport> RunAsync(RegoEngine engine, TestRunOptions options, CancellationToken ct);
 }
@@ -384,7 +422,7 @@ public static class RegoTestRunner                                           // 
 | Command | Facade path | Output |
 | --- | --- | --- |
 | `opanet eval -d policy/ -i input.json 'data.authz.allow'` | Builder -> `Prepare` -> `EvaluateAsync` | `opa eval --format json` shape |
-| `opanet test policy/` | `RegoTestRunner` | pass/fail per `test_` rule, coverage optional |
+| `opanet test policy/` (follow-on, 7) | `RegoTestRunner` | pass/fail per `test_` rule, coverage optional |
 | `opanet fmt [-w] file.rego` | `Formatter` | `opa fmt` bytes |
 | `opanet check [--strict] [-s schema/] policy/` | Builder `Build()` | diagnostics JSON/pretty |
 | `opanet build -b policy/ -o bundle.tar.gz` | `BundleWriter` | bundle |
@@ -404,18 +442,18 @@ JSON-RPC 2.0, LSP 3.17 framing as plain WebSocket text messages (no `Content-Len
 | `textDocument/completion` | Keywords per baseline, builtins from `BuiltinCatalog`, rules/packages in workspace, `input.`/`data.` paths from `SchemaSet` |
 | `textDocument/signatureHelp` | Builtin decls, user function heads |
 | `textDocument/hover` | Inferred type, builtin docs, rule annotations |
-| `textDocument/definition`, `textDocument/references`, `textDocument/rename` | `ReferenceResolver` |
+| `textDocument/definition`, `textDocument/references`, `textDocument/rename` (follow-on, 7) | `ReferenceResolver` |
 | `textDocument/formatting`, `rangeFormatting` | `Formatter` |
-| `textDocument/semanticTokens/full` | Token kinds + resolved symbol kinds |
+| `textDocument/semanticTokens/full` (follow-on, 7) | Token kinds + resolved symbol kinds |
 | `textDocument/documentSymbol` | Package and rules |
-| `textDocument/codeAction` | Add `import rego.v2`; convert sibling rule bodies to `or`; wrap in `not { }` |
+| `textDocument/codeAction` (follow-on, 7) | Add `import rego.v2`; convert sibling rule bodies to `or`; wrap in `not { }` |
 
 #### 4.4.2 Custom methods (canvas)
 
 | Method | Params | Result | Errors |
 | --- | --- | --- | --- |
 | `rego/blockModel` | `{ textDocument: {uri} }` | `ModuleModel` for the server's current version, projected per rule (3.6.3): rules without syntax errors are fresh; rules with syntax errors come from `LastGoodRules` and are listed in `staleRuleIds` | `-32602` unknown uri |
-| `rego/applyBlockEdit` | `BlockEdit` = `{ uri, version, op, target, parent?, index?, payload }` with `op` in `insert`, `move`, `delete`, `setGroupKind`, `setOperator`, `setOperand`, `insertRule`, `wrapInGroup`; `empty` operands are written as `__slot_<n>__` placeholders (3.6.3) | `{ version, edits: TextEdit[] }` (echoes the version the edits are valid for) or `{ rejected: { code, reason } }` | `-32801` ContentModified when `version` != server version; rejection codes: `scope_binding_in_operand` (Iterate/Assign into a non-explicit `and`/`or` operand), `unknown_block`, `unmodelled_target` (edit into a `code` block), `invalid_payload`, `would_break_syntax` (post-check found a new error node) |
+| `rego/applyBlockEdit` | `BlockEdit` = `{ uri, version, op, target, parent?, index?, payload }` with `op` in `insert`, `move`, `delete`, `setGroupKind`, `setOperator`, `setOperand`, `insertRule`, `wrapInGroup`; `empty` operands are written as `__slot_<n>__` placeholders (3.6.3) | `BlockEditResult` (3.6): `{ kind: "applied", version, edits: TextEdit[] }` (echoes the version the edits are valid for) or `{ kind: "rejected", version, code, reason }` | `-32801` ContentModified when `version` != server version; rejection codes: `scope_binding_in_operand` (Iterate/Assign into a non-explicit `and`/`or` operand), `unknown_block`, `unmodelled_target` (edit into a `code` block), `invalid_payload`, `would_break_syntax` (post-check found a new error node), `stale_target` (an id belongs to a rule in `staleRuleIds`), `stale_model` (`staleScope` = `module`; all ops rejected) -- see 3.6.3 rule 3. Every rejection also carries `version` |
 | `rego/schemaTree` | `{ workspaceId }` | Tree of `{ path, type, children[] }` for `input` and `data` | -- |
 
 Contract: `applyBlockEdit` is **pure** -- it does not mutate server state. The client applies the edits to Monaco, which sends `didChange`; the server state advances only through `didChange`. This keeps exactly one path for text mutation and makes Monaco undo/redo cover canvas edits.
@@ -425,7 +463,7 @@ Client-side version guard (`blockEditClient`, mandatory):
 1. Before sending, flush any pending `didChange` so the server is at the Monaco model's current LSP version, then send `applyBlockEdit` with that `version` and remember it as `requestVersion`.
 2. At most **one** block edit is in flight per document; further drops while it is pending are refused on the canvas with a "busy" cursor (no queueing, so no edit is planned against a version that is about to change).
 3. When the reply arrives, compare `reply.version` and the Monaco model's current LSP version with `requestVersion`. Apply the edits (one `pushEditOperations` call, one undo stop) **only if all three are equal**. The check and the apply run in the same synchronous JS task, so no keystroke can interleave between them.
-4. If they differ (user typed while the request was pending) or the server answered `-32801` ContentModified: discard the edits, request `rego/blockModel` for the new version, re-resolve the target ids (stable per 3.6.2), and retry **once**. If the retry is stale or a target id no longer exists, drop the gesture and show "Document changed -- drop again". Stale edits are never applied to shifted ranges.
+4. If they differ (user typed while the request was pending) or the server answered `-32801` ContentModified: discard the edits, request `rego/blockModel` for the new version, re-resolve the target ids (stable per 3.6.2), and retry **once**. If the retry is stale or a target id no longer exists, drop the gesture and show "Document changed -- drop again". Stale edits are never applied to shifted ranges. A `kind: "rejected"` reply (any code, including `stale_target` / `stale_model`) is never retried automatically; the canvas shows `reason` and re-renders from the latest `ModuleModel`.
 
 ### 4.5 Host HTTP API (web/designer -> OpaNet.Designer.Host)
 
@@ -433,7 +471,7 @@ Client-side version guard (`blockEditClient`, mandatory):
 | --- | --- | --- |
 | `GET /lsp` (WebSocket upgrade) | -- | LSP session (4.4) |
 | `POST /api/v1/eval` | `{ workspaceId?, modules?: [{path,text}], data?: object, input?: any, query: string, regoVersion?: 1 or 2, trace?: "off" or "notes" or "full", timeoutMs?: int }` | `200 { results, trace?, metrics, durationMs }`; `422 { errors: Diagnostic[] }` for compile errors; `408 { code: "eval_cancel_error" }` on timeout; `400` on bad JSON |
-| `POST /api/v1/test` | `{ workspaceId, filter?, coverage?: bool }` | `{ tests: [{name, package, passed, durationMs, error?}], coverage? }` |
+| `POST /api/v1/test` (follow-on, 7) | `{ workspaceId, filter?, coverage?: bool }` | `{ tests: [{name, package, passed, durationMs, error?}], coverage? }` |
 | `GET /api/v1/workspaces` | -- | `[{ id, name }]` |
 | `GET /api/v1/workspaces/{id}/files` | -- | `[{ path, etag }]` |
 | `GET/PUT/DELETE /api/v1/workspaces/{id}/files/{*path}` | `PUT` body = text, `If-Match: etag` | `200`/`201` with `ETag`; `412` on etag mismatch |
@@ -495,7 +533,7 @@ Monaco          LSP client      Host /lsp ws      LanguageServerSession       Bl
   | 11 canvas re-renders; selection mapped by BlockId
 ```
 
-Branch: if v=7 has syntax errors in some rules, step 9 projects the error-free rules from v=7 and serves the broken rules from `LastGoodRules`, listing their ids in `staleRuleIds` (3.6.3); the canvas shows the fresh rules normally and keeps the last good view of the broken rules, marked stale.
+Branch: if v=7 has syntax errors in some rules, step 9 projects the error-free rules from v=7 and serves the broken rules from `LastGoodRules`, listing their ids in `staleRuleIds` (3.6.3); the canvas shows the fresh rules normally and keeps the last good view of the broken rules, marked stale and read-only (3.6.3 rule 3): a drop onto them is impossible in the UI, and a racing `applyBlockEdit` that names one of their ids is rejected `stale_target`. A package/import error yields `staleScope = module` and a read-only canvas; edits return `stale_model`.
 
 ### S4. Canvas drag-and-drop (interaction 3: schema field dropped onto a group)
 
@@ -527,7 +565,7 @@ Other interactions map to `op`: palette block -> `insert`; schema field onto ope
 ### S5. Rejected drop (and/or scoping rule)
 
 1. User drags an Iterate block (`some x in input.items`) into an `any` group that is not an explicit body.
-2. `applyBlockEdit` returns `{ rejected: { code: "scope_binding_in_operand", reason: "Variables bound inside an 'or' operand are not visible outside it; wrap the operand in { } first." } }`.
+2. `applyBlockEdit` returns `{ kind: "rejected", version: 8, code: "scope_binding_in_operand", reason: "Variables bound inside an 'or' operand are not visible outside it; wrap the operand in { } first." }`.
 3. Canvas shows the reason on the drop target; no text change, no `didChange`, no undo entry.
 4. Canvas pre-validates with the same rule (shared table generated from C#) for hover feedback, but the server's answer is authoritative.
 
@@ -543,7 +581,7 @@ Run panel          Host /api/v1/eval            OpaNet facade                 Ca
  |                     |<-- 5 ResultSet + TraceEvent[]
  |<-- 6 200 { results, trace, metrics, durationMs }
  | 7 map TraceEvent.Location -> BlockId via current ModuleModel ranges -------------->|
- |                                                       8 overlay: fired / failed / not reached per block
+ |                                                       8 overlay: fired / failed / not reached per fresh block (not on stale/code rules)
 ```
 
 Note: the run panel sends unsaved Monaco buffers in `modules` so the result matches what the user sees; the server never reads the LSP session's buffers (keeps LSP and eval isolated, section 1.1).
@@ -560,7 +598,7 @@ Note: the run panel sends unsaved Monaco buffers in `modules` so the result matc
 1. `dotnet test tests/OpaNet.Conformance` enumerates the `testdata/opa-1.23.0/cases/**/*.yaml` files compiled into the test assembly as embedded resources (9.0 rule 5) via `[DynamicData]`.
 2. For each case: build engine with case `modules`, `data`; set baseline V1 unless the module imports `rego.v2`; prepare `query`; evaluate with `input`.
 3. Compare `want_result` (sorting bindings if `sort_bindings`), or `want_error_code` + `want_error` (exact when `strict_error`).
-4. Cases listed in `exclusions.json` are reported `Inconclusive` with their reason; anything else failing fails the gate.
+4. Cases listed in `exclusions.json` are reported `Inconclusive` with their reason; cases that reference a builtin outside `Capabilities.Supported` are reported `Inconclusive("unsupported_builtin: <name>")` (2.3.1); any other failing case fails the gate.
 5. Summary metric `conformance.pass_count` written to the test log so progress is a number from week one.
 
 ---
@@ -599,7 +637,7 @@ Designer-host SLOs (owner: language-services engineer; runbook `docs/runbooks/de
 
 ### 6.3 Security
 
-- Host binds `127.0.0.1` by default; non-loopback binding requires explicit `Urls` config. No auth in this story (single-user local tool, D6); the open question `designer-hosting` captures whether a shared deployment is needed.
+- Host binds `127.0.0.1` by default; non-loopback binding requires explicit `Urls` config. No authentication: the host is a local single-user tool (D11). A shared, authenticated deployment is out of scope for this story; `IWorkspaceStore` is the seam a later Git-backed store would plug into.
 - Eval sandbox: designer capabilities profile removes `http.send`, `net.lookup_ip_addr`, `opa.runtime`; timeouts and body limits in 4.5; trace size cap.
 - Workspace paths are normalized and confined to the workspace root (reject `..`, absolute paths, symlinks out of root).
 - Regex builtins use `RegexOptions.NonBacktracking` (linear time) after RE2 syntax translation, removing ReDoS exposure from policy-supplied patterns.
@@ -616,7 +654,24 @@ Compiler stages and evaluator files map one-to-one to `compile.go` / `eval.go`; 
 
 ## 7. Story increment boundary
 
-The brief sizes the full target at ~42 engineer-months; this story is 13 points. This architecture describes the **complete target shape** so component boundaries, data model and wire contracts are fixed once. The increment this story delivers is the subject of open question `story-increment-scope`. Until answered, siblings should plan against the recommended option: a **vertical walking skeleton** -- every project in 1.2 created and wired; conformance + golden harness running with a pass count; Syntax (lossless parse, v1/v2 baselines, formatter) and Compiler/Runtime sufficient for the 24 v2 conformance files and core builtins; LSP diagnostics, completion, hover, `rego/blockModel`, `rego/applyBlockEdit`; host with `/lsp` and `/api/v1/eval`; designer shell with Monaco + canvas covering groups, compare, and the six drag-and-drop interactions. Remaining builtin groups, rename/references, test coverage UI, dependency graph and benchmarks follow in later stories without changing the contracts above.
+The brief sizes the full target at ~42 engineer-months; this story is 13 points. This architecture describes the **complete target shape** so component boundaries, data model and wire contracts are fixed once. The operator has decided (D9) that this story delivers a **vertical walking skeleton**. The table below is the committed scope; the right-hand column is follow-on work for later stories and is not part of this story's acceptance.
+
+| Component | Committed in this story (walking skeleton) | Follow-on stories |
+| --- | --- | --- |
+| Solution and CI | Every project in 1.2 created, `net10.0` only (D2), referenced from `OpaNet.sln`, built and tested by `build.yml`; `npm ci && npm test` step for `web/designer`; Playwright as a separate CI-only job (D10) | NuGet publishing of every packable project, `opanet` dotnet tool release |
+| Conformance harness | `tests/OpaNet.Conformance` runs the whole embedded corpus and reports pass / excluded / unsupported-builtin counts (S8); golden comparison suites A2, A6, A7 | Raising the pass count to 100% |
+| `OpaNet.Syntax` | Lossless parser, v1 and v2 baselines, AST lowering, formatter, AST JSON writer | -- (complete) |
+| `OpaNet.Compiler` | Stages needed to compile every corpus module, incl. `RewriteNegationV2`, type checker with schemas, rule index, capabilities loading | Remaining long-tail `want_error` text parity |
+| `OpaNet.Runtime` | Value model, evaluator with `evalNot`/`evalLogicalAnd`/`evalLogicalOr`, tracer, `InMemoryStore`, the **skeleton builtin set** of 2.3.1 | All other builtin groups up to the 207 in OPA 1.23.0 |
+| Builtin packages `Crypto`, `Net`, `GraphQL`, `JsonSchema` | Projects exist with their `AddXxxBuiltins` extension and injected seams; they register **no** builtins yet, so they add nothing to the supported profile | Their builtins (`crypto.*`, `io.jwt.*`, `net.*`, `http.send`, `graphql.*`, `json.*_schema`) |
+| `OpaNet.Bundles` | Directory and `.tar.gz` read and write, manifest with `rego_version` / `file_rego_versions` | Bundle signing |
+| `OpaNet` facade, `OpaNet.Cli` | API in 4.1 (without `RegoTestRunner`); CLI `eval`, `fmt`, `check`, `parse`, `build` | `RegoTestRunner`, CLI `test`, coverage |
+| `OpaNet.LanguageServer` | Diagnostics, completion, hover, signature help, formatting, document symbols, `rego/blockModel`, `rego/applyBlockEdit`, `rego/schemaTree` | Definition, references, rename, semantic tokens, code actions |
+| `OpaNet.Designer.Host` | `/lsp`, `/api/v1/eval`, workspace endpoints, static files, OTel, `/healthz`; loopback only (D11) | `/api/v1/test` |
+| `web/designer` | Monaco shell, canvas rendering every block kind incl. `code` fallbacks, the six drag-and-drop interactions, inspector, run panel with trace overlay | Test and coverage UI, rule dependency graph (React Flow) |
+| Benchmarks | Project created, not run in CI | Baseline and performance target |
+
+Follow-on work reuses the contracts in sections 3 and 4 unchanged; it only grows the supported builtin profile and adds handlers behind existing interfaces.
 
 ---
 
@@ -624,8 +679,9 @@ The brief sizes the full target at ~42 engineer-months; this story is 13 points.
 
 - `tech-spec.md` should own: exact C# signatures for section 4.1/4.2, the full `BlockEdit.payload` schema per `op`, error-code catalog, and package versions to add to `Directory.Packages.props` (YamlDotNet, NodaTime, JsonSchema.Net, StreamJsonRpc, Microsoft.AspNetCore.Mvc.Testing; CommandLineParser and BenchmarkDotNet are already pinned).
 - `implementation-plan.md` must create projects with `<TargetFrameworks>net10.0</TargetFrameworks>` overrides (D2), including test projects (on Windows they otherwise inherit `net462;net10.0`), and extend `build.yml` with a Node step (`npm ci && npm test` in `web/designer`) and pack steps for each packable project in 1.2.
-- `e2e-scenarios.md` should script S1-S8 and label each scenario with the proof strategy from section 9; browser scenarios are only gate-blocking if open question `playwright-on-gate` is answered "yes".
-- Deviations from the brief (all deliberate): MSTest instead of xUnit (D8); CommandLineParser instead of System.CommandLine; assembly names `OpaNet.*` instead of `Rego.*` (D7); additive wire fields in 3.6 (`version`, `stale`/`staleRuleIds`, `expectedType`, `BlockEditResult.version`) and the `__slot_<n>__` placeholder convention (3.6.3).
+- `e2e-scenarios.md` should script S1-S8 and label each scenario with the proof strategy from section 9. Browser scenarios (A17) are CI-only and never gate-blocking (D10); every gate-blocking designer scenario must be expressed through A14, A15 or A16.
+- `implementation-plan.md` and `e2e-scenarios.md` must scope to the walking skeleton in section 7 (D9) and must not assume builtins outside the supported profile of 2.3.1.
+- Deviations from the brief (all deliberate): MSTest instead of xUnit (D8); CommandLineParser instead of System.CommandLine; assembly names `OpaNet.*` instead of `Rego.*` (D7); additive wire fields in 3.6 (`version`, `staleScope`/`stale`/`staleRuleIds`, `RuleBlock` kind `code` with `text`/`readOnly`, `expectedType`, `BlockEditResult.kind`/`version`, rejection codes `stale_target`/`stale_model`) and the `__slot_<n>__` placeholder convention (3.6.3).
 
 ---
 
@@ -651,7 +707,7 @@ Strategy definitions as used below:
 | `service:loopback-http` | Real HTTP stack | `LoopbackHttpFixture`: Kestrel inside the test process on `127.0.0.1:0`, port read from `IServerAddressesFeature`. Ships with the .NET SDK; no extensions |
 | `service:designer-host` | The full ASP.NET Core host pipeline | `DesignerHostFactory : WebApplicationFactory<Program>` (`Microsoft.AspNetCore.Mvc.Testing`) using `TestServer`: in-memory transport, **no socket**; `TestServer.CreateWebSocketClient()` for `/lsp` |
 | `service:designer-host-process` | Host as a real process (A17 only) | Playwright `globalSetup` starts `dotnet <built OpaNet.Designer.Host.dll> --urls http://127.0.0.1:0 --Workspace:Root <temp dir>`, parses the `Now listening on:` log line for the port, exports it as `baseURL`, kills the PID in `globalTeardown` |
-| `service:chromium` | Real browser (A17 only) | Playwright-launched child process; binary from `npx playwright install chromium` (network download at setup). Gate participation decided by open question `playwright-on-gate` |
+| `service:chromium` | Real browser (A17 only) | Playwright-launched child process; binary from `npx playwright install chromium` (network download at CI setup). Used only in the CI-only Playwright job, never on the gate (D10) |
 | `lab` | Physical hardware | Not used in this story |
 
 ### 9.1 Proof strategy per acceptance area
@@ -662,23 +718,23 @@ Strategy definitions as used below:
 | A2 | AST equals OPA's (`opa parse --format json`) for the whole corpus | `golden` | Embedded `goldens/parse/**.json` (9.3) |
 | A3 | Rego v2 semantics: `and`/`or` short-circuit and bind nothing outward; `and`/`or` reserved; v2 `not` vs v1 `not` on identical text (S2); every corpus file that imports `rego.v2` passes | `in-process` | Embedded YAML. The v2 file set is **discovered** by scanning the embedded corpus for `import rego.v2` (the design brief counts 24; see Appendix A, E6), not hard-coded; the test logs the discovered count. Paired V1/V2 unit tests in `OpaNet.Runtime.Tests` |
 | A4 | Compiler and type checker: `want_error_code` / `want_error` cases; schema annotations | `in-process` | Embedded YAML; verbatim message comparison |
-| A5 | Evaluator results across the corpus (pass or reviewed exclusion) | `in-process` | Embedded YAML + embedded `exclusions.json` (each with reason and owner) |
+| A5 | Evaluator results across the corpus: every case passes, is in `exclusions.json`, or is auto-classified `unsupported_builtin` by the supported profile (2.3.1); the three counts are logged | `in-process` | Embedded YAML + embedded `exclusions.json` (each with reason and owner) + `Capabilities.Supported` computed in-process |
 | A6 | Differential behavior outside the suite (`opa eval` results) | `golden` | Embedded `goldens/eval/**.json`. A live `opa` diff job may exist as optional CI; never a gate dependency |
 | A7 | Formatter matches `opa fmt` byte for byte | `golden` | Embedded `goldens/fmt/**.rego` |
-| A8 | Deterministic builtins (strings, sprintf, numbers, regex, encoding, crypto, JWT, time, glob, semver, graphql, json schema, net CIDR) | `in-process` | Injected `IClock`/`IRandom`; vectors from corpus YAML and embedded fixtures (test keys/certs generated once, committed, embedded) |
-| A9a | `http.send` request building, caching, error mapping, `raise_error` | `in-process` | Stub `HttpMessageHandler` injected via `BuiltinContext` |
-| A9b | `http.send` over a real HTTP stack (headers, TLS-off loopback, timeouts) | `service:loopback-http` | `LoopbackHttpFixture` (9.0). Never `inline` |
-| A10 | `net.lookup_ip_addr` | `in-process` | Fake `IDnsResolver`; no real DNS |
+| A8 | Skeleton builtin set of 2.3.1 (operators, numbers, aggregates, sets, strings incl. `sprintf`, types, arrays/objects, encoding, `walk`, `print`, template strings); plus `Supported` equals `Opa_1_23_0 INTERSECT registry`, and explicit `Opa_1_23_0` throws `RegoConfigurationException` listing missing names. Follow-on groups (regex, time, glob, semver, crypto, JWT, graphql, json schema, net CIDR) reuse this row when implemented | `in-process` | Injected `IClock`/`IRandom`; vectors from corpus YAML and embedded fixtures (test keys/certs generated once, committed, embedded) |
+| A9a | **Follow-on** (not gated in this story): `http.send` request building, caching, error mapping, `raise_error` | `in-process` | Stub `HttpMessageHandler` injected via `BuiltinContext` |
+| A9b | **Follow-on** (not gated in this story): `http.send` over a real HTTP stack (headers, TLS-off loopback, timeouts) | `service:loopback-http` | `LoopbackHttpFixture` (9.0). Never `inline` |
+| A10 | **Follow-on** (not gated in this story): `net.lookup_ip_addr` | `in-process` | Fake `IDnsResolver`; no real DNS |
 | A11a | Bundle semantics: manifest parsing, `rego_version` / `file_rego_versions` precedence, data merge, `.tar.gz` read/write round trip | `in-process` | `IBundleSource` over a `MemoryStream` tar.gz or an in-memory file map; `BundleWriter` writes to a `MemoryStream` |
 | A11b | Bundle loading from a real directory and a real `.tar.gz` file; `opanet build` output readable from disk | `service:local-fs` | `TempDirFixture` (9.0). Never `inline` |
-| A12a | CLI command logic and output shape for `eval`/`test`/`fmt`/`check`/`build`/`parse`, exit codes | `in-process` + `golden` | `CliApp.Run(args, IConsole, IFileSystemView)` with in-memory console and file view; stdout compared with embedded `goldens/cli/**` |
+| A12a | CLI command logic and output shape for `eval`/`fmt`/`check`/`build`/`parse`, exit codes (`test` is follow-on) | `in-process` + `golden` | `CliApp.Run(args, IConsole, IFileSystemView)` with in-memory console and file view; stdout compared with embedded `goldens/cli/**` |
 | A12b | CLI against real files: `fmt -w` rewrites in place, `build -o` writes a bundle, `-d dir/` loads a directory tree | `service:local-fs` | `TempDirFixture`; `CliApp.Run` with the real `PhysicalFileSystemView`. Never `inline` |
-| A13 | LSP features (diagnostics on broken + valid files, completion, hover, signature help, definition, references, rename, formatting, semantic tokens, symbols, code actions) | `in-process` + `golden` | `LanguageServerSession` over an in-memory duplex `Pipe` (no socket); responses snapshotted as embedded `Snapshots/**` |
-| A14 | Block round trip: no-op edit -> no text change; random edit -> `blockModel` reflects exactly that edit; bytes outside the edited range unchanged; scope rejection (S5); `empty` operand -> `__slot_<n>__` -> projected back as `empty`; `would_break_syntax` rejection; per-rule stale projection when another rule has a syntax error (3.6.3) | `in-process` | Seeded property tests (seeds committed) in `OpaNet.LanguageServer.Tests`; byte preservation asserted by comparing prefix/suffix of the same run's before/after text |
-| A15a | Host HTTP + WebSocket: `/api/v1/eval` (200/422/408/400, `422` while slots remain), `/api/v1/test`, `/lsp` handshake and a full S4 exchange, request/session failure isolation (1.1.1) | `service:designer-host` | `DesignerHostFactory` (`TestServer`, in-memory, no socket) with an in-memory `IWorkspaceStore`. Never `inline` |
+| A13 | LSP features in this story: diagnostics on broken + valid files, completion and hover (offering only `Capabilities.Supported` builtins), signature help, formatting, document symbols. Definition, references, rename, semantic tokens and code actions are follow-on and reuse this row | `in-process` + `golden` | `LanguageServerSession` over an in-memory duplex `Pipe` (no socket); responses snapshotted as embedded `Snapshots/**` |
+| A14 | Block round trip: no-op edit -> no text change; random edit -> `blockModel` reflects exactly that edit; bytes outside the edited range unchanged; scope rejection (S5); `empty` operand -> `__slot_<n>__` -> projected back as `empty`; `would_break_syntax` rejection; per-rule stale projection when another rule has a syntax error (3.6.3); `stale_target` for target, parent, nested child, and move source/destination ids inside a stale rule while edits to fresh rules in the same version still apply; `stale_model` for every op including `insertRule` after a package/import error; `code` rule projection (broken rule without last-good, `text` equals the current source slice, `body` null) and `unmodelled_target` on it | `in-process` | Seeded property tests (seeds committed) in `OpaNet.LanguageServer.Tests`; byte preservation asserted by comparing prefix/suffix of the same run's before/after text |
+| A15a | Host HTTP + WebSocket: `/api/v1/eval` (200/422/408/400, `422` while slots remain), `/lsp` handshake and a full S4 exchange, request/session failure isolation (1.1.1) | `service:designer-host` | `DesignerHostFactory` (`TestServer`, in-memory, no socket) with an in-memory `IWorkspaceStore`. Never `inline` |
 | A15b | Workspace CRUD with etags and path confinement on a real file system (`FileSystemWorkspaceStore`) | `service:designer-host` + `service:local-fs` | `DesignerHostFactory` configured with `Workspace:Root` = `TempDirFixture` path. Never `inline` |
-| A16 | Designer unit logic: ModuleModel rendering, drop -> `BlockEdit` mapping, one-in-flight rule, version guard (stale reply discarded, refetch + single retry, never applied to shifted ranges), one undo stop per edit, stale-rule marking | `in-process` | Vitest + jsdom under `web/designer`; LSP connection mocked. `node_modules` from `npm ci` (build-time restore) |
-| A17 | Designer browser E2E: six drag-and-drop interactions, undo/redo across both views, run panel trace overlay | `service:designer-host-process` + `service:chromium` | Child processes per 9.0 rule 4, OS-assigned port per rule 2. Gate-blocking only if `playwright-on-gate` says so; otherwise CI-only, and each behavior is also proven by A14 + A15a + A16. Never `inline` |
+| A16 | Designer unit logic: ModuleModel rendering, drop -> `BlockEdit` mapping, one-in-flight rule, version guard (stale reply discarded, refetch + single retry, never applied to shifted ranges), one undo stop per edit, stale-rule marking; stale and `code` rules render read-only with no drop targets or drag handles and are excluded from selection sync and trace overlay; `staleScope = module` makes the canvas read-only; `code` card shows `text` and "Edit in text editor" reveals its range | `in-process` | Vitest + jsdom under `web/designer`; LSP connection mocked. `node_modules` from `npm ci` (build-time restore) |
+| A17 | Designer browser E2E: six drag-and-drop interactions, undo/redo across both views, run panel trace overlay | `service:designer-host-process` + `service:chromium` | Child processes per 9.0 rule 4, OS-assigned port per rule 2. **CI-only, not gate-blocking (D10).** The gate's proof of each of these behaviors is A14 + A15a + A15b + A16. Never `inline` |
 | A18 | Observability: spans and metrics in 6.2 emitted with the stated names and tags | `in-process` | `ActivityListener` / `MeterListener` |
 | A19 | Performance baseline | non-gating (informational) | BenchmarkDotNet (`tests/OpaNet.Benchmarks`) in an optional CI job; no threshold until a target is decided |
 
