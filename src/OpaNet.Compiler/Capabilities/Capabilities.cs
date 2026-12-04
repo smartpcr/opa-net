@@ -25,6 +25,10 @@ public sealed class Capabilities : IEquatable<Capabilities>
     /// <summary>Logical name of the vendored OPA 1.23.0 <c>builtin_metadata.json</c> embedded in this assembly.</summary>
     internal const string BuiltinMetadataResource = "OpaNet.Rego.Compiler.opa-1.23.0.builtin_metadata.json";
 
+    // OPA's regoV2ImpliedFeatures.
+    private static readonly string[] RegoV2ImpliedFeatures =
+        [CapabilityFeatures.KeywordsInRefs, CapabilityFeatures.TemplateStrings];
+
     private static readonly Lazy<BuiltinMetadata> EmbeddedMetadata =
         new(() => WithResource(BuiltinMetadataResource, BuiltinMetadata.Load));
 
@@ -104,8 +108,23 @@ public sealed class Capabilities : IEquatable<Capabilities>
     /// <summary>Returns whether the profile includes the builtin <paramref name="name"/>.</summary>
     public bool ContainsBuiltin(string name) => this.Catalog.Contains(name);
 
-    /// <summary>Returns whether the profile enables the feature <paramref name="feature"/>.</summary>
+    /// <summary>
+    /// Returns whether the profile lists the feature <paramref name="feature"/> verbatim (OPA's
+    /// <c>ContainsFeature</c>). Language gates should use <see cref="HasFeatureAt"/>, which applies the
+    /// <see cref="CapabilityFeatures.RegoV2"/> implications.
+    /// </summary>
     public bool HasFeature(string feature) => this.Features.Contains(feature);
+
+    /// <summary>
+    /// Returns whether the profile supports <paramref name="feature"/> for modules at <paramref name="baseline"/>
+    /// (OPA's <c>ContainsFeatureAt</c>, C-7): at <see cref="RegoVersion.V2"/>, <see cref="CapabilityFeatures.RegoV2"/>
+    /// implies <see cref="CapabilityFeatures.KeywordsInRefs"/> and <see cref="CapabilityFeatures.TemplateStrings"/>.
+    /// </summary>
+    public bool HasFeatureAt(string feature, RegoVersion baseline) =>
+        this.HasFeature(feature)
+        || (baseline == RegoVersion.V2
+            && this.HasFeature(CapabilityFeatures.RegoV2)
+            && RegoV2ImpliedFeatures.Contains(feature));
 
     /// <inheritdoc/>
     public bool Equals(Capabilities? other) =>
