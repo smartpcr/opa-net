@@ -1,0 +1,106 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: 'Release version (semver, e.g. 1.2.3). Leave blank to use the Nerdbank.GitVersioning value. A leading v is optional.'
+        required: false
+        default: ''
+      release_notes:
+        description: 'Optional release notes (Markdown).'
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build, package, and create release
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_VERSION_INPUT: ${{ inputs.release_version }}
+      RELEASE_NOTES_INPUT: ${{ inputs.release_notes }}
+      NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+      NUGET_SOURCE: https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Determine release version
+        id: version
+        run: |
+          set -euo pipefail
+
+          INPUT="${RELEASE_VERSION_INPUT:-}"
+          INPUT="$(echo "${INPUT}" | xargs || true)"
+          INPUT="${INPUT#v}"
+
+          if [ -z "${INPUT}" ]; then
+            dotnet tool update --global nbgv --version 3.* >/dev/null 2>&1 || dotnet tool install --global nbgv --version 3.*
+            export PATH="$HOME/.dotnet/tools:$PATH"
+            INPUT="$(nbgv get-version -v SemVer2)"
+          fi
+
+          if [ -z "${INPUT}" ]; then
+            echo "Failed to determine release version." >&2
+            exit 1
+          fi
+
+          echo "version=${INPUT}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${INPUT}" >> "$GITHUB_OUTPUT"
+          echo "PACKAGE_VERSION=${INPUT}" >> "$GITHUB_ENV"
+          echo "TAG_NAME=v${INPUT}" >> "$GITHUB_ENV"
+
+      - name: Restore dependencies
+        run: dotnet restore OpaNet.sln
+
+      - name: Build (Release)
+        run: dotnet build OpaNet.sln --configuration Release --no-restore
+
+      - name: Test (Release)
+        run: dotnet test OpaNet.sln --configuration Release --no-build --verbosity normal
+
+      - name: Pack NuGet package
+        run: |
+          dotnet pack src/OpaNet/OpaNet.csproj \
+            --configuration Release \
+            --no-build \
+            --output ./packages \
+            -p:ContinuousIntegrationBuild=true \
+            -p:PackageVersion="$PACKAGE_VERSION"
+
+      - name: Upload package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: opanet-nuget-${{ steps.version.outputs.version }}
+          path: packages/*.nupkg
+
+      - name: Publish package to GitHub Packages
+        if: ${{ env.NUGET_API_KEY != '' }}
+        run: dotnet nuget push ./packages/*.nupkg --api-key "$NUGET_API_KEY" --source "$NUGET_SOURCE" --skip-duplicate
+
+      - name: Prepare release notes
+        run: |
+          if [ -z "$RELEASE_NOTES_INPUT" ]; then
+            echo "Release generated via the manual release workflow." > RELEASE_NOTES.md
+          else
+            printf "%s" "$RELEASE_NOTES_INPUT" > RELEASE_NOTES.md
+          fi
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: OpaNet ${{ steps.version.outputs.version }}
+          body_path: RELEASE_NOTES.md
+          files: packages/*.nupkg
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
