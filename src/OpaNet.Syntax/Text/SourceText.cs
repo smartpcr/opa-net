@@ -14,7 +14,8 @@ using System.Text;
 /// offset (<see cref="TextSpan"/>); this class is the <b>only</b> place that converts those offsets to the two
 /// external coordinate systems:
 /// <list type="bullet">
-/// <item>OPA <see cref="Location"/>: 1-based row, 1-based column counted in UTF-8 bytes, byte offset.</item>
+/// <item>OPA <see cref="Location"/>: 1-based row, 1-based column counted in Unicode code points (as upstream's scanner
+/// increments <c>col</c> once per decoded rune), and 0-based UTF-8 byte offset.</item>
 /// <item>LSP <see cref="LinePosition"/>: 0-based line, 0-based character counted in UTF-16 code units.</item>
 /// </list>
 /// Lines are terminated by <c>\n</c> (so <c>\r\n</c> too); a lone <c>\r</c> does not end a line, matching how
@@ -23,8 +24,9 @@ using System.Text;
 /// Bytes that are not valid UTF-8 are kept losslessly as "escaped bytes": invalid byte <c>b</c> (always 0x80..0xFF)
 /// becomes the lone low surrogate <c>U+DC00 + b</c>, one per byte, as Go's <c>utf8.DecodeRune</c> reports width-1
 /// <c>RuneError</c>s. The lexer rejects every lone surrogate with <c>illegal utf-8 character</c>, as upstream's
-/// scanner does; byte offsets count an escaped byte as one byte and <see cref="ToUtf8Bytes"/> writes it back
-/// unchanged. Any other lone surrogate (only possible through the string entry points) counts and encodes as U+FFFD.
+/// scanner does; byte offsets and columns count an escaped byte as one byte / one column (a width-1 rune) and <see cref="ToUtf8Bytes"/> writes it back
+/// unchanged. Any other lone surrogate (only possible through the string entry points) counts and encodes as U+FFFD
+/// (three bytes, one column).
 /// </para>
 /// </summary>
 public sealed class SourceText
@@ -232,7 +234,7 @@ public sealed class SourceText
     }
 
     /// <summary>
-    /// Returns the OPA location of <paramref name="span"/>: the row, byte column and byte offset of its start,
+    /// Returns the OPA location of <paramref name="span"/>: the row, code-point column and byte offset of its start,
     /// and its text.
     /// </summary>
     public Location GetLocation(TextSpan span)
@@ -240,12 +242,11 @@ public sealed class SourceText
         this.CheckSpan(span);
         var line = this.GetLineIndex(span.Start);
         var lineStart = this.lineStarts[line];
-        var column = this.ByteCount(lineStart, span.Start);
         return new Location(
             this.Uri ?? string.Empty,
             line + 1,
-            column + 1,
-            this.lineByteStarts[line] + column,
+            this.CodePointCount(lineStart, span.Start) + 1,
+            this.lineByteStarts[line] + this.ByteCount(lineStart, span.Start),
             this.text.Substring(span.Start, span.Length));
     }
 
@@ -253,9 +254,9 @@ public sealed class SourceText
     public Location ToLocation(LinePosition position) => this.GetLocation(new TextSpan(this.GetOffset(position), 0));
 
     /// <summary>
-    /// Converts an OPA location to an LSP position using its <see cref="Location.Row"/> and byte
-    /// <see cref="Location.Col"/>. A column inside a multi-byte character resolves to that character's start;
-    /// a column past the end of the line resolves to the end of the line.
+    /// Converts an OPA location to an LSP position using its <see cref="Location.Row"/> and code-point
+    /// <see cref="Location.Col"/> (the inverse of <see cref="GetLocation"/>). A column past the end of the line
+    /// resolves to the end of the line.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">The row does not exist or the column is less than 1.</exception>
     public LinePosition ToLinePosition(Location location)
@@ -269,21 +270,14 @@ public sealed class SourceText
         var offset = span.Start;
         while (offset < span.End && remaining > 0)
         {
-            Rune.DecodeFromUtf16(this.text.AsSpan(offset, span.End - offset), out var rune, out var consumed);
-            var bytes = this.IsEscapedByte(offset) ? 1 : rune.Utf8SequenceLength;
-            if (bytes > remaining)
-            {
-                break;
-            }
-
-            remaining -= bytes;
-            offset += consumed;
+            offset += this.IsSurrogatePairAt(offset, span.End) ? 2 : 1;
+            remaining--;
         }
 
         return new LinePosition(line, offset - span.Start);
     }
 
-    /// <summary>Converts an OPA location (row and byte column) to a UTF-16 offset.</summary>
+    /// <summary>Converts an OPA location (row and code-point column) to a UTF-16 offset.</summary>
     public int GetOffset(Location location) => this.GetOffset(this.ToLinePosition(location));
 
     /// <summary>
@@ -348,6 +342,26 @@ public sealed class SourceText
 
         return count;
     }
+
+    // Counts code points like Go's rune loop: a valid surrogate pair is one, any lone surrogate (escaped byte or
+    // not) is one, since Go decodes an invalid byte as a width-1 RuneError.
+    private int CodePointCount(int start, int end)
+    {
+        var count = end - start;
+        for (var i = start; i + 1 < end; i++)
+        {
+            if (this.IsSurrogatePairAt(i, end))
+            {
+                count--;
+                i++;
+            }
+        }
+
+        return count;
+    }
+
+    private bool IsSurrogatePairAt(int index, int end) =>
+        index + 1 < end && char.IsHighSurrogate(this.text[index]) && char.IsLowSurrogate(this.text[index + 1]);
 
     // A lone low surrogate U+DC80..U+DCFF stands for the invalid UTF-8 byte 0x80..0xFF.
     private bool IsEscapedByte(int index)
