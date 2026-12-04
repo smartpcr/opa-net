@@ -121,7 +121,7 @@ internal sealed class ResolveRefsStage : ICompilerStage
         body.Exprs.Count == 1 && body.Exprs[0].Terms is Term { Value: BooleanValue { Value: true } };
 
     // compile.go isConstantRule.
-    private static bool IsConstantRule(Rule rule) =>
+    internal static bool IsConstantRule(Rule rule) =>
         IsEmptyBody(rule.Body)
         && (rule.Head.Key is null || RegoText.IsConstant(rule.Head.Key.Value))
         && (rule.Head.Value is null || RegoText.IsConstant(rule.Head.Value.Value))

@@ -4,7 +4,7 @@
 // </copyright>
 // -----------------------------------------------------------------------
 // Ported from open-policy-agent/opa v1/ast/compile.go (queryCompiler: Compile, resolveRefs, rewriteLocalVars,
-// checkVoidCalls, rewritePrintCalls, rewriteExprTerms, rewriteComprehensionTerms, rewriteWithModifiers,
+// rewriteTemplateStrings, checkVoidCalls, rewritePrintCalls, rewriteExprTerms, rewriteComprehensionTerms, rewriteWithModifiers,
 // checkUndefinedFuncs, checkSafety, rewriteDynamicTerms) at commit
 // 7c0ba9d (v1.23.0), Apache-2.0.
 
@@ -20,7 +20,7 @@ using OpaNet.Rego.Compiler.Pipeline.Stages;
 /// </summary>
 public sealed class QueryCompiler
 {
-    /// <summary>The upstream query stage names, in order; stages owned by later work (template strings, types, builtin checks, comprehension indices) are not run yet.</summary>
+    /// <summary>The upstream query stage names, in order; stages owned by later work (types, builtin checks, comprehension indices) are not run yet.</summary>
     public static readonly IReadOnlyList<string> UpstreamStageNames =
     [
         "CheckKeywordOverrides", "ResolveRefs", "RewriteLocalVars", "RewriteTemplateStrings", "CheckVoidCalls",
@@ -73,6 +73,7 @@ public sealed class QueryCompiler
 
                 return (body, rw.Errors);
             }),
+            ("RewriteTemplateStrings", b => TemplateStringsStage.RewriteQuery(b, Gen(b), this.compiler)),
             ("CheckVoidCalls", b => (b, ValidationStages.VoidCalls(b, catalog))),
             ("RewritePrintCalls", b =>
             {

@@ -14,6 +14,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\OpaNet\OpaNet.csproj" />
+    <ProjectReference Include="..\..\src\OpaNet.Compiler\OpaNet.Compiler.csproj" />
     <ProjectReference Include="..\..\src\OpaNet.Syntax\OpaNet.Syntax.csproj" />
     <ProjectReference Include="..\OpaNet.TestFixtures\OpaNet.TestFixtures.csproj" />
   </ItemGroup>

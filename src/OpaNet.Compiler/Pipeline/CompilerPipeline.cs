@@ -117,6 +117,9 @@ public sealed class CompilerPipeline
             [Pipeline.StageNames.CheckRuleConflicts] = ValidationStages.CheckRuleConflicts,
             [Pipeline.StageNames.CheckUndefinedFuncs] = ValidationStages.CheckUndefinedFuncs,
             [Pipeline.StageNames.BuildRequiredCapabilities] = RequiredCapabilitiesStage.Stage,
+            [Pipeline.StageNames.RewriteTemplateStrings] = TemplateStringsStage.Stage,
+            [Pipeline.StageNames.ParseMetadataBlocks] = MetadataStages.ParseMetadataBlocks,
+            [Pipeline.StageNames.SetAnnotationSet] = MetadataStages.SetAnnotationSet,
             [Pipeline.StageNames.RewriteExprTerms] = ExprTermsStages.RewriteExprTerms,
             [Pipeline.StageNames.RewriteWithValues] = ExprTermsStages.RewriteWithValues,
             [Pipeline.StageNames.RewriteEquals] = ExprTermsStages.RewriteEquals,
@@ -154,6 +157,9 @@ public sealed class CompileResult
 
     /// <summary>Gets the rule graph, or <see langword="null"/> if compilation stopped before <c>SetGraph</c>.</summary>
     public RuleGraph? Graph => this.Context.Graph;
+
+    /// <summary>Gets the annotation set, or <see langword="null"/> if compilation stopped before <c>SetAnnotationSet</c>.</summary>
+    public AnnotationSet? AnnotationSet => this.Context.AnnotationSet;
 
     /// <summary>Gets the generated local var names mapped to the names written in the source (upstream <c>RewrittenVars</c>).</summary>
     public IReadOnlyDictionary<string, string> RewrittenVars => this.Context.RewrittenVars;
