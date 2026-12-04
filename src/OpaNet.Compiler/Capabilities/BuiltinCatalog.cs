@@ -31,7 +31,7 @@ public sealed class BuiltinCatalog
     /// <summary>Gets the catalog of every OPA 1.23.0 builtin, i.e. <see cref="Capabilities.Opa_1_23_0"/>'s catalog.</summary>
     public static BuiltinCatalog Opa_1_23_0 => Capabilities.Opa_1_23_0.Catalog;
 
-    /// <summary>Gets the descriptors in capabilities order (sorted by name for upstream files).</summary>
+    /// <summary>Gets the descriptors in capabilities order (sorted by name for upstream files); an immutable snapshot.</summary>
     public IReadOnlyList<BuiltinDescriptor> Descriptors { get; }
 
     /// <summary>Gets the number of builtins.</summary>
@@ -59,8 +59,7 @@ public sealed class BuiltinCatalog
     /// <exception cref="ArgumentException">Two descriptors share a name.</exception>
     public static BuiltinCatalog Create(IEnumerable<BuiltinDescriptor> descriptors)
     {
-        ArgumentNullException.ThrowIfNull(descriptors);
-        return new BuiltinCatalog(descriptors.ToList());
+        return new BuiltinCatalog(Snapshot.Of(descriptors, nameof(descriptors)));
     }
 
     /// <summary>Returns whether a builtin named <paramref name="name"/> exists.</summary>

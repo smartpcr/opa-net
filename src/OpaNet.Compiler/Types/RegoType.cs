@@ -104,6 +104,9 @@ public sealed record AnyType(IReadOnlyList<RegoType> Of) : RegoType
     /// <summary>The unconstrained <c>any</c> type.</summary>
     public static readonly AnyType Instance = new([]);
 
+    /// <summary>Gets the union members (an immutable snapshot).</summary>
+    public IReadOnlyList<RegoType> Of { get; init => field = Snapshot.Of(value); } = Snapshot.Of(Of, nameof(Of));
+
     /// <inheritdoc/>
     public bool Equals(AnyType? other) => other is not null && SequenceEqual(this.Of, other.Of);
 
@@ -123,6 +126,9 @@ public sealed record AnyType(IReadOnlyList<RegoType> Of) : RegoType
 /// <param name="Dynamic">Type of every element after the static prefix; <see langword="null"/> for a fixed-length array.</param>
 public sealed record ArrayType(IReadOnlyList<RegoType> Static, RegoType? Dynamic) : RegoType
 {
+    /// <summary>Gets the positional element types (an immutable snapshot).</summary>
+    public IReadOnlyList<RegoType> Static { get; init => field = Snapshot.Of(value); } = Snapshot.Of(Static, nameof(Static));
+
     /// <inheritdoc/>
     public bool Equals(ArrayType? other) =>
         other is not null && SequenceEqual(this.Static, other.Static) && Equals(this.Dynamic, other.Dynamic);
@@ -171,6 +177,9 @@ public sealed record DynamicProperty(RegoType Key, RegoType Value);
 /// <param name="Dynamic">Dynamic property types; <see langword="null"/> when the object is closed.</param>
 public sealed record ObjectType(IReadOnlyList<StaticProperty> Static, DynamicProperty? Dynamic) : RegoType
 {
+    /// <summary>Gets the statically known properties (an immutable snapshot).</summary>
+    public IReadOnlyList<StaticProperty> Static { get; init => field = Snapshot.Of(value); } = Snapshot.Of(Static, nameof(Static));
+
     /// <inheritdoc/>
     public bool Equals(ObjectType? other) =>
         other is not null && SequenceEqual(this.Static, other.Static) && Equals(this.Dynamic, other.Dynamic);
@@ -202,6 +211,9 @@ public sealed record ObjectType(IReadOnlyList<StaticProperty> Static, DynamicPro
 /// <param name="Variadic">Type of any further arguments; <see langword="null"/> when the arity is fixed.</param>
 public sealed record FunctionType(IReadOnlyList<RegoType> Args, RegoType? Result, RegoType? Variadic = null) : RegoType
 {
+    /// <summary>Gets the positional argument types (an immutable snapshot).</summary>
+    public IReadOnlyList<RegoType> Args { get; init => field = Snapshot.Of(value); } = Snapshot.Of(Args, nameof(Args));
+
     /// <inheritdoc/>
     public bool Equals(FunctionType? other) =>
         other is not null

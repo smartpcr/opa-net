@@ -21,6 +21,9 @@ using OpaNet.Rego.Compiler.Types;
 public sealed record BuiltinDescriptor(string Name, FunctionType Decl, bool Nondeterministic,
                                        IReadOnlyList<string> Categories, string? Description, string? Infix)
 {
+    /// <summary>Gets the documentation categories (an immutable snapshot).</summary>
+    public IReadOnlyList<string> Categories { get; init => field = Snapshot.Of(value); } = Snapshot.Of(Categories, nameof(Categories));
+
     /// <summary>Gets a value indicating whether upstream marks the builtin deprecated.</summary>
     public bool Deprecated { get; init; } // additive
 
@@ -29,12 +32,31 @@ public sealed record BuiltinDescriptor(string Name, FunctionType Decl, bool Nond
 
     /// <summary>
     /// Gets the argument names and descriptions from <c>builtin_metadata.json</c>, one per <see cref="FunctionType.Args"/>
-    /// entry; empty when no metadata is known for the builtin.
+    /// entry; empty when no metadata is known for the builtin. An immutable snapshot.
     /// </summary>
-    public IReadOnlyList<BuiltinParameter> Parameters { get; init; } = []; // additive
+    public IReadOnlyList<BuiltinParameter> Parameters { get; init => field = Snapshot.Of(value); } = []; // additive
 
     /// <summary>Gets the result name and description from <c>builtin_metadata.json</c>, when known.</summary>
     public BuiltinParameter? ResultParameter { get; init; } // additive
+
+    /// <summary>Compares every field, including the collections element by element.</summary>
+    public bool Equals(BuiltinDescriptor? other) =>
+        other is not null
+        && (ReferenceEquals(this, other)
+            || (string.Equals(this.Name, other.Name, StringComparison.Ordinal)
+                && this.Decl.Equals(other.Decl)
+                && this.Nondeterministic == other.Nondeterministic
+                && this.Deprecated == other.Deprecated
+                && this.Relation == other.Relation
+                && string.Equals(this.Infix, other.Infix, StringComparison.Ordinal)
+                && string.Equals(this.Description, other.Description, StringComparison.Ordinal)
+                && this.Categories.SequenceEqual(other.Categories, StringComparer.Ordinal)
+                && this.Parameters.SequenceEqual(other.Parameters)
+                && Equals(this.ResultParameter, other.ResultParameter)));
+
+    /// <inheritdoc/>
+    public override int GetHashCode() =>
+        HashCode.Combine(this.Name, this.Decl, this.Nondeterministic, this.Deprecated, this.Relation, this.Infix);
 }
 
 /// <summary>Name and description of one builtin argument or result, for signature help and hover.</summary>

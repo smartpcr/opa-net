@@ -159,10 +159,87 @@ public sealed class CapabilitiesTests
     [DataRow("""{ "builtins": [ { "name": "f", "decl": { "type": "function" } }, { "name": "f", "decl": { "type": "function" } } ] }""", "*builtins[1]*duplicate builtin 'f'*")]
     [DataRow("""{ "builtins": [], "features": [ 1 ] }""", "*features*")]
     [DataRow("""{ "builtins": [ """, "capabilities.json:*")]
+    [DataRow("""{ "builtins": [ { "name": "f", "decl": { "type": "function" }, "nondeterministic": "true" } ] }""", "*builtins[0] ('f'): 'nondeterministic' must be a boolean, found String*")]
+    [DataRow("""{ "builtins": [ { "name": "f", "decl": { "type": "function" }, "deprecated": 1 } ] }""", "*('f'): 'deprecated' must be a boolean, found Number*")]
+    [DataRow("""{ "builtins": [ { "name": "f", "decl": { "type": "function" }, "relation": {} } ] }""", "*('f'): 'relation' must be a boolean, found Object*")]
+    [DataRow("""{ "builtins": [ { "name": "f", "decl": { "type": "function" }, "infix": 5 } ] }""", "*('f'): 'infix' must be a string, found Number*")]
     public void Load_RejectsMalformedDocuments(string json, string message)
     {
         FluentActions.Invoking(() => Load(json))
             .Should().Throw<InvalidDataException>().WithMessage(message);
+    }
+
+    [TestMethod]
+    public void Load_ReadsNullFlagsAsFalse()
+    {
+        var f = Load("""{ "builtins": [ { "name": "f", "decl": { "type": "function" }, "nondeterministic": null, "relation": false, "infix": null } ] }""")
+            .Catalog["f"];
+
+        f.Nondeterministic.Should().BeFalse();
+        f.Relation.Should().BeFalse();
+        f.Infix.Should().BeNull();
+    }
+
+    [TestMethod]
+    [DataRow("\"nondeterministic\": true")]
+    [DataRow("\"deprecated\": true")]
+    [DataRow("\"relation\": true")]
+    [DataRow("\"infix\": \"+\"")]
+    public void Equals_DistinguishesProfilesThatDifferOnlyInABuiltinFlag(string flag)
+    {
+        const string Template = """{ "builtins": [ { "name": "f", "decl": { "type": "function" }FLAG } ] }""";
+        var plain = Load(Template.Replace("FLAG", string.Empty, StringComparison.Ordinal));
+        var flagged = Load(Template.Replace("FLAG", ", " + flag, StringComparison.Ordinal));
+
+        flagged.Should().NotBe(plain);
+        flagged.Equals(plain).Should().BeFalse();
+        Load(Template.Replace("FLAG", ", " + flag, StringComparison.Ordinal)).Should().Be(flagged);
+    }
+
+    [TestMethod]
+    public void ExposedCollections_RejectMutation_SoEnumerationLookupAndMissingNamesStayConsistent()
+    {
+        var supported = Capabilities.CreateSupported(["count", "plus"]);
+        var loaded = Load("""{ "builtins": [], "future_keywords": [ "in" ], "allow_net": [ "example.com" ] }""");
+        var count = supported.Catalog["count"];
+
+        FluentActions.Invoking(() => ((IList<BuiltinDescriptor>)supported.Builtins).Clear()).Should().Throw<NotSupportedException>();
+        FluentActions.Invoking(() => ((IList<BuiltinDescriptor>)supported.Catalog.Descriptors).RemoveAt(0)).Should().Throw<NotSupportedException>();
+        FluentActions.Invoking(() => ((IList<string>)loaded.AllowNet!).Add("evil.example")).Should().Throw<NotSupportedException>();
+        FluentActions.Invoking(() => ((IList<string>)loaded.FutureKeywords).Clear()).Should().Throw<NotSupportedException>();
+        FluentActions.Invoking(() => ((IList<string>)count.Categories).Clear()).Should().Throw<NotSupportedException>();
+        FluentActions.Invoking(() => ((IList<BuiltinParameter>)count.Parameters).Clear()).Should().Throw<NotSupportedException>();
+        FluentActions.Invoking(() => ((IList<RegoType>)count.Decl.Args).Clear()).Should().Throw<NotSupportedException>();
+        FluentActions.Invoking(() => ((IList<RegoType>)((AnyType)count.Decl.Args[0]).Of).Clear()).Should().Throw<NotSupportedException>();
+
+        supported.Builtins.Select(b => b.Name).Should().Equal("count", "plus");
+        supported.Catalog.Count.Should().Be(2);
+        supported.ContainsBuiltin("count").Should().BeTrue();
+        supported.FindMissingBuiltins([]).Should().Equal("count", "plus");
+        loaded.AllowNet.Should().Equal("example.com");
+        count.Decl.Args.Should().ContainSingle();
+    }
+
+    [TestMethod]
+    public void Constructors_SnapshotTheCallersLists()
+    {
+        var args = new List<RegoType> { NumberType.Instance };
+        var categories = new List<string> { "numbers" };
+        var function = new FunctionType(args, NumberType.Instance);
+        var withArgs = function with { Args = args };
+        var descriptor = new BuiltinDescriptor("f", function, false, categories, null, null);
+        var descriptors = new List<BuiltinDescriptor> { descriptor };
+        var catalog = BuiltinCatalog.Create(descriptors);
+
+        args.Clear();
+        categories.Clear();
+        descriptors.Clear();
+
+        function.Args.Should().Equal(NumberType.Instance);
+        withArgs.Args.Should().Equal(NumberType.Instance);
+        descriptor.Categories.Should().Equal("numbers");
+        catalog.Descriptors.Should().ContainSingle();
+        catalog.Contains("f").Should().BeTrue();
     }
 
     private static Capabilities Load(string json) => Capabilities.Load(new MemoryStream(Encoding.UTF8.GetBytes(json)));

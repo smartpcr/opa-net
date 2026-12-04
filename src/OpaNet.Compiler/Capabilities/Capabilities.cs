@@ -37,8 +37,8 @@ public sealed class Capabilities : IEquatable<Capabilities>
         this.Catalog = BuiltinCatalog.Create(builtins);
         this.Builtins = this.Catalog.Descriptors;
         this.Features = ImmutableSortedSet.CreateRange(StringComparer.Ordinal, features);
-        this.FutureKeywords = futureKeywords;
-        this.AllowNet = allowNet;
+        this.FutureKeywords = Snapshot.Of(futureKeywords, nameof(futureKeywords));
+        this.AllowNet = allowNet is null ? null : Snapshot.Of(allowNet, nameof(allowNet));
     }
 
     /// <summary>
@@ -111,7 +111,7 @@ public sealed class Capabilities : IEquatable<Capabilities>
     public bool Equals(Capabilities? other) =>
         other is not null
         && (ReferenceEquals(this, other)
-            || (this.Builtins.Select(b => (b.Name, b.Decl)).SequenceEqual(other.Builtins.Select(b => (b.Name, b.Decl)))
+            || (this.Builtins.SequenceEqual(other.Builtins)
                 && this.Features.SetEquals(other.Features)
                 && this.FutureKeywords.SequenceEqual(other.FutureKeywords, StringComparer.Ordinal)
                 && (this.AllowNet is null
@@ -200,8 +200,10 @@ public sealed class Capabilities : IEquatable<Capabilities>
             throw new InvalidDataException($"{path} ('{name}') decl: {ex.Message}", ex);
         }
 
-        var infix = element.TryGetProperty("infix", out var infixElement) && infixElement.ValueKind == JsonValueKind.String
-            ? infixElement.GetString()
+        var infix = element.TryGetProperty("infix", out var infixElement) && infixElement.ValueKind != JsonValueKind.Null
+            ? infixElement.ValueKind == JsonValueKind.String
+                ? infixElement.GetString()
+                : throw new InvalidDataException($"{path} ('{name}'): 'infix' must be a string, found {infixElement.ValueKind}.")
             : null;
 
         metadata.TryGet(name, out var docs);
@@ -209,20 +211,33 @@ public sealed class Capabilities : IEquatable<Capabilities>
         return new BuiltinDescriptor(
             name,
             decl,
-            Flag(element, "nondeterministic"),
+            Flag(element, "nondeterministic", path, name),
             docs?.Categories ?? [],
             docs?.Description,
             infix)
         {
-            Deprecated = Flag(element, "deprecated"),
-            Relation = Flag(element, "relation"),
+            Deprecated = Flag(element, "deprecated", path, name),
+            Relation = Flag(element, "relation", path, name),
             Parameters = parameters,
             ResultParameter = decl.Result is null ? null : docs?.Result,
         };
     }
 
-    private static bool Flag(JsonElement element, string name) =>
-        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
+    // Absent or null reads as false (Go's zero value); any other non-boolean is rejected rather than coerced.
+    private static bool Flag(JsonElement element, string flag, string path, string name)
+    {
+        if (!element.TryGetProperty(flag, out var value))
+        {
+            return false;
+        }
+
+        return value.ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False or JsonValueKind.Null => false,
+            _ => throw new InvalidDataException($"{path} ('{name}'): '{flag}' must be a boolean, found {value.ValueKind}."),
+        };
+    }
 
     // An absent or null list is "not set": for allow_net that means unrestricted, unlike an empty list (no hosts).
     private static IReadOnlyList<string>? OptionalStrings(JsonElement root, string name) =>
