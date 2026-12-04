@@ -11,7 +11,6 @@ using System.Buffers;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using FluentAssertions;
 using OpaNet.Rego.Runtime;
 using Reqnroll;
@@ -130,16 +129,14 @@ public sealed class ValueModelAndStoreSteps
     }
 
     // ---------------- code-point strings ----------------
-    [Given(@"^the RegoString decoded from the escaped text ""(.*)""$")]
-    public void GivenTheRegoStringDecodedFrom(string escaped)
+    // The capture keeps the surrounding quotes so RegoJson itself decodes the surrogate-pair escapes.
+    [Given(@"^the JSON string (""(?:[^""\\]|\\.)*"") parsed with RegoJson$")]
+    public void GivenTheJsonStringParsedWithRegoJson(string jsonLiteral)
     {
-        var decoded = Regex.Replace(
-            escaped,
-            @"\\U([0-9A-Fa-f]{8})",
-            m => char.ConvertFromUtf32(int.Parse(m.Groups[1].Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture)));
-        this.codePointSubject = new RegoString(decoded);
+        this.codePointSubject = RegoJson.Parse(jsonLiteral).Should().BeOfType<RegoString>().Subject;
 
         // Three UTF-16 units: a surrogate pair plus 'a', which is the trap a UTF-16 implementation falls into.
+        this.codePointSubject.Value.Should().Be("\U0001F600a");
         this.codePointSubject.Value.Length.Should().Be(3);
     }
 
