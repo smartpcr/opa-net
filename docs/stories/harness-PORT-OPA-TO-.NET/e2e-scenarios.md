@@ -64,8 +64,18 @@ Scope is the **vertical walking skeleton** of `architecture.md` section 7 (decis
 
   Every restore, `obj/`, `bin/` and `TestResults/` write therefore lands in `/work`, which the uid-1000 user owns. Only the **committed** `HEAD` of `/src` is tested on this path, so uncommitted edits need the env-var-unset path.
 - **Shared volumes between compose containers** (Phases 7, 9). `tmpfs` is per container, so the host and the tests share named volumes instead: `workspaces` mounted at `/workspaces`, and `hosturl` mounted at `/run/opanet`.
-  - A one-shot `volume-init` service (the host's runtime image, `user: "0:0"`, command `chown 1000:1000 /workspaces /run/opanet`) runs first.
-  - `designer-host` and `tests` both run as `user: "1000:1000"` and declare `depends_on: volume-init: condition: service_completed_successfully`. Either side can therefore create and delete the other's files.
+  - A one-shot `volume-init` service (the host's runtime image, `user: "0:0"`, command `chown 1000:1000 /workspaces /run/opanet`) prepares the volumes. It carries `profiles: ["init"]`, so a plain `docker compose up` never starts it. It is run **only** by step 2 of the orchestration script below, never inside the monitored `up`.
+  - `designer-host` and `tests` both run as `user: "1000:1000"` and have **no** `depends_on` on `volume-init`. Ordering comes from the script, not from compose. Either side can create and delete the other's files.
+- **Compose orchestration script `tests/e2e/run-compose.ps1 -Phase <phase-slug>`** (PowerShell 7, available on `ubuntu-latest`, `windows-latest` and developer machines). This is the **only** supported way to run a compose file, locally and in CI. Raw `docker compose up --abort-on-container-exit` is not used, because Docker stops the whole project as soon as **any** container exits, including a one-shot initializer that succeeded. With `$f = tests/e2e/<phase-slug>/docker-compose.yml`, the script runs:
+  1. `docker compose -f $f build`. A non-zero exit jumps to step 5 and becomes the result.
+  2. Only for files that declare `volume-init` (Phases 7, 9): `docker compose -f $f --profile init run --rm volume-init`. This is a separate, unmonitored invocation that blocks until the `chown` finishes. A non-zero exit jumps to step 5 and becomes the result.
+  3. `docker compose -f $f up --no-deps --abort-on-container-exit --exit-code-from tests <long-running services>`:
+     - The service list is `designer-host tests` for Phases 7 and 9, and `tests` for Phases 1 and 5.
+     - `volume-init` is neither listed nor started (`--no-deps`, plus its profile), so it cannot trigger the abort.
+     - The only expected container exit is `tests`. Its code is propagated. If `designer-host` crashes first, the abort stops `tests` and the run fails with a non-zero code instead of hanging.
+  4. Saves `$LASTEXITCODE` from step 3.
+  5. In a `finally` block, always runs `docker compose -f $f --profile init down -v --remove-orphans`. This removes containers and the named volumes, so every run starts cold (step 2 runs again).
+  6. Exits with the saved code.
 - **Per-test workspace mapping** (Phase 7 `@local-fs` / host-contract scenarios, defined once here). The host never changes its configured `Workspace:Root`. `FileSystemWorkspaceStore` resolves workspace `{id}` to `<Workspace:Root>/{id}`, where `{id}` matches `[A-Za-z0-9_-]{1,64}`.
   - The test helper `HostWorkspace` (in `tests/OpaNet.Designer.Host.Tests`) gives each test `(WorkspaceId, DiskPath, HttpClient)`. Requests, disk assertions and cleanup all use these values:
 
@@ -84,7 +94,7 @@ Scope is the **vertical walking skeleton** of `architecture.md` section 7 (decis
 - **CI job `e2e-compose`** (new, in `.github/workflows/build.yml`):
   - Runs on GitHub-hosted `ubuntu-latest`, which has docker.
   - Matrix `phase: [foundations-and-harness, bundles-and-cli, designer-host, release-hardening]`.
-  - Command: `docker compose -f tests/e2e/${{ matrix.phase }}/docker-compose.yml up --build --abort-on-container-exit --exit-code-from tests`.
+  - Command: `pwsh tests/e2e/run-compose.ps1 -Phase ${{ matrix.phase }}` (the orchestration script above). The job result is the script's exit code, which is the `tests` container's exit code.
   - It runs on pull requests and `main`, and the Forge gate never depends on it.
 - No phase needs `lab-*`, so no agent pool, Key Vault or GitHub environment is introduced.
 - The browser scenarios (A17, Phase 9) are CI-only and never gate-blocking (decision D10). Every behavior they cover has a gate-blocking twin listed next to it.
@@ -188,7 +198,7 @@ Schema `user.schema.json` (used for completion, type checking and the schema tre
   - `dotnet test tests/OpaNet.Runtime.Tests -c Debug`
   - `dotnet test tests/OpaNet.Conformance -c Debug`
 
-  These need no Node, docker or `opa`. The optional compose path is `pwsh -c "docker compose -f tests/e2e/foundations-and-harness/docker-compose.yml up --build --abort-on-container-exit --exit-code-from tests"`.
+  These need no Node, docker or `opa`. The optional compose path is `pwsh tests/e2e/run-compose.ps1 -Phase foundations-and-harness` (section 0.1 orchestration script).
 - **CI runner**:
   - Env-var-unset path: GitHub-hosted `ubuntu-latest` and `windows-latest` (matrix Debug / Release) in `.github/workflows/build.yml`, job `build-and-test`, step `Test` (`dotnet test OpaNet.sln`).
   - Compose path: job `e2e-compose` on `ubuntu-latest`, matrix entry `foundations-and-harness`.
@@ -739,7 +749,7 @@ Note on rows 2 and 5: at v2, `not (input.user.suspended or input.user.locked)` s
   - `dotnet test tests/OpaNet.Cli.Tests -c Debug`
   - `dotnet test tests/OpaNet.Runtime.Tests -c Debug --filter "FullyQualifiedName~OpaNet.Runtime.Tests.Bundles"`
 
-  `dotnet test OpaNet.sln -c Debug` also covers both. To try the CLI by hand, run `dotnet run --project src/OpaNet.Cli -- eval -d <dir> -i <file> data.authz.allow`. The optional compose path is `docker compose -f tests/e2e/bundles-and-cli/docker-compose.yml up --build --abort-on-container-exit --exit-code-from tests`.
+  `dotnet test OpaNet.sln -c Debug` also covers both. To try the CLI by hand, run `dotnet run --project src/OpaNet.Cli -- eval -d <dir> -i <file> data.authz.allow`. The optional compose path is `pwsh tests/e2e/run-compose.ps1 -Phase bundles-and-cli` (section 0.1 orchestration script).
 - **CI runner**:
   - Env-var-unset path: GitHub-hosted `ubuntu-latest` and `windows-latest`, Debug / Release, `build.yml` job `build-and-test`.
   - Compose path: job `e2e-compose` on `ubuntu-latest`, matrix entry `bundles-and-cli`.
@@ -1118,20 +1128,20 @@ Stale-address rejections (`stale_target`, `stale_model`) have their own outlines
 - **Type**: compose
 - **Local**: `dotnet test tests/OpaNet.Designer.Host.Tests -c Debug`.
   - To poke the host by hand: `dotnet run --project src/OpaNet.Designer.Host -- --urls http://127.0.0.1:0 --Workspace:Root <any empty dir>`, then read the port from the `Now listening on:` line.
-  - Optional compose path: `docker compose -f tests/e2e/designer-host/docker-compose.yml up --build --abort-on-container-exit --exit-code-from tests`.
+  - Optional compose path: `pwsh tests/e2e/run-compose.ps1 -Phase designer-host` (section 0.1 orchestration script: build, then `volume-init` as a separate `run --rm`, then the monitored `up` of `designer-host` and `tests`, then `down -v`).
 - **CI runner**:
   - Env-var-unset path: GitHub-hosted `ubuntu-latest` and `windows-latest`, Debug / Release, `build.yml` job `build-and-test`.
   - Compose path: job `e2e-compose` on `ubuntu-latest`, matrix entry `designer-host`.
 - **Secrets**: none (no authentication by design, D11).
 - **Pre-test bootstrap**: none on the env-var-unset path. On the compose path, `tests/e2e/designer-host/docker-compose.yml` builds `tests/e2e/designer-host/Dockerfile.host` and starts three services. All three share the named volumes `workspaces` (`/workspaces`) and `hosturl` (`/run/opanet`):
-  - `volume-init` (one-shot): the host's runtime image as `user: "0:0"`, running `chown 1000:1000 /workspaces /run/opanet`, then exiting 0.
-  - `designer-host` (multi-stage build, `user: "1000:1000"`, `depends_on` `volume-init` completed):
+  - `volume-init` (one-shot, `profiles: ["init"]`): the host's runtime image as `user: "0:0"`, running `chown 1000:1000 /workspaces /run/opanet`, then exiting 0. It runs only in step 2 of `run-compose.ps1`, before and outside the monitored `up`.
+  - `designer-host` (multi-stage build, `user: "1000:1000"`, no `depends_on`):
     - The `node` stage runs `npm ci && npm run build` in `web/designer`.
     - The `mcr.microsoft.com/dotnet/sdk:10.0` stage runs `dotnet publish src/OpaNet.Designer.Host -c Release` with those assets. This happens inside the image build, so nothing is written to the repo.
     - It runs on `mcr.microsoft.com/dotnet/aspnet:10.0` with `--urls http://127.0.0.1:0 --Workspace:Root /workspaces`. That root is fixed for the container's lifetime; tests never reconfigure it.
     - Its entry script `host-entry.sh` writes the logged `Now listening on:` address to `/run/opanet/host-url`.
     - Loopback binding is kept (D11) and there is no fixed port.
-  - `tests` (`user: "1000:1000"`, `depends_on` `volume-init` completed):
+  - `tests` (`user: "1000:1000"`, no `depends_on`; ordering comes from `run-compose.ps1`):
     - Image `mcr.microsoft.com/dotnet/sdk:10.0` with `network_mode: "service:designer-host"`, so `127.0.0.1` is the host's own loopback.
     - Writable `/work` `tmpfs` copy of the repo (section 0.1), plus `OPANET_E2E_FS_ROOT=/workspaces`.
     - Entry script `tests/e2e/designer-host/run-tests.sh`:
@@ -1456,7 +1466,7 @@ Covers: the TypeScript single-page web editor (`web/designer`): Monaco text edit
   - Browser suite (optional):
     1. `dotnet publish src/OpaNet.Designer.Host -c Release -p:BuildDesigner=true -o artifacts/designer-host`.
     2. `cd web/designer && npx playwright install chromium && npx playwright test -c e2e`.
-  - Optional compose path: `docker compose -f tests/e2e/release-hardening/docker-compose.yml up --build --abort-on-container-exit --exit-code-from tests`.
+  - Optional compose path: `pwsh tests/e2e/run-compose.ps1 -Phase release-hardening` (section 0.1 orchestration script: build, then `volume-init` as a separate `run --rm`, then the monitored `up` of `designer-host` and `tests`, then `down -v`).
 - **CI runner**:
   - Gate scenarios: GitHub-hosted `ubuntu-latest` and `windows-latest`, `build.yml` job `build-and-test`.
   - Packaging scenarios: the Release / `ubuntu-latest` leg of the same job.
@@ -1470,11 +1480,11 @@ Covers: the TypeScript single-page web editor (`web/designer`): Monaco text edit
   - Gate: none beyond `dotnet restore` / `npm ci`.
   - Playwright job: `dotnet publish ... -o artifacts/designer-host` and `npx playwright install chromium`. This downloads over the network at CI setup, which is why the job is CI-only.
   - Compose path: `tests/e2e/release-hardening/docker-compose.yml` starts three services. They share the named volumes `workspaces` (`/workspaces`) and `hosturl` (`/run/opanet`), set up as in section 0.1:
-    - `volume-init` (one-shot, `user: "0:0"`): runs `chown 1000:1000 /workspaces /run/opanet`.
+    - `volume-init` (one-shot, `user: "0:0"`, `profiles: ["init"]`): runs `chown 1000:1000 /workspaces /run/opanet`. It runs only in step 2 of `run-compose.ps1`, outside the monitored `up`.
     - `designer-host`: the same image and `host-entry.sh` as `tests/e2e/designer-host/Dockerfile.host` (`build.dockerfile` points there). It runs as `user: "1000:1000"`, binds `127.0.0.1:0` with `--Workspace:Root /workspaces`, and writes its address to `/run/opanet/host-url`.
     - `tests`:
       - Image `mcr.microsoft.com/playwright`, tagged with the `@playwright/test` version locked in `web/designer/package-lock.json` (passed as build arg `PLAYWRIGHT_VERSION`).
-      - Settings: `user: "1000:1000"`, `network_mode: "service:designer-host"`, `depends_on` `volume-init` completed, and the writable `/work` `tmpfs` with `HOME=/work/home` (section 0.1).
+      - Settings: `user: "1000:1000"`, `network_mode: "service:designer-host"`, no `depends_on` (ordering comes from `run-compose.ps1`), and the writable `/work` `tmpfs` with `HOME=/work/home` (section 0.1).
       - Entry script `tests/e2e/release-hardening/run-playwright.sh`:
         1. Clones `/src` to `/work/repo`.
         2. Runs `npm ci` in `/work/repo/web/designer`, so `node_modules` lands in `/work`.
