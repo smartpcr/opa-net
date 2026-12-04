@@ -109,18 +109,20 @@ public sealed partial class SourceTextAndLexerSteps
         foreach (var (id, _, result) in this.lexed)
         {
             var previousEnd = 0;
+            var tiled = true;
             foreach (var token in result.Tokens)
             {
                 if (token.FullSpan.Start != previousEnd)
                 {
                     failures.Add($"{id}: gap or overlap before {token} (expected start {previousEnd})");
+                    tiled = false;
                     break;
                 }
 
                 previousEnd = token.FullSpan.End;
             }
 
-            if (failures.Count == 0 && previousEnd != result.Source.Length)
+            if (tiled && previousEnd != result.Source.Length)
             {
                 failures.Add($"{id}: tokens end at {previousEnd}, the text is {result.Source.Length} UTF-16 units");
             }
