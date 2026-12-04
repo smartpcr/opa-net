@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-This is a .NET multi-targeting class library project (OpaNet) that supports both .NET Framework 4.6.2 and .NET 10.0. The project uses centralized package management and Nerdbank.GitVersioning for versioning.
+This is a .NET class library solution (OpaNet, a Rego/OPA engine port) that targets .NET 10.0 only (`net10.0`). Do not add .NET Framework (`net462`) targets or code paths. The project uses centralized package management and Nerdbank.GitVersioning for versioning.
 
 ## Build Commands
 
@@ -57,8 +57,9 @@ dotnet pack src/OpaNet/OpaNet.csproj --configuration Release --output ./packages
 
 ## Key Architecture Details
 
-### Multi-Targeting
-- Projects target both `net462` and `net10.0` by default
+### Target Framework
+- All engine library and test projects target `net10.0` only
+- `Directory.Build.props` still defaults `TargetFrameworks` to `net462;net10.0`, so every project must override it explicitly with `<TargetFrameworks>net10.0</TargetFrameworks>` in its .csproj (C-20); a new project that omits the override will wrongly multi-target
 - Test projects on Linux automatically target only `net10.0` (see Directory.Build.targets)
 - Set `<IsTestProject>true</IsTestProject>` in test project .csproj files
 
