@@ -50,7 +50,7 @@ internal static class MetadataStages
     /// <summary>compile.go setAnnotationSet: builds the annotation set over the modules sorted by name.</summary>
     public static ICompilerStage SetAnnotationSet { get; } = new CompilerStage(StageNames.SetAnnotationSet, context =>
     {
-        var (set, errors) = AnnotationSet.Build(context.SortedModules);
+        var (set, errors) = AnnotationSet.Build(context.SortedNames.Select(n => (n, context.Modules[n])));
         foreach (var error in errors)
         {
             context.Error(error);

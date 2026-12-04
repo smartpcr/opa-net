@@ -65,14 +65,52 @@ public sealed class MetadataStageTests
         result.Errors.Should().BeEmpty();
         var module = result.Modules["x.rego"];
         var set = result.AnnotationSet!;
-        Titles(set.Chain(module.Rules[1], module.Package)).Should().Equal("r2", "r1", "doc", "pkg");
-        set.Chain(module.Rules[1], module.Package).Select(r => RegoText.Format(r.Path)).Should().Equal("p", "p", "p", "data.x");
+        Titles(set.Chain("x.rego", module.Rules[1])).Should().Equal("r2", "r1", "doc", "pkg");
+        set.Chain("x.rego", module.Rules[1]).Select(r => RegoText.Format(r.Path))
+            .Should().Equal("data.x.p", "data.x.p", "data.x.p", "data.x");
 
         // The first rule has no rule-scoped block: its chain leads with a bare entry for the rule.
-        var chain = set.Chain(module.Rules[0], module.Package);
+        var chain = set.Chain("x.rego", module.Rules[0]);
         chain[0].Should().Be(new AnnotationsRef(chain[0].Path, null, module.Rules[0].Location));
+        RegoText.Format(chain[0].Path).Should().Be("data.x.p");
         Titles(chain.Skip(1)).Should().Equal("doc", "pkg");
         set.GetPackageScope(module.Package).Should().BeNull();
+    }
+
+    [TestMethod]
+    public void SetAnnotationSet_SameRuleInDifferentPackages_DocumentAnnotationsDoNotCollide()
+    {
+        var result = Pipeline.Compile(PipelineTestModules.ParseNamed(
+            V1,
+            ("x.rego", "package x\n\n# METADATA\n# scope: document\n# title: x\np := 1\n"),
+            ("y.rego", "package y\n\n# METADATA\n# scope: document\n# title: y\np := 1\n")));
+
+        result.Errors.Should().BeEmpty();
+        var set = result.AnnotationSet!;
+        foreach (var name in new[] { "x", "y" })
+        {
+            var chain = set.Chain($"{name}.rego", result.Modules[$"{name}.rego"].Rules[0]);
+            chain.Select(r => (RegoText.Format(r.Path), r.Annotations?.Title))
+                .Should().Equal(($"data.{name}.p", null), ($"data.{name}.p", name));
+        }
+    }
+
+    [TestMethod]
+    public void SetAnnotationSet_ModulesWithIdenticalLocations_KeepRuleAnnotationsApart()
+    {
+        // Parser.ParseText leaves the file name empty, so both rules have value-equal locations.
+        var result = Pipeline.Compile(PipelineTestModules.Parse(
+            "package x\n\n# METADATA\n# title: x\np := 1\n",
+            "package y\n\n# METADATA\n# title: y\np := 1\n"));
+
+        result.Errors.Should().BeEmpty();
+        var (x, y) = (result.Modules["m0.rego"].Rules[0], result.Modules["m1.rego"].Rules[0]);
+        x.Location.Should().Be(y.Location);
+        var set = result.AnnotationSet!;
+        set.GetRuleScope("m0.rego", x).Select(a => a.Title).Should().Equal("x");
+        set.GetRuleScope("m1.rego", y).Select(a => a.Title).Should().Equal("y");
+        Titles(set.Chain("m1.rego", y)).Should().Equal("y");
+        RegoText.Format(set.Chain("m1.rego", y)[0].Path).Should().Be("data.y.p");
     }
 
     [TestMethod]
@@ -89,7 +127,7 @@ public sealed class MetadataStageTests
         var module = result.Modules["x.rego"];
         module.Annotations.Select(a => (a.Scope, a.Title)).Should().Equal(("rule", "hello"));
         module.Rules[0].Annotations.Select(a => a.Title).Should().Equal("hello");
-        result.AnnotationSet!.GetRuleScope(module.Rules[0]).Select(a => a.Title).Should().Equal("hello");
+        result.AnnotationSet!.GetRuleScope("x.rego", module.Rules[0]).Select(a => a.Title).Should().Equal("hello");
     }
 
     [TestMethod]

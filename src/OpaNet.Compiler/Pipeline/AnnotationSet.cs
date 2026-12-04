@@ -19,11 +19,13 @@ public sealed record AnnotationsRef(Ref Path, Annotations? Annotations, Location
 
 /// <summary>
 /// The annotations of a compilation indexed by scope (<c>ast.AnnotationSet</c>). Upstream keys rule-scoped entries by
-/// rule pointer; rewrite stages here replace rules (keeping their locations), so they are keyed by rule location.
+/// rule pointer; rewrite stages here replace rules (keeping their locations), so they are keyed by the declaring
+/// module's name (unique within a compilation) and the rule's location.
 /// </summary>
 public sealed class AnnotationSet
 {
-    private readonly Dictionary<Location, List<Annotations>> byRule = [];
+    private readonly Dictionary<(string Module, Location Location), List<Annotations>> byRule = [];
+    private readonly Dictionary<string, Package> packages = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Annotations> byPackage = new(StringComparer.Ordinal);
     private readonly TreeNode byPath = new();
     private readonly Dictionary<Annotations, (AstNode Node, Ref Path)> targets = new(ReferenceEqualityComparer.Instance);
@@ -36,18 +38,20 @@ public sealed class AnnotationSet
     /// annotations.go BuildAnnotationSet: indexes every module's annotations by the statement below each; a second
     /// <c>package</c>, <c>document</c> or <c>subpackages</c> annotation for the same path is an error.
     /// </summary>
-    /// <param name="modules">The modules, sorted by name for stable errors.</param>
+    /// <param name="modules">The modules with their compilation names, sorted by name for stable errors.</param>
     /// <returns>The set, or <see langword="null"/> with the errors.</returns>
-    public static (AnnotationSet? Set, IReadOnlyList<Diagnostic> Errors) Build(IEnumerable<Module> modules)
+    public static (AnnotationSet? Set, IReadOnlyList<Diagnostic> Errors) Build(IEnumerable<(string Name, Module Module)> modules)
     {
+        ArgumentNullException.ThrowIfNull(modules);
         var set = new AnnotationSet();
         var errors = new List<Diagnostic>();
-        foreach (var module in modules)
+        foreach (var (name, module) in modules)
         {
+            set.packages[name] = module.Package;
             var below = StatementBelow(module);
             foreach (var a in module.Annotations)
             {
-                if (a.Location is not null && below(a.Location.Row) is { } node && set.Add(a, node) is { } error)
+                if (a.Location is not null && below(a.Location.Row) is { } node && set.Add(a, node, name, module.Package) is { } error)
                 {
                     errors.Add(error);
                 }
@@ -57,11 +61,27 @@ public sealed class AnnotationSet
         return errors.Count > 0 ? (null, errors) : (set, errors);
     }
 
+    /// <summary>annotations.go GetTargetPath for a rule: <c>rule.Ref().GroundPrefix()</c>, rooted at its package.</summary>
+    /// <param name="package">The package declaring <paramref name="rule"/>.</param>
+    /// <param name="rule">The rule.</param>
+    /// <returns>The path, e.g. <c>data.x.p</c>.</returns>
+    public static Ref RulePath(Package package, Rule rule)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        ArgumentNullException.ThrowIfNull(rule);
+        return RegoText.GroundPrefix(RegoText.Extend(package.Path, rule.Head.Reference));
+    }
+
     /// <summary>Returns the rule-scoped annotations of <paramref name="rule"/>.</summary>
+    /// <param name="module">The name of the module declaring <paramref name="rule"/>.</param>
     /// <param name="rule">The rule.</param>
     /// <returns>The annotations in source order.</returns>
-    public IReadOnlyList<Annotations> GetRuleScope(Rule rule) =>
-        rule.Location is not null && this.byRule.TryGetValue(rule.Location, out var list) ? list : [];
+    public IReadOnlyList<Annotations> GetRuleScope(string module, Rule rule)
+    {
+        ArgumentNullException.ThrowIfNull(module);
+        ArgumentNullException.ThrowIfNull(rule);
+        return rule.Location is not null && this.byRule.TryGetValue((module, rule.Location), out var list) ? list : [];
+    }
 
     /// <summary>Returns the <c>subpackages</c> annotations on the way to <paramref name="path"/>, root first.</summary>
     /// <param name="path">A package path.</param>
@@ -101,16 +121,22 @@ public sealed class AnnotationSet
     /// annotations.go Chain: the rule's own annotations nearest first (or a bare entry for the rule), then its
     /// document, package and subpackages annotations, innermost first.
     /// </summary>
+    /// <param name="module">The name of the module declaring <paramref name="rule"/>.</param>
     /// <param name="rule">The rule.</param>
-    /// <param name="package">The package declaring <paramref name="rule"/>.</param>
     /// <returns>The chain; never empty.</returns>
-    public IReadOnlyList<AnnotationsRef> Chain(Rule rule, Package package)
+    /// <exception cref="ArgumentException"><paramref name="module"/> was not part of the set's compilation.</exception>
+    public IReadOnlyList<AnnotationsRef> Chain(string module, Rule rule)
     {
+        ArgumentNullException.ThrowIfNull(module);
         ArgumentNullException.ThrowIfNull(rule);
-        ArgumentNullException.ThrowIfNull(package);
-        var path = RegoText.GroundPrefix(rule.Head.Reference);
+        if (!this.packages.TryGetValue(module, out var package))
+        {
+            throw new ArgumentException($"Module '{module}' is not part of this annotation set.", nameof(module));
+        }
+
+        var path = RulePath(package, rule);
         var refs = new List<AnnotationsRef>();
-        var own = this.GetRuleScope(rule);
+        var own = this.GetRuleScope(module, rule);
         if (own.Count > 0)
         {
             refs.AddRange(own.OrderByDescending(a => a.Location, LocationComparer.Instance).Select(this.RefOf));
@@ -165,15 +191,15 @@ public sealed class AnnotationSet
     }
 
     // annotations.go AnnotationSet.add; scopes not fitting their node were rejected by the parser.
-    private Diagnostic? Add(Annotations a, AstNode node)
+    private Diagnostic? Add(Annotations a, AstNode node, string module, Package package)
     {
         switch (a.Scope)
         {
             case "rule" when node is Rule { Location: { } ruleLocation } rule:
-                this.targets[a] = (rule, RegoText.GroundPrefix(rule.Head.Reference));
-                if (!this.byRule.TryGetValue(ruleLocation, out var list))
+                this.targets[a] = (rule, RulePath(package, rule));
+                if (!this.byRule.TryGetValue((module, ruleLocation), out var list))
                 {
-                    this.byRule[ruleLocation] = list = [];
+                    this.byRule[(module, ruleLocation)] = list = [];
                 }
 
                 list.Add(a);
@@ -189,7 +215,7 @@ public sealed class AnnotationSet
                 this.byPackage[key] = a;
                 break;
             case "document" when node is Rule rule:
-                var path = RegoText.GroundPrefix(rule.Head.Reference);
+                var path = RulePath(package, rule);
                 if (this.byPath.Get(path)?.Value is { } x)
                 {
                     return Redeclared(a, x.Location);
