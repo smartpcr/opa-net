@@ -5,7 +5,7 @@ Feature: Vendored Corpus and Goldens
     The archive matches its SOURCE.txt provenance, capabilities are pinned, and a golden whose recorded
     input SHA-256 no longer matches the corpus fails loudly, naming the input.
 
-    @in-process @gate @E2E-P1-04
+    @D3 @in-process @gate @E2E-P1-04
     Scenario: corpus integrity
         Given the embedded corpus archive "cases.tar.gz"
         When EmbeddedCorpus.Load() runs
@@ -17,7 +17,7 @@ Feature: Vendored Corpus and Goldens
         And SOURCE.txt records "commit" starting with "7c0ba9d"
         And the corpus entry count is written to the test log
 
-    @in-process @gate @E2E-P1-05
+    @D3 @in-process @gate @E2E-P1-05
     Scenario: pinned capabilities
         Given the embedded "capabilities.json"
         When the capabilities document is deserialized
@@ -31,7 +31,7 @@ Feature: Vendored Corpus and Goldens
             | template_strings |
         And the capabilities SHA-256 equals the "capabilities.json_sha256" recorded in SOURCE.txt
 
-    @golden @gate @E2E-P1-06
+    @A2 @golden @gate @E2E-P1-06
     Scenario Outline: stale golden detection
         Given the embedded "parse" goldens with their sidecar
         And the corpus input "<input>" is recorded in the sidecar
@@ -45,7 +45,7 @@ Feature: Vendored Corpus and Goldens
             | logic_operators/rego_v2_import.yaml  | the sidecar SHA-256 is replaced with zeros      |
             | negation/test-not-body-rego-v2.yaml  | a byte is appended to the corpus input          |
 
-    @golden @gate @E2E-P1-06
+    @A2 @golden @gate @E2E-P1-06
     Scenario: committed goldens are not stale
         Given the embedded "parse" goldens with their sidecar
         When the stale golden check runs
