@@ -208,20 +208,38 @@ A hard constraint is a rule whose violation fails review regardless of test resu
 
 ### 7.0 C# signatures (`architecture.md` 4.1 and 4.2)
 
-Conventions for every signature below: `net10.0`, nullable enabled, file-scoped namespaces with `using` directives inside the namespace (C-23), immutable types are `sealed` and thread-safe. A type is declared in the **lowest** assembly that needs it (C-27); the assembly is named in each block's header comment. Bodies are omitted; members not shown are `internal`.
+Conventions for every signature below: `net10.0`, nullable enabled, file-scoped namespaces with `using` directives inside the namespace (C-23), immutable types are `sealed` and thread-safe. Bodies are omitted; members not shown are `internal`. Field names and shapes follow the authoritative data model in `architecture.md` 3.1-3.5; anything those tables do not list is marked `// additive`.
 
-#### 7.0.1 Shared primitives (assembly `OpaNet.Syntax`, namespace `OpaNet.Rego`)
+#### 7.0.0 Type placement (layering rule C-27)
+
+A public type lives in the **lowest assembly whose code constructs or raises it**, so no assembly ever needs a reference upward (`architecture.md` 1.1: Syntax <- Compiler <- Runtime <- OpaNet). The **namespace** is chosen for the embedder, not by assembly: everything an embedder touches on the evaluation path is in `OpaNet.Rego`, whichever assembly defines it. Moving a type between these assemblies therefore never changes a public name.
+
+| Type | Assembly (defined in) | Namespace | Constructed / raised by | Why this assembly |
+| --- | --- | --- | --- | --- |
+| `RegoVersion`, `Location`, `Diagnostic`, `DiagnosticSeverity`, `RegoException`, `RegoCompileException` | `OpaNet.Syntax` | `OpaNet.Rego` | Parser, compiler, facade | Parser already produces diagnostics; Syntax references nothing |
+| `Capabilities`, `BuiltinDescriptor`, `SchemaSet`, `CompiledPolicySet`, `ICompilerStage`, `CompilerPipeline` | `OpaNet.Compiler` | `OpaNet.Rego.Compiler` | Compiler | Type checker needs builtin declarations |
+| `EvalOptions`, `TraceLevel`, `ResultSet`, `Result`, `ExprValue`, `EvalMetrics`, `TraceEvent`, `TraceOp` | `OpaNet.Runtime` | `OpaNet.Rego` | **Evaluator** reads options and builds results and trace | The evaluator is in Runtime; the facade only passes these through |
+| `RegoEvalException` | `OpaNet.Runtime` | `OpaNet.Rego` | **Evaluator** (conflict, type, builtin errors) and its cancellation path (`eval_cancel_error`) | Runtime must raise it without referencing the facade |
+| `RegoConfigurationException` | `OpaNet.Runtime` | `OpaNet.Rego` | `BuiltinRegistry` validation (`opanet_missing_builtins`) | Registry is in Runtime |
+| `RegoValue` and subtypes, `IBuiltinImplementation`, `IBuiltinRegistryBuilder`, `BuiltinContext`, `BuiltinServices`, `BuiltinException`, `IRandom`, `IDnsResolver`, `ITracer`, `IStore`, `IStoreTransaction`, `InMemoryStore` | `OpaNet.Runtime` | `OpaNet.Rego.Runtime` | Runtime, builtin packages | Extension seams for builtin authors |
+| `RegoEngineBuilder`, `RegoEngine`, `PreparedQuery`, `RegoTestRunner` | `OpaNet` | `OpaNet.Rego` | Facade | Only types that need every engine assembly |
+
+#### 7.0.1 Shared primitives (assembly `OpaNet.Syntax`, namespace `OpaNet.Rego`) -- `architecture.md` 3.1
 
 ```csharp
 namespace OpaNet.Rego;
+
+using OpaNet.Rego.Syntax;
 
 public enum RegoVersion { V1 = 1, V2 = 2 }                    // no V0 (C-2)
 
 public enum DiagnosticSeverity { Error, Warning, Information }
 
-public sealed record SourceLocation(string File, int Row, int Column, int Offset, int Length); // Row/Column 1-based, as OPA
+// Matches OPA JSON "location": Row and Col are 1-based, Col is a byte column; Text is the source text of the node.
+public sealed record Location(string File, int Row, int Col, int Offset, string Text);
 
-public sealed record Diagnostic(string Code, string Message, SourceLocation? Location, DiagnosticSeverity Severity);
+public sealed record Diagnostic(string Code, string Message, Location? Location, DiagnosticSeverity Severity,
+                                TextSpan? Span = null);       // Span: UTF-16 internal coordinates (LSP ranges)
 
 public abstract class RegoException : Exception
 {
@@ -251,7 +269,7 @@ public sealed class RegoEngineBuilder
     public RegoEngineBuilder();
     public RegoEngineBuilder WithRegoVersion(RegoVersion version);                 // default V2
     public RegoEngineBuilder WithCapabilities(Capabilities capabilities);          // default Capabilities.Supported
-    public RegoEngineBuilder WithBuiltinServices(BuiltinServices services);        // additive: injects IClock/IRandom/HttpMessageHandler/IDnsResolver (C-43)
+    public RegoEngineBuilder WithBuiltinServices(BuiltinServices services);        // additive: default clock/RNG/network seams (C-43)
     public RegoEngineBuilder AddModule(string path, string text);
     public RegoEngineBuilder AddBundle(Bundle bundle);
     public RegoEngineBuilder AddData(JsonDocument data, string? path = null);      // path "a/b" mounts at data.a.b
@@ -268,44 +286,16 @@ public sealed class RegoEngine
     public PreparedQuery Prepare(string query);                                    // throws RegoCompileException
 }
 
-public sealed class PreparedQuery
+public sealed class PreparedQuery                                                  // architecture 3.4: Query, Policy, Store, Builtins; immutable
 {
-    public string Query { get; }                                                   // additive
+    public string Query { get; }                                                   // additive: original query text
+    public CompiledPolicySet Policy { get; }
     public Task<ResultSet> EvaluateAsync(JsonDocument? input = null, EvalOptions? options = null,
                                          CancellationToken cancellationToken = default);
     public Task<ResultSet> EvaluateAsync(RegoValue? input, EvalOptions? options = null,
                                          CancellationToken cancellationToken = default);
-    // throws RegoEvalException (eval_* codes); OperationCanceledException is never surfaced -- it becomes eval_cancel_error
-}
-
-public enum TraceLevel { Off, Notes, Full }                    // brief name; maps to /api/v1/eval "trace": "off" | "notes" | "full"
-
-public sealed record EvalOptions
-{
-    public TraceLevel Trace { get; init; } = TraceLevel.Off;
-    public TimeSpan? Timeout { get; init; }                    // linked CTS; null = no deadline (host passes 5 s default, C-63)
-    public int MaxTraceEvents { get; init; } = 50_000;         // ResultSet.TraceTruncated set when exceeded
-    public bool StrictBuiltinErrors { get; init; }             // OPA --strict-builtin-errors
-}
-
-public sealed class ResultSet
-{
-    public IReadOnlyList<RegoResult> Results { get; }
-    public bool IsUndefined { get; }                           // Results.Count == 0
-    public bool Allowed { get; }                               // exactly one result, one expression, value is boolean true
-    public IReadOnlyList<TraceEvent> Trace { get; }            // empty when TraceLevel.Off
-    public bool TraceTruncated { get; }
-    public EvalMetrics Metrics { get; }
-}
-
-public sealed record RegoResult(IReadOnlyList<RegoValue> Expressions, IReadOnlyDictionary<string, RegoValue> Bindings);
-
-public sealed record EvalMetrics(TimeSpan Duration, long RuleEvaluations, long BuiltinCalls, long CacheHits);
-
-public sealed class RegoEvalException : RegoException
-{
-    public RegoEvalException(Diagnostic error, Exception? inner = null);
-    public Diagnostic Error { get; }
+    // Throws RegoEvalException (defined in OpaNet.Runtime, 7.0.4) exactly as the evaluator raised it; the facade
+    // never wraps or re-creates it. OperationCanceledException is never surfaced: it becomes eval_cancel_error.
 }
 
 public static class RegoTestRunner                              // FOLLOW-ON (section 4.1); signature fixed now
@@ -319,6 +309,8 @@ public static class RegoTestRunner                              // FOLLOW-ON (se
 ```csharp
 // assembly OpaNet.Syntax
 namespace OpaNet.Rego.Syntax;
+
+public readonly record struct TextSpan(int Start, int Length);  // UTF-16 offsets (architecture 3.1)
 
 public sealed record ParserOptions(RegoVersion Baseline = RegoVersion.V2, bool ProcessAnnotations = true,
                                    IReadOnlySet<string>? Features = null);         // null = all OPA 1.23.0 features (C-7)
@@ -359,33 +351,102 @@ public sealed class CompilerPipeline
 
 public sealed record CompileResult(CompiledPolicySet? Policy, IReadOnlyList<Diagnostic> Errors, TypeEnvironment Types);
 
-public sealed class Capabilities
+public sealed record BuiltinDescriptor(string Name, FunctionType Decl, bool Nondeterministic,
+                                       IReadOnlyList<string> Categories, string? Description, string? Infix);
+
+public sealed class Capabilities                                // architecture 3.4
 {
     public static Capabilities Opa_1_23_0 { get; }              // vendored capabilities.json verbatim
     public static Capabilities Supported { get; }               // sentinel; resolved at Build() to Opa_1_23_0 INTERSECT registry (C-12)
     public static Capabilities Load(Stream capabilitiesJson);
-    public IReadOnlyCollection<BuiltinDecl> Builtins { get; }
+    public IReadOnlyList<BuiltinDescriptor> Builtins { get; }
     public IReadOnlySet<string> Features { get; }
+    public IReadOnlyList<string> FutureKeywords { get; }
+    public IReadOnlyList<string>? AllowNet { get; }             // null = unrestricted, as OPA
 }
 
-public sealed class SchemaSet                                   // JsonSchema.Net-backed (7.3)
+public sealed class SchemaSet                                   // architecture 3.4: Map<Ref, JsonSchema>; JsonSchema.Net-backed (7.3)
 {
     public static SchemaSet Empty { get; }
     public SchemaSet Add(string reference, JsonDocument schema); // validates the schema document; throws RegoCompileException(rego_type_error) if invalid
 }
 ```
 
-#### 7.0.4 Runtime seams (assembly `OpaNet.Runtime`, namespace `OpaNet.Rego.Runtime`)
+#### 7.0.4 Runtime: evaluation contract and seams (assembly `OpaNet.Runtime`) -- `architecture.md` 3.3, 3.4
+
+The first block is the public evaluation contract. It is defined in `OpaNet.Runtime` because the evaluator constructs and raises every type in it (7.0.0), and it uses namespace `OpaNet.Rego` so embedders see one namespace with the facade.
+
+```csharp
+namespace OpaNet.Rego;
+
+using OpaNet.Rego.Runtime;
+
+public enum TraceLevel { Off, Notes, Full }                    // brief name; /api/v1/eval "trace": "off" | "notes" | "full"
+
+public sealed record EvalOptions                                // architecture 3.4, all six members
+{
+    public TraceLevel Trace { get; init; } = TraceLevel.Off;
+    public TimeSpan? Timeout { get; init; }                     // linked CTS; null = no deadline (host passes 5 s, C-63)
+    public bool StrictBuiltinErrors { get; init; }              // OPA --strict-builtin-errors
+    public bool Metrics { get; init; }                          // false -> ResultSet.Metrics is null
+    public DateTimeOffset? Now { get; init; }                   // fixes time.now_ns for this evaluation; see precedence note
+    public int? Seed { get; init; }                             // seeds rand.* / uuid.* for this evaluation; see precedence note
+    public int MaxTraceEvents { get; init; } = 50_000;          // additive: ResultSet.TraceTruncated set when exceeded (C-63)
+}
+
+public sealed class ResultSet                                   // architecture 3.4
+{
+    public IReadOnlyList<Result> Results { get; }
+    public bool Allowed { get; }                                // exactly one result whose single expression value is boolean true
+    public IReadOnlyList<TraceEvent>? Trace { get; }            // null when EvalOptions.Trace == Off
+    public EvalMetrics? Metrics { get; }                        // null unless EvalOptions.Metrics
+    public bool IsUndefined { get; }                            // additive: Results.Count == 0
+    public bool TraceTruncated { get; }                         // additive
+}
+
+public sealed record Result(IReadOnlyList<ExprValue> Expressions,                 // architecture 3.4
+                            IReadOnlyDictionary<string, RegoValue> Bindings);
+
+// One entry per query expression, as in OPA's `opa eval --format json` "expressions": [{ "value", "text", "location" }].
+public sealed record ExprValue(RegoValue Value, string Text, Location Location);
+
+public sealed record EvalMetrics(TimeSpan Duration, long RuleEvaluations, long BuiltinCalls, long CacheHits);
+
+public enum TraceOp { Enter, Exit, Eval, Redo, Fail, Note, Unify, Index }
+
+public readonly record struct TraceEvent(                       // architecture 3.4
+    TraceOp Op,
+    int QueryId,
+    int ParentId,
+    string Node,                                                // rule or expression, printed as Rego
+    Location? Location,
+    IReadOnlyDictionary<string, RegoValue> Locals,              // bindings visible at this event; empty, never null
+    string? Message);                                           // Note events only
+
+public sealed class RegoEvalException : RegoException           // architecture 3.4: Code, Message, Location
+{
+    public RegoEvalException(string code, string message, Location? location, Exception? inner = null);
+    public Location? Location { get; }                          // Code and Message come from RegoException / Exception
+    public Diagnostic ToDiagnostic();                           // additive: for CLI, HTTP 200 { error } and LSP
+}
+
+public sealed class RegoConfigurationException : RegoException  // Code = "opanet_missing_builtins"
+{
+    public IReadOnlyList<string> MissingBuiltins { get; }
+}
+```
+
+Precedence of `Now` / `Seed` over injected services: `EvalOptions` is per evaluation and the authoritative public contract; `BuiltinServices` (below) is the per-engine default. For one evaluation the evaluator uses `options.Now` when set, otherwise one `Clock.GetCurrentInstant()` read at evaluation start (so `time.now_ns` is constant within a query, as in OPA); it uses an internal deterministic `IRandom` seeded with `options.Seed.Value` when `Seed` is set, otherwise `BuiltinServices.Random`. Tests may use either seam; C-43 is satisfied by both.
 
 ```csharp
 namespace OpaNet.Rego.Runtime;
 
 using System.Net;
 
-public abstract class RegoValue : IEquatable<RegoValue>, IComparable<RegoValue>  // ordering per C-8
+public abstract class RegoValue : IEquatable<RegoValue>, IComparable<RegoValue>  // ordering per C-8 (architecture 3.3)
 {
     public abstract RegoValueKind Kind { get; }
-    public static RegoValue FromJson(JsonElement element);       // preserves raw number text
+    public static RegoValue FromJson(JsonElement element);       // preserves raw number text (RegoNumber.RawText)
     public abstract void WriteJson(Utf8JsonWriter writer);
 }
 public enum RegoValueKind { Null, Boolean, Number, String, Array, Object, Set }   // declaration order == sort order
@@ -411,38 +472,39 @@ public sealed record BuiltinServices(NodaTime.IClock Clock, IRandom Random,
 public sealed class BuiltinContext
 {
     public CancellationToken CancellationToken { get; }
+    public NodaTime.Instant Now { get; }                         // resolved per evaluation (precedence note above)
+    public IRandom Random { get; }                               // resolved per evaluation (precedence note above)
     public BuiltinServices Services { get; }
     public IDictionary<object, object?> QueryCache { get; }       // per-query; cleared after EvaluateAsync
-    public SourceLocation? CallSite { get; }
+    public Location? CallSite { get; }
 }
 
 public interface IRandom { int NextInt32(int maxExclusive); void NextBytes(Span<byte> buffer); }
 public interface IDnsResolver { IReadOnlyList<IPAddress> Resolve(string host, CancellationToken cancellationToken); }
 
-public class BuiltinException : Exception
+public class BuiltinException : Exception                        // evaluator converts it to RegoEvalException(eval_builtin_error)
 {
     public BuiltinException(string message, string code = "eval_builtin_error");
     public string Code { get; }
 }
 
-public enum TraceOp { Enter, Exit, Eval, Redo, Fail, Note, Unify, Index }
-public readonly record struct TraceEvent(TraceOp Op, int QueryId, int ParentId, SourceLocation? Location,
-                                         string Node, string? Message);
 public interface ITracer
 {
     bool Enabled { get; }
     void Trace(in TraceEvent traceEvent);                         // synchronous; must not throw
 }
 
-public interface IStore { IStoreSnapshot OpenSnapshot(); }
-public interface IStoreSnapshot : IDisposable { RegoValue? Read(ReadOnlySpan<string> path); }
-
-public sealed class RegoConfigurationException : RegoException  // Code = "opanet_missing_builtins"
+// architecture 3.3: Read(path), Write(Transaction, path, value), snapshot read transactions
+public interface IStore
 {
-    public IReadOnlyList<string> MissingBuiltins { get; }
+    IStoreTransaction BeginRead();                               // snapshot isolation
+    IStoreTransaction BeginWrite();                              // used by builder / bundle loading only, before Build() returns
+    RegoValue? Read(IStoreTransaction transaction, IReadOnlyList<string> path);
+    void Write(IStoreTransaction transaction, IReadOnlyList<string> path, RegoValue value);
+    void Commit(IStoreTransaction transaction);
 }
+public interface IStoreTransaction : IDisposable { bool IsWrite { get; } }
 ```
-
 #### 7.0.5 Bundles, CLI and host seams
 
 ```csharp
