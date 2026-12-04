@@ -1,0 +1,30 @@
+# Phase 1 "Foundations and Harness" compose path (e2e-scenarios.md, Phase 1 Setup).
+# Run only through tests/e2e/run-compose.ps1 -Phase foundations-and-harness.
+# The repo is mounted read-only; every build/restore/test write lands in uid-1000-owned tmpfs.
+name: opanet-e2e-foundations-and-harness
+
+services:
+  tests:
+    image: mcr.microsoft.com/dotnet/sdk:10.0
+    user: "1000:1000"
+    working_dir: /work
+    entrypoint: ["bash", "/src/tests/e2e/foundations-and-harness/run-tests.sh"]
+    environment:
+      HOME: /work/home
+      DOTNET_CLI_HOME: /work/home
+      NUGET_PACKAGES: /work/nuget
+      DOTNET_NOLOGO: "1"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      OPANET_E2E_FS_ROOT: /e2e-fs
+      # .NET's Path.GetTempPath() honours TMPDIR on Linux, so TempDirFixture (GetTempPath()/opanet-tests/<guid>)
+      # and the E2E-P1-03 step's expected root both resolve to /e2e-fs/opanet-tests: the @local-fs scenario
+      # really exercises the dedicated tmpfs instead of the container's /tmp.
+      TMPDIR: /e2e-fs
+    volumes:
+      - type: bind
+        source: ../../..
+        target: /src
+        read_only: true
+    tmpfs:
+      - /work:uid=1000,gid=1000,mode=0700,size=6g,exec
+      - /e2e-fs:uid=1000,gid=1000,mode=0700,size=2g

@@ -74,5 +74,6 @@
     <PackageVersion Include="Moq" Version="4.20.70" />
     <PackageVersion Include="MSTest.TestAdapter" Version="3.6.4" />
     <PackageVersion Include="MSTest.TestFramework" Version="3.6.4" />
+    <PackageVersion Include="Reqnroll.MsTest" Version="3.3.4" />
   </ItemGroup>
 </Project>
