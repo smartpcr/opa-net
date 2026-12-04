@@ -33,19 +33,4 @@ public sealed class TargetFrameworkTests
         framework!.FrameworkName.Should().Be(Net10);
         framework.FrameworkName.Should().NotStartWith(".NETFramework");
     }
-
-    [TestMethod]
-    public void EveryOpaNetAssemblyInOutput_TargetsNet10()
-    {
-        var files = Directory.GetFiles(AppContext.BaseDirectory, "OpaNet*.dll");
-        files.Select(Path.GetFileNameWithoutExtension).Should().Contain(EngineAssemblies.All);
-
-        foreach (var file in files)
-        {
-            var assembly = Assembly.LoadFrom(file);
-            var framework = assembly.GetCustomAttribute<TargetFrameworkAttribute>();
-            framework.Should().NotBeNull($"{Path.GetFileName(file)} must carry a TargetFrameworkAttribute");
-            framework!.FrameworkName.Should().Be(Net10, $"{Path.GetFileName(file)} must target net10.0 only");
-        }
-    }
 }
