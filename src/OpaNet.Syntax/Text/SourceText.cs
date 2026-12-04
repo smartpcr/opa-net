@@ -19,20 +19,35 @@ using System.Text;
 /// </list>
 /// Lines are terminated by <c>\n</c> (so <c>\r\n</c> too); a lone <c>\r</c> does not end a line, matching how
 /// OPA's scanner counts rows. Instances are thread-safe.
+/// <para>
+/// Bytes that are not valid UTF-8 are kept losslessly as "escaped bytes": invalid byte <c>b</c> (always 0x80..0xFF)
+/// becomes the lone low surrogate <c>U+DC00 + b</c>, one per byte, as Go's <c>utf8.DecodeRune</c> reports width-1
+/// <c>RuneError</c>s. The lexer rejects every lone surrogate with <c>illegal utf-8 character</c>, as upstream's
+/// scanner does; byte offsets count an escaped byte as one byte and <see cref="ToUtf8Bytes"/> writes it back
+/// unchanged. Any other lone surrogate (only possible through the string entry points) counts and encodes as U+FFFD.
+/// </para>
 /// </summary>
 public sealed class SourceText
 {
+    private const char EscapedByteBase = '\uDC00';
+
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: false);
 
     private readonly string text;
     private readonly int[] lineStarts;
     private readonly int[] lineByteStarts;
+    private readonly bool hasEscapedBytes;
 
     private SourceText(string text, string? uri, int? version)
     {
         this.text = text;
         this.Uri = uri;
         this.Version = version;
+
+        for (var i = 0; i < text.Length && !this.hasEscapedBytes; i++)
+        {
+            this.hasEscapedBytes = this.IsEscapedByte(i);
+        }
 
         var starts = new List<int> { 0 };
         var byteStarts = new List<int> { 0 };
@@ -42,7 +57,7 @@ public sealed class SourceText
         {
             if (text[i] == '\n')
             {
-                byteOffset += Utf8.GetByteCount(text.AsSpan(lineStart, i + 1 - lineStart));
+                byteOffset += this.ByteCount(lineStart, i + 1);
                 lineStart = i + 1;
                 starts.Add(lineStart);
                 byteStarts.Add(byteOffset);
@@ -84,13 +99,67 @@ public sealed class SourceText
 
     /// <summary>
     /// Creates a source text from UTF-8 bytes. A leading byte-order mark is kept as U+FEFF so the text still
-    /// round-trips to the original bytes; invalid sequences decode to U+FFFD.
+    /// round-trips to the original bytes. Each byte that does not start a valid UTF-8 sequence becomes the escaped
+    /// byte <c>U+DC00 + b</c> (see the class remarks), so the lexer reports it and <see cref="ToUtf8Bytes"/> restores it.
     /// </summary>
-    public static SourceText From(ReadOnlySpan<byte> utf8, string? uri = null, int? version = null) =>
-        new(Utf8.GetString(utf8), uri, version);
+    public static SourceText From(ReadOnlySpan<byte> utf8, string? uri = null, int? version = null)
+    {
+        if (System.Text.Unicode.Utf8.IsValid(utf8))
+        {
+            return new SourceText(Utf8.GetString(utf8), uri, version);
+        }
 
-    /// <summary>Returns the UTF-8 encoding of the text (no byte-order mark is added).</summary>
-    public byte[] ToUtf8Bytes() => Utf8.GetBytes(this.text);
+        var builder = new StringBuilder(utf8.Length);
+        Span<char> buffer = stackalloc char[2];
+        var index = 0;
+        while (index < utf8.Length)
+        {
+            if (Rune.DecodeFromUtf8(utf8[index..], out var rune, out var consumed) == System.Buffers.OperationStatus.Done)
+            {
+                builder.Append(buffer[..rune.EncodeToUtf16(buffer)]);
+                index += consumed;
+            }
+            else
+            {
+                // Like Go's utf8.DecodeRune, reject one byte at a time; ASCII is always valid, so b >= 0x80.
+                builder.Append((char)(EscapedByteBase + utf8[index]));
+                index++;
+            }
+        }
+
+        return new SourceText(builder.ToString(), uri, version);
+    }
+
+    /// <summary>
+    /// Returns the UTF-8 encoding of the text (no byte-order mark is added). Escaped bytes are written back as the
+    /// original byte, so a text created from bytes round-trips exactly.
+    /// </summary>
+    public byte[] ToUtf8Bytes()
+    {
+        if (!this.hasEscapedBytes)
+        {
+            return Utf8.GetBytes(this.text);
+        }
+
+        var bytes = new byte[this.ByteCount(0, this.text.Length)];
+        var written = 0;
+        var start = 0;
+        for (var i = 0; i <= this.text.Length; i++)
+        {
+            if (i == this.text.Length || this.IsEscapedByte(i))
+            {
+                written += Utf8.GetBytes(this.text.AsSpan(start, i - start), bytes.AsSpan(written));
+                if (i < this.text.Length)
+                {
+                    bytes[written++] = (byte)(this.text[i] - EscapedByteBase);
+                }
+
+                start = i + 1;
+            }
+        }
+
+        return bytes;
+    }
 
     /// <inheritdoc/>
     public override string ToString() => this.text;
@@ -201,7 +270,7 @@ public sealed class SourceText
         while (offset < span.End && remaining > 0)
         {
             Rune.DecodeFromUtf16(this.text.AsSpan(offset, span.End - offset), out var rune, out var consumed);
-            var bytes = rune.Utf8SequenceLength;
+            var bytes = this.IsEscapedByte(offset) ? 1 : rune.Utf8SequenceLength;
             if (bytes > remaining)
             {
                 break;
@@ -262,7 +331,30 @@ public sealed class SourceText
     public SourceText WithVersion(int? version) => // additive
         version == this.Version ? this : new SourceText(this.text, this.Uri, version);
 
-    private int ByteCount(int start, int end) => Utf8.GetByteCount(this.text.AsSpan(start, end - start));
+    // The encoder replaces every lone surrogate with U+FFFD (3 bytes); an escaped byte is 1 byte.
+    private int ByteCount(int start, int end)
+    {
+        var count = Utf8.GetByteCount(this.text.AsSpan(start, end - start));
+        if (this.hasEscapedBytes)
+        {
+            for (var i = start; i < end; i++)
+            {
+                if (this.IsEscapedByte(i))
+                {
+                    count -= 2;
+                }
+            }
+        }
+
+        return count;
+    }
+
+    // A lone low surrogate U+DC80..U+DCFF stands for the invalid UTF-8 byte 0x80..0xFF.
+    private bool IsEscapedByte(int index)
+    {
+        var ch = this.text[index];
+        return ch >= '\uDC80' && ch <= '\uDCFF' && (index == 0 || !char.IsHighSurrogate(this.text[index - 1]));
+    }
 
     private void CheckOffset(int offset)
     {
