@@ -86,9 +86,41 @@ public sealed class ValueModelAndStoreSteps
     [Then(@"^sorting the same values in reverse input order gives the same result$")]
     public void ThenSortingReversedGivesSameResult()
     {
-        var reversed = Enumerable.Reverse(this.inputValues).ToList();
-        reversed.Sort((x, y) => x.CompareTo(y));
-        reversed.Select(Render).Should().Equal(this.sortedValues.Select(Render));
+        // The feature's input is already the exact reverse of the expected order, so reversing it alone
+        // would re-sort an already sorted list. Sort genuinely different permutations instead.
+        var expected = this.sortedValues.Select(Render).ToList();
+        var permutations = new List<List<RegoValue>>
+        {
+            Enumerable.Reverse(this.inputValues).ToList(),
+            new[] { 3, 6, 0, 5, 1, 7, 2, 4 }.Select(i => this.inputValues[i]).ToList(),
+        };
+
+        var random = new Random(20261203);
+        for (var i = 0; i < 25; i++)
+        {
+            permutations.Add(this.inputValues.OrderBy(_ => random.Next()).ToList());
+        }
+
+        permutations.Skip(1).Count(p => !p.Select(Render).SequenceEqual(expected))
+            .Should().BeGreaterThan(20, "the permutations must not already be in sorted order");
+
+        foreach (var permutation in permutations)
+        {
+            var input = string.Join(", ", permutation.Select(Render));
+            permutation.Sort((x, y) => x.CompareTo(y));
+            permutation.Select(Render).Should().Equal(expected, "sorting input order [{0}] must be order-independent", input);
+        }
+
+        // Comparator must be a consistent total order: reflexive, antisymmetric and agreeing with Equals.
+        foreach (var x in this.inputValues)
+        {
+            x.CompareTo(x).Should().Be(0);
+            foreach (var y in this.inputValues)
+            {
+                Math.Sign(x.CompareTo(y)).Should().Be(-Math.Sign(y.CompareTo(x)), "compare({0}, {1})", Render(x), Render(y));
+                (x.CompareTo(y) == 0).Should().Be(x.Equals(y), "compare({0}, {1})", Render(x), Render(y));
+            }
+        }
     }
 
     // ---------------- exact big numbers ----------------
