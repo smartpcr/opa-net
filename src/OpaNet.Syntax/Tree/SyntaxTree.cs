@@ -95,7 +95,7 @@ public sealed class SyntaxTree
     /// <summary>Returns the source text reconstructed from the tree's tokens and trivia.</summary>
     public string ToFullString() => this.GreenRoot.ToFullString();
 
-    private List<Diagnostic> CollectDiagnostics()
+    private IReadOnlyList<Diagnostic> CollectDiagnostics()
     {
         var found = new List<Diagnostic>();
         var stack = new Stack<(GreenNode Node, int Position)>();
@@ -130,6 +130,6 @@ public sealed class SyntaxTree
         }
 
         // Stable: a parent's diagnostics precede its children's at the same offset.
-        return [.. found.Select((d, i) => (d, i)).OrderBy(p => p.d.Span!.Value.Start).ThenBy(p => p.i).Select(p => p.d)];
+        return Array.AsReadOnly(found.Select((d, i) => (d, i)).OrderBy(p => p.d.Span!.Value.Start).ThenBy(p => p.i).Select(p => p.d).ToArray());
     }
 }

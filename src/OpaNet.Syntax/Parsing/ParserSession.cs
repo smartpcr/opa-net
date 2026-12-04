@@ -29,7 +29,7 @@ internal sealed partial class ParserSession
         this.keywords = keywords;
         this.maxDepth = maxDepth;
         this.reuse = reuse;
-        this.state = new State(0, -1, 0, false);
+        this.state = new State(0, -1, 0, false, -1);
     }
 
     private SyntaxKind Kind => this.tokens[this.state.Index].Kind;
@@ -115,16 +115,79 @@ internal sealed partial class ParserSession
 
     private GreenNode ParseImport()
     {
-        var items = new List<GreenNode> { this.Take(), this.ParsePath() };
+        var keyword = this.Take();
+        var path = this.ParsePath();
+        var items = new List<GreenNode> { keyword, path };
+        GreenNode? alias = null;
         if (this.Kind == SyntaxKind.AsKeyword)
         {
             items.Add(this.Take());
-            items.Add(this.Kind == SyntaxKind.IdentifierToken
-                ? new GreenNode(SyntaxKind.Variable, [this.Take()])
-                : this.MissingTerm(this.Illegal("expected var")));
+            alias = this.Kind == SyntaxKind.IdentifierToken ? new GreenNode(SyntaxKind.Variable, [this.Take()]) : null;
+            items.Add(alias ?? this.MissingTerm(this.Illegal("expected var")));
         }
 
-        return new GreenNode(SyntaxKind.ImportDeclaration, items);
+        var diagnostic = path.ContainsErrors ? null : this.ValidateImport(path, alias is not null);
+        GreenDiagnostic[]? diagnostics = diagnostic switch
+        {
+            null => null,
+            (var message, false) => [GreenDiagnostic.ParseError(message, keyword.FullWidth + path.LeadingTriviaWidth, path.Width)],
+            (var message, true) => [GreenDiagnostic.ParseError(
+                message, items.Take(3).Sum(n => n.FullWidth) + alias!.LeadingTriviaWidth, alias.Width)],
+        };
+        return new GreenNode(SyntaxKind.ImportDeclaration, items, diagnostics);
+    }
+
+    // parser.go parseImport / regoImport / futureImport checks. Returns the message and whether it is reported at the
+    // alias (otherwise at the path). Future keywords importable at the V2 baseline: none (C-7).
+    private (string Message, bool AtAlias)? ValidateImport(GreenNode path, bool aliased)
+    {
+        var segments = new List<string?>();
+        var text = new System.Text.StringBuilder();
+        foreach (var token in path.DescendantTokens())
+        {
+            text.Append(token.Text);
+            if (this.IsWord(token.Kind))
+            {
+                segments.Add(token.Text);
+            }
+            else if (token.Kind is not (SyntaxKind.DotToken or SyntaxKind.OpenBracketToken or SyntaxKind.CloseBracketToken))
+            {
+                segments.Add(token.Kind == SyntaxKind.StringToken ? System.Text.Json.JsonSerializer.Deserialize<string>(token.Text)
+                    : token.Kind == SyntaxKind.RawStringToken ? token.Text[1..^1] : null);
+            }
+        }
+
+        switch (segments[0])
+        {
+            case "data" or "input":
+                return null;
+            case "rego":
+                return segments is not ["rego", "v1" or "v2"] ? ($"invalid import `{text}`, must be one of: `rego.v1`, `rego.v2`", false)
+                    : aliased ? ("`rego` imports cannot be aliased", true)
+                    : null;
+            case "future":
+                if (segments.Count == 1 || segments[1] != "keywords")
+                {
+                    return ("invalid import, must be `future.keywords`", false);
+                }
+
+                if (aliased)
+                {
+                    return ("`future` imports cannot be aliased", true);
+                }
+
+                if (segments.Count != 3)
+                {
+                    return null;
+                }
+
+                string[] allowed = this.keywords.Baseline == RegoVersion.V1 ? ["and", "contains", "every", "if", "in", "not", "or"] : [];
+                return segments[2] is not { } name ? ("invalid import, must be `future.keywords.x`, e.g. `import future.keywords.in`", false)
+                    : allowed.Contains(name) ? null
+                    : ($"unexpected keyword, must be one of [{string.Join(' ', allowed)}]", false);
+            default:
+                return ($"unexpected import path, must begin with one of: {{data, future, input, rego}}, got: {segments[0]} (hint: if this is unexpected, try updating OPA)", false);
+        }
     }
 
     // A package or import path: a word (keywords allowed, as in `package contains`) then `.word` / `[term]` segments.
@@ -320,7 +383,12 @@ internal sealed partial class ParserSession
             return null;
         }
 
-        this.state = this.state with { LastErrorIndex = this.state.Index, ErrorCount = this.state.ErrorCount + 1 };
+        this.state = this.state with
+        {
+            LastErrorIndex = this.state.Index,
+            ErrorCount = this.state.ErrorCount + 1,
+            FirstErrorIndex = this.state.FirstErrorIndex < 0 ? this.state.Index : this.state.FirstErrorIndex,
+        };
         var token = this.Current;
         return [GreenDiagnostic.ParseError(message, token.Span.Start - token.FullSpan.Start, token.Span.Length)];
     }
@@ -383,5 +451,27 @@ internal sealed partial class ParserSession
 
     private void Restore(State saved) => this.state = saved;
 
-    private readonly record struct State(int Index, int LastErrorIndex, int ErrorCount, bool Aborted);
+    // Parses a comprehension body after '|' in isolation, as upstream's parseBody stops at its first error. Returns
+    // null when that first error is at ',' (upstream's `p.s.tok != tokens.Comma` check): the caller then restores and
+    // re-reads the input as a plain collection, e.g. `[a | b, c]` is an array holding `a | b` and `c`.
+    private GreenNode? TryParseComprehensionBody(SyntaxKind close)
+    {
+        var outer = this.state;
+        this.state = this.state with { ErrorCount = 0, FirstErrorIndex = -1 };
+        var query = this.ParseQuery(close);
+        var first = this.state.FirstErrorIndex;
+        if (first >= 0 && this.tokens[first].Kind == SyntaxKind.CommaToken)
+        {
+            return null;
+        }
+
+        this.state = this.state with
+        {
+            ErrorCount = outer.ErrorCount + this.state.ErrorCount,
+            FirstErrorIndex = outer.FirstErrorIndex >= 0 ? outer.FirstErrorIndex : first,
+        };
+        return query;
+    }
+
+    private readonly record struct State(int Index, int LastErrorIndex, int ErrorCount, bool Aborted, int FirstErrorIndex);
 }

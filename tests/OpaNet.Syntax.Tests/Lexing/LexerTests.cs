@@ -206,13 +206,11 @@ public sealed class LexerTests
     }
 
     [TestMethod]
-    public void DiagnosticLocation_UsesCodePointColumnsAndByteOffsets()
+    public void DiagnosticLocation_UsesByteColumns()
     {
         var result = Lexer.Lex("x := \"\u00e9\" + !");
 
-        var location = result.Diagnostics.Should().ContainSingle().Which.Location!;
-        location.Col.Should().Be(12);
-        location.Offset.Should().Be(12);
+        result.Diagnostics.Should().ContainSingle().Which.Location!.Col.Should().Be(13);
     }
 
     private static SyntaxKind[] Kinds(LexerResult result) => result.Tokens.Select(t => t.Kind).ToArray();

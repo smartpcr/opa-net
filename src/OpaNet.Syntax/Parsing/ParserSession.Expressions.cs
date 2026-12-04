@@ -466,11 +466,13 @@ internal sealed partial class ParserSession
             var head = this.ParseBinary(int.MaxValue, keyValue: false);
             if (this.Kind == SyntaxKind.BarToken && !head.ContainsErrors)
             {
-                return new GreenNode(SyntaxKind.ArrayComprehension, [
-                    open, head, this.Take(), this.ParseQuery(SyntaxKind.CloseBracketToken), this.Expect(SyntaxKind.CloseBracketToken)]);
+                var bar = this.Take();
+                if (this.TryParseComprehensionBody(SyntaxKind.CloseBracketToken) is { } body)
+                {
+                    return new GreenNode(SyntaxKind.ArrayComprehension, [open, head, bar, body, this.Expect(SyntaxKind.CloseBracketToken)]);
+                }
             }
-
-            if (this.Kind is SyntaxKind.CommaToken or SyntaxKind.CloseBracketToken)
+            else if (this.Kind is SyntaxKind.CommaToken or SyntaxKind.CloseBracketToken)
             {
                 return new GreenNode(SyntaxKind.ArrayLiteral, [
                     open, this.ParseTermList(SyntaxKind.CloseBracketToken, head), this.Expect(SyntaxKind.CloseBracketToken)]);
@@ -499,25 +501,29 @@ internal sealed partial class ParserSession
             var head = this.ParseBinary(int.MaxValue, keyValue: false);
             if (this.Kind == SyntaxKind.BarToken && !head.ContainsErrors)
             {
-                return new GreenNode(SyntaxKind.SetComprehension, [open, head, this.Take(), this.ParseQuery(Close), this.Expect(Close)]);
+                var bar = this.Take();
+                if (this.TryParseComprehensionBody(Close) is { } body)
+                {
+                    return new GreenNode(SyntaxKind.SetComprehension, [open, head, bar, body, this.Expect(Close)]);
+                }
             }
-
-            if (this.Kind is SyntaxKind.CommaToken or Close)
+            else if (this.Kind is SyntaxKind.CommaToken or Close)
             {
                 return new GreenNode(SyntaxKind.SetLiteral, [open, this.ParseTermList(Close, head), this.Expect(Close)]);
             }
-
-            if (this.Kind == SyntaxKind.ColonToken)
+            else if (this.Kind == SyntaxKind.ColonToken)
             {
                 var colon = this.Take();
                 var value = this.StartsTerm() ? this.ParseBinary(int.MaxValue, keyValue: false) : null;
                 if (value is not null && this.Kind == SyntaxKind.BarToken && !head.ContainsErrors && !value.ContainsErrors)
                 {
-                    return new GreenNode(SyntaxKind.ObjectComprehension, [
-                        open, head, colon, value, this.Take(), this.ParseQuery(Close), this.Expect(Close)]);
+                    var bar = this.Take();
+                    if (this.TryParseComprehensionBody(Close) is { } body)
+                    {
+                        return new GreenNode(SyntaxKind.ObjectComprehension, [open, head, colon, value, bar, body, this.Expect(Close)]);
+                    }
                 }
-
-                if (value is not null && this.Kind is SyntaxKind.CommaToken or Close)
+                else if (value is not null && this.Kind is SyntaxKind.CommaToken or Close)
                 {
                     return this.ParseObject(open, new GreenNode(SyntaxKind.ObjectEntry, [head, colon, value]));
                 }

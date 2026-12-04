@@ -39,7 +39,7 @@ public sealed class SyntaxToken : SyntaxElement
     /// <inheritdoc/>
     public override string ToString() => this.Text;
 
-    private static SyntaxTrivia[] Place(IReadOnlyList<GreenTrivia> trivia, int start)
+    private static IReadOnlyList<SyntaxTrivia> Place(IReadOnlyList<GreenTrivia> trivia, int start)
     {
         var placed = new SyntaxTrivia[trivia.Count];
         for (var i = 0; i < placed.Length; i++)
@@ -48,6 +48,6 @@ public sealed class SyntaxToken : SyntaxElement
             start += trivia[i].Text.Length;
         }
 
-        return placed;
+        return Array.AsReadOnly(placed);
     }
 }

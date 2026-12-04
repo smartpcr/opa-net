@@ -71,6 +71,14 @@ public sealed class SyntaxTreeTests
         ((Action)(() => ((IList<GreenTrivia>)a.LeadingTrivia)[0] = new GreenTrivia(SyntaxKind.WhitespaceTrivia, "    ")))
             .Should().Throw<NotSupportedException>();
         ((Action)(() => ((IList<SyntaxElement>)tree.Root.ChildNodesAndTokens)[0] = null!)).Should().Throw<NotSupportedException>();
+        var redToken = tree.Root.DescendantTokens().First();
+        redToken.LeadingTrivia.Should().NotBeAssignableTo<SyntaxTrivia[]>();
+        redToken.TrailingTrivia.Should().NotBeAssignableTo<SyntaxTrivia[]>();
+        ((Action)(() => ((IList<SyntaxTrivia>)redToken.LeadingTrivia).Clear())).Should().Throw<NotSupportedException>();
+        tree.Diagnostics.Should().NotBeAssignableTo<List<Diagnostic>>().And.NotBeAssignableTo<Diagnostic[]>();
+        ((Action)(() => ((IList<Diagnostic>)tree.Diagnostics).Clear())).Should().Throw<NotSupportedException>();
+        tree.Diagnostics.Should().ContainSingle();
+        redToken.LeadingTrivia.Should().ContainSingle();
         node.ToFullString().Should().Be(" a");
         node.FullWidth.Should().Be(2);
     }

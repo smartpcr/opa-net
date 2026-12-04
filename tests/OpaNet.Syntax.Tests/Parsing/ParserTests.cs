@@ -150,6 +150,28 @@ public sealed class ParserTests
     }
 
     [DataTestMethod]
+    [DataRow("x := [a | b, c]", SyntaxKind.ArrayLiteral)]
+    [DataRow("x := {a | b, c}", SyntaxKind.SetLiteral)]
+    [DataRow("x := {\"a\": a | b, \"b\": c}", SyntaxKind.ObjectLiteral)]
+    [DataRow("x := [a | b]", SyntaxKind.ArrayComprehension)]
+    [DataRow("x := {a | b}", SyntaxKind.SetComprehension)]
+    [DataRow("x := {\"a\": a | b}", SyntaxKind.ObjectComprehension)]
+    public void BarInCollection_IsAComprehensionUnlessItsBodyFailsAtAComma(string rule, SyntaxKind expected)
+    {
+        var source = $"package p\n{rule}\n";
+        var tree = Parser.ParseText(source);
+
+        tree.Diagnostics.Should().BeEmpty();
+        var collections = new[]
+        {
+            SyntaxKind.ArrayLiteral, SyntaxKind.SetLiteral, SyntaxKind.ObjectLiteral,
+            SyntaxKind.ArrayComprehension, SyntaxKind.SetComprehension, SyntaxKind.ObjectComprehension,
+        };
+        Kinds(tree).Where(collections.Contains).Should().Equal(expected);
+        tree.ToFullString().Should().Be(source);
+    }
+
+    [DataTestMethod]
     [DataRow("import rego.v2\n", "or := 1", RegoVersion.V1, "or keyword cannot be used for rule name")]
     [DataRow("", "and := 1", RegoVersion.V2, "and keyword cannot be used for rule name")]
     [DataRow("", "if := 1", RegoVersion.V1, "if keyword cannot be used for rule name")]
@@ -170,6 +192,40 @@ public sealed class ParserTests
             diagnostic.Code.Should().Be(DiagnosticCodes.ParseError);
             diagnostic.Message.Should().Be(message);
             diagnostic.Span!.Value.Start.Should().Be(source.IndexOf(rule, StringComparison.Ordinal));
+        }
+
+        tree.ToFullString().Should().Be(source);
+    }
+
+    [DataTestMethod]
+    [DataRow("import rego.v9", RegoVersion.V1, "rego.v9", "invalid import `rego.v9`, must be one of: `rego.v1`, `rego.v2`")]
+    [DataRow("import rego.v2 as r", RegoVersion.V1, "r", "`rego` imports cannot be aliased")]
+    [DataRow("import rego.v1 as r", RegoVersion.V2, "r", "`rego` imports cannot be aliased")]
+    [DataRow("import future.stuff", RegoVersion.V1, "future.stuff", "invalid import, must be `future.keywords`")]
+    [DataRow("import future.keywords.and as y", RegoVersion.V1, "y", "`future` imports cannot be aliased")]
+    [DataRow("import future.keywords.foo", RegoVersion.V1, "future.keywords.foo", "unexpected keyword, must be one of [and contains every if in not or]")]
+    [DataRow("import future.keywords.and", RegoVersion.V2, "future.keywords.and", "unexpected keyword, must be one of []")]
+    [DataRow("import future.keywords.in", RegoVersion.V2, "future.keywords.in", "unexpected keyword, must be one of []")]
+    [DataRow("import foo.bar", RegoVersion.V1, "foo.bar", "unexpected import path, must begin with one of: {data, future, input, rego}, got: foo (hint: if this is unexpected, try updating OPA)")]
+    [DataRow("import future.keywords.in", RegoVersion.V1, null, null)]
+    [DataRow("import future.keywords", RegoVersion.V2, null, null)]
+    [DataRow("import rego.v1", RegoVersion.V2, null, null)]
+    [DataRow("import data.x.y as z", RegoVersion.V2, null, null)]
+    public void SpecialImports_AreValidated(string import, RegoVersion baseline, string? at, string? message)
+    {
+        var source = $"package p\n{import}\nx := 1\n";
+        var tree = Parser.Instance.Parse(SourceText.From(source), new ParserOptions(baseline));
+
+        if (message is null)
+        {
+            tree.Diagnostics.Should().BeEmpty();
+        }
+        else
+        {
+            var diagnostic = tree.Diagnostics.Should().ContainSingle().Subject;
+            diagnostic.Code.Should().Be(DiagnosticCodes.ParseError);
+            diagnostic.Message.Should().Be(message);
+            diagnostic.Span.Should().Be(new TextSpan(source.LastIndexOf(at!, StringComparison.Ordinal), at!.Length));
         }
 
         tree.ToFullString().Should().Be(source);
