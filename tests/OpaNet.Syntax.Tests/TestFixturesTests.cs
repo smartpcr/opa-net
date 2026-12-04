@@ -81,4 +81,20 @@ public sealed class TestFixturesTests
 
         act.Should().Throw<AssertFailedException>().WithMessage("*line 2*<end of output>*");
     }
+
+    [TestMethod]
+    public void SnapshotAssert_MissingOutputLine_FailsEvenWhenSnapshotLineEqualsPlaceholder()
+    {
+        var act = () => SnapshotAssert.Matches("a\n<end of output>", "a", "missing-line");
+
+        act.Should().Throw<AssertFailedException>().WithMessage("*'missing-line'*line 2*");
+    }
+
+    [TestMethod]
+    public void SnapshotAssert_ExtraOutputLine_FailsEvenWhenOutputLineEqualsPlaceholder()
+    {
+        var act = () => SnapshotAssert.Matches("a", "a\n<end of snapshot>", "extra-line");
+
+        act.Should().Throw<AssertFailedException>().WithMessage("*'extra-line'*line 2*");
+    }
 }

@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <TargetFrameworks>net10.0</TargetFrameworks>
-    <RootNamespace>OpaNet.Compiler</RootNamespace>
+    <RootNamespace>OpaNet.Rego.Compiler</RootNamespace>
     <IsPackable>true</IsPackable>
     <IncludeBuildOutput>true</IncludeBuildOutput>
     <Description>Rego v2 compiler pipeline, type checker, rule index and capabilities.</Description>

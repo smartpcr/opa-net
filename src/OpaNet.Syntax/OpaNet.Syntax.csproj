@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <TargetFrameworks>net10.0</TargetFrameworks>
-    <RootNamespace>OpaNet.Syntax</RootNamespace>
+    <RootNamespace>OpaNet.Rego.Syntax</RootNamespace>
     <IsPackable>true</IsPackable>
     <IncludeBuildOutput>true</IncludeBuildOutput>
     <Description>Rego v2 source text, lexer, lossless syntax tree, AST lowering and formatter.</Description>

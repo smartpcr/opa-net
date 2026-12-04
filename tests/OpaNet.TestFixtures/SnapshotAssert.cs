@@ -37,20 +37,33 @@ public static class SnapshotAssert
 
         var expectedLines = Normalize(expected).Split('\n');
         var actualLines = Normalize(actual).Split('\n');
-        var count = Math.Max(expectedLines.Length, actualLines.Length);
-        for (var i = 0; i < count; i++)
+        var common = Math.Min(expectedLines.Length, actualLines.Length);
+        for (var i = 0; i < common; i++)
         {
-            var e = i < expectedLines.Length ? expectedLines[i] : "<end of snapshot>";
-            var a = i < actualLines.Length ? actualLines[i] : "<end of output>";
-            if (!string.Equals(e, a, StringComparison.Ordinal))
+            if (!string.Equals(expectedLines[i], actualLines[i], StringComparison.Ordinal))
             {
-                throw new AssertFailedException(
-                    $"Snapshot '{snapshotName}' differs at line {i + 1}.{Environment.NewLine}" +
-                    $"  expected: {e}{Environment.NewLine}" +
-                    $"  actual:   {a}");
+                throw Fail(snapshotName, i, expectedLines[i], actualLines[i]);
             }
         }
+
+        // Missing lines are detected by count, never by comparing a placeholder, so real content that happens
+        // to equal a placeholder cannot mask a length difference.
+        if (expectedLines.Length > actualLines.Length)
+        {
+            throw Fail(snapshotName, common, expectedLines[common], "<end of output>");
+        }
+
+        if (actualLines.Length > expectedLines.Length)
+        {
+            throw Fail(snapshotName, common, "<end of snapshot>", actualLines[common]);
+        }
     }
+
+    private static AssertFailedException Fail(string snapshotName, int index, string expected, string actual) =>
+        new(
+            $"Snapshot '{snapshotName}' differs at line {index + 1}.{Environment.NewLine}" +
+            $"  expected: {expected}{Environment.NewLine}" +
+            $"  actual:   {actual}");
 
     private static string Normalize(string text) => text.Replace("\r\n", "\n", StringComparison.Ordinal);
 }
