@@ -24,6 +24,8 @@ public sealed class VendoredCorpusTests
 {
     private const int ExpectedCorpusEntries = 1208;
 
+    private const string LicenseResource = EmbeddedCorpus.ResourcePrefix + "LICENSE";
+
     private static readonly Assembly TestAssembly = typeof(VendoredCorpusTests).Assembly;
 
     public TestContext TestContext { get; set; } = null!;
@@ -57,11 +59,28 @@ public sealed class VendoredCorpusTests
     [TestMethod]
     [DataRow(EmbeddedCorpus.CapabilitiesResource, "capabilities.json_sha256")]
     [DataRow(EmbeddedCorpus.BuiltinMetadataResource, "builtin_metadata.json_sha256")]
+    [DataRow(LicenseResource, "LICENSE_sha256")]
     public void VendoredFile_MatchesSourceTxtHash(string resource, string key)
     {
         var source = EmbeddedCorpus.ReadSource(TestAssembly);
 
         EmbeddedCorpus.Sha256Hex(EmbeddedCorpus.ReadBytes(TestAssembly, resource)).Should().Be(source[key]);
+    }
+
+    [TestMethod]
+    public void SourceTxt_EveryRecordedFileHash_IsEnforced()
+    {
+        var source = EmbeddedCorpus.ReadSource(TestAssembly);
+        var fileKeys = source.Keys
+            .Where(k => k.EndsWith("_sha256", StringComparison.Ordinal) && k != "archive_sha256")
+            .ToList();
+
+        fileKeys.Should().BeEquivalentTo(["capabilities.json_sha256", "builtin_metadata.json_sha256", "LICENSE_sha256"]);
+        foreach (var key in fileKeys)
+        {
+            var resource = EmbeddedCorpus.ResourcePrefix + key[..^"_sha256".Length];
+            EmbeddedCorpus.Sha256Hex(EmbeddedCorpus.ReadBytes(TestAssembly, resource)).Should().Be(source[key], key);
+        }
     }
 
     [TestMethod]
