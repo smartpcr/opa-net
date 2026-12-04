@@ -19,6 +19,7 @@
     <EmbeddedResource Include="$(OpaNetTestDataDir)capabilities.json" LogicalName="opa-1.23.0/capabilities.json" Visible="false" />
     <EmbeddedResource Include="$(OpaNetTestDataDir)builtin_metadata.json" LogicalName="opa-1.23.0/builtin_metadata.json" Visible="false" />
     <EmbeddedResource Include="$(OpaNetTestDataDir)LICENSE" LogicalName="opa-1.23.0/LICENSE" Visible="false" />
+    <EmbeddedResource Include="$(OpaNetTestDataDir)exclusions.json" LogicalName="opa-1.23.0/exclusions.json" Visible="false" />
     <EmbeddedResource Include="$(OpaNetTestDataDir)goldens\*.tar.gz;$(OpaNetTestDataDir)goldens\*.meta.json" LogicalName="opa-1.23.0/goldens/%(Filename)%(Extension)" Visible="false" />
     <EmbeddedResource Include="$(OpaNetTestDataDir)goldens\cli\**\*" LogicalName="opa-1.23.0/goldens/cli/%(RecursiveDir)%(Filename)%(Extension)" Visible="false" />
     <EmbeddedResource Include="$(OpaNetTestDataDir)differential\**\*" LogicalName="opa-1.23.0/differential/%(RecursiveDir)%(Filename)%(Extension)" Visible="false" />
