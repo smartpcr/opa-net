@@ -28,12 +28,50 @@ public sealed class InMemoryStore : IStore, IDisposable
     public IStoreTransaction BeginRead() => new Transaction(this, Volatile.Read(ref this.root), isWrite: false);
 
     /// <inheritdoc/>
-    public IStoreTransaction BeginWrite()
-    {
-        this.writeLock.Wait();
+    /// <remarks>
+    /// Waits without a bound. The write lock is not re-entrant: a write transaction that is never committed or
+    /// disposed, or a nested <c>BeginWrite</c> on the same logical flow, blocks every later writer. Hosts (CLI,
+    /// server) should prefer <see cref="BeginWrite(TimeSpan, CancellationToken)"/> or
+    /// <see cref="BeginWriteAsync(CancellationToken)"/> so a stuck writer surfaces as an exception.
+    /// </remarks>
+    public IStoreTransaction BeginWrite() => this.BeginWrite(Timeout.InfiniteTimeSpan, CancellationToken.None);
 
-        // Read the root only after acquiring the lock so this writer starts from the last commit.
-        return new Transaction(this, Volatile.Read(ref this.root), isWrite: true);
+    /// <summary>Begins a write transaction, waiting for the previous writer until <paramref name="cancellationToken"/> is canceled.</summary>
+    /// <exception cref="OperationCanceledException">The wait was canceled; no transaction was started.</exception>
+    public IStoreTransaction BeginWrite(CancellationToken cancellationToken) =>
+        this.BeginWrite(Timeout.InfiniteTimeSpan, cancellationToken);
+
+    /// <summary>Begins a write transaction, waiting at most <paramref name="timeout"/> for the previous writer to end.</summary>
+    /// <param name="timeout">The maximum wait, or <see cref="Timeout.InfiniteTimeSpan"/> to wait without a bound.</param>
+    /// <param name="cancellationToken">Cancels the wait.</param>
+    /// <exception cref="TimeoutException">Another write transaction is still open after <paramref name="timeout"/>.</exception>
+    /// <exception cref="OperationCanceledException">The wait was canceled; no transaction was started.</exception>
+    public IStoreTransaction BeginWrite(TimeSpan timeout, CancellationToken cancellationToken = default)
+    {
+        if (!this.writeLock.Wait(timeout, cancellationToken))
+        {
+            throw WriteTimeout(timeout);
+        }
+
+        return this.StartWrite();
+    }
+
+    /// <summary>Asynchronously begins a write transaction without blocking a thread while the previous writer is open.</summary>
+    /// <exception cref="OperationCanceledException">The wait was canceled; no transaction was started.</exception>
+    public Task<IStoreTransaction> BeginWriteAsync(CancellationToken cancellationToken = default) =>
+        this.BeginWriteAsync(Timeout.InfiniteTimeSpan, cancellationToken);
+
+    /// <summary>Asynchronously begins a write transaction, waiting at most <paramref name="timeout"/> for the previous writer.</summary>
+    /// <exception cref="TimeoutException">Another write transaction is still open after <paramref name="timeout"/>.</exception>
+    /// <exception cref="OperationCanceledException">The wait was canceled; no transaction was started.</exception>
+    public async Task<IStoreTransaction> BeginWriteAsync(TimeSpan timeout, CancellationToken cancellationToken = default)
+    {
+        if (!await this.writeLock.WaitAsync(timeout, cancellationToken).ConfigureAwait(false))
+        {
+            throw WriteTimeout(timeout);
+        }
+
+        return this.StartWrite();
     }
 
     /// <inheritdoc/>
@@ -89,6 +127,9 @@ public sealed class InMemoryStore : IStore, IDisposable
     /// <inheritdoc/>
     public void Dispose() => this.writeLock.Dispose();
 
+    private static TimeoutException WriteTimeout(TimeSpan timeout) =>
+        new($"Timed out after {timeout} waiting for the store write lock; another write transaction was not committed or disposed.");
+
     private static RegoValue SetAt(RegoValue node, IReadOnlyList<string> path, int depth, RegoValue value)
     {
         if (depth == path.Count)
@@ -125,6 +166,9 @@ public sealed class InMemoryStore : IStore, IDisposable
             && int.TryParse(segment, NumberStyles.None, CultureInfo.InvariantCulture, out index);
     }
 
+    // Caller holds the write lock. Read the root only now so this writer starts from the last commit.
+    private Transaction StartWrite() => new(this, Volatile.Read(ref this.root), isWrite: true);
+
     private Transaction Own(IStoreTransaction transaction)
     {
         ArgumentNullException.ThrowIfNull(transaction);
