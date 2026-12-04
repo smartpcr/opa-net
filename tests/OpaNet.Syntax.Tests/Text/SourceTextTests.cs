@@ -16,9 +16,9 @@ using OpaNet.Rego.Syntax;
 public sealed class SourceTextTests
 {
     [TestMethod]
-    public void ByteVsUtf16Columns_LspPositionConvertsToByteColumnAndBack()
+    public void CodePointVsUtf16Columns_LspPositionConvertsToCodePointColumnAndBack()
     {
-        // Scenario "byte vs UTF-16 columns": U+00E9 is one UTF-16 unit but two UTF-8 bytes.
+        // Scenario "code-point vs UTF-16 columns": U+00E9 is one code point (one column) but two UTF-8 bytes.
         var source = SourceText.From("x := \"\u00e9\" + y");
         var lsp = new LinePosition(0, 11);
         source.Text[source.GetOffset(lsp)].Should().Be('y');
@@ -26,24 +26,24 @@ public sealed class SourceTextTests
         var location = source.ToLocation(lsp);
 
         location.Row.Should().Be(1);
-        location.Col.Should().Be(13);
+        location.Col.Should().Be(12);
         location.Offset.Should().Be(12);
         source.ToLinePosition(location).Should().Be(lsp);
     }
 
     [TestMethod]
-    public void GetLocation_SecondLine_ReportsRowByteColumnOffsetAndText()
+    public void GetLocation_SecondLine_ReportsRowCodePointColumnByteOffsetAndText()
     {
         var source = SourceText.From("p := 1\n\u00e9 := \"\u00e9\"\n", uri: "policy.rego");
         var start = source.Text.IndexOf('"', StringComparison.Ordinal);
 
         var location = source.GetLocation(new TextSpan(start, 3));
 
-        location.Should().Be(new Location("policy.rego", 2, 7, 13, "\"\u00e9\""));
+        location.Should().Be(new Location("policy.rego", 2, 6, 13, "\"\u00e9\""));
     }
 
     [TestMethod]
-    public void SupplementaryCharacter_CountsTwoUtf16UnitsAndFourBytes()
+    public void SupplementaryCharacter_CountsTwoUtf16UnitsOneColumnAndFourBytes()
     {
         var source = SourceText.From("s := \"\U0001F600\" + z");
         var z = source.Text.IndexOf('z');
@@ -51,17 +51,18 @@ public sealed class SourceTextTests
 
         var location = source.GetLocation(new TextSpan(z, 1));
 
-        location.Col.Should().Be(15);
+        location.Col.Should().Be(12);
+        location.Offset.Should().Be(14);
         source.ToLinePosition(location).Should().Be(new LinePosition(0, 12));
     }
 
     [TestMethod]
-    public void ToLinePosition_ByteColumnInsideMultiByteCharacter_ResolvesToCharacterStart()
+    public void ToLinePosition_CodePointColumns_StepOverWholeCharacters()
     {
-        var source = SourceText.From("\u00e9x");
+        var source = SourceText.From("\u00e9\U0001F600x");
 
-        source.ToLinePosition(new Location(string.Empty, 1, 2, 1, string.Empty)).Should().Be(new LinePosition(0, 0));
-        source.ToLinePosition(new Location(string.Empty, 1, 3, 2, string.Empty)).Should().Be(new LinePosition(0, 1));
+        source.ToLinePosition(new Location(string.Empty, 1, 2, 2, string.Empty)).Should().Be(new LinePosition(0, 1));
+        source.ToLinePosition(new Location(string.Empty, 1, 3, 6, string.Empty)).Should().Be(new LinePosition(0, 3));
     }
 
     [TestMethod]

@@ -130,7 +130,7 @@ The LSP session and the evaluation API run in the **same host process**. Isolati
 
 ### 2.1 OpaNet.Syntax
 
-- **SourceText**: immutable UTF-8/UTF-16 text with line map; positions are exposed in two coordinate systems: OPA `Location` (1-based row, 1-based column counted in **bytes**, as OPA reports) and LSP `Position` (0-based line, UTF-16 code units). Conversion lives here and nowhere else.
+- **SourceText**: immutable UTF-8/UTF-16 text with line map; positions are exposed in two coordinate systems: OPA `Location` (1-based row, 1-based column counted in **code points (runes)**, as OPA's scanner reports; plus a 0-based UTF-8 byte offset) and LSP `Position` (0-based line, UTF-16 code units). Conversion lives here and nowhere else.
 - **Lexer**: produces tokens plus trivia (whitespace, newlines, comments). Keyword set depends on `RegoVersion` and module imports: at V2 `and`, `or` are reserved (rule/variable names rejected with OPA's message); `import rego.v2` and `future.keywords.and|or|not` upgrade a V1 module.
 - **Parser**: hand-written recursive descent. Precedence tightest-first: other expressions, `not`, `and`, `or`, `with`. Accepts explicit `{ ... }` bodies as operands of `and`/`or`/`not`. Never throws on bad input: emits `Missing`/`Skipped` tokens and `ErrorNode`s, so the LSP always gets a tree.
 - **Green/red tree**: green nodes are immutable, position-free, shareable across edits (incremental reparse re-uses unchanged rule subtrees); red nodes add parent pointers and absolute offsets lazily.
@@ -249,7 +249,7 @@ Entities are grouped by owning project. Field lists are the key fields that cros
 | `RegoVersion` (enum) | `V1 = 1`, `V2 = 2` | No `V0` (D1). Default `V2` |
 | `SourceText` | `Uri`, `Text`, `LineStarts[]`, `Version` (LSP doc version, nullable) | Immutable; `WithChanges(TextChange[])` returns new instance |
 | `TextSpan` | `Start`, `Length` (UTF-16 offsets) | Internal coordinate system |
-| `Location` | `File`, `Row` (1-based), `Col` (1-based, byte column), `Offset`, `Text` | Matches OPA JSON `location` |
+| `Location` | `File`, `Row` (1-based), `Col` (1-based, code-point column as upstream's scanner counts), `Offset`, `Text` | Matches OPA JSON `location` |
 | `SyntaxKind` (enum) | token kinds, trivia kinds, node kinds, `ErrorNode` | |
 | `GreenNode` | `Kind`, `FullWidth`, `Children[]`, `Diagnostics[]` | Position-free, shared |
 | `SyntaxNode` (red) | `Green`, `Parent`, `Position`, `Span`, `FullSpan` | Lazily created |

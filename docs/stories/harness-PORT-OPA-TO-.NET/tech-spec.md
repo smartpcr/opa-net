@@ -235,7 +235,7 @@ public enum RegoVersion { V1 = 1, V2 = 2 }                    // no V0 (C-2)
 
 public enum DiagnosticSeverity { Error, Warning, Information }
 
-// Matches OPA JSON "location": Row and Col are 1-based, Col is a byte column; Text is the source text of the node.
+// Matches OPA JSON "location": Row and Col are 1-based, Col counts code points (runes); Text is the source text of the node.
 public sealed record Location(string File, int Row, int Col, int Offset, string Text);
 
 public sealed record Diagnostic(string Code, string Message, Location? Location, DiagnosticSeverity Severity,

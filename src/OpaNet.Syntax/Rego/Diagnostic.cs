@@ -15,7 +15,7 @@ using OpaNet.Rego.Syntax;
 /// </summary>
 /// <param name="Code">OPA error code, e.g. <see cref="DiagnosticCodes.ParseError"/> (tech-spec 7.1).</param>
 /// <param name="Message">Message text, ported verbatim from OPA (C-9).</param>
-/// <param name="Location">OPA location (1-based row, byte column); <see langword="null"/> when the error has none.</param>
+/// <param name="Location">OPA location (1-based row, code-point column); <see langword="null"/> when the error has none.</param>
 /// <param name="Severity">Severity.</param>
 /// <param name="Span">The same range in UTF-16 offsets, used for LSP ranges.</param>
 public sealed record Diagnostic(string Code, string Message, Location? Location, DiagnosticSeverity Severity,

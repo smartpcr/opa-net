@@ -1,7 +1,7 @@
 @story-harness:PORT-OPA-TO-.NET @phase-syntax @stage-source-text-and-lexer @setup-inline @e2e
 Feature: Source Text and Lexer
     Stage 2.1 of Phase "Syntax": SourceText owns the line map and is the only place that converts between
-    UTF-16 offsets, LSP positions (0-based line, UTF-16 character) and OPA locations (1-based row, byte column,
+    UTF-16 offsets, LSP positions (0-based line, UTF-16 character) and OPA locations (1-based row, code-point column,
     0-based byte offset). The lexer is lossless (every byte lands in a token or its trivia) and picks its keyword
     set from the Rego baseline, upgraded by `import rego.v2`. Every input is in memory; nothing is provisioned.
 

@@ -143,7 +143,7 @@ public sealed partial class SourceTextAndLexerSteps
         failures.Should().BeEmpty("every token stream ends with exactly one end-of-file token");
     }
 
-    // ---------------- byte vs UTF-16 columns ----------------
+    // ---------------- code-point vs UTF-16 columns ----------------
     [Given(@"^the line ""(.*)"" where ""(.*)"" denotes one U\+([0-9A-F]{4}) character$")]
     public void GivenTheLine(string escaped, string escapedChar, string codePoint)
     {
@@ -175,12 +175,12 @@ public sealed partial class SourceTextAndLexerSteps
         this.output.WriteLine($"location={this.location}");
     }
 
-    [Then(@"^the location is row (\d+), byte column (\d+), byte offset (\d+)$")]
+    [Then(@"^the location is row (\d+), code-point column (\d+), byte offset (\d+)$")]
     public void ThenTheLocationIs(int row, int col, int offset)
     {
         this.location.Should().NotBeNull();
         this.location!.Row.Should().Be(row, "OPA rows are 1-based");
-        this.location.Col.Should().Be(col, "OPA columns are 1-based and counted in UTF-8 bytes; U+00E9 is two bytes");
+        this.location.Col.Should().Be(col, "OPA columns are 1-based and counted in code points (runes); U+00E9 is one");
         this.location.Offset.Should().Be(offset, "OPA offsets are 0-based UTF-8 byte offsets");
     }
 

@@ -414,10 +414,10 @@ Covers: the lossless parser that both the engine and the web editor share (D4), 
   - **Then** a parse diagnostic is returned
   - **And** the test process is still alive (no `StackOverflowException`)
 
-- **Scenario:** E2E-P2-09 Locations convert between OPA byte columns and LSP UTF-16  `@A13 @in-process @gate`
+- **Scenario:** E2E-P2-09 Locations convert between OPA code-point columns and LSP UTF-16  `@A13 @in-process @gate`
   - **Given** the line `x := "\u00e9" + y` where the escape denotes one U+00E9 character (two UTF-8 bytes)
   - **When** the LSP position of `y` (line 0, character 11) is converted to an OPA `Location`
-  - **Then** the column is byte column 13 (1-based)
+  - **Then** the column is code-point column 12 (1-based)
   - **And** converting back yields line 0, character 11
 
 #### Feature: Parity with OPA (golden)
