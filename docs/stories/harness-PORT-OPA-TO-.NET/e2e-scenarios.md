@@ -52,6 +52,31 @@ Scope is the **vertical walking skeleton** of `architecture.md` section 7 (decis
     - Used by Phases 1, 5, 7 and 9.
     - When set, `TempDirFixture` creates its per-test `<guid>` directory under this root instead of `Path.GetTempPath()/opanet-tests/`.
     - The root must exist and be writable, otherwise the fixture **fails** the test (it does not skip it).
+- **Writable build copy in every compose `tests` service** (Phases 1, 5, 7, 9). The repo is bind-mounted **read-only** at `/src` and is never built in place. The service:
+  - runs as `user: "1000:1000"`
+  - gets a `tmpfs` at `/work` (`uid=1000,gid=1000,mode=0700,size=6g`)
+  - sets `HOME=/work/home`, `DOTNET_CLI_HOME=/work/home`, `NUGET_PACKAGES=/work/nuget`, `DOTNET_NOLOGO=1`, `DOTNET_CLI_TELEMETRY_OPTOUT=1`
+
+  Its entry script `tests/e2e/<phase-slug>/run-tests.sh` then:
+  1. Runs `git config --global --add safe.directory /src`, then `git clone --no-local /src /work/repo`. This is a full clone, so Nerdbank.GitVersioning has history; the CI checkout already uses `fetch-depth: 0`.
+  2. Runs `cd /work/repo && dotnet restore OpaNet.sln`.
+  3. Runs `dotnet test OpaNet.sln -c Release --no-restore --filter <phase filter>`.
+
+  Every restore, `obj/`, `bin/` and `TestResults/` write therefore lands in `/work`, which the uid-1000 user owns. Only the **committed** `HEAD` of `/src` is tested on this path, so uncommitted edits need the env-var-unset path.
+- **Shared volumes between compose containers** (Phases 7, 9). `tmpfs` is per container, so the host and the tests share named volumes instead: `workspaces` mounted at `/workspaces`, and `hosturl` mounted at `/run/opanet`.
+  - A one-shot `volume-init` service (the host's runtime image, `user: "0:0"`, command `chown 1000:1000 /workspaces /run/opanet`) runs first.
+  - `designer-host` and `tests` both run as `user: "1000:1000"` and declare `depends_on: volume-init: condition: service_completed_successfully`. Either side can therefore create and delete the other's files.
+- **Per-test workspace mapping** (Phase 7 `@local-fs` / host-contract scenarios, defined once here). The host never changes its configured `Workspace:Root`. `FileSystemWorkspaceStore` resolves workspace `{id}` to `<Workspace:Root>/{id}`, where `{id}` matches `[A-Za-z0-9_-]{1,64}`.
+  - The test helper `HostWorkspace` (in `tests/OpaNet.Designer.Host.Tests`) gives each test `(WorkspaceId, DiskPath, HttpClient)`. Requests, disk assertions and cleanup all use these values:
+
+| | `OPANET_DESIGNER_HOST_URL` unset (gate) | `OPANET_DESIGNER_HOST_URL` set (compose) |
+| --- | --- | --- |
+| Host | New `DesignerHostFactory` per test, `Workspace:Root` = `TempDirFixture.Path` | The compose `designer-host`, `Workspace:Root` fixed at `/workspaces` by its command line |
+| `WorkspaceId` | `ws-<guid>`; the helper creates `TempDirFixture.Path/ws-<guid>` | The leaf name of the `TempDirFixture` directory, which `OPANET_E2E_FS_ROOT=/workspaces` places at `/workspaces/<guid>` |
+| `DiskPath` | `TempDirFixture.Path/ws-<guid>` | `TempDirFixture.Path` (= `/workspaces/<guid>` = `<Workspace:Root>/<WorkspaceId>`) |
+| Pre-check (fails, never skips) | -- | `Path.GetDirectoryName(DiskPath)` equals `OPANET_E2E_FS_ROOT`, and `GET /api/v1/workspaces/{WorkspaceId}/files` returns 200 `[]` (proves the host sees this exact directory) |
+| Cleanup | `TempDirFixture.Dispose` deletes the root and the workspace | `TempDirFixture.Dispose` deletes `/workspaces/<guid>`, including files the host wrote (same uid) |
+| Isolation | One host and one root per test | One directory per test under the shared root; tests never write to `/workspaces` itself, and file names that could escape (E2E-P7-12) carry a per-test `<guid>` suffix |
   - `OPANET_DESIGNER_HOST_URL`
     - Used by Phases 7 and 9.
     - When set, the host-contract scenarios (Phase 7) and the Playwright suite (Phase 9) target that already-running host instead of standing one up.
@@ -171,9 +196,11 @@ Schema `user.schema.json` (used for completion, type checking and the schema tre
 - **Pre-test bootstrap**:
   - Env-var-unset path: none at test time. `dotnet restore OpaNet.sln` is a build step.
   - Compose path: `docker compose ... up --build`. The compose file `tests/e2e/foundations-and-harness/docker-compose.yml` starts one service:
-    - `tests`: image `mcr.microsoft.com/dotnet/sdk:10.0` with the repo bind-mounted read-only at `/src` and build output on a named volume.
-    - It runs as uid 1000 with a `tmpfs` mounted at `/e2e-fs` and `OPANET_E2E_FS_ROOT=/e2e-fs`.
-    - Its command is `dotnet test /src/OpaNet.sln -c Release --filter "FullyQualifiedName~OpaNet.Syntax.Tests|FullyQualifiedName~OpaNet.Runtime.Tests|FullyQualifiedName~OpaNet.Conformance"`.
+    - `tests`: image `mcr.microsoft.com/dotnet/sdk:10.0`, `user: "1000:1000"`. The repo is bind-mounted read-only at `/src`.
+    - Writable locations, all `tmpfs` owned by uid 1000:
+      - `/work`: the git working copy plus every restore, `obj/`, `bin/` and `TestResults/` output; also `HOME`, `DOTNET_CLI_HOME` and `NUGET_PACKAGES` (section 0.1).
+      - `/e2e-fs`: `uid=1000,gid=1000,mode=0700,size=1g`, with `OPANET_E2E_FS_ROOT=/e2e-fs`.
+    - Its entry script `tests/e2e/foundations-and-harness/run-tests.sh` clones `/src` to `/work/repo`, restores, then runs `dotnet test OpaNet.sln -c Release --no-restore --filter "FullyQualifiedName~OpaNet.Syntax.Tests|FullyQualifiedName~OpaNet.Runtime.Tests|FullyQualifiedName~OpaNet.Conformance"` from `/work/repo`. Nothing is written under `/src`.
   - Regenerating goldens (`scripts/regen-goldens.ps1`, which needs `opa` 1.23.0 on PATH) and re-vendoring (`scripts/vendor-opa.ps1`) are off-gate developer procedures.
 - **Gate provisioning**:
   - The connection env-var is `OPANET_E2E_FS_ROOT`. When it is unset (the gate), `TempDirFixture` provisions in-process: it creates `Path.GetTempPath()/opanet-tests/<guid>` and deletes it on dispose. This is the only `service:local-fs` dependency (E2E-P1-03).
@@ -720,9 +747,12 @@ Note on rows 2 and 5: at v2, `not (input.user.suspended or input.user.locked)` s
 - **Pre-test bootstrap**:
   - Env-var-unset path: none. `goldens/cli/**` is committed (generated off-gate).
   - Compose path: `tests/e2e/bundles-and-cli/docker-compose.yml` starts one service:
-    - `tests`: image `mcr.microsoft.com/dotnet/sdk:10.0` with the repo bind-mounted read-only at `/src`.
-    - It runs as uid 1000 with a `tmpfs` at `/e2e-fs` and `OPANET_E2E_FS_ROOT=/e2e-fs`.
-    - Its command is `dotnet test /src/OpaNet.sln -c Release --filter "FullyQualifiedName~OpaNet.Cli.Tests|FullyQualifiedName~OpaNet.Runtime.Tests.Bundles"`. This puts the `@local-fs` scenarios (E2E-P5-05, P5-11, P5-12) on a case-sensitive Linux file system as a non-root user.
+    - `tests`: image `mcr.microsoft.com/dotnet/sdk:10.0`, `user: "1000:1000"`. The repo is bind-mounted read-only at `/src`.
+    - Writable locations, all `tmpfs` owned by uid 1000:
+      - `/work`: the git working copy plus every restore, `obj/`, `bin/` and `TestResults/` output; also `HOME`, `DOTNET_CLI_HOME` and `NUGET_PACKAGES` (section 0.1).
+      - `/e2e-fs`: `uid=1000,gid=1000,mode=0700,size=1g`, with `OPANET_E2E_FS_ROOT=/e2e-fs`.
+    - Its entry script `tests/e2e/bundles-and-cli/run-tests.sh` clones `/src` to `/work/repo`, restores, then runs `dotnet test OpaNet.sln -c Release --no-restore --filter "FullyQualifiedName~OpaNet.Cli.Tests|FullyQualifiedName~OpaNet.Runtime.Tests.Bundles"` from `/work/repo`. Nothing is written under `/src`.
+    - This puts the `@local-fs` scenarios (E2E-P5-05, P5-11, P5-12) on a case-sensitive Linux file system as a non-root user.
 - **Gate provisioning**:
   - The connection env-var is `OPANET_E2E_FS_ROOT`. When it is unset (the gate), the real-disk scenarios (`@local-fs`, A11b / A12b) provision in-process: `TempDirFixture` creates its own directory under the OS temp dir and deletes it on dispose. No pre-existing path and no docker are assumed.
   - Logic scenarios run through `CliApp.Run(args, IConsole, IFileSystemView)` with `InMemoryFileSystemView`, and through `InMemoryBundleSource` / `TarGzBundleSource(MemoryStream)`, on both paths.
@@ -1093,30 +1123,36 @@ Stale-address rejections (`stale_target`, `stale_model`) have their own outlines
   - Env-var-unset path: GitHub-hosted `ubuntu-latest` and `windows-latest`, Debug / Release, `build.yml` job `build-and-test`.
   - Compose path: job `e2e-compose` on `ubuntu-latest`, matrix entry `designer-host`.
 - **Secrets**: none (no authentication by design, D11).
-- **Pre-test bootstrap**: none on the env-var-unset path. On the compose path, `tests/e2e/designer-host/docker-compose.yml` builds `tests/e2e/designer-host/Dockerfile.host` and starts two services:
-  - `designer-host` (multi-stage build):
+- **Pre-test bootstrap**: none on the env-var-unset path. On the compose path, `tests/e2e/designer-host/docker-compose.yml` builds `tests/e2e/designer-host/Dockerfile.host` and starts three services. All three share the named volumes `workspaces` (`/workspaces`) and `hosturl` (`/run/opanet`):
+  - `volume-init` (one-shot): the host's runtime image as `user: "0:0"`, running `chown 1000:1000 /workspaces /run/opanet`, then exiting 0.
+  - `designer-host` (multi-stage build, `user: "1000:1000"`, `depends_on` `volume-init` completed):
     - The `node` stage runs `npm ci && npm run build` in `web/designer`.
-    - The `mcr.microsoft.com/dotnet/sdk:10.0` stage runs `dotnet publish src/OpaNet.Designer.Host -c Release` with those assets.
-    - It runs on `mcr.microsoft.com/dotnet/aspnet:10.0` with `--urls http://127.0.0.1:0 --Workspace:Root /workspaces` (the same volume the `tests` service sees as `OPANET_E2E_FS_ROOT`, so each `TempDirFixture` `<guid>` directory is a workspace the host can serve).
-    - Its entry script `host-entry.sh` writes the logged `Now listening on:` address to the shared volume file `/run/opanet/host-url`.
+    - The `mcr.microsoft.com/dotnet/sdk:10.0` stage runs `dotnet publish src/OpaNet.Designer.Host -c Release` with those assets. This happens inside the image build, so nothing is written to the repo.
+    - It runs on `mcr.microsoft.com/dotnet/aspnet:10.0` with `--urls http://127.0.0.1:0 --Workspace:Root /workspaces`. That root is fixed for the container's lifetime; tests never reconfigure it.
+    - Its entry script `host-entry.sh` writes the logged `Now listening on:` address to `/run/opanet/host-url`.
     - Loopback binding is kept (D11) and there is no fixed port.
-  - `tests`:
+  - `tests` (`user: "1000:1000"`, `depends_on` `volume-init` completed):
     - Image `mcr.microsoft.com/dotnet/sdk:10.0` with `network_mode: "service:designer-host"`, so `127.0.0.1` is the host's own loopback.
-    - Volumes: `/run/opanet` and `/workspaces` (shared), with `OPANET_E2E_FS_ROOT=/workspaces`.
-    - Entry script `run-tests.sh` waits for `/run/opanet/host-url`, exports it as `OPANET_DESIGNER_HOST_URL`, and runs `dotnet test /src/tests/OpaNet.Designer.Host.Tests -c Release --filter "TestCategory=HostContract"`.
+    - Writable `/work` `tmpfs` copy of the repo (section 0.1), plus `OPANET_E2E_FS_ROOT=/workspaces`.
+    - Entry script `tests/e2e/designer-host/run-tests.sh`:
+      1. Clones `/src` to `/work/repo` and restores.
+      2. Waits for `/run/opanet/host-url` and exports it as `OPANET_DESIGNER_HOST_URL`.
+      3. Runs `dotnet test tests/OpaNet.Designer.Host.Tests -c Release --no-restore --filter "TestCategory=HostContract"` from `/work/repo`.
 - **Gate provisioning**:
   - The connection env-var is `OPANET_DESIGNER_HOST_URL` (plus `OPANET_E2E_FS_ROOT` for `@local-fs`).
   - When it is unset (the gate), **every** scenario provisions in-process. It creates `DesignerHostFactory : WebApplicationFactory<Program>` (`Microsoft.AspNetCore.Mvc.Testing`), which runs the real ASP.NET Core pipeline on `TestServer` with an in-memory transport and **no socket**. `/lsp` is reached via `TestServer.CreateWebSocketClient()`.
-  - Workspaces use `InMemoryWorkspaceStore`, or `FileSystemWorkspaceStore` rooted at a `TempDirFixture` directory for `@local-fs` scenarios.
+  - Workspaces come from `HostWorkspace` (section 0.1 per-test workspace mapping): `FileSystemWorkspaceStore` rooted at a per-test `TempDirFixture` for `@local-fs` scenarios, otherwise `InMemoryWorkspaceStore`.
   - Time is a `FakeTimeProvider` registered through `ConfigureTestServices`, and configuration switches are in-memory overrides.
-  - When the env-var is set, only the host-contract scenarios (`TestCategory=HostContract`: E2E-P7-01, P7-04, P7-07, P7-08, P7-09, P7-11, P7-12, P7-13) go over real HTTP/WebSocket to that URL.
-  - These scenarios need test-service injection, so they always use `DesignerHostFactory`, whether or not the env-var is set:
-    - E2E-P7-02: binding options.
-    - E2E-P7-03: web root fixture.
-    - E2E-P7-05 and P7-06: throwing handler.
-    - E2E-P7-10: fake clock.
-    - E2E-P7-14: config override.
-    - E2E-P7-15: `ActivityListener` / `MeterListener`.
+  - **Routing rule:** a scenario, or a single outline row, is tagged `TestCategory=HostContract` only when it needs **no** injected service, no configuration override and no host-global state. The published container runs default configuration and exposes no injection hook.
+    - Host-contract set: E2E-P7-01, P7-04, P7-08, P7-09 (all rows are default-config by construction), P7-11, P7-12, P7-13. These go over real HTTP/WebSocket to `OPANET_DESIGNER_HOST_URL` when it is set, and to `DesignerHostFactory` when it is unset. All workspace ids, disk paths and cleanup come from `HostWorkspace`.
+    - Always `DesignerHostFactory`, whether or not the env-var is set:
+      - E2E-P7-02: binding options.
+      - E2E-P7-03: web root fixture.
+      - E2E-P7-05 and P7-06: throwing handler / session fault hook.
+      - E2E-P7-07: the 16-session limit is host-global, and parallel contract tests on a shared host would perturb it.
+      - E2E-P7-10 and P7-16: `FakeTimeProvider`, a test blocking builtin, `Designer:EvalEnabled=false`.
+      - E2E-P7-14: `Designer:CanvasEnabled=false`.
+      - E2E-P7-15: `ActivityListener` / `MeterListener`.
 
 ### Scenarios
 
@@ -1143,7 +1179,7 @@ Covers: `OpaNet.Designer.Host`, the ASP.NET Core process that serves the web edi
 #### Feature: LSP over WebSocket
 
 - **Scenario:** E2E-P7-04 Full canvas edit exchange over `/lsp` (S4 end to end)  `@S4 @A15a @designer-host @gate`
-  - **Given** a WebSocket client connected to `/lsp` and workspace `w1` containing `roles.rego`
+  - **Given** a `HostWorkspace` `{ws}` whose `DiskPath` holds `roles.rego`, and a WebSocket client connected to `/lsp`
   - **When** the client sends `initialize`, `didOpen`, `rego/blockModel`, then `rego/applyBlockEdit` inserting `compare(input.user.role == empty)` into `allow`'s top group, applies the returned edits locally and sends `didChange`
   - **Then** the next `rego/blockModel` (version + 1) contains the inserted `compare` with an `empty` right operand
   - **And** a `publishDiagnostics` for that version contains `Empty slot: choose a value`
@@ -1169,27 +1205,35 @@ Covers: `OpaNet.Designer.Host`, the ASP.NET Core process that serves the web edi
 #### Feature: Evaluation API for the run panel (S6)
 
 - **Scenario:** E2E-P7-08 Evaluate unsaved buffers with a full trace  `@S6 @A15a @designer-host @gate`
-  - **Given** workspace `w1` whose saved `authz.rego` has `allow := false`
-  - **When** `POST /api/v1/eval { workspaceId: "w1", modules: [<unsaved authz.rego from section 0.4>], input: {"user":{"admin":true}}, query: "data.authz.allow", trace: "full", timeoutMs: 5000 }`
+  - **Given** a `HostWorkspace` `{ws}` whose saved `DiskPath/authz.rego` has `allow := false`
+  - **When** `POST /api/v1/eval { workspaceId: "{ws}", modules: [<unsaved authz.rego from section 0.4>], input: {"user":{"admin":true}}, query: "data.authz.allow", trace: "full", timeoutMs: 5000 }`
   - **Then** the response is 200 with `results[0]` = `true` (the unsaved buffer wins), a non-empty `trace`, `metrics` and `durationMs`
 
-- **Scenario Outline:** E2E-P7-09 Eval outcomes map to the contracted status codes  `@S6 @A15a @designer-host @gate`
-  - **Given** a host configured with `<config>`
+- **Scenario Outline:** E2E-P7-09 Eval outcomes map to the contracted status codes (default configuration, host-contract)  `@S6 @A15a @designer-host @gate`
+  - **Given** a host with **default** configuration: `DesignerHostFactory` when `OPANET_DESIGNER_HOST_URL` is unset, the compose `designer-host` when it is set. No injected service and no override is used.
   - **When** `POST /api/v1/eval` is sent with `<request>`
   - **Then** the status is `<status>` and the body carries `<code>`
 
-| config | request | status | code |
+| request | status | code |
+| --- | --- | --- |
+| module `p if { x > 1 }` | 422 | `errors[0].code = rego_unsafe_var_error` |
+| module containing `__slot_3__` | 422 | `errors[0].code = rego_unsafe_var_error` |
+| module calling `crypto.sha256` | 422 | `errors[0].code = rego_type_error` |
+| two conflicting complete rules | 200 | `results: []`, `error.code = eval_conflict_error` |
+| body `{ not json` | 400 | `opanet_invalid_request` |
+| body without `query` | 400 | `opanet_invalid_request` |
+| `regoVersion: 0` | 400 | `opanet_invalid_rego_version` |
+| body of 1 MiB + 1 byte | 413 | `opanet_body_too_large` |
+
+- **Scenario Outline:** E2E-P7-16 Eval outcomes that need an injected clock, builtin or switch (always `DesignerHostFactory`)  `@S6 @A15a @designer-host @gate`
+  - **Given** `DesignerHostFactory` configured through `ConfigureTestServices` / in-memory configuration with `<injection>`. This holds even when `OPANET_DESIGNER_HOST_URL` is set, because the published container cannot accept these injections.
+  - **When** `POST /api/v1/eval` is sent with `<request>`
+  - **Then** the status is `<status>` and the body carries `<code>`
+
+| injection | request | status | code |
 | --- | --- | --- | --- |
-| default | module `p if { x > 1 }` | 422 | `errors[0].code = rego_unsafe_var_error` |
-| default | module containing `__slot_3__` | 422 | `errors[0].code = rego_unsafe_var_error` |
-| default | module calling `crypto.sha256` | 422 | `errors[0].code = rego_type_error` |
-| default | two conflicting complete rules | 200 | `results: []`, `error.code = eval_conflict_error` |
-| `FakeTimeProvider`, test blocking builtin | `timeoutMs: 100`, time advanced 100 ms | 408 | `eval_cancel_error` |
-| default | body `{ not json` | 400 | `opanet_invalid_request` |
-| default | body without `query` | 400 | `opanet_invalid_request` |
-| default | `regoVersion: 0` | 400 | `opanet_invalid_rego_version` |
-| default | body of 1 MiB + 1 byte | 413 | `opanet_body_too_large` |
-| `Designer:EvalEnabled=false` | valid request | 503 | `opanet_eval_disabled` |
+| `FakeTimeProvider` + test blocking builtin `test.block()` registered via `ConfigureBuiltins` | module calling `test.block()`, `timeoutMs: 100`, fake time advanced 100 ms | 408 | `eval_cancel_error` |
+| `Designer:EvalEnabled=false` (in-memory configuration) | a request that returns 200 in E2E-P7-08 | 503 | `opanet_eval_disabled` |
 
 - **Scenario:** E2E-P7-10 `timeoutMs` is clamped to the 30 s maximum  `@A15a @designer-host @gate`
   - **Given** a `FakeTimeProvider` and a test blocking builtin
@@ -1199,29 +1243,31 @@ Covers: `OpaNet.Designer.Host`, the ASP.NET Core process that serves the web edi
 #### Feature: Workspaces on the local file system
 
 - **Scenario:** E2E-P7-11 Optimistic concurrency with etags on real files  `@A15b @designer-host @local-fs @gate`
-  - **Given** `Workspace:Root` set to a `TempDirFixture` directory
-  - **When** `PUT /api/v1/workspaces/w1/files/authz.rego` is sent (201, etag E1), then again with `If-Match: E1` (200, etag E2), then a third time with `If-Match: E1`
+  - **Given** a `HostWorkspace` `{ws}` with an empty `DiskPath` (section 0.1 per-test workspace mapping)
+  - **When** `PUT /api/v1/workspaces/{ws}/files/authz.rego` is sent (201, etag E1), then again with `If-Match: E1` (200, etag E2), then a third time with `If-Match: E1`
   - **Then** the third PUT returns 412 `opanet_etag_mismatch`
-  - **And** the file on disk holds the second write's content
-  - **And** `GET /api/v1/workspaces/w1/files` lists `authz.rego` with etag E2
+  - **And** `DiskPath/authz.rego` on disk holds the second write's content
+  - **And** `GET /api/v1/workspaces/{ws}/files` lists exactly `authz.rego` with etag E2
+  - **And** after `HostWorkspace` disposal `DiskPath` no longer exists
 
-- **Scenario Outline:** E2E-P7-12 Paths cannot escape the workspace root  `@A15b @designer-host @local-fs @gate`
-  - **Given** `FileSystemWorkspaceStore` rooted at a `TempDirFixture` directory
-  - **When** `PUT /api/v1/workspaces/w1/files/<path>` is sent
+- **Scenario Outline:** E2E-P7-12 Paths cannot escape the workspace directory  `@A15b @designer-host @local-fs @gate`
+  - **Given** a `HostWorkspace` `{ws}` and a per-test suffix `<g>` (a fresh guid)
+  - **When** `PUT /api/v1/workspaces/{ws}/files/<path>` is sent
   - **Then** the response is 400 `opanet_invalid_path`
-  - **And** no file is created outside the root
+  - **And** `<escape target>` does not exist, and `DiskPath` contains no new entry other than any `link` the test itself created
 
-| path |
-| --- |
-| `..%2Fescape.rego` |
-| `sub%2F..%2F..%2Fescape.rego` |
-| an absolute path (`%2Ftmp%2Fescape.rego` on Linux, `C%3A%5Cescape.rego` on Windows) |
-| `link%2Fescape.rego` where `link` points to a directory outside the root (a symlink on Linux; a directory junction on Windows, which needs no elevation) |
+| path | escape target checked on disk |
+| --- | --- |
+| `..%2Fescape-<g>.rego` | `<parent of DiskPath>/escape-<g>.rego` |
+| `sub%2F..%2F..%2Fescape-<g>.rego` | `<parent of DiskPath>/escape-<g>.rego` |
+| an absolute path (`%2Ftmp%2Fescape-<g>.rego` on Linux, `C%3A%5Cescape-<g>.rego` on Windows) | that absolute path |
+| `link%2Fescape-<g>.rego`, where the test created `DiskPath/link` pointing at a directory `O` = `<parent of DiskPath>/outside-<g>`, a sibling on the same filesystem that host and test both see (the shared `workspaces` volume on the compose path), which the test deletes in teardown (a symlink on Linux; a directory junction on Windows, which needs no elevation) | `O/escape-<g>.rego` |
 
 - **Scenario:** E2E-P7-13 Delete then read  `@A15b @designer-host @local-fs @gate`
-  - **Given** a saved `authz.rego`
-  - **When** `DELETE` with its current etag, then `GET` the same path
+  - **Given** a `HostWorkspace` `{ws}` with `authz.rego` saved through `PUT /api/v1/workspaces/{ws}/files/authz.rego` (etag E1)
+  - **When** `DELETE /api/v1/workspaces/{ws}/files/authz.rego` with `If-Match: E1`, then `GET` the same path
   - **Then** DELETE returns 200 and GET returns 404
+  - **And** `DiskPath/authz.rego` does not exist
 
 #### Feature: Kill switches and telemetry
 
@@ -1423,11 +1469,18 @@ Covers: the TypeScript single-page web editor (`web/designer`): Monaco text edit
 - **Pre-test bootstrap**:
   - Gate: none beyond `dotnet restore` / `npm ci`.
   - Playwright job: `dotnet publish ... -o artifacts/designer-host` and `npx playwright install chromium`. This downloads over the network at CI setup, which is why the job is CI-only.
-  - Compose path: `tests/e2e/release-hardening/docker-compose.yml` starts two services:
-    - `designer-host`: the same image and `host-entry.sh` as `tests/e2e/designer-host/Dockerfile.host` (`build.dockerfile` points there). It binds `127.0.0.1:0` with `--Workspace:Root /workspaces` and writes its address to `/run/opanet/host-url`.
+  - Compose path: `tests/e2e/release-hardening/docker-compose.yml` starts three services. They share the named volumes `workspaces` (`/workspaces`) and `hosturl` (`/run/opanet`), set up as in section 0.1:
+    - `volume-init` (one-shot, `user: "0:0"`): runs `chown 1000:1000 /workspaces /run/opanet`.
+    - `designer-host`: the same image and `host-entry.sh` as `tests/e2e/designer-host/Dockerfile.host` (`build.dockerfile` points there). It runs as `user: "1000:1000"`, binds `127.0.0.1:0` with `--Workspace:Root /workspaces`, and writes its address to `/run/opanet/host-url`.
     - `tests`:
-      - Image `mcr.microsoft.com/playwright`, tagged with the `@playwright/test` version locked in `web/designer/package-lock.json` (passed as build arg `PLAYWRIGHT_VERSION`), with `network_mode: "service:designer-host"`.
-      - Entry script `run-playwright.sh` waits for `/run/opanet/host-url`, exports it as `OPANET_DESIGNER_HOST_URL`, and runs `npx playwright test -c e2e`.
+      - Image `mcr.microsoft.com/playwright`, tagged with the `@playwright/test` version locked in `web/designer/package-lock.json` (passed as build arg `PLAYWRIGHT_VERSION`).
+      - Settings: `user: "1000:1000"`, `network_mode: "service:designer-host"`, `depends_on` `volume-init` completed, and the writable `/work` `tmpfs` with `HOME=/work/home` (section 0.1).
+      - Entry script `tests/e2e/release-hardening/run-playwright.sh`:
+        1. Clones `/src` to `/work/repo`.
+        2. Runs `npm ci` in `/work/repo/web/designer`, so `node_modules` lands in `/work`.
+        3. Waits for `/run/opanet/host-url` and exports it as `OPANET_DESIGNER_HOST_URL`.
+        4. Runs `npx playwright test -c e2e`.
+  - **Browser workspace isolation (both paths):** each Playwright test seeds its own workspace id `pw-<workerIndex>-<guid>` through `PUT /api/v1/workspaces/{id}/files/...`. On the host this maps to `<Workspace:Root>/<id>` (section 0.1). In a fixture teardown it deletes every file it wrote via `DELETE`, so tests never share or clean up each other's workspaces on a shared host.
 - **Gate provisioning**:
   - Connection env-vars: `OPANET_DESIGNER_HOST_URL` (browser scenarios) and `OPANET_E2E_FS_ROOT` (packaging scenarios).
   - The gate scenarios (E2E-P9-01 to P9-03, P9-11, P9-12) need no service. They run in-process with the env-vars unset.
@@ -1468,7 +1521,7 @@ Covers: the whole-story gate on a clean machine, the CI-only Playwright browser 
 #### Feature: Browser end-to-end (CI-only, non-gating)
 
 - **Scenario:** E2E-P9-04 Drag a schema field onto a group in a real browser  `@A17 @S4 @browser @ci-only`
-  - **Given** the host started by `globalSetup` with workspace `w1` containing `roles.rego` and `user.schema.json`, and Chromium on the designer page
+  - **Given** the Designer host (spawned by `globalSetup`, or `OPANET_DESIGNER_HOST_URL` when set) with a per-test workspace `pw-<workerIndex>-<guid>` seeded with `roles.rego` and `user.schema.json`, and Chromium on that workspace's designer page
   - **When** `input.user.role` is dragged from the schema tree onto `allow`'s top group
   - **Then** Monaco shows `input.user.role == __slot_<n>__` inside `allow` and the canvas shows the new compare with an empty right slot
   - **And** the Problems panel lists "Empty slot: choose a value"
@@ -1538,7 +1591,7 @@ Covers: the whole-story gate on a clean machine, the CI-only Playwright browser 
 | "port opa to .net" -- usable outside the editor | Facade E2E-P4-01..05; bundles and CLI E2E-P5-01..12; packaging E2E-P9-09..11 |
 | "support web ui editor" -- text editor with IntelliSense | E2E-P6-01..10, E2E-P8-01..04 |
 | "support web ui editor" -- drag-and-drop canvas on the same source | E2E-P6-11..30, E2E-P7-04, E2E-P8-05..15, E2E-P8-20, E2E-P9-04..07 (CI-only) |
-| "support web ui editor" -- run a policy and see why | E2E-P7-08..10, E2E-P8-16..19, E2E-P9-08 (CI-only) |
+| "support web ui editor" -- run a policy and see why | E2E-P7-08..10, E2E-P7-16, E2E-P8-16..19, E2E-P9-08 (CI-only) |
 
 ### 10.2 Acceptance areas and sequence flows -> scenarios
 
@@ -1557,7 +1610,7 @@ Covers: the whole-story gate on a clean machine, the CI-only Playwright browser 
 | A12a / A12b CLI | P5-06..10 / P5-11, P5-12 | -- |
 | A13 LSP features | P2-09, P6-01..10 | -- |
 | A14 block round trip | P2-13, P6-11..30 (stale matrices: P6-29 `stale_target` per op and slot, P6-30 `stale_model` per op) | -- |
-| A15a / A15b host | P7-01..10, P7-14 / P7-11..13 | -- |
+| A15a / A15b host | P7-01..10, P7-14, P7-16 / P7-11..13 | -- |
 | A16 designer logic | P8-01..20 (P8-20: fresh `code` rule has no drag handle / drop target and emits no edit) | -- |
 | A17 browser | gate twins listed per scenario | P9-04..08 |
 | A18 observability | P4-19, P7-15 | -- |
@@ -1571,4 +1624,4 @@ Covers: the whole-story gate on a clean machine, the CI-only Playwright browser 
 - A golden mismatch is fixed by fixing the code, or by regenerating goldens off-gate with `scripts/regen-goldens.ps1` against `opa` 1.23.0 and reviewing the diff. Hand-editing a golden is not allowed; E2E-P1-06 catches a golden whose input changed.
 - A flaky property-test seed (E2E-P6-27) is added to the committed seed list as a regression case after the fix; seeds are never removed.
 - Browser scenarios (E2E-P9-04..08) may be marked `test.fixme` in Playwright with a linked issue; this never affects the gate because their gate twins carry the requirement.
-- If the canvas misbehaves in production use, the operator sets `Designer:CanvasEnabled=false` (E2E-P7-14, E2E-P8-04) and the editor falls back to text-only; if evaluation misbehaves, `Designer:EvalEnabled=false` (E2E-P7-09 last row). Both are config-only rollbacks with no redeploy of the engine.
+- If the canvas misbehaves in production use, the operator sets `Designer:CanvasEnabled=false` (E2E-P7-14, E2E-P8-04) and the editor falls back to text-only; if evaluation misbehaves, `Designer:EvalEnabled=false` (E2E-P7-16 row 2). Both are config-only rollbacks with no redeploy of the engine.
