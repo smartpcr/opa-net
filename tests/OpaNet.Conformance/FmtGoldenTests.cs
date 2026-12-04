@@ -17,7 +17,24 @@ using OpaNet.TestFixtures;
 [TestClass]
 public sealed class FmtGoldenTests
 {
-    private static readonly Lazy<GoldenSet> Goldens = new(() => GoldenSet.Load(typeof(FmtGoldenTests).Assembly, "fmt"));
+    private static readonly Lazy<GoldenSet> Goldens = new(LoadGoldens);
+
+    private static GoldenSet LoadGoldens()
+    {
+        try
+        {
+            return GoldenSet.Load(typeof(FmtGoldenTests).Assembly, "fmt");
+        }
+        catch (InvalidDataException ex)
+        {
+            // A text-re-encoded (EOL/UTF-8 converted) .tar.gz no longer inflates; say so instead of failing opaquely.
+            throw new InvalidDataException(
+                "Embedded testdata/opa-1.23.0 archive (cases.tar.gz or goldens/fmt.tar.gz) is not a valid gzip stream; " +
+                "it was probably committed as text. Restore it byte for byte (scripts/vendor-opa.ps1, scripts/regen-goldens.ps1) " +
+                "and commit it as binary (see .gitattributes).",
+                ex);
+        }
+    }
 
     [TestMethod]
     public void EveryCorpusModule_FormatsToTheCommittedOpaFmtGoldenBytes()
