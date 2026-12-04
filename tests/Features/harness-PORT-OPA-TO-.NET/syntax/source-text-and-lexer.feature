@@ -40,12 +40,12 @@ Feature: Source Text and Lexer
             | empty module            |                                                                      |
 
     @A13 @in-process @gate @E2E-P2-09
-    Scenario: byte vs UTF-16 columns
+    Scenario: code-point vs UTF-16 columns
         Given the line "x := \"\u00e9\" + y" where "\u00e9" denotes one U+00E9 character
         And the line is 12 UTF-16 code units and 13 UTF-8 bytes long
         And LSP position 0:11 addresses "y"
         When LSP position 0:11 is converted to an OPA Location
-        Then the location is row 1, byte column 13, byte offset 12
+        Then the location is row 1, code-point column 12, byte offset 12
         When the location is converted back to an LSP position
         Then the LSP position is 0:11
 
