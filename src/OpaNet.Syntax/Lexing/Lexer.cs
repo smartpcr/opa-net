@@ -142,7 +142,7 @@ public sealed class Lexer
 
     // Decodes a string literal to its value as upstream does: raw strings verbatim, quoted strings with JSON
     // escapes (`json.Unmarshal`). Returns null when the literal is malformed (the lexer already reported it).
-    private static string? DecodeStringLiteral(string literal)
+    internal static string? DecodeStringLiteral(string literal)
     {
         if (literal.Length < 2 || literal[^1] != literal[0])
         {

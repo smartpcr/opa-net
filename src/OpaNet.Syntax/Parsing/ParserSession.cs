@@ -16,6 +16,9 @@ internal sealed partial class ParserSession
 {
     private const string DepthExceeded = "max parsing recursion depth exceeded";
 
+    private static readonly System.Text.Json.JsonSerializerOptions PathJson =
+        new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
     private readonly IReadOnlyList<LexerToken> tokens;
     private readonly KeywordSet keywords;
     private readonly int maxDepth;
@@ -126,37 +129,124 @@ internal sealed partial class ParserSession
             items.Add(alias ?? this.MissingTerm(this.Illegal("expected var")));
         }
 
-        var diagnostic = path.ContainsErrors ? null : this.ValidateImport(path, alias is not null);
-        GreenDiagnostic[]? diagnostics = diagnostic switch
+        var diagnostic = path.ContainsErrors ? null : ValidateImportPath(path, keyword.FullWidth);
+        if (diagnostic is null && !path.ContainsErrors)
         {
-            null => null,
-            (var message, false) => [GreenDiagnostic.ParseError(message, keyword.FullWidth + path.LeadingTriviaWidth, path.Width)],
-            (var message, true) => [GreenDiagnostic.ParseError(
-                message, items.Take(3).Sum(n => n.FullWidth) + alias!.LeadingTriviaWidth, alias.Width)],
-        };
-        return new GreenNode(SyntaxKind.ImportDeclaration, items, diagnostics);
+            diagnostic = this.ValidateImport(path, alias is not null) switch
+            {
+                null => null,
+                (var message, false) => GreenDiagnostic.ParseError(message, keyword.FullWidth + path.LeadingTriviaWidth, path.Width),
+                (var message, true) => GreenDiagnostic.ParseError(
+                    message, items.Take(3).Sum(n => n.FullWidth) + alias!.LeadingTriviaWidth, alias.Width),
+            };
+        }
+
+        return new GreenNode(SyntaxKind.ImportDeclaration, items, diagnostic is { } d ? new[] { d } : null);
     }
 
-    // parser.go parseImport / regoImport / futureImport checks. Returns the message and whether it is reported at the
-    // alias (otherwise at the path). Future keywords importable at the V2 baseline: none (C-7).
-    private (string Message, bool AtAlias)? ValidateImport(GreenNode path, bool aliased)
+    // parser.go parseImport: every segment after the root must be a string. `start` is the path's offset in the import.
+    private static GreenDiagnostic? ValidateImportPath(GreenNode path, int start)
     {
-        var segments = new List<string?>();
-        var text = new System.Text.StringBuilder();
-        foreach (var token in path.DescendantTokens())
+        if (path.Kind != SyntaxKind.Ref)
         {
-            text.Append(token.Text);
-            if (this.IsWord(token.Kind))
+            return null;
+        }
+
+        var offset = start;
+        foreach (var segment in path.Children)
+        {
+            if (segment.Kind == SyntaxKind.BracketRefSegment && ValueName(segment.Children[1]) is var name and not "string")
             {
-                segments.Add(token.Text);
+                var term = segment.Children[1];
+                var termStart = offset + segment.Children[0].FullWidth + term.LeadingTriviaWidth;
+                return GreenDiagnostic.ParseError($"unexpected {name} token: expecting string", termStart, term.Width);
             }
-            else if (token.Kind is not (SyntaxKind.DotToken or SyntaxKind.OpenBracketToken or SyntaxKind.CloseBracketToken))
+
+            offset += segment.FullWidth;
+        }
+
+        return null;
+    }
+
+    // strings.go ValueName for the term a node denotes.
+    private static string ValueName(GreenNode term) => term.Kind switch
+    {
+        SyntaxKind.ParenthesizedExpression => ValueName(term.Children[1]),
+        SyntaxKind.ScalarLiteral => term.Children[0].Kind switch
+        {
+            SyntaxKind.StringToken or SyntaxKind.RawStringToken => "string",
+            SyntaxKind.TrueKeyword or SyntaxKind.FalseKeyword => "boolean",
+            SyntaxKind.NullKeyword => "null",
+            _ => "number",
+        },
+        SyntaxKind.UnaryExpression when term.Children[^1] is { Kind: SyntaxKind.ScalarLiteral } operand
+            && ValueName(operand) == "number" => "number",
+        SyntaxKind.Variable => "var",
+        SyntaxKind.Ref => "ref",
+        SyntaxKind.ArrayLiteral => "array",
+        SyntaxKind.ObjectLiteral => "object",
+        SyntaxKind.SetLiteral => "set",
+        SyntaxKind.ArrayComprehension => "arraycomprehension",
+        SyntaxKind.ObjectComprehension => "objectcomprehension",
+        SyntaxKind.SetComprehension => "setcomprehension",
+        SyntaxKind.TemplateString => "templatestring",
+        _ => "call",
+    };
+
+    // Ref.String: a segment that is a plain identifier prints as `.name`, any other string as `["..."]`.
+    private static string FormatImportPath(IReadOnlyList<string> segments)
+    {
+        var text = new System.Text.StringBuilder(segments[0]);
+        foreach (var segment in segments.Skip(1))
+        {
+            var plain = segment.Length > 0 && (char.IsAsciiLetter(segment[0]) || segment[0] == '_')
+                && segment.All(c => char.IsAsciiLetterOrDigit(c) || c == '_');
+            text.Append(plain ? "." + segment : "[" + System.Text.Json.JsonSerializer.Serialize(segment, PathJson) + "]");
+        }
+
+        return text.ToString();
+    }
+
+    // Go's json.Unmarshal decodes an unpaired surrogate escape (`"\ud800"`) to U+FFFD rather than failing.
+    private static string ReplaceLoneSurrogates(string value)
+    {
+        var chars = value.ToCharArray();
+        for (var i = 0; i < chars.Length; i++)
+        {
+            if (char.IsHighSurrogate(chars[i]) && i + 1 < chars.Length && char.IsLowSurrogate(chars[i + 1]))
             {
-                segments.Add(token.Kind == SyntaxKind.StringToken ? System.Text.Json.JsonSerializer.Deserialize<string>(token.Text)
-                    : token.Kind == SyntaxKind.RawStringToken ? token.Text[1..^1] : null);
+                i++;
+            }
+            else if (char.IsSurrogate(chars[i]))
+            {
+                chars[i] = '\uFFFD';
             }
         }
 
+        return new string(chars);
+    }
+
+    // parser.go parseImport / regoImport / futureImport checks. Returns the message and whether it is reported at the
+    // alias (otherwise at the path). Future keywords importable at the V2 baseline: none (C-7). Called only once
+    // ValidateImportPath accepted the path, so every segment is a word or a string literal.
+    private (string Message, bool AtAlias)? ValidateImport(GreenNode path, bool aliased)
+    {
+        var segments = new List<string>();
+        foreach (var segment in path.Kind == SyntaxKind.Ref ? path.Children : [path])
+        {
+            var token = segment.Kind == SyntaxKind.BracketRefSegment
+                ? segment.Children[1].DescendantTokens().First()
+                : segment.DescendantTokens().Last();
+            var value = this.IsWord(token.Kind) ? token.Text : Lexer.DecodeStringLiteral(token.Text);
+            if (value is null)
+            {
+                return null; // malformed literal: the lexer already reported it
+            }
+
+            segments.Add(ReplaceLoneSurrogates(value));
+        }
+
+        var text = FormatImportPath(segments);
         switch (segments[0])
         {
             case "data" or "input":
@@ -182,8 +272,7 @@ internal sealed partial class ParserSession
                 }
 
                 string[] allowed = this.keywords.Baseline == RegoVersion.V1 ? ["and", "contains", "every", "if", "in", "not", "or"] : [];
-                return segments[2] is not { } name ? ("invalid import, must be `future.keywords.x`, e.g. `import future.keywords.in`", false)
-                    : allowed.Contains(name) ? null
+                return allowed.Contains(segments[2]) ? null
                     : ($"unexpected keyword, must be one of [{string.Join(' ', allowed)}]", false);
             default:
                 return ($"unexpected import path, must begin with one of: {{data, future, input, rego}}, got: {segments[0]} (hint: if this is unexpected, try updating OPA)", false);
