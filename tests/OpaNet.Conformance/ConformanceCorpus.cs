@@ -17,7 +17,7 @@ public static class ConformanceCorpus
 {
     private static readonly Assembly TestAssembly = typeof(ConformanceCorpus).Assembly;
 
-    private static readonly Lazy<IReadOnlyDictionary<string, byte[]>> LazyFiles = new(() => EmbeddedCorpus.Load(TestAssembly));
+    private static readonly Lazy<IReadOnlyDictionary<string, byte[]>> LazyFiles = new(() => LoadVerified(TestAssembly));
 
     private static readonly Lazy<IReadOnlyList<ConformanceCase>> LazyCases = new(() => ConformanceCaseLoader.LoadAll(Files));
 
@@ -46,4 +46,31 @@ public static class ConformanceCorpus
 
     /// <summary>Gets the exclusions by case id (the first entry wins; duplicates are reported by <c>ExclusionsFileTests</c>).</summary>
     public static IReadOnlyDictionary<string, Exclusion> Exclusions => LazyExclusionsById.Value;
+
+    /// <summary>
+    /// Checks the embedded <c>cases.tar.gz</c> against <c>archive_sha256</c> in <c>SOURCE.txt</c> before decoding it,
+    /// so a re-encoded or stale archive fails with a clear provenance error instead of an opaque gzip error.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The embedded archive does not match <c>SOURCE.txt</c>.</exception>
+    public static IReadOnlyDictionary<string, byte[]> LoadVerified(Assembly assembly)
+    {
+        ArgumentNullException.ThrowIfNull(assembly);
+
+        var archive = EmbeddedCorpus.ReadBytes(assembly, EmbeddedCorpus.CasesResource);
+        if (!EmbeddedCorpus.ReadSource(assembly).TryGetValue("archive_sha256", out var expected))
+        {
+            throw new InvalidDataException("SOURCE.txt has no 'archive_sha256'; re-run scripts/vendor-opa.ps1.");
+        }
+
+        var actual = EmbeddedCorpus.Sha256Hex(archive);
+        if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException(
+                $"Embedded {EmbeddedCorpus.CasesResource} has SHA-256 {actual} but SOURCE.txt records {expected}. " +
+                "The archive was likely re-encoded as text; restore it byte-for-byte or re-run scripts/vendor-opa.ps1.");
+        }
+
+        using var stream = new MemoryStream(archive, writable: false);
+        return EmbeddedCorpus.ReadArchive(stream);
+    }
 }
