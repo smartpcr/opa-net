@@ -45,6 +45,9 @@ public sealed class ValueModelAndStoreSteps
 
     private InMemoryStore? store;
     private IStoreTransaction? oldReader;
+    private RegoValue? observedBeforeCommit;
+    private string? seededPath;
+    private string? seededValue;
 
     [AfterScenario]
     public void ReleaseStore()
@@ -193,21 +196,38 @@ public sealed class ValueModelAndStoreSteps
     {
         this.store = new InMemoryStore();
         this.WriteAndCommit(path, value);
+        this.seededPath = path;
+        this.seededValue = value;
     }
 
+    // E2E-P1-14 requires the reader to have already observed the value before the concurrent commit,
+    // so a lazily cached path or shared mutable node that leaks the new value is caught.
     [Given(@"^an open read transaction on the store$")]
-    public void GivenAnOpenReadTransaction()
+    public void GivenAnOpenReadTransaction() =>
+        this.GivenAnOpenReadTransactionThatHasRead(this.seededValue!, this.seededPath!);
+
+    [Given(@"^an open read transaction that has read ""([^""]*)"" at ""([^""]+)""$")]
+    public void GivenAnOpenReadTransactionThatHasRead(string expected, string path)
     {
         this.oldReader = this.Track(this.store!.BeginRead());
         this.oldReader.IsWrite.Should().BeFalse();
+        this.observedBeforeCommit = this.store.Read(this.oldReader, StorePath.Parse(path));
+        this.observedBeforeCommit.Should().Be(new RegoString(expected));
     }
 
     [When(@"^a write transaction sets ""([^""]+)"" to ""([^""]*)"" and commits$")]
     public void WhenAWriteTransactionSetsAndCommits(string path, string value) => this.WriteAndCommit(path, value);
 
     [Then(@"^the open read transaction still reads ""([^""]*)"" at ""([^""]+)""$")]
-    public void ThenTheOpenReadTransactionStillReads(string expected, string path) =>
-        this.store!.Read(this.oldReader!, StorePath.Parse(path)).Should().Be(new RegoString(expected));
+    public void ThenTheOpenReadTransactionStillReads(string expected, string path)
+    {
+        // The value materialized before the commit must not have been mutated in place.
+        this.observedBeforeCommit.Should().Be(new RegoString(expected));
+
+        var reread = this.store!.Read(this.oldReader!, StorePath.Parse(path));
+        reread.Should().Be(new RegoString(expected));
+        reread.Should().Be(this.observedBeforeCommit!);
+    }
 
     [Then(@"^a new read transaction reads ""([^""]*)"" at ""([^""]+)""$")]
     public void ThenANewReadTransactionReads(string expected, string path)
