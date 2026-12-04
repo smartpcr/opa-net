@@ -48,8 +48,9 @@ public static class Formatter
     /// Each unit (a run of consecutive rules, or one expression: a body literal, a logical operand, a term) is formatted
     /// on its own inside a synthetic module made of the original package and imports, so formatting decisions elsewhere
     /// in the module never disable it, and comments inside the unit move with it. An edit is kept only if applying it
-    /// still parses and the result formats to exactly what the whole original module formats to; this rejects any
-    /// local result that would mean something else in context (for example dropped grouping parentheses).
+    /// still parses and the result formats to what the whole original module formats to, ignoring only the number of
+    /// blank lines between lines (which upstream derives from source rows); this rejects any local result that would
+    /// mean something else in context (for example dropped grouping parentheses) or lose a comment.
     /// </remarks>
     /// <param name="tree">The parsed module.</param>
     /// <param name="span">The range to format.</param>
@@ -88,7 +89,40 @@ public static class Formatter
     private static bool IsEquivalent(SyntaxTree tree, List<TextChange> changes, string expected)
     {
         var result = Parser.ParseText(tree.Source.WithChanges(changes).Text, tree.Options);
-        return !result.ContainsErrors && Format(result) == expected;
+        if (result.ContainsErrors)
+        {
+            return false;
+        }
+
+        var actual = Format(result);
+        return actual == expected || LayoutFingerprint(actual, tree.Options) == LayoutFingerprint(expected, tree.Options);
+    }
+
+    // Formatted text with runs of blank lines collapsed: upstream separates rules by a blank line depending on the
+    // source rows of neighbouring rules, which a range edit legitimately changes. Tokens (raw strings included),
+    // comments, line breaks and indentation stay exact, so any difference in meaning or comments still fails.
+    private static string LayoutFingerprint(string formatted, ParserOptions options)
+    {
+        var builder = new StringBuilder(formatted.Length);
+        foreach (var token in Parser.ParseText(formatted, options).GreenRoot.DescendantTokens())
+        {
+            AppendTrivia(builder, token.LeadingTrivia);
+            builder.Append(token.Text);
+            AppendTrivia(builder, token.TrailingTrivia);
+        }
+
+        return builder.ToString();
+
+        static void AppendTrivia(StringBuilder builder, IReadOnlyList<GreenTrivia> trivia)
+        {
+            foreach (var item in trivia)
+            {
+                if (item.Kind != SyntaxKind.NewlineTrivia || builder.Length == 0 || builder[^1] != '\n')
+                {
+                    builder.Append(item.Kind == SyntaxKind.NewlineTrivia ? "\n" : item.Text);
+                }
+            }
+        }
     }
 
     private static readonly HashSet<SyntaxKind> ExpressionKinds =

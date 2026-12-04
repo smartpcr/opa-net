@@ -83,6 +83,24 @@ public sealed class FormatterTests
     }
 
     [TestMethod]
+    [DataRow(RegoVersion.V1)]
+    [DataRow(RegoVersion.V2)]
+    public void FormatRange_RuleTwoWhoseNeighbourLayoutShifts_StillFormatsOnlyThatRule(RegoVersion baseline)
+    {
+        const string Source = "package p\n\na := 0\np if { input.a\n}\nq := 2\n";
+        const string Rule = "p if { input.a\n}";
+        var tree = Parser.ParseText(Source, new ParserOptions(baseline));
+        var span = new TextSpan(Source.IndexOf(Rule, StringComparison.Ordinal), Rule.Length);
+
+        var changes = Formatter.FormatRange(tree, span);
+
+        changes.Should().ContainSingle().Which.Span.Should().Be(span);
+        var result = tree.Source.WithChanges(changes).Text;
+        result.Should().Be("package p\n\na := 0\np if input.a\nq := 2\n");
+        Parser.ParseText(result, new ParserOptions(baseline)).ContainsErrors.Should().BeFalse();
+    }
+
+    [TestMethod]
     public void FormatRange_GroupedOperand_NeverChangesTheMeaning()
     {
         const string Source = "package p\n\np if {\n  (input.a   or input.b) and input.c\n}\n";
