@@ -12,9 +12,8 @@ using OpaNet.Rego.Ast;
 
 /// <summary>
 /// <c>BuildRequiredCapabilities</c>: the builtins, features and future keywords the compiled modules need.
-/// Upstream's type checker records the builtins of every call it checks; until <c>CheckTypes</c> and
-/// <c>RewriteExprTerms</c> are ported, the builtins of every call (nested ones included, which RewriteExprTerms
-/// would lift into expressions) in the final modules are collected here instead.
+/// Upstream's type checker records the builtins of every expression it checks; until <c>CheckTypes</c> is ported,
+/// the builtins of every call in the final modules (already flattened by <c>RewriteExprTerms</c>) are collected here.
 /// </summary>
 internal static class RequiredCapabilitiesStage
 {

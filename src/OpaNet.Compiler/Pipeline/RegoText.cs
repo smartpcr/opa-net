@@ -227,9 +227,11 @@ internal static class RegoText
             CallTerms c => Format(new Call(c.Terms)),
             Not n => "not " + FormatBody(n.Body),
             SomeDecl s => "some " + string.Join(", ", s.Symbols.Select(Format)),
+            Every ev => $"every {(ev.Key is null ? string.Empty : Format(ev.Key) + ", ")}{Format(ev.Value)} in {Format(ev.Domain)} {{ {FormatBody(ev.Body)} }}",
             _ => expr.Terms.ToString() ?? string.Empty,
         };
-        return expr.Negated ? "not " + text : text;
+        text = expr.Negated ? "not " + text : text;
+        return text + string.Concat(expr.With.Select(w => $" with {Format(w.Target)} as {Format(w.Value)}"));
     }
 
     private static void AppendRef(StringBuilder sb, Ref r)

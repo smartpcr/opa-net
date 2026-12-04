@@ -52,7 +52,7 @@ internal sealed class ComprehensionTermsStage(LocalVarGenerator gen)
     }
 
     // compile.go requiresEval.
-    private static bool RequiresEval(Term t)
+    internal static bool RequiresEval(Term t)
     {
         var refs = false;
         AstVisitor.WalkRefs(t, _ => refs = true);

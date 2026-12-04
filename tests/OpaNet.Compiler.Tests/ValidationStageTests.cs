@@ -161,7 +161,7 @@ public sealed class ValidationStageTests
             new ParserOptions(RegoVersion.V1),
             ("x.rego", "package x\n\nimport future.keywords.not\n\np if { startswith(input.s, \"a\") }\n"))).RequiredCapabilities!;
 
-        required.Builtins.Should().Equal("startswith");
+        required.Builtins.Should().Equal("eq", "startswith");
         required.FutureKeywords.Should().Equal("not");
     }
 

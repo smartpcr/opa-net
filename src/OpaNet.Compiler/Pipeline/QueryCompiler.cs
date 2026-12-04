@@ -4,7 +4,8 @@
 // </copyright>
 // -----------------------------------------------------------------------
 // Ported from open-policy-agent/opa v1/ast/compile.go (queryCompiler: Compile, resolveRefs, rewriteLocalVars,
-// checkVoidCalls, rewritePrintCalls, rewriteComprehensionTerms, checkUndefinedFuncs, checkSafety) at commit
+// checkVoidCalls, rewritePrintCalls, rewriteExprTerms, rewriteComprehensionTerms, rewriteWithModifiers,
+// checkUndefinedFuncs, checkSafety, rewriteDynamicTerms) at commit
 // 7c0ba9d (v1.23.0), Apache-2.0.
 
 namespace OpaNet.Rego.Compiler.Pipeline;
@@ -19,7 +20,7 @@ using OpaNet.Rego.Compiler.Pipeline.Stages;
 /// </summary>
 public sealed class QueryCompiler
 {
-    /// <summary>The upstream query stage names, in order; stages owned by later work (types, template strings, expression terms) are not run yet.</summary>
+    /// <summary>The upstream query stage names, in order; stages owned by later work (template strings, types, builtin checks, comprehension indices) are not run yet.</summary>
     public static readonly IReadOnlyList<string> UpstreamStageNames =
     [
         "CheckKeywordOverrides", "ResolveRefs", "RewriteLocalVars", "RewriteTemplateStrings", "CheckVoidCalls",
@@ -84,7 +85,14 @@ public sealed class QueryCompiler
                 var body = rw.RewriteBody(b, SafetyStages.ReservedVars());
                 return (body, rw.Errors);
             }),
+            ("RewriteExprTerms", b => (new ExprTermsStages.ExprTermsRewriter(Gen(b)).Body(b), [])),
             ("RewriteComprehensionTerms", b => (new ComprehensionTermsStage(Gen(b)).Body(b), [])),
+            ("RewriteWithValues", b =>
+            {
+                var rw = new ExprTermsStages.WithRewriter(Gen(b), catalog, this.compiler.RuleTree);
+                var body = rw.RewriteBody(b);
+                return (body, rw.Errors);
+            }),
             ("CheckUndefinedFuncs", b => (b, ValidationStages.UndefinedFuncs(b, this.compiler.GetArity, rewritten, this.IsTyped))),
             ("CheckSafety", b =>
             {
@@ -92,6 +100,7 @@ public sealed class QueryCompiler
                 var errs = SafetyStages.SafetyErrorSlice(unsafeVars, rewritten, string.Empty);
                 return (errs.Count > 0 ? b : reordered, errs);
             }),
+            ("RewriteDynamicTerms", b => (new ExprTermsStages.DynamicsRewriter(Gen(b)).Body(b), [])),
         };
 
         var current = query;

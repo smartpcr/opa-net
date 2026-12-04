@@ -82,7 +82,7 @@ public sealed class SafetyStageTests
     [DataRow("package x\n\np if { count(input.xs, n); n > 1 }\n", "count(input.xs, n); gt(n, 1)")]
     public void LocalVars_AreRewrittenToFreshGeneratedNames(string source, string body)
     {
-        var result = Pipeline.Compile(PipelineTestModules.Parse(source));
+        var result = Pipeline.StopAfter("RewriteLocalVars").Compile(PipelineTestModules.Parse(source));
 
         result.Errors.Should().BeEmpty();
         FormatBody(result, "p").Should().Be(body);

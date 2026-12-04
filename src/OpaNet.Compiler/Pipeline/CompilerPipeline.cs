@@ -117,6 +117,10 @@ public sealed class CompilerPipeline
             [Pipeline.StageNames.CheckRuleConflicts] = ValidationStages.CheckRuleConflicts,
             [Pipeline.StageNames.CheckUndefinedFuncs] = ValidationStages.CheckUndefinedFuncs,
             [Pipeline.StageNames.BuildRequiredCapabilities] = RequiredCapabilitiesStage.Stage,
+            [Pipeline.StageNames.RewriteExprTerms] = ExprTermsStages.RewriteExprTerms,
+            [Pipeline.StageNames.RewriteWithValues] = ExprTermsStages.RewriteWithValues,
+            [Pipeline.StageNames.RewriteEquals] = ExprTermsStages.RewriteEquals,
+            [Pipeline.StageNames.RewriteDynamicTerms] = ExprTermsStages.RewriteDynamicTerms,
         };
 
         return Pipeline.StageNames.Upstream.Select(name =>
