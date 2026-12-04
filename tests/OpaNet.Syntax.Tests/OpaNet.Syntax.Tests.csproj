@@ -25,4 +25,7 @@
     <EmbeddedResource Include="..\..\.github\workflows\release.yml" LogicalName="workflows/release.yml" Link="Workflows\release.yml" />
   </ItemGroup>
 
+  <!-- Vendored OPA 1.23.0 corpus, capabilities and goldens (architecture.md 9.0 rule 5). -->
+  <Import Project="..\..\testdata\opa-1.23.0\Embedded.props" />
+
 </Project>

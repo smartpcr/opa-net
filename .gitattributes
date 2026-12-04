@@ -1,1 +1,16 @@
 *.sh text eol=lf
+
+# Vendored OPA data, inputs and goldens are hashed byte-for-byte (SOURCE.txt, goldens/*.meta.json):
+# never convert their line endings, or the stale-golden check fails on CRLF checkouts.
+testdata/** -text
+testdata/opa-1.23.0/capabilities.json linguist-vendored
+testdata/opa-1.23.0/builtin_metadata.json linguist-vendored
+testdata/opa-1.23.0/LICENSE linguist-vendored
+testdata/opa-1.23.0/goldens/** linguist-generated
+
+# Compressed archives (testdata/opa-1.23.0/cases.tar.gz, goldens/{eval,fmt,parse}.tar.gz) are opaque
+# binaries: `binary` = -text -diff -merge, so no EOL conversion, textual diff or 3-way merge can
+# rewrite them. Declared last so it overrides the broader testdata/** rules above.
+*.tar.gz binary
+*.tgz binary
+*.gz binary

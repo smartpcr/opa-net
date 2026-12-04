@@ -1,0 +1,17 @@
+OpaNet conformance test data
+Copyright (c) Microsoft Corp.
+
+This directory contains files from Open Policy Agent (OPA),
+https://github.com/open-policy-agent/opa, tag v1.23.0 (commit 7c0ba9de299900febb624e46c8255fdf97847b12):
+
+  cases.tar.gz           packed copy of v1/test/cases/testdata/v1/**
+  capabilities.json      capabilities.json
+  builtin_metadata.json  builtin_metadata.json
+  LICENSE                LICENSE
+
+Copyright The OPA Authors. Licensed under the Apache License, Version 2.0
+(see LICENSE in this directory). The files are redistributed unmodified,
+except that the conformance corpus is packed into a single tar.gz archive.
+
+The golden files under goldens/ are output of the OPA 1.23.0 binary
+(scripts/regen-goldens.ps1) and are derived from the files above.

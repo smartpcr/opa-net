@@ -1,0 +1,10 @@
+{
+  "description": "Differential policy set (A6). scripts/regen-goldens.ps1 runs `opa eval --format json [-d module]... [-i input] query` from this directory for every case and stores stdout as goldens/eval.tar.gz entry <name>.json (or <name>.error.txt on a non-zero exit).",
+  "cases": [
+    { "name": "v2-logic", "modules": ["v2_logic.rego"], "input": "logic.input.json", "query": "data.diff.v2logic" },
+    { "name": "v2-unsafe-wildcard", "modules": ["v2_unsafe.rego"], "input": "logic.input.json", "query": "data.diff.v2unsafe" },
+    { "name": "v1-not", "modules": ["v1_not.rego"], "input": "logic.input.json", "query": "data.diff.v1not" },
+    { "name": "numbers", "modules": ["numbers.rego"], "query": "data.diff.numbers" },
+    { "name": "strings", "modules": ["strings.rego"], "query": "data.diff.strings" }
+  ]
+}

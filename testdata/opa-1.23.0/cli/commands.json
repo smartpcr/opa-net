@@ -1,0 +1,11 @@
+{
+  "description": "CLI golden commands (A12a). scripts/regen-goldens.ps1 runs `opa <args>` from this directory and stores stdout as goldens/cli/<name>; the exit code is recorded in goldens/cli.meta.json.",
+  "commands": [
+    { "name": "eval-authz.json", "args": ["eval", "-d", "policy/", "-i", "input.json", "data.authz.allow", "--format", "json"], "inputs": ["policy/authz.rego", "input.json"] },
+    { "name": "eval-authz-reasons.json", "args": ["eval", "-d", "policy/", "-i", "input.json", "data.authz.reasons", "--format", "json"], "inputs": ["policy/authz.rego", "input.json"] },
+    { "name": "fmt-authz.rego", "args": ["fmt", "policy/authz.rego"], "inputs": ["policy/authz.rego"] },
+    { "name": "parse-authz.json", "args": ["parse", "--format", "json", "policy/authz.rego"], "inputs": ["policy/authz.rego"] },
+    { "name": "check-authz.txt", "args": ["check", "policy/"], "inputs": ["policy/authz.rego"] },
+    { "name": "check-broken.txt", "args": ["check", "broken.rego"], "inputs": ["broken.rego"] }
+  ]
+}

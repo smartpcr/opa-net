@@ -1,0 +1,5 @@
+{
+  "user": { "name": "bob", "role": "viewer" },
+  "method": "GET",
+  "path": ["public", "index.html"]
+}

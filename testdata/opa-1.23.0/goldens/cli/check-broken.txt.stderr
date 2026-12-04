@@ -1,0 +1,3 @@
+1 error occurred during loading: broken.rego:5: rego_parse_error: unexpected } token
+	}
+	^
