@@ -254,9 +254,9 @@ public sealed class SourceText
     public Location ToLocation(LinePosition position) => this.GetLocation(new TextSpan(this.GetOffset(position), 0));
 
     /// <summary>
-    /// Converts an OPA location to an LSP position using its <see cref="Location.Row"/> and UTF-8 byte
+    /// Converts an OPA location to an LSP position using its <see cref="Location.Row"/> and code-point
     /// <see cref="Location.Col"/> (the inverse of <see cref="GetLocation"/>). A column past the end of the line
-    /// resolves to the end of the line; a column inside a multi-byte character resolves to that character's start.
+    /// resolves to the end of the line; a supplementary character is one column but two UTF-16 units.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">The row does not exist or the column is less than 1.</exception>
     public LinePosition ToLinePosition(Location location)

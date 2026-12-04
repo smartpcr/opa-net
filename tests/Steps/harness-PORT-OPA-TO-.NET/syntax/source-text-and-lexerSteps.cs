@@ -143,7 +143,7 @@ public sealed partial class SourceTextAndLexerSteps
         failures.Should().BeEmpty("every token stream ends with exactly one end-of-file token");
     }
 
-    // ---------------- byte vs UTF-16 columns ----------------
+    // ---------------- code-point vs UTF-16 columns ----------------
     [Given(@"^the line ""(.*)"" where ""(.*)"" denotes one U\+([0-9A-F]{4}) character$")]
     public void GivenTheLine(string escaped, string escapedChar, string codePoint)
     {

@@ -18,7 +18,7 @@ using YamlDotNet.RepresentationModel;
 /// </content>
 public static partial class AstLowerer
 {
-    private sealed partial class MetadataBinder(List<(Comment Comment, int Row, int Col, string Text)> comments, List<Diagnostic> diagnostics)
+    private sealed partial class MetadataBinder(SourceText source, List<(Comment Comment, int Row, int Col, string Text)> comments, List<Diagnostic> diagnostics)
     {
         public IReadOnlyList<Annotations> Bind(List<(SyntaxNode Node, AstNode? Lowered)> statements, IReadOnlyList<Rule> rules)
         {
@@ -137,8 +137,13 @@ public static partial class AstLowerer
             return true;
         }
 
-        private void Report(Location location, string message) =>
-            diagnostics.Add(Diagnostic.Error(DiagnosticCodes.ParseError, message, location, new TextSpan(location.Offset, 1)));
+        // Location.Offset counts UTF-8 bytes; the diagnostic span is in UTF-16 units, so convert from row/column.
+        private void Report(Location location, string message)
+        {
+            var start = source.GetOffset(location);
+            var span = new TextSpan(start, start < source.Length ? 1 : 0);
+            diagnostics.Add(Diagnostic.Error(DiagnosticCodes.ParseError, message, location, span));
+        }
 
         // Each rule gets the document-scoped annotations for its path, then claims the nearest unclaimed rule-scoped one
         // above it.

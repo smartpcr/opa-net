@@ -156,6 +156,60 @@ public sealed class AstLowererTests
         annotation["schemas"]![0]!["definition"]!["const"]!.ToJsonString().Should().Be("\"1\"");
     }
 
+    // Values and messages are those of opa 1.23.0 (go.yaml.in/yaml/v3 resolve.go, encoding/json floats).
+    [TestMethod]
+    public void Lower_YamlNumbersAndTimestamps_ResolveAsYamlV3()
+    {
+        string[] entries =
+        [
+            "a: 0x10", "b: 1_000", "c: 0o17", "d: 017", "e: 08", "f: 0b101", "g: -0x10", "h: +12", "i: 1e3", "j: .5",
+            "k: 1.", "l: 99999999999999999999", "m: 18446744073709551615", "n: 0.1e-7", "o: 12:30", "p: 1e21",
+            "q: 5e-324", "r: 2001-12-14", "s: 2001-12-14T21:59:43.10Z", "t: \"2001-12-14\"", "u: !!int 0x10",
+            "v: !!float 0x10", "w: 123456789012345678901234567890.0", "x: -0b11", "y: 0x_1F", "z: 1_0.5",
+        ];
+        var source = "package p\n\n# METADATA\n# custom:\n" + string.Concat(entries.Select(e => "#   " + e + "\n"))
+            + "# schemas:\n#   - input: {const: 0x10, other: 1_000}\np := 1\n";
+
+        var (module, diagnostics) = AstLowerer.Lower(Parse(source));
+
+        diagnostics.Should().BeEmpty();
+        var annotation = JsonNode.Parse(AstJsonWriter.Write(module!))!["annotations"]![0]!;
+        annotation["custom"]!.ToJsonString().Should().Be(
+            "{\"a\":16,\"b\":1000,\"c\":15,\"d\":15,\"e\":8,\"f\":5,\"g\":-16,\"h\":12,\"i\":1000,\"j\":0.5,\"k\":1,"
+            + "\"l\":100000000000000000000,\"m\":18446744073709551615,\"n\":1e-8,\"o\":\"12:30\",\"p\":1e+21,\"q\":5e-324,"
+            + "\"r\":\"2001-12-14T00:00:00Z\",\"s\":\"2001-12-14T21:59:43.1Z\",\"t\":\"2001-12-14\",\"u\":16,\"v\":16,"
+            + "\"w\":1.2345678901234568e+29,\"x\":-3,\"y\":31,\"z\":10.5}");
+        annotation["schemas"]![0]!["definition"]!.ToJsonString().Should().Be("{\"const\":16,\"other\":1000}");
+    }
+
+    [TestMethod]
+    [DataRow("!!int 1.5", "yaml: cannot decode !!float `1.5` as a !!int")]
+    [DataRow("!!int 08", "yaml: cannot decode !!float `08` as a !!int")]
+    [DataRow("!!bool yes", "yaml: cannot decode !!str `yes` as a !!bool")]
+    public void Lower_YamlTagMismatch_IsALocatedError(string value, string message)
+    {
+        var (module, diagnostics) = AstLowerer.Lower(Parse("package p\n\n# METADATA\n# custom:\n#   x: " + value + "\np := 1\n"));
+
+        var diagnostic = diagnostics.Should().ContainSingle().Subject;
+        diagnostic.Message.Should().Contain(message);
+        diagnostic.Location!.Row.Should().Be(4);
+        module!.Rules.Single().Annotations.Should().BeEmpty();
+    }
+
+    // Location.Offset counts UTF-8 bytes; the diagnostic span must be the UTF-16 offset of the same comment.
+    [TestMethod]
+    public void Lower_MetadataErrorAfterNonAsciiText_SpansTheLocatedComment()
+    {
+        const string source = "package p\nx := \"é😀\"\n# METADATA\n# custom: 7\np := true\n";
+
+        var (_, diagnostics) = AstLowerer.Lower(Parse(source));
+
+        var diagnostic = diagnostics.Should().ContainSingle().Subject;
+        diagnostic.Location!.Row.Should().Be(4);
+        diagnostic.Span!.Value.Start.Should().Be(source.IndexOf("# custom", StringComparison.Ordinal));
+        diagnostic.Location.Offset.Should().Be(Encoding.UTF8.GetByteCount(source[..diagnostic.Span.Value.Start]));
+    }
+
     private static SyntaxTree Parse(string source) =>
         Parser.Instance.Parse(SourceText.From(source, "test.rego"), new ParserOptions(RegoVersion.V1));
 

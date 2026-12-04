@@ -138,7 +138,7 @@ public static partial class AstLowerer
             var comments = this.LowerComments();
             // Upstream only parses METADATA blocks when ProcessAnnotations is set; comments are kept either way.
             IReadOnlyList<Annotations> annotations = tree.Options.ProcessAnnotations
-                ? new MetadataBinder(comments, this.extra).Bind(statements, rules)
+                ? new MetadataBinder(tree.Source, comments, this.extra).Bind(statements, rules)
                 : [];
             var module = new Module
             {
