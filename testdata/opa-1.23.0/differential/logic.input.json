@@ -1,0 +1,6 @@
+{
+  "t": true,
+  "f": false,
+  "roles": ["viewer", "admin"],
+  "users": ["alice", "bob", "zed", "liz", "anna"]
+}

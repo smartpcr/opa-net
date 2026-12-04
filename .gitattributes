@@ -1,1 +1,9 @@
 *.sh text eol=lf
+
+# Vendored OPA data, inputs and goldens are hashed byte-for-byte (SOURCE.txt, goldens/*.meta.json):
+# never convert their line endings, or the stale-golden check fails on CRLF checkouts.
+testdata/** -text
+testdata/opa-1.23.0/capabilities.json linguist-vendored
+testdata/opa-1.23.0/builtin_metadata.json linguist-vendored
+testdata/opa-1.23.0/LICENSE linguist-vendored
+testdata/opa-1.23.0/goldens/** linguist-generated

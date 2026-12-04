@@ -1,0 +1,27 @@
+<!--
+  Shared by test projects: compiles the vendored OPA 1.23.0 data into the importing assembly as EmbeddedResource
+  (architecture.md 9.0 rule 5), so tests read it with Assembly.GetManifestResourceStream and never touch the file system.
+  Read it with OpaNet.TestFixtures.EmbeddedCorpus / GoldenSet. Logical names are "opa-1.23.0/<path under this directory>";
+  for files under directories, %(RecursiveDir) yields '\' on Windows and EmbeddedCorpus.LoadDirectory normalizes it.
+
+  Import from a test .csproj:
+    <Import Project="..\..\testdata\opa-1.23.0\Embedded.props" />
+-->
+<Project>
+
+  <PropertyGroup>
+    <OpaNetTestDataDir>$(MSBuildThisFileDirectory)</OpaNetTestDataDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="$(OpaNetTestDataDir)cases.tar.gz" LogicalName="opa-1.23.0/cases.tar.gz" Visible="false" />
+    <EmbeddedResource Include="$(OpaNetTestDataDir)SOURCE.txt" LogicalName="opa-1.23.0/SOURCE.txt" Visible="false" />
+    <EmbeddedResource Include="$(OpaNetTestDataDir)capabilities.json" LogicalName="opa-1.23.0/capabilities.json" Visible="false" />
+    <EmbeddedResource Include="$(OpaNetTestDataDir)builtin_metadata.json" LogicalName="opa-1.23.0/builtin_metadata.json" Visible="false" />
+    <EmbeddedResource Include="$(OpaNetTestDataDir)goldens\*.tar.gz;$(OpaNetTestDataDir)goldens\*.meta.json" LogicalName="opa-1.23.0/goldens/%(Filename)%(Extension)" Visible="false" />
+    <EmbeddedResource Include="$(OpaNetTestDataDir)goldens\cli\**\*" LogicalName="opa-1.23.0/goldens/cli/%(RecursiveDir)%(Filename)%(Extension)" Visible="false" />
+    <EmbeddedResource Include="$(OpaNetTestDataDir)differential\**\*" LogicalName="opa-1.23.0/differential/%(RecursiveDir)%(Filename)%(Extension)" Visible="false" />
+    <EmbeddedResource Include="$(OpaNetTestDataDir)cli\**\*" LogicalName="opa-1.23.0/cli/%(RecursiveDir)%(Filename)%(Extension)" Visible="false" />
+  </ItemGroup>
+
+</Project>

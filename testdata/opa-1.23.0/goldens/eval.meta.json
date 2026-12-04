@@ -1,0 +1,105 @@
+{
+  "schema": 1,
+  "kind": "eval",
+  "opa": "1.23.0",
+  "generator": "scripts/regen-goldens.ps1",
+  "command": "opa <args>",
+  "golden": "eval.tar.gz",
+  "inputRoot": "differential",
+  "layout": "explicit",
+  "inputs": {
+    "logic.input.json": "e5a03509f74652380ec559a24e96b89501f4c9fca6386b2cfa29374ab47901bf",
+    "manifest.json": "736547c3c9a95d364e20f17b4f7f49cae6680c896d9ac845cdd41fc2fc1acf1e",
+    "numbers.rego": "b2cfb5159e45b7fc3bae76831ad8e5c7b50e9c400b0248753d79e14ff4a526b1",
+    "strings.rego": "0af0bbb498fdd6afd7a1460c810b49310779c7615345ba31656f02082aef3bc3",
+    "v1_not.rego": "f8a519b60ed3a5f3d86c1ba88b823b5461e3748e4b01536f035b8557b2b1ed07",
+    "v2_logic.rego": "7d11e1ce0325b0b5cc1c2d23b4a45768006515c437de51655fb89782b010a59b",
+    "v2_unsafe.rego": "87004ddbe2d846d7cc7e1759df949b45b77e9410e5f19204b27a3db91dca5b9f"
+  },
+  "goldens": {
+    "v2-logic.json": {
+      "inputs": [
+        "logic.input.json",
+        "manifest.json",
+        "v2_logic.rego"
+      ],
+      "exitCode": 0,
+      "args": [
+        "eval",
+        "--format",
+        "json",
+        "-d",
+        "v2_logic.rego",
+        "-i",
+        "logic.input.json",
+        "data.diff.v2logic"
+      ]
+    },
+    "v2-unsafe-wildcard.error.txt": {
+      "inputs": [
+        "logic.input.json",
+        "manifest.json",
+        "v2_unsafe.rego"
+      ],
+      "exitCode": 2,
+      "args": [
+        "eval",
+        "--format",
+        "json",
+        "-d",
+        "v2_unsafe.rego",
+        "-i",
+        "logic.input.json",
+        "data.diff.v2unsafe"
+      ]
+    },
+    "v1-not.json": {
+      "inputs": [
+        "logic.input.json",
+        "manifest.json",
+        "v1_not.rego"
+      ],
+      "exitCode": 0,
+      "args": [
+        "eval",
+        "--format",
+        "json",
+        "-d",
+        "v1_not.rego",
+        "-i",
+        "logic.input.json",
+        "data.diff.v1not"
+      ]
+    },
+    "numbers.json": {
+      "inputs": [
+        "manifest.json",
+        "numbers.rego"
+      ],
+      "exitCode": 0,
+      "args": [
+        "eval",
+        "--format",
+        "json",
+        "-d",
+        "numbers.rego",
+        "data.diff.numbers"
+      ]
+    },
+    "strings.json": {
+      "inputs": [
+        "manifest.json",
+        "strings.rego"
+      ],
+      "exitCode": 0,
+      "args": [
+        "eval",
+        "--format",
+        "json",
+        "-d",
+        "strings.rego",
+        "data.diff.strings"
+      ]
+    }
+  }
+}

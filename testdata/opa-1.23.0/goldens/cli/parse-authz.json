@@ -1,0 +1,298 @@
+{
+  "package": {
+    "path": [
+      {
+        "type": "var",
+        "value": "data"
+      },
+      {
+        "type": "string",
+        "value": "authz"
+      }
+    ]
+  },
+  "rules": [
+    {
+      "default": true,
+      "head": {
+        "name": "allow",
+        "ref": [
+          {
+            "type": "var",
+            "value": "allow"
+          }
+        ],
+        "value": {
+          "type": "boolean",
+          "value": false
+        },
+        "assign": true
+      },
+      "body": [
+        {
+          "index": 0,
+          "generated": true,
+          "terms": {
+            "type": "boolean",
+            "value": true
+          }
+        }
+      ]
+    },
+    {
+      "head": {
+        "name": "allow",
+        "ref": [
+          {
+            "type": "var",
+            "value": "allow"
+          }
+        ],
+        "value": {
+          "type": "boolean",
+          "value": true
+        }
+      },
+      "body": [
+        {
+          "index": 0,
+          "terms": [
+            {
+              "type": "ref",
+              "value": [
+                {
+                  "type": "var",
+                  "value": "equal"
+                }
+              ]
+            },
+            {
+              "type": "ref",
+              "value": [
+                {
+                  "type": "var",
+                  "value": "input"
+                },
+                {
+                  "type": "string",
+                  "value": "user"
+                },
+                {
+                  "type": "string",
+                  "value": "role"
+                }
+              ]
+            },
+            {
+              "type": "string",
+              "value": "admin"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "head": {
+        "name": "allow",
+        "ref": [
+          {
+            "type": "var",
+            "value": "allow"
+          }
+        ],
+        "value": {
+          "type": "boolean",
+          "value": true
+        }
+      },
+      "body": [
+        {
+          "index": 0,
+          "terms": [
+            {
+              "type": "ref",
+              "value": [
+                {
+                  "type": "var",
+                  "value": "equal"
+                }
+              ]
+            },
+            {
+              "type": "ref",
+              "value": [
+                {
+                  "type": "var",
+                  "value": "input"
+                },
+                {
+                  "type": "string",
+                  "value": "method"
+                }
+              ]
+            },
+            {
+              "type": "string",
+              "value": "GET"
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "terms": [
+            {
+              "type": "ref",
+              "value": [
+                {
+                  "type": "var",
+                  "value": "equal"
+                }
+              ]
+            },
+            {
+              "type": "ref",
+              "value": [
+                {
+                  "type": "var",
+                  "value": "input"
+                },
+                {
+                  "type": "string",
+                  "value": "path"
+                },
+                {
+                  "type": "number",
+                  "value": 0
+                }
+              ]
+            },
+            {
+              "type": "string",
+              "value": "public"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "head": {
+        "name": "reasons",
+        "ref": [
+          {
+            "type": "var",
+            "value": "reasons"
+          }
+        ],
+        "key": {
+          "type": "var",
+          "value": "msg"
+        }
+      },
+      "body": [
+        {
+          "index": 0,
+          "negated": true,
+          "terms": {
+            "type": "var",
+            "value": "allow"
+          }
+        },
+        {
+          "index": 1,
+          "terms": [
+            {
+              "type": "ref",
+              "value": [
+                {
+                  "type": "var",
+                  "value": "assign"
+                }
+              ]
+            },
+            {
+              "type": "var",
+              "value": "msg"
+            },
+            {
+              "type": "call",
+              "value": [
+                {
+                  "type": "ref",
+                  "value": [
+                    {
+                      "type": "var",
+                      "value": "sprintf"
+                    }
+                  ]
+                },
+                {
+                  "type": "string",
+                  "value": "denied: %s %s"
+                },
+                {
+                  "type": "array",
+                  "value": [
+                    {
+                      "type": "ref",
+                      "value": [
+                        {
+                          "type": "var",
+                          "value": "input"
+                        },
+                        {
+                          "type": "string",
+                          "value": "method"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "call",
+                      "value": [
+                        {
+                          "type": "ref",
+                          "value": [
+                            {
+                              "type": "var",
+                              "value": "concat"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "value": "/"
+                        },
+                        {
+                          "type": "ref",
+                          "value": [
+                            {
+                              "type": "var",
+                              "value": "input"
+                            },
+                            {
+                              "type": "string",
+                              "value": "path"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "comments": [
+    {
+      "Text": "IERlbGliZXJhdGVseSBub3QgYG9wYSBmbXRgLWNsZWFuIHNvIHRoZSBmbXQgZ29sZGVuIHNob3dzIGEgcmVhbCByZXdyaXRlLg==",
+      "Location": {
+        "file": "policy/authz.rego",
+        "row": 3,
+        "col": 1
+      }
+    }
+  ]
+}
