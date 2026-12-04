@@ -12,7 +12,7 @@ namespace OpaNet.Rego.Syntax;
 /// </summary>
 public sealed class SyntaxNode : SyntaxElement
 {
-    private SyntaxElement[]? children;
+    private IReadOnlyList<SyntaxElement>? children;
 
     internal SyntaxNode(SyntaxTree tree, GreenNode green, SyntaxNode? parent, int position)
         : base(tree, green, parent, position)
@@ -41,7 +41,8 @@ public sealed class SyntaxNode : SyntaxElement
                 position += green[i].FullWidth;
             }
 
-            return Interlocked.CompareExchange(ref this.children, created, null) ?? created;
+            IReadOnlyList<SyntaxElement> wrapped = Array.AsReadOnly(created);
+            return Interlocked.CompareExchange(ref this.children, wrapped, null) ?? wrapped;
         }
     }
 

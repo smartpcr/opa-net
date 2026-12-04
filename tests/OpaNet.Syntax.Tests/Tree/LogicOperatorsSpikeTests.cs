@@ -69,6 +69,8 @@ public sealed class LogicOperatorsSpikeTests
     [DataRow("{ a or")]
     [DataRow(") a")]
     [DataRow("")]
+    [DataRow("{ ) }")]
+    [DataRow("{ ) ] a }")]
     public void EveryInput_RoundTripsByteForByte(string text)
     {
         var tree = SpikeParser.Parse(text);
@@ -151,8 +153,7 @@ public sealed class LogicOperatorsSpikeTests
             var children = new List<GreenNode>();
             while (parser.Current != SyntaxKind.EndOfFileToken)
             {
-                if (parser.Current is SyntaxKind.IdentifierToken or SyntaxKind.NotKeyword
-                    or SyntaxKind.OpenBraceToken or SyntaxKind.OpenParenToken)
+                if (StartsOperand(parser.Current))
                 {
                     children.Add(parser.ParseOr());
                 }
@@ -165,6 +166,9 @@ public sealed class LogicOperatorsSpikeTests
             children.Add(parser.Take());
             return new SyntaxTree(source, new GreenNode(SyntaxKind.Query, children), RegoVersion.V2);
         }
+
+        private static bool StartsOperand(SyntaxKind kind) =>
+            kind is SyntaxKind.IdentifierToken or SyntaxKind.NotKeyword or SyntaxKind.OpenBraceToken or SyntaxKind.OpenParenToken;
 
         private GreenNode ParseOr() => this.ParseInfix(SyntaxKind.OrKeyword, SyntaxKind.LogicalOrExpression, this.ParseAnd);
 
@@ -194,7 +198,13 @@ public sealed class LogicOperatorsSpikeTests
                     var body = new List<GreenNode> { this.Take() };
                     while (this.Current is not (SyntaxKind.CloseBraceToken or SyntaxKind.EndOfFileToken))
                     {
-                        body.Add(this.Current == SyntaxKind.SemicolonToken ? this.Take() : this.ParseOr());
+                        // Every iteration consumes a token: a token that cannot start an operand is skipped.
+                        body.Add(this.Current switch
+                        {
+                            SyntaxKind.SemicolonToken => this.Take(),
+                            _ when StartsOperand(this.Current) => this.ParseOr(),
+                            _ => this.Skip(),
+                        });
                     }
 
                     body.Add(this.Expect(SyntaxKind.CloseBraceToken));

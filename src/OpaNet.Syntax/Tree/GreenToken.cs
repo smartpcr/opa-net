@@ -44,8 +44,8 @@ public sealed class GreenToken : GreenNode
         : base(RequireTokenKind(kind), [], diagnostics, (text ?? throw new ArgumentNullException(nameof(text))).Length + Sum(leading) + Sum(trailing))
     {
         this.Text = text;
-        this.LeadingTrivia = leading;
-        this.TrailingTrivia = trailing;
+        this.LeadingTrivia = Array.AsReadOnly(leading);
+        this.TrailingTrivia = Array.AsReadOnly(trailing);
         this.LeadingWidth = Sum(leading);
         this.TrailingWidth = Sum(trailing);
         this.IsMissing = isMissing;

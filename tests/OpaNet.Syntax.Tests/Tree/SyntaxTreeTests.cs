@@ -56,6 +56,26 @@ public sealed class SyntaxTreeTests
     }
 
     [TestMethod]
+    public void TreeStorage_CannotBeMutatedThroughExposedLists()
+    {
+        var a = Token(SyntaxKind.IdentifierToken, "a", leading: " ");
+        var node = new GreenNode(SyntaxKind.Query, [a], [GreenDiagnostic.ParseError("e", 0)]);
+        var tree = new SyntaxTree(SourceText.From(" a"), node, RegoVersion.V2);
+        var replacement = Token(SyntaxKind.IdentifierToken, "zzz");
+
+        node.Children.Should().NotBeAssignableTo<GreenNode[]>();
+        node.Diagnostics.Should().NotBeAssignableTo<GreenDiagnostic[]>();
+        a.LeadingTrivia.Should().NotBeAssignableTo<GreenTrivia[]>();
+        tree.Root.ChildNodesAndTokens.Should().NotBeAssignableTo<SyntaxElement[]>();
+        ((Action)(() => ((IList<GreenNode>)node.Children)[0] = replacement)).Should().Throw<NotSupportedException>();
+        ((Action)(() => ((IList<GreenTrivia>)a.LeadingTrivia)[0] = new GreenTrivia(SyntaxKind.WhitespaceTrivia, "    ")))
+            .Should().Throw<NotSupportedException>();
+        ((Action)(() => ((IList<SyntaxElement>)tree.Root.ChildNodesAndTokens)[0] = null!)).Should().Throw<NotSupportedException>();
+        node.ToFullString().Should().Be(" a");
+        node.FullWidth.Should().Be(2);
+    }
+
+    [TestMethod]
     public void Constructors_RejectKindsOfTheOtherLayer()
     {
         FluentActions.Invoking(() => new GreenNode(SyntaxKind.IdentifierToken, []))

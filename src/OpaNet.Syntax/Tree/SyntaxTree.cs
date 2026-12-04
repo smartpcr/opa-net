@@ -78,6 +78,20 @@ public sealed class SyntaxTree
     /// <summary>Gets a value indicating whether the tree has any error.</summary>
     public bool ContainsErrors => this.GreenRoot.ContainsErrors;
 
+    /// <summary>Gets the lexer tokens the tree was parsed from, kept for incremental reparsing.</summary>
+    internal IReadOnlyList<LexerToken>? Tokens { get; init; }
+
+    /// <summary>Gets the keywords the rules were parsed under, kept for incremental reparsing.</summary>
+    internal KeywordSet? Keywords { get; init; }
+
+    /// <summary>
+    /// Applies <paramref name="changes"/> to <see cref="Source"/> and reparses with the same options, reusing the green
+    /// nodes of unchanged, error-free top-level statements. The result equals a full parse of the new text.
+    /// </summary>
+    /// <param name="changes">Non-overlapping edits relative to <see cref="Source"/>.</param>
+    /// <returns>The tree of the edited text.</returns>
+    public SyntaxTree WithChanges(params TextChange[] changes) => Parser.Instance.Reparse(this, this.Source.WithChanges(changes));
+
     /// <summary>Returns the source text reconstructed from the tree's tokens and trivia.</summary>
     public string ToFullString() => this.GreenRoot.ToFullString();
 

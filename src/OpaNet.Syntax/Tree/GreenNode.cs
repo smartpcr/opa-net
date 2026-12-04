@@ -16,8 +16,9 @@ using System.Text;
 /// </summary>
 public class GreenNode
 {
-    private static readonly GreenNode[] NoChildren = [];
-    private static readonly GreenDiagnostic[] NoDiagnostics = [];
+    // Wrapped so callers cannot cast the lists back to arrays and mutate a shared, width-cached node.
+    private static readonly IReadOnlyList<GreenNode> NoChildren = Array.AsReadOnly(Array.Empty<GreenNode>());
+    private static readonly IReadOnlyList<GreenDiagnostic> NoDiagnostics = Array.AsReadOnly(Array.Empty<GreenDiagnostic>());
 
     /// <summary>Initializes a new instance of the <see cref="GreenNode"/> class.</summary>
     /// <param name="kind">A node kind (<see cref="SyntaxFacts.IsNode"/>).</param>
@@ -32,8 +33,8 @@ public class GreenNode
     private protected GreenNode(SyntaxKind kind, GreenNode[] children, IEnumerable<GreenDiagnostic>? diagnostics, int ownWidth = 0)
     {
         this.Kind = kind;
-        this.Children = children.Length == 0 ? NoChildren : children;
-        this.Diagnostics = diagnostics is null ? NoDiagnostics : [.. diagnostics];
+        this.Children = children.Length == 0 ? NoChildren : Array.AsReadOnly(children);
+        this.Diagnostics = diagnostics is null ? NoDiagnostics : Array.AsReadOnly<GreenDiagnostic>([.. diagnostics]);
         var width = ownWidth;
         var containsErrors = kind == SyntaxKind.ErrorNode || this.Diagnostics.Count > 0;
         foreach (var child in children)
