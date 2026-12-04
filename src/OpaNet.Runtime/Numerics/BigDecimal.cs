@@ -146,7 +146,12 @@ public readonly struct BigDecimal : IEquatable<BigDecimal>, IComparable<BigDecim
     /// <inheritdoc/>
     public override int GetHashCode() => HashCode.Combine(this.Unscaled, this.Scale);
 
-    /// <summary>Returns the exact sum.</summary>
+    /// <summary>
+    /// Returns the sum: exact, unless the operands' magnitudes are so far apart that the smaller one lies more than
+    /// <see cref="DefaultDivisionPrecision"/> + 2 digits below the larger one's last digit. Then the larger operand
+    /// is returned, which is the sum correctly rounded to (its digit count + <see cref="DefaultDivisionPrecision"/>
+    /// + 2) significant digits; this bounds the work for inputs such as <c>1e999999999 + 1</c>.
+    /// </summary>
     public BigDecimal Add(BigDecimal other)
     {
         if (other.Sign == 0)
@@ -159,11 +164,27 @@ public readonly struct BigDecimal : IEquatable<BigDecimal>, IComparable<BigDecim
             return other;
         }
 
+        // Aligning scales costs ~ the exponent gap in digits, which untrusted input can make ~1e9.
+        // With P = digits(larger) + cap and gap > P + 1, |smaller| < 10^(adjLarger - P - 1), which is below
+        // half a unit in the P-th significant digit of the larger operand (also just below a power of ten),
+        // so the larger operand is the correctly rounded sum. Otherwise the alignment shift is bounded by
+        // the operands' digit counts plus the cap.
+        var thisAdjusted = this.AdjustedExponent();
+        var otherAdjusted = other.AdjustedExponent();
+        var (larger, gap) = thisAdjusted >= otherAdjusted
+            ? (this, thisAdjusted - otherAdjusted)
+            : (other, otherAdjusted - thisAdjusted);
+        var precision = (long)DigitCount(BigInteger.Abs(larger.Unscaled)) + DefaultDivisionPrecision + 2;
+        if (gap > precision + 1)
+        {
+            return larger;
+        }
+
         var (left, right) = Align(this, other, out var scale);
         return Create(left + right, scale);
     }
 
-    /// <summary>Returns the exact difference.</summary>
+    /// <summary>Returns the difference, with the same bounded rounding as <see cref="Add(BigDecimal)"/>.</summary>
     public BigDecimal Subtract(BigDecimal other) => this.Add(other.Negate());
 
     /// <summary>Returns the exact product.</summary>
