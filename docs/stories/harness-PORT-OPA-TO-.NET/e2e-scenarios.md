@@ -25,9 +25,44 @@ Scope is the **vertical walking skeleton** of `architecture.md` section 7 (decis
 
 - **Gate command**: `dotnet test OpaNet.sln` plus `npm ci && npm test` in `web/designer`. Both run on GitHub-hosted `ubuntu-latest` and `windows-latest`, Debug and Release (`.github/workflows/build.yml`, job `build-and-test`).
 - The gate host has **no docker, no pre-provisioned services, no `opa` binary**. Node.js is present.
-- Every phase below is therefore Setup **Type `inline`**: each test assembly stands up its own dependencies in-process (embedded corpus, `TempDirFixture`, `DesignerHostFactory` over `TestServer`, Vitest + jsdom). No phase needs `compose` or `lab-*`, so no `tests/e2e/<phase-slug>/docker-compose.yml` file, agent pool, Key Vault or GitHub environment is introduced by this story.
-- The **only** scenarios that need child processes are the Playwright browser scenarios (A17) in Phase 9. They are CI-only and never gate-blocking (decision D10); every behavior they cover has a gate-blocking twin listed next to it.
-- No scenario reads a connection string, hostname or credential. The single connection env-var defined by this document is `OPANET_DESIGNER_HOST_URL` (Phase 9, Playwright only): when set, the browser suite targets that already-running host; when unset (the default, and always on CI), Playwright `globalSetup` starts the host itself on `127.0.0.1:0`.
+- **Setup Type follows the proof strategy of `architecture.md` 9.1/9.2, not the transport.** Rule 9.2.1 says a criterion proven by any `service:*` strategy is never `inline`. Even when a fixture is self-provisioned and in-memory, it does not change the label.
+
+| Phase | Proof strategies used by its scenarios | Setup Type | Compose file (env-var-set path) |
+| --- | --- | --- | --- |
+| 1 Foundations and Harness | `in-process`, `golden`, `service:local-fs` (E2E-P1-03) | `compose` | `tests/e2e/foundations-and-harness/docker-compose.yml` |
+| 2 Syntax | `in-process`, `golden` | `inline` | -- |
+| 3 Compiler | `in-process` | `inline` | -- |
+| 4 Runtime and Facade | `in-process`, `golden` | `inline` | -- |
+| 5 Bundles and CLI | `in-process`, `golden`, `service:local-fs` (A11b, A12b) | `compose` | `tests/e2e/bundles-and-cli/docker-compose.yml` |
+| 6 Language Server | `in-process`, `golden` | `inline` | -- |
+| 7 Designer Host | `service:designer-host`, `service:local-fs` (A15a, A15b) | `compose` | `tests/e2e/designer-host/docker-compose.yml` |
+| 8 Web Designer | `in-process` (Vitest + jsdom, A16) | `inline` | -- |
+| 9 Release Hardening | `in-process`, `service:local-fs`, `service:designer-host-process` + `service:chromium` (A17) | `compose` | `tests/e2e/release-hardening/docker-compose.yml` |
+
+- Each compose path is named after the `implementation-plan.md` phase id with the `phase-` prefix dropped (`phase-designer-host` becomes `tests/e2e/designer-host/`).
+- **Two paths for every `compose` phase**, selected by a connection env-var:
+  - *Env-var unset* (the Forge gate, a developer's `dotnet test`, and both `build-and-test` legs): the suite stands its dependency up **in-process**, with no docker and no pre-provisioned service.
+    - `TempDirFixture` creates and deletes its own directory under the OS temp dir.
+    - `DesignerHostFactory` runs the host on `TestServer`, which opens no socket.
+    - Playwright `globalSetup` spawns the published host on `127.0.0.1:0`. This applies to the CI-only browser scenarios only.
+    - Every gate-required scenario runs on this path. None skips for a missing dependency.
+  - *Env-var set* (the CI job `e2e-compose`): the phase's `docker-compose.yml` starts the services below, and the same test code targets them. This path adds coverage on a real Linux container file system and a real Kestrel socket. It is never needed for the gate to pass.
+- **Connection env-vars introduced by this document.** Values are always paths or loopback URLs written at run time, never committed hostnames or credentials.
+  - `OPANET_E2E_FS_ROOT`
+    - Used by Phases 1, 5, 7 and 9.
+    - When set, `TempDirFixture` creates its per-test `<guid>` directory under this root instead of `Path.GetTempPath()/opanet-tests/`.
+    - The root must exist and be writable, otherwise the fixture **fails** the test (it does not skip it).
+  - `OPANET_DESIGNER_HOST_URL`
+    - Used by Phases 7 and 9.
+    - When set, the host-contract scenarios (Phase 7) and the Playwright suite (Phase 9) target that already-running host instead of standing one up.
+    - Compose never writes a literal value. An entry script reads the `Now listening on:` address that the host logged on `127.0.0.1:0` and exports it.
+- **CI job `e2e-compose`** (new, in `.github/workflows/build.yml`):
+  - Runs on GitHub-hosted `ubuntu-latest`, which has docker.
+  - Matrix `phase: [foundations-and-harness, bundles-and-cli, designer-host, release-hardening]`.
+  - Command: `docker compose -f tests/e2e/${{ matrix.phase }}/docker-compose.yml up --build --abort-on-container-exit --exit-code-from tests`.
+  - It runs on pull requests and `main`, and the Forge gate never depends on it.
+- No phase needs `lab-*`, so no agent pool, Key Vault or GitHub environment is introduced.
+- The browser scenarios (A17, Phase 9) are CI-only and never gate-blocking (decision D10). Every behavior they cover has a gate-blocking twin listed next to it.
 
 ### 0.2 Tag legend
 
@@ -95,6 +130,26 @@ allow if {
 audit if not { input.user.internal }
 ```
 
+`stale-matrix.rego` (used by the stale-address matrices E2E-P6-29 and E2E-P6-30; `roles.rego` plus a third rule `review`):
+
+```rego
+package roles
+
+import rego.v2
+
+allow if {
+    input.user.role == "admin"
+    input.method == "GET" or input.method == "HEAD"
+}
+
+audit if not { input.user.internal }
+
+review if {
+    input.user.role == "auditor"
+    input.method == "GET" or input.method == "POST"
+}
+```
+
 Schema `user.schema.json` (used for completion, type checking and the schema tree): `input.user.role: string`, `input.user.admin: boolean`, `input.user.suspended: boolean`, `input.user.locked: boolean`, `input.user.age: integer`, `input.user.roles: array<string>`, `input.method: string`, `input.items: array<object>`.
 
 ---
@@ -102,12 +157,28 @@ Schema `user.schema.json` (used for completion, type checking and the schema tre
 # Phase 1: Foundations and Harness
 
 ### Setup
-- **Type**: inline
-- **Local**: `dotnet test tests/OpaNet.Syntax.Tests tests/OpaNet.Runtime.Tests tests/OpaNet.Conformance -c Debug` from the repo root. No Node, docker or `opa` needed.
-- **CI runner**: GitHub-hosted `ubuntu-latest` and `windows-latest` (matrix Debug / Release) in `.github/workflows/build.yml`, job `build-and-test`, step `Test` (`dotnet test OpaNet.sln`).
+- **Type**: compose
+- **Local**: run all three suites in one call with `dotnet test OpaNet.sln -c Debug`, or run each project separately (`dotnet test` takes one project per call):
+  - `dotnet test tests/OpaNet.Syntax.Tests -c Debug`
+  - `dotnet test tests/OpaNet.Runtime.Tests -c Debug`
+  - `dotnet test tests/OpaNet.Conformance -c Debug`
+
+  These need no Node, docker or `opa`. The optional compose path is `pwsh -c "docker compose -f tests/e2e/foundations-and-harness/docker-compose.yml up --build --abort-on-container-exit --exit-code-from tests"`.
+- **CI runner**:
+  - Env-var-unset path: GitHub-hosted `ubuntu-latest` and `windows-latest` (matrix Debug / Release) in `.github/workflows/build.yml`, job `build-and-test`, step `Test` (`dotnet test OpaNet.sln`).
+  - Compose path: job `e2e-compose` on `ubuntu-latest`, matrix entry `foundations-and-harness`.
 - **Secrets**: none.
-- **Pre-test bootstrap**: none at test time. `dotnet restore OpaNet.sln` is a build step. Regenerating goldens (`scripts/regen-goldens.ps1`, needs `opa` 1.23.0 on PATH) and re-vendoring (`scripts/vendor-opa.ps1`) are off-gate developer procedures.
-- **Gate provisioning**: no connection env-var exists for this phase. The corpus (`testdata/opa-1.23.0/cases.tar.gz`), `capabilities.json`, `exclusions.json` and golden archives are compiled into each test assembly as `EmbeddedResource` and read in memory by `EmbeddedCorpus` (`System.Formats.Tar` + `GZipStream`); the only file-system scenario uses `TempDirFixture`, which creates and deletes its own directory under the OS temp dir. Nothing is skipped for a missing dependency.
+- **Pre-test bootstrap**:
+  - Env-var-unset path: none at test time. `dotnet restore OpaNet.sln` is a build step.
+  - Compose path: `docker compose ... up --build`. The compose file `tests/e2e/foundations-and-harness/docker-compose.yml` starts one service:
+    - `tests`: image `mcr.microsoft.com/dotnet/sdk:10.0` with the repo bind-mounted read-only at `/src` and build output on a named volume.
+    - It runs as uid 1000 with a `tmpfs` mounted at `/e2e-fs` and `OPANET_E2E_FS_ROOT=/e2e-fs`.
+    - Its command is `dotnet test /src/OpaNet.sln -c Release --filter "FullyQualifiedName~OpaNet.Syntax.Tests|FullyQualifiedName~OpaNet.Runtime.Tests|FullyQualifiedName~OpaNet.Conformance"`.
+  - Regenerating goldens (`scripts/regen-goldens.ps1`, which needs `opa` 1.23.0 on PATH) and re-vendoring (`scripts/vendor-opa.ps1`) are off-gate developer procedures.
+- **Gate provisioning**:
+  - The connection env-var is `OPANET_E2E_FS_ROOT`. When it is unset (the gate), `TempDirFixture` provisions in-process: it creates `Path.GetTempPath()/opanet-tests/<guid>` and deletes it on dispose. This is the only `service:local-fs` dependency (E2E-P1-03).
+  - The corpus (`testdata/opa-1.23.0/cases.tar.gz`), `capabilities.json`, `exclusions.json` and the golden archives are compiled into each test assembly as `EmbeddedResource`. `EmbeddedCorpus` reads them in memory (`System.Formats.Tar` + `GZipStream`) on both paths.
+  - No scenario needs docker on the gate, and nothing is skipped for a missing dependency.
 
 ### Scenarios
 
@@ -459,7 +530,7 @@ Covers: ported compiler stages in upstream order, the v2 `not` rewrite as a per-
 
 ### Setup
 - **Type**: inline
-- **Local**: `dotnet test tests/OpaNet.Runtime.Tests tests/OpaNet.Conformance -c Debug`. To see the progress number locally: `dotnet test tests/OpaNet.Conformance --logger "console;verbosity=detailed"` and look for `conformance.pass_count`.
+- **Local**: `dotnet test` takes one project per call, so run two invocations: `dotnet test tests/OpaNet.Runtime.Tests -c Debug` then `dotnet test tests/OpaNet.Conformance -c Debug` (or `dotnet test OpaNet.sln -c Debug` for both at once). To see the progress number locally: `dotnet test tests/OpaNet.Conformance -c Debug --logger "console;verbosity=detailed"` and look for `conformance.pass_count`.
 - **CI runner**: GitHub-hosted `ubuntu-latest` and `windows-latest`, Debug / Release, `build.yml` job `build-and-test`.
 - **Secrets**: none.
 - **Pre-test bootstrap**: none. `goldens/eval.tar.gz` for the differential set is committed (generated off-gate).
@@ -636,12 +707,25 @@ Note on rows 2 and 5: at v2, `not (input.user.suspended or input.user.locked)` s
 # Phase 5: Bundles and CLI
 
 ### Setup
-- **Type**: inline
-- **Local**: `dotnet test tests/OpaNet.Cli.Tests -c Debug` (bundle tests live alongside in the same run via `tests/OpaNet.Runtime.Tests`). To try the CLI by hand: `dotnet run --project src/OpaNet.Cli -- eval -d <dir> -i <file> data.authz.allow`.
-- **CI runner**: GitHub-hosted `ubuntu-latest` and `windows-latest`, Debug / Release, `build.yml` job `build-and-test`.
+- **Type**: compose
+- **Local**: bundle tests live in `tests/OpaNet.Runtime.Tests` (there is no separate bundle test project) and CLI tests in `tests/OpaNet.Cli.Tests`, so run two invocations:
+  - `dotnet test tests/OpaNet.Cli.Tests -c Debug`
+  - `dotnet test tests/OpaNet.Runtime.Tests -c Debug --filter "FullyQualifiedName~OpaNet.Runtime.Tests.Bundles"`
+
+  `dotnet test OpaNet.sln -c Debug` also covers both. To try the CLI by hand, run `dotnet run --project src/OpaNet.Cli -- eval -d <dir> -i <file> data.authz.allow`. The optional compose path is `docker compose -f tests/e2e/bundles-and-cli/docker-compose.yml up --build --abort-on-container-exit --exit-code-from tests`.
+- **CI runner**:
+  - Env-var-unset path: GitHub-hosted `ubuntu-latest` and `windows-latest`, Debug / Release, `build.yml` job `build-and-test`.
+  - Compose path: job `e2e-compose` on `ubuntu-latest`, matrix entry `bundles-and-cli`.
 - **Secrets**: none.
-- **Pre-test bootstrap**: none. `goldens/cli/**` is committed (generated off-gate).
-- **Gate provisioning**: no connection env-var exists for this phase. Logic scenarios run through `CliApp.Run(args, IConsole, IFileSystemView)` with `InMemoryFileSystemView` and through `InMemoryBundleSource` / `TarGzBundleSource(MemoryStream)`. Real-disk scenarios (`@local-fs`) create their own directory with `TempDirFixture` and delete it on dispose; no pre-existing path is assumed.
+- **Pre-test bootstrap**:
+  - Env-var-unset path: none. `goldens/cli/**` is committed (generated off-gate).
+  - Compose path: `tests/e2e/bundles-and-cli/docker-compose.yml` starts one service:
+    - `tests`: image `mcr.microsoft.com/dotnet/sdk:10.0` with the repo bind-mounted read-only at `/src`.
+    - It runs as uid 1000 with a `tmpfs` at `/e2e-fs` and `OPANET_E2E_FS_ROOT=/e2e-fs`.
+    - Its command is `dotnet test /src/OpaNet.sln -c Release --filter "FullyQualifiedName~OpaNet.Cli.Tests|FullyQualifiedName~OpaNet.Runtime.Tests.Bundles"`. This puts the `@local-fs` scenarios (E2E-P5-05, P5-11, P5-12) on a case-sensitive Linux file system as a non-root user.
+- **Gate provisioning**:
+  - The connection env-var is `OPANET_E2E_FS_ROOT`. When it is unset (the gate), the real-disk scenarios (`@local-fs`, A11b / A12b) provision in-process: `TempDirFixture` creates its own directory under the OS temp dir and deletes it on dispose. No pre-existing path and no docker are assumed.
+  - Logic scenarios run through `CliApp.Run(args, IConsole, IFileSystemView)` with `InMemoryFileSystemView`, and through `InMemoryBundleSource` / `TarGzBundleSource(MemoryStream)`, on both paths.
 
 ### Scenarios
 
@@ -899,13 +983,64 @@ Covers: the C# LSP server behind the web editor's IntelliSense (diagnostics, com
 | --- | --- | --- |
 | `allow` body contains a non-explicit `any` group `b20` | `insert` iterate `some x in input.items` into `b20` | `scope_binding_in_operand` |
 | same | `insert` assign `x := 1` into `b20` | `scope_binding_in_operand` |
-| `audit` is stale (E2E-P6-15) | `move` naming a block nested in `audit` | `stale_target` |
-| `allow` is fresh, `audit` stale | `move` from `allow` into a group inside `audit` | `stale_target` |
-| package line broken (E2E-P6-16) | `insertRule` | `stale_model` |
 | a `code` condition block | `setOperand` targeting it | `unmodelled_target` |
 | any | `delete` with `target: "b999"` | `unknown_block` |
 | any | `insert` with both `target` and `parent` set | `invalid_payload` |
 | any | `setOperand` whose `text` parses as a term on its own but creates a new error node at the target position (fixture `would-break.json`) | `would_break_syntax` |
+
+Stale-address rejections (`stale_target`, `stale_model`) have their own outlines, E2E-P6-29 and E2E-P6-30. Every op and every addressing slot is covered there, so a planner that checks only `move` or only `insertRule` fails.
+
+- **Scenario Outline:** E2E-P6-29 Every id that lands in a stale rule is rejected with `stale_target`, while fresh rules stay editable  `@S3 @A14 @in-process @gate`
+  - **Given** fixture `stale-matrix.rego` (section 0.4), projected at version 1. Ids from the version-1 projection:
+      - `review` rule: `r3`.
+      - Its top `all` group: `g3`.
+      - First compare: `c31`.
+      - Nested `any` group: `a32`.
+      - Compares inside `a32`: `c33`, `c34`.
+      - `allow`'s top group: `g1`; its first compare: `c11`; its `any` group (`input.method == "GET" or input.method == "HEAD"`): `a12`, holding compares `c13` and `c14`.
+  - **And** at version 2 `review` alone has a syntax error (a dangling `==` appended to its last line). `rego/blockModel` reports `staleScope: "rules"` and `staleRuleIds: ["r3"]`, and `allow` stays fresh with the same ids.
+  - **When** `applyBlockEdit` is sent at version 2 with `<op>`, addressed as `<addressing>`
+  - **Then** the reply is `{ kind: "rejected", code: "stale_target" }`, its `reason` names the stale id `<stale id>`, and `edits` is empty
+  - **And** the version-2 text is byte-identical before and after the request
+
+| op | addressing | stale slot exercised | stale id |
+| --- | --- | --- | --- |
+| `insert` | `parent: "g3"`, `index: 0`, payload compare | parent = stale top-level group | `g3` |
+| `insert` | `parent: "a32"`, `index: 1`, payload compare | parent = nested group inside a stale rule | `a32` |
+| `move` | `target: "c31"`, `parent: "g1"`, `index: 0` | source in a stale rule, destination fresh | `c31` |
+| `move` | `target: "c11"`, `parent: "a32"`, `index: 0` | source fresh, destination in a stale rule | `a32` |
+| `move` | `target: "c33"`, `parent: "a32"`, `index: 1` | source and destination both stale (reorder inside the stale rule) | `c33` |
+| `delete` | `target: "c34"` | target = nested child of a stale group | `c34` |
+| `delete` | `target: "r3"` | target = the stale rule itself | `r3` |
+| `setGroupKind` | `target: "a32"`, payload `{ kind: "all" }` | target = stale group | `a32` |
+| `setOperator` | `target: "c31"`, payload `{ op: "!=" }` | target = stale compare | `c31` |
+| `setOperand` | `target: "c33"`, payload `{ slot: "right", operand: { kind: "literal", text: "\"PUT\"" } }` | target = nested compare in a stale rule | `c33` |
+| `wrapInGroup` | `target: "c31"`, payload `{ ids: ["c31","a32"], groupKind: "any", explicitBody: false }` | target and `payload.ids` stale | `c31` |
+| `wrapInGroup` | `target: "c11"`, payload `{ ids: ["c11","c33"], groupKind: "any", explicitBody: false }` | target fresh, an id **inside `payload`** stale | `c33` |
+
+  - **And** (same test, after all rows) `setOperator` `target: "c13"` payload `{ op: "!=" }` at version 2 replies `applied`. Its single edit changes only the `==` bytes of `c13` (prefix/suffix comparison, `architecture.md` 9.2 rule 3). This proves a stale neighbor never blocks a fresh rule in the same version.
+  - **And** a stale id never yields `unknown_block`: `r3`, `g3`, `c31`, `a32`, `c33` and `c34` are known through the last-good projection. They are rejected as `stale_target`, while `b999` in E2E-P6-22 stays `unknown_block`.
+
+- **Scenario Outline:** E2E-P6-30 A module-level error rejects every op with `stale_model` before any other check  `@S3 @A14 @in-process @gate`
+  - **Given** `stale-matrix.rego` projected at version 1 (ids as in E2E-P6-29, all fresh)
+  - **And** at version 2 `<module error>`, so `rego/blockModel` reports `staleScope: "module"` with every rule id in `staleRuleIds`
+  - **When** `applyBlockEdit` is sent at version 2 with `<op>` and `<addressing>`, each of which would be **applicable** against the version-1 projection
+  - **Then** the reply is `{ kind: "rejected", code: "stale_model" }` with no edits
+  - **And** the text is byte-identical before and after
+
+| module error | op | addressing |
+| --- | --- | --- |
+| the `package` line is broken (E2E-P6-16) | `insert` | `parent: "g1"`, `index: 0`, payload compare |
+| same | `move` | `target: "c13"`, `parent: "g1"`, `index: 0` |
+| same | `delete` | `target: "c11"` |
+| same | `setGroupKind` | `target: "a32"`, payload `{ kind: "all" }` |
+| same | `setOperator` | `target: "c11"`, payload `{ op: "!=" }` |
+| same | `setOperand` | `target: "c11"`, payload `{ slot: "right", operand: { kind: "literal", text: "\"root\"" } }` |
+| same | `wrapInGroup` | `target: "c11"`, payload `{ ids: ["c11","a12"], groupKind: "all", explicitBody: true }` |
+| same | `insertRule` | no `target` / `parent`, payload `NewRule` `deny if { }` |
+| the `import rego.v2` line is broken to `import rego.` | `insertRule` | no `target` / `parent`, payload `NewRule` `deny if { }` |
+| same | `insert` | `parent: "g1"`, `index: 0`, payload compare |
+| the `package` line is broken | `delete` | `target: "b999"` (an unknown id) -- `stale_model` still wins because it is checked first (`tech-spec.md` 7.2.4 order) |
 
 - **Scenario:** E2E-P6-23 The same Iterate block is accepted inside an explicit body  `@S5 @A14 @in-process @gate`
   - **Given** a `any` group whose first operand is an explicit body `{ ... }` with id `b30`
@@ -950,12 +1085,38 @@ Covers: the C# LSP server behind the web editor's IntelliSense (diagnostics, com
 # Phase 7: Designer Host
 
 ### Setup
-- **Type**: inline
-- **Local**: `dotnet test tests/OpaNet.Designer.Host.Tests -c Debug`. To poke the host by hand: `dotnet run --project src/OpaNet.Designer.Host -- --urls http://127.0.0.1:0 --Workspace:Root <any empty dir>` and read the port from the `Now listening on:` line.
-- **CI runner**: GitHub-hosted `ubuntu-latest` and `windows-latest`, Debug / Release, `build.yml` job `build-and-test`.
+- **Type**: compose
+- **Local**: `dotnet test tests/OpaNet.Designer.Host.Tests -c Debug`.
+  - To poke the host by hand: `dotnet run --project src/OpaNet.Designer.Host -- --urls http://127.0.0.1:0 --Workspace:Root <any empty dir>`, then read the port from the `Now listening on:` line.
+  - Optional compose path: `docker compose -f tests/e2e/designer-host/docker-compose.yml up --build --abort-on-container-exit --exit-code-from tests`.
+- **CI runner**:
+  - Env-var-unset path: GitHub-hosted `ubuntu-latest` and `windows-latest`, Debug / Release, `build.yml` job `build-and-test`.
+  - Compose path: job `e2e-compose` on `ubuntu-latest`, matrix entry `designer-host`.
 - **Secrets**: none (no authentication by design, D11).
-- **Pre-test bootstrap**: none.
-- **Gate provisioning**: no connection env-var exists for this phase; tests never target an external host. Every scenario creates `DesignerHostFactory : WebApplicationFactory<Program>` (`Microsoft.AspNetCore.Mvc.Testing`), which runs the real ASP.NET Core pipeline on `TestServer` with an in-memory transport and **no socket**; `/lsp` is reached via `TestServer.CreateWebSocketClient()`. Workspaces use `InMemoryWorkspaceStore`, or `FileSystemWorkspaceStore` rooted at a `TempDirFixture` directory for `@local-fs` scenarios. Time is a `FakeTimeProvider` registered through `ConfigureTestServices`; configuration switches are in-memory overrides.
+- **Pre-test bootstrap**: none on the env-var-unset path. On the compose path, `tests/e2e/designer-host/docker-compose.yml` builds `tests/e2e/designer-host/Dockerfile.host` and starts two services:
+  - `designer-host` (multi-stage build):
+    - The `node` stage runs `npm ci && npm run build` in `web/designer`.
+    - The `mcr.microsoft.com/dotnet/sdk:10.0` stage runs `dotnet publish src/OpaNet.Designer.Host -c Release` with those assets.
+    - It runs on `mcr.microsoft.com/dotnet/aspnet:10.0` with `--urls http://127.0.0.1:0 --Workspace:Root /workspaces` (the same volume the `tests` service sees as `OPANET_E2E_FS_ROOT`, so each `TempDirFixture` `<guid>` directory is a workspace the host can serve).
+    - Its entry script `host-entry.sh` writes the logged `Now listening on:` address to the shared volume file `/run/opanet/host-url`.
+    - Loopback binding is kept (D11) and there is no fixed port.
+  - `tests`:
+    - Image `mcr.microsoft.com/dotnet/sdk:10.0` with `network_mode: "service:designer-host"`, so `127.0.0.1` is the host's own loopback.
+    - Volumes: `/run/opanet` and `/workspaces` (shared), with `OPANET_E2E_FS_ROOT=/workspaces`.
+    - Entry script `run-tests.sh` waits for `/run/opanet/host-url`, exports it as `OPANET_DESIGNER_HOST_URL`, and runs `dotnet test /src/tests/OpaNet.Designer.Host.Tests -c Release --filter "TestCategory=HostContract"`.
+- **Gate provisioning**:
+  - The connection env-var is `OPANET_DESIGNER_HOST_URL` (plus `OPANET_E2E_FS_ROOT` for `@local-fs`).
+  - When it is unset (the gate), **every** scenario provisions in-process. It creates `DesignerHostFactory : WebApplicationFactory<Program>` (`Microsoft.AspNetCore.Mvc.Testing`), which runs the real ASP.NET Core pipeline on `TestServer` with an in-memory transport and **no socket**. `/lsp` is reached via `TestServer.CreateWebSocketClient()`.
+  - Workspaces use `InMemoryWorkspaceStore`, or `FileSystemWorkspaceStore` rooted at a `TempDirFixture` directory for `@local-fs` scenarios.
+  - Time is a `FakeTimeProvider` registered through `ConfigureTestServices`, and configuration switches are in-memory overrides.
+  - When the env-var is set, only the host-contract scenarios (`TestCategory=HostContract`: E2E-P7-01, P7-04, P7-07, P7-08, P7-09, P7-11, P7-12, P7-13) go over real HTTP/WebSocket to that URL.
+  - These scenarios need test-service injection, so they always use `DesignerHostFactory`, whether or not the env-var is set:
+    - E2E-P7-02: binding options.
+    - E2E-P7-03: web root fixture.
+    - E2E-P7-05 and P7-06: throwing handler.
+    - E2E-P7-10: fake clock.
+    - E2E-P7-14: config override.
+    - E2E-P7-15: `ActivityListener` / `MeterListener`.
 
 ### Scenarios
 
@@ -1128,6 +1289,27 @@ Covers: the TypeScript single-page web editor (`web/designer`): Monaco text edit
   - **Then** `audit` is greyed with the badge "stale -- fix syntax errors" and has no drop targets or drag handles
   - **And** `allow` remains interactive
 
+- **Scenario:** E2E-P8-20 A fresh Code rule is read-only to every gesture and emits no edit  `@A16 @in-process @gate`
+  - **Given** a `ModuleModel` with `staleScope: "none"` and empty `staleRuleIds`, where:
+    - Rule `allow` is a normal fresh rule.
+    - Rule `legacy` is a `code` rule: `kind: "code"`, `readOnly: true`, `body: null`, `text` equal to its source slice. It is code because its head is one the projector does not model (`architecture.md` 3.6.3). It has no syntax error and is **not** in `staleRuleIds`, so nothing marks it stale.
+  - **And** the same test is repeated with the projection of E2E-P6-17 (a broken rule with no last-good projection, served as `code`)
+  - **And** the canvas is rendered in jsdom with a spy on the mocked LSP connection's `sendRequest`
+  - **When** the user tries, in turn:
+    1. Dragging a Comparison from the palette onto the `legacy` card.
+    2. Dragging a schema field `input.user.role` onto the `legacy` card.
+    3. Starting a drag on the `legacy` card itself.
+    4. Dragging `allow`'s first compare onto the `legacy` card.
+    5. Selecting `legacy` and pressing `Delete`.
+    6. Opening the inspector on `legacy`.
+  - **Then** the `legacy` card and every descendant node have no element matching `[data-drag-handle]` and no element matching `[data-drop-target]`
+  - **And** the card's root has `draggable` absent or `"false"` and `aria-readonly="true"`
+  - **And** during gestures 1, 2 and 4 the drag-and-drop layer reports no drop zone under the pointer, so no drop indicator is rendered over `legacy`
+  - **And** gesture 3 does not start a drag (no drag overlay node is created)
+  - **And** gesture 5 removes nothing and the inspector (gesture 6) shows `text` read-only, with "Edit in text editor" as its only action
+  - **And** across all six gestures the spy records **zero** `rego/applyBlockEdit` requests, and the Monaco model's text and version are unchanged
+  - **And** by contrast `allow`'s card exposes a `[data-drag-handle]` and `[data-drop-target]` for its top group, so the assertion is not vacuous
+
 - **Scenario:** E2E-P8-07 Module-level staleness locks the canvas  `@A16 @in-process @gate`
   - **Given** `staleScope: "module"`
   - **When** rendered
@@ -1222,12 +1404,43 @@ Covers: the TypeScript single-page web editor (`web/designer`): Monaco text edit
 # Phase 9: Release Hardening
 
 ### Setup
-- **Type**: inline
-- **Local**: gate equivalent: `dotnet test OpaNet.sln -c Release` then `cd web/designer && npm ci && npm test`. Browser suite (optional): `dotnet publish src/OpaNet.Designer.Host -c Release -p:BuildDesigner=true -o artifacts/designer-host`, then `cd web/designer && npx playwright install chromium && npx playwright test -c e2e`. Set `OPANET_DESIGNER_HOST_URL` only to point the browser suite at a host you already started; leave it unset to let `globalSetup` start one.
-- **CI runner**: gate scenarios: GitHub-hosted `ubuntu-latest` and `windows-latest`, `build.yml` job `build-and-test`. Packaging scenarios: the Release / `ubuntu-latest` leg of the same job. Browser scenarios: separate CI-only job `playwright` on `ubuntu-latest`, not a required check (D10).
-- **Secrets**: none. Publishing stays disabled: every `dotnet nuget push` step is guarded by the repository variable `vars.OPANET_PUBLISH_ENABLED == 'true'` (a non-secret GitHub Actions variable, unset in this story); the existing `secrets.NUGET_API_KEY` is therefore never read by any scenario here.
-- **Pre-test bootstrap**: gate: none beyond `dotnet restore` / `npm ci`. Playwright job only: `dotnet publish ... -o artifacts/designer-host` and `npx playwright install chromium` (network download at CI setup, which is why the job is CI-only).
-- **Gate provisioning**: the gate scenarios (E2E-P9-01 to P9-03, P9-09 to P9-11) need no service and run in-process or on the runner's own workspace directory. The browser scenarios use the connection env-var `OPANET_DESIGNER_HOST_URL`: when it is **unset** (always on CI), Playwright `globalSetup` stands the host up itself by spawning `dotnet <publishDir>/OpaNet.Designer.Host.dll --contentRoot <publishDir> --urls http://127.0.0.1:0 --Workspace:Root <fresh temp dir>`, parses `Now listening on:` for the port, verifies `GET /` returns the designer HTML, and kills the PID in `globalTeardown`; no docker and no pre-provisioned service is involved. Browser scenarios are never part of the gate; each lists its gate-blocking twin.
+- **Type**: compose
+- **Local**:
+  - Gate equivalent: `dotnet test OpaNet.sln -c Release`, then `cd web/designer && npm ci && npm test`.
+  - Browser suite (optional):
+    1. `dotnet publish src/OpaNet.Designer.Host -c Release -p:BuildDesigner=true -o artifacts/designer-host`.
+    2. `cd web/designer && npx playwright install chromium && npx playwright test -c e2e`.
+  - Optional compose path: `docker compose -f tests/e2e/release-hardening/docker-compose.yml up --build --abort-on-container-exit --exit-code-from tests`.
+- **CI runner**:
+  - Gate scenarios: GitHub-hosted `ubuntu-latest` and `windows-latest`, `build.yml` job `build-and-test`.
+  - Packaging scenarios: the Release / `ubuntu-latest` leg of the same job.
+  - Browser scenarios run in two places, neither a required check (D10):
+    - Separate CI-only job `playwright` on `ubuntu-latest`, on the env-var-unset path.
+    - Job `e2e-compose`, matrix entry `release-hardening`, on the env-var-set path.
+- **Secrets**: none.
+  - Publishing stays disabled: every `dotnet nuget push` step is guarded by the repository variable `vars.OPANET_PUBLISH_ENABLED == 'true'`. That is a non-secret GitHub Actions variable and is unset in this story.
+  - The existing `secrets.NUGET_API_KEY` is therefore never read by any scenario here.
+- **Pre-test bootstrap**:
+  - Gate: none beyond `dotnet restore` / `npm ci`.
+  - Playwright job: `dotnet publish ... -o artifacts/designer-host` and `npx playwright install chromium`. This downloads over the network at CI setup, which is why the job is CI-only.
+  - Compose path: `tests/e2e/release-hardening/docker-compose.yml` starts two services:
+    - `designer-host`: the same image and `host-entry.sh` as `tests/e2e/designer-host/Dockerfile.host` (`build.dockerfile` points there). It binds `127.0.0.1:0` with `--Workspace:Root /workspaces` and writes its address to `/run/opanet/host-url`.
+    - `tests`:
+      - Image `mcr.microsoft.com/playwright`, tagged with the `@playwright/test` version locked in `web/designer/package-lock.json` (passed as build arg `PLAYWRIGHT_VERSION`), with `network_mode: "service:designer-host"`.
+      - Entry script `run-playwright.sh` waits for `/run/opanet/host-url`, exports it as `OPANET_DESIGNER_HOST_URL`, and runs `npx playwright test -c e2e`.
+- **Gate provisioning**:
+  - Connection env-vars: `OPANET_DESIGNER_HOST_URL` (browser scenarios) and `OPANET_E2E_FS_ROOT` (packaging scenarios).
+  - The gate scenarios (E2E-P9-01 to P9-03, P9-11, P9-12) need no service. They run in-process with the env-vars unset.
+  - The `@local-fs` packaging scenarios (E2E-P9-09, P9-10) use `TempDirFixture` under the OS temp dir when `OPANET_E2E_FS_ROOT` is unset.
+  - When `OPANET_DESIGNER_HOST_URL` is **unset** (the `playwright` job), Playwright `globalSetup` stands the host up itself:
+    1. It spawns `dotnet <publishDir>/OpaNet.Designer.Host.dll --contentRoot <publishDir> --urls http://127.0.0.1:0 --Workspace:Root <fresh temp dir>`.
+    2. It parses `Now listening on:` for the port.
+    3. It verifies `GET /` returns the designer HTML.
+    4. `globalTeardown` kills the PID.
+
+    No docker and no pre-provisioned service is involved.
+  - When it is set, the suite targets that host and skips spawning.
+  - Browser scenarios are never part of the gate, and each lists its gate-blocking twin.
 
 ### Scenarios
 
@@ -1236,7 +1449,7 @@ Covers: the whole-story gate on a clean machine, the CI-only Playwright browser 
 #### Feature: The gate on a clean machine
 
 - **Scenario:** E2E-P9-01 Whole-story gate passes with no external dependency  `@gate`
-  - **Given** a fresh clone on a machine with the .NET 10 SDK and Node, but no docker, no `opa` on PATH, no network after restore, and `OPANET_DESIGNER_HOST_URL` unset
+  - **Given** a fresh clone on a machine with the .NET 10 SDK and Node, but no docker, no `opa` on PATH, no network after restore, and both `OPANET_DESIGNER_HOST_URL` and `OPANET_E2E_FS_ROOT` unset
   - **When** `dotnet test OpaNet.sln -c Release` and `npm ci && npm test` in `web/designer` run
   - **Then** both exit 0
   - **And** no test is skipped or Inconclusive for a missing dependency (the only Inconclusive rows are conformance cases classified by `exclusions.json` or `unsupported_builtin`)
@@ -1324,7 +1537,7 @@ Covers: the whole-story gate on a clean machine, the CI-only Playwright browser 
 | "port opa to .net" -- parity with OPA | Goldens: E2E-P2-10, E2E-P2-11, E2E-P4-18, E2E-P5-06, E2E-P5-09; conformance: E2E-P1-08, E2E-P4-16 |
 | "port opa to .net" -- usable outside the editor | Facade E2E-P4-01..05; bundles and CLI E2E-P5-01..12; packaging E2E-P9-09..11 |
 | "support web ui editor" -- text editor with IntelliSense | E2E-P6-01..10, E2E-P8-01..04 |
-| "support web ui editor" -- drag-and-drop canvas on the same source | E2E-P6-11..28, E2E-P7-04, E2E-P8-05..15, E2E-P9-04..07 (CI-only) |
+| "support web ui editor" -- drag-and-drop canvas on the same source | E2E-P6-11..30, E2E-P7-04, E2E-P8-05..15, E2E-P8-20, E2E-P9-04..07 (CI-only) |
 | "support web ui editor" -- run a policy and see why | E2E-P7-08..10, E2E-P8-16..19, E2E-P9-08 (CI-only) |
 
 ### 10.2 Acceptance areas and sequence flows -> scenarios
@@ -1343,9 +1556,9 @@ Covers: the whole-story gate on a clean machine, the CI-only Playwright browser 
 | A11a / A11b bundles | P5-01..04 / P5-05 | -- |
 | A12a / A12b CLI | P5-06..10 / P5-11, P5-12 | -- |
 | A13 LSP features | P2-09, P6-01..10 | -- |
-| A14 block round trip | P2-13, P6-11..28 | -- |
+| A14 block round trip | P2-13, P6-11..30 (stale matrices: P6-29 `stale_target` per op and slot, P6-30 `stale_model` per op) | -- |
 | A15a / A15b host | P7-01..10, P7-14 / P7-11..13 | -- |
-| A16 designer logic | P8-01..19 | -- |
+| A16 designer logic | P8-01..20 (P8-20: fresh `code` rule has no drag handle / drop target and emits no edit) | -- |
 | A17 browser | gate twins listed per scenario | P9-04..08 |
 | A18 observability | P4-19, P7-15 | -- |
 | A19 performance | P9-12 (smoke only) | optional benchmark job |
