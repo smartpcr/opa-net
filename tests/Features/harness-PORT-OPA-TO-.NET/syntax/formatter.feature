@@ -5,7 +5,7 @@ Feature: Formatter
     Every input is in memory: the embedded OPA 1.23.0 corpus, the committed goldens/fmt.tar.gz (generated off-gate by
     scripts/regen-goldens.ps1) or inline text. Nothing is provisioned.
 
-    @A7 @golden @gate
+    @A7 @golden @gate @E2E-P2-11
     Scenario: A7 fmt parity
         Given the committed opa fmt goldens are not stale
         And every module of the embedded OPA 1.23.0 corpus keyed by its golden name
@@ -13,7 +13,7 @@ Feature: Formatter
         Then every golden has a corpus module
         And the formatted bytes of every corpus module equal its committed opa fmt golden
 
-    @idempotence @in-process @gate
+    @A7 @idempotence @in-process @gate @E2E-P2-12
     Scenario Outline: idempotence
         Given every module of the embedded OPA 1.23.0 corpus keyed by its golden name
         When every corpus module is formatted twice at the <baseline> baseline
@@ -25,7 +25,7 @@ Feature: Formatter
             | V1       |
             | V2       |
 
-    @range @in-process @gate
+    @A14 @range @in-process @gate @E2E-P2-13
     Scenario Outline: range formatting preserves outside bytes
         Given the Rego module
             """
@@ -52,7 +52,7 @@ Feature: Formatter
             | r2   :=   [ 1,2 ,  3 ]                    | r2 := [1, 2, 3]                               |
             | r2 contains   x   if {  some x in input }  | r2 contains x if some x in input              |
 
-    @range @in-process @gate
+    @A14 @range @in-process @gate @E2E-P2-13
     Scenario: range formatting preserves outside bytes across the corpus
         Given every module of the embedded OPA 1.23.0 corpus keyed by its golden name
         When FormatRange is applied to a span covering rule 2 only of every corpus module that has at least 2 rules
