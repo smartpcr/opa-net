@@ -83,6 +83,116 @@ public static partial class AstLowerer
                 or SyntaxKind.LogicalAndExpression or SyntaxKind.NotExpression or SyntaxKind.Literal
                 || (inner.Kind == SyntaxKind.ParenthesizedExpression && IsGroup(inner)));
 
+        private static int FindEqual(Dictionary<int, List<int>> buckets, int hash, Term term, Func<int, Term> at)
+        {
+            if (buckets.TryGetValue(hash, out var bucket))
+            {
+                foreach (var index in bucket)
+                {
+                    if (AstComparer.Compare(at(index), term) == 0)
+                    {
+                        return index;
+                    }
+                }
+            }
+
+            return -1;
+        }
+
+        private static void AddToBucket(Dictionary<int, List<int>> buckets, int hash, int index)
+        {
+            if (!buckets.TryGetValue(hash, out var bucket))
+            {
+                buckets[hash] = bucket = [];
+            }
+
+            bucket.Add(index);
+        }
+
+        // A hash consistent with AstComparer: terms that compare equal hash equally (numbers by exact value, sets and
+        // objects independent of order). Rare kinds hash by kind only and fall back to AstComparer within the bucket.
+        private static int StructuralHash(Term? term) => term is null ? 0 : StructuralHash(term.Value);
+
+        private static int StructuralHash(AstValue? value) => value switch
+        {
+            null => 0,
+            NullValue => 1,
+            BooleanValue b => HashCode.Combine(2, b.Value),
+            NumberValue n => HashCode.Combine(3, NumberHash(n.Text)),
+            StringValue s => HashCode.Combine(4, StringComparer.Ordinal.GetHashCode(s.Value)),
+            Var v => HashCode.Combine(5, StringComparer.Ordinal.GetHashCode(v.Name)),
+            Ref r => OrderedHash(6, r.Terms),
+            ArrayValue a => OrderedHash(7, a.Elements),
+            ObjectValue o => UnorderedHash(8, o.Items.Select(i => HashCode.Combine(StructuralHash(i.Key), StructuralHash(i.Value)))),
+            SetValue s => UnorderedHash(9, s.Elements.Select(e => StructuralHash(e))),
+            Call c => OrderedHash(10, c.Terms),
+            _ => value.GetType().GetHashCode(),
+        };
+
+        private static int OrderedHash(int seed, IReadOnlyList<Term> terms)
+        {
+            var hash = new HashCode();
+            hash.Add(seed);
+            foreach (var term in terms)
+            {
+                hash.Add(StructuralHash(term));
+            }
+
+            return hash.ToHashCode();
+        }
+
+        private static int UnorderedHash(int seed, IEnumerable<int> hashes)
+        {
+            var count = 0;
+            var sum = 0;
+            foreach (var hash in hashes)
+            {
+                count++;
+                sum = unchecked(sum + hash);
+            }
+
+            return HashCode.Combine(seed, count, sum);
+        }
+
+        // Hashes a JSON number by value: strips sign of zero, leading/trailing zeros and folds the exponent, so 1, 1.0,
+        // 10e-1 and 0.1e1 hash equally.
+        private static int NumberHash(string text)
+        {
+            var span = text.AsSpan();
+            var negative = span.Length > 0 && span[0] == '-';
+            if (negative || (span.Length > 0 && span[0] == '+'))
+            {
+                span = span[1..];
+            }
+
+            var exponent = System.Numerics.BigInteger.Zero;
+            var e = span.IndexOfAny('e', 'E');
+            if (e >= 0)
+            {
+                if (!System.Numerics.BigInteger.TryParse(span[(e + 1)..], System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out exponent))
+                {
+                    return StringComparer.Ordinal.GetHashCode(text);
+                }
+
+                span = span[..e];
+            }
+
+            var dot = span.IndexOf('.');
+            var integer = dot >= 0 ? span[..dot] : span;
+            var fraction = dot >= 0 ? span[(dot + 1)..] : [];
+            exponent -= fraction.Length;
+
+            var digits = new StringBuilder(integer.Length + fraction.Length).Append(integer).Append(fraction).ToString().TrimStart('0');
+            var trimmed = digits.TrimEnd('0');
+            if (trimmed.Length == 0)
+            {
+                return 0;
+            }
+
+            exponent += digits.Length - trimmed.Length;
+            return HashCode.Combine(negative, StringComparer.Ordinal.GetHashCode(trimmed), exponent);
+        }
+
         private Term LowerVar(SyntaxNode variable)
         {
             var token = variable.ChildTokens().Single();
@@ -131,24 +241,30 @@ public static partial class AstLowerer
                     return new Term(new ArrayValue(this.LowerTermList(node))) { Location = location };
                 case SyntaxKind.SetLiteral:
                     // ast.Set and ast.Object keep one of equal elements/keys (3.5 and 3.50 are equal).
+                    // Bucketed by a structural hash consistent with AstComparer, so de-duplication stays near-linear.
                     var elements = new List<Term>();
+                    var elementBuckets = new Dictionary<int, List<int>>();
                     foreach (var element in this.LowerTermList(node))
                     {
-                        if (!elements.Any(e => AstComparer.Compare(e, element) == 0))
+                        var elementHash = StructuralHash(element);
+                        if (FindEqual(elementBuckets, elementHash, element, i => elements[i]) < 0)
                         {
                             elements.Add(element);
+                            AddToBucket(elementBuckets, elementHash, elements.Count - 1);
                         }
                     }
 
                     return new Term(new SetValue(elements)) { Location = location };
                 case SyntaxKind.ObjectLiteral:
                     var items = new List<ObjectItem>();
+                    var keyBuckets = new Dictionary<int, List<int>>();
                     foreach (var entry in Terms(node.ChildNodes().FirstOrDefault()))
                     {
                         var parts = entry.ChildNodes().ToList();
                         var key = this.LowerTerm(parts[0]);
                         var item = new ObjectItem(key, this.LowerTerm(parts[1]));
-                        var existing = items.FindIndex(i => AstComparer.Compare(i.Key, key) == 0);
+                        var keyHash = StructuralHash(key);
+                        var existing = FindEqual(keyBuckets, keyHash, key, i => items[i].Key);
                         if (existing >= 0)
                         {
                             items[existing] = items[existing] with { Value = item.Value };
@@ -156,6 +272,7 @@ public static partial class AstLowerer
                         else
                         {
                             items.Add(item);
+                            AddToBucket(keyBuckets, keyHash, items.Count - 1);
                         }
                     }
 
