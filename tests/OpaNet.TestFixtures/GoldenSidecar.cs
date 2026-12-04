@@ -84,6 +84,13 @@ public sealed record GoldenSidecar
     [JsonPropertyName("goldens")]
     public IReadOnlyDictionary<string, GoldenEntry>? Goldens { get; init; }
 
+    /// <summary>
+    /// Module inventory (<see cref="CorpusModuleLayout"/> only): per corpus input, the module count of each case.
+    /// Exactly one golden is expected per module, so a dropped output is detected (completeness).
+    /// </summary>
+    [JsonPropertyName("modules")]
+    public IReadOnlyDictionary<string, IReadOnlyList<int>>? Modules { get; init; }
+
     /// <summary>Parses sidecar JSON.</summary>
     /// <exception cref="InvalidDataException">The JSON is not a sidecar.</exception>
     public static GoldenSidecar Parse(string json)
@@ -113,6 +120,11 @@ public sealed record GoldenSidecar
         if (sidecar.Layout == ExplicitLayout && sidecar.Goldens is null)
         {
             throw new InvalidDataException($"Golden sidecar for '{sidecar.Kind}' has an explicit layout but no 'goldens'.");
+        }
+
+        if (sidecar.Layout == CorpusModuleLayout && sidecar.Modules is null)
+        {
+            throw new InvalidDataException($"Golden sidecar for '{sidecar.Kind}' has a corpus-module layout but no 'modules' inventory.");
         }
 
         return sidecar;
@@ -154,7 +166,8 @@ public sealed record GoldenSidecar
     /// Every reason the goldens are stale, sorted, each naming the offending path. Empty when the sidecar
     /// records <see cref="EmbeddedCorpus.OpaVersion"/>, every current input hashes to its recorded SHA-256,
     /// every recorded input still exists, every current input is recorded, and every golden maps to a
-    /// recorded input (and, for explicit sidecars, every listed golden exists).
+    /// recorded input (and, for explicit sidecars, every listed golden exists; for corpus sidecars, every
+    /// module in <see cref="Modules"/> has exactly one golden and no golden lies outside it).
     /// </summary>
     /// <param name="inputs">The current inputs under <see cref="InputRoot"/>, keyed by relative path.</param>
     /// <param name="goldenNames">The names of the committed golden files of this kind.</param>
@@ -221,8 +234,67 @@ public sealed record GoldenSidecar
             }
         }
 
+        if (this.Modules is not null)
+        {
+            this.FindInventoryProblems(names, problems);
+        }
+
         problems.Sort(StringComparer.Ordinal);
         return problems;
+    }
+
+    /// <summary>Golden name without its extension (<c>a/b/0/1.error.txt</c> to <c>a/b/0/1</c>).</summary>
+    private static string ModuleOf(string goldenName)
+    {
+        var slash = goldenName.LastIndexOf('/');
+        var dot = goldenName.IndexOf('.', slash + 1);
+        return dot < 0 ? goldenName : goldenName[..dot];
+    }
+
+    private void FindInventoryProblems(HashSet<string> names, List<string> problems)
+    {
+        var goldensByModule = names.GroupBy(ModuleOf, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.OrderBy(n => n, StringComparer.Ordinal).ToList(), StringComparer.Ordinal);
+        var expected = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var input in this.Inputs.Keys.Where(i => !this.Modules!.ContainsKey(i)))
+        {
+            problems.Add($"{input}: input has no module inventory in {this.Kind}.meta.json; regenerate with scripts/regen-goldens.ps1");
+        }
+
+        foreach (var (input, counts) in this.Modules!)
+        {
+            if (!this.Inputs.ContainsKey(input))
+            {
+                problems.Add($"{input}: module inventory in {this.Kind}.meta.json names an input it does not record");
+            }
+
+            var stem = input.EndsWith(".yaml", StringComparison.Ordinal) ? input[..^".yaml".Length] : input;
+            for (var c = 0; c < counts.Count; c++)
+            {
+                for (var m = 0; m < counts[c]; m++)
+                {
+                    var module = $"{stem}/{c}/{m}";
+                    expected.Add(module);
+                    if (!goldensByModule.TryGetValue(module, out var found))
+                    {
+                        problems.Add($"{module}: {this.Kind} golden for module {m} of case {c} of {input} is missing; regenerate with scripts/regen-goldens.ps1");
+                    }
+                    else if (found.Count > 1)
+                    {
+                        problems.Add($"{module}: {found.Count} {this.Kind} goldens ({string.Join(", ", found)}) for one module of {input}");
+                    }
+                }
+            }
+        }
+
+        foreach (var (module, found) in goldensByModule.Where(g => !expected.Contains(g.Key)))
+        {
+            foreach (var golden in found.Where(g => this.InputsOf(g) is { } sources && sources.All(this.Inputs.ContainsKey)))
+            {
+                problems.Add($"{golden}: golden is not a module in the {this.Kind}.meta.json inventory");
+            }
+        }
     }
 }
 

@@ -151,6 +151,60 @@ public sealed class StaleGoldenTests
     }
 
     [TestMethod]
+    [DataRow("parse", ".json")]
+    [DataRow("fmt", ".rego")]
+    public void CorpusGoldens_CoverExactlyTheModuleInventory(string kind, string extension)
+    {
+        var set = GoldenSet.Load(TestAssembly, kind);
+
+        set.Sidecar.Modules!.Keys.Should().BeEquivalentTo(set.Sidecar.Inputs.Keys);
+        set.Sidecar.Modules.Values.Sum(c => c.Sum()).Should().Be(set.Goldens.Count);
+        set.Goldens.Keys.Should().OnlyContain(n => n.EndsWith(extension, StringComparison.Ordinal) || n.EndsWith(".error.txt", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    [DataRow("parse", ".json")]
+    [DataRow("fmt", ".rego")]
+    public void CorpusGolden_MissingForAModule_IsStale(string kind, string extension)
+    {
+        var set = GoldenSet.Load(TestAssembly, kind);
+        const string module = "aggregates/test-aggregates-0001/0/0";
+        set.Goldens.Should().ContainKey(module + extension);
+
+        var problems = set.Sidecar.FindProblems(set.Inputs, set.Goldens.Keys.Where(k => k != module + extension));
+
+        problems.Should().ContainSingle().Which.Should()
+            .Be($"{module}: {kind} golden for module 0 of case 0 of aggregates/test-aggregates-0001.yaml is missing; regenerate with scripts/regen-goldens.ps1");
+        var act = (set with { Goldens = set.Goldens.Where(g => g.Key != module + extension).ToDictionary() }).AssertNotStale;
+        act.Should().Throw<AssertFailedException>().WithMessage($"*{module}: {kind} golden for module 0*is missing*");
+    }
+
+    [TestMethod]
+    public void CorpusGoldens_DuplicateOrOutsideTheInventory_AreStale()
+    {
+        var set = GoldenSet.Load(TestAssembly, "parse");
+        const string module = "aggregates/test-aggregates-0001/0/0";
+
+        set.Sidecar.FindProblems(set.Inputs, [.. set.Goldens.Keys, module + ".error.txt"])
+            .Should().ContainSingle().Which.Should().StartWith($"{module}: 2 parse goldens ({module}.error.txt, {module}.json)");
+        set.Sidecar.FindProblems(set.Inputs, [.. set.Goldens.Keys, "aggregates/test-aggregates-0001/0/99.json"])
+            .Should().ContainSingle().Which.Should().Be("aggregates/test-aggregates-0001/0/99.json: golden is not a module in the parse.meta.json inventory");
+    }
+
+    [TestMethod]
+    public void CorpusInput_WithoutModuleInventory_IsStale()
+    {
+        var set = GoldenSet.Load(TestAssembly, "parse");
+        const string input = "aggregates/test-aggregates-0001.yaml";
+        var modules = set.Sidecar.Modules!.Where(m => m.Key != input).ToDictionary();
+        var sidecar = set.Sidecar with { Modules = modules };
+
+        sidecar.FindProblems(set.Inputs, set.Goldens.Keys).Should()
+            .Contain($"{input}: input has no module inventory in parse.meta.json; regenerate with scripts/regen-goldens.ps1")
+            .And.Contain($"aggregates/test-aggregates-0001/0/0.json: golden is not a module in the parse.meta.json inventory");
+    }
+
+    [TestMethod]
     public void Parse_RejectsUnknownLayout_AndExplicitLayoutWithoutGoldens()
     {
         const string head = """{"schema":1,"kind":"k","opa":"1.23.0","golden":"g","inputRoot":"r","inputs":{},""";
@@ -159,6 +213,8 @@ public sealed class StaleGoldenTests
             .Should().Throw<InvalidDataException>().WithMessage("*unknown layout 'flat'*");
         FluentActions.Invoking(() => GoldenSidecar.Parse(head + "\"layout\":\"explicit\"}"))
             .Should().Throw<InvalidDataException>().WithMessage("*no 'goldens'*");
+        FluentActions.Invoking(() => GoldenSidecar.Parse(head + $"\"layout\":\"{GoldenSidecar.CorpusModuleLayout}\"}}"))
+            .Should().Throw<InvalidDataException>().WithMessage("*no 'modules' inventory*");
         FluentActions.Invoking(() => GoldenSidecar.Parse("""{"schema":1}"""))
             .Should().Throw<InvalidDataException>();
     }

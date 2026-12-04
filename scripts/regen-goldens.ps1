@@ -23,7 +23,9 @@ Writes, under <TestData>/goldens/:
 
 Corpus goldens are named <corpus file without .yaml>/<case index>/<module index>.<ext>, where <ext> is
 `json` (parse) or `rego` (fmt) on success and `error.txt` (exit code, stdout, stderr) when opa fails.
-Every sidecar records the opa version and the SHA-256 of each input it was generated from.
+Every sidecar records the opa version and the SHA-256 of each input it was generated from. Corpus
+sidecars (parse, fmt) also record `modules`: per corpus file, the module count of each case, so the
+gate can tell when a module's golden is missing (exactly one golden per module is expected).
 
 Everything is generated in a temporary directory first; goldens/ is only written once all of it succeeded.
 
@@ -87,11 +89,20 @@ function New-Sidecar {
         [string] $InputRoot,
         [string] $Layout,
         [System.Collections.IDictionary] $InputHashes,
-        [System.Collections.IDictionary] $Goldens)
+        [System.Collections.IDictionary] $Goldens,
+        [System.Collections.IDictionary] $ModuleCounts)
 
     $inputs = [ordered]@{}
     foreach ($name in (Get-OrdinalSortedKeys $InputHashes)) {
         $inputs[$name] = $InputHashes[$name]
+    }
+
+    $modules = $null
+    if ($null -ne $ModuleCounts) {
+        $modules = [ordered]@{}
+        foreach ($name in (Get-OrdinalSortedKeys $ModuleCounts)) {
+            $modules[$name] = [int[]]@($ModuleCounts[$name])
+        }
     }
 
     $sidecar = [ordered]@{
@@ -106,11 +117,19 @@ function New-Sidecar {
         inputs    = $inputs
     }
 
+    if ($null -ne $modules) {
+        $sidecar['modules'] = $modules
+    }
+
     if ($null -ne $Goldens) {
         $sidecar['goldens'] = $Goldens
     }
 
-    return ($sidecar | ConvertTo-Json -Depth 10) + "`n"
+    # One line per module-count array keeps the inventory diff one line per corpus file.
+    $json = [regex]::Replace(($sidecar | ConvertTo-Json -Depth 10), '\[(\s*\d+(?:,\s*\d+)*)?\s*\]', {
+            param($m) '[' + (($m.Groups[1].Value -split ',' | ForEach-Object Trim | Where-Object { $_ }) -join ', ') + ']'
+        })
+    return $json + "`n"
 }
 
 function Get-OrdinalSortedKeys {
@@ -182,12 +201,13 @@ try {
 
             $root = [System.Text.Json.Nodes.JsonNode]::Parse([System.Text.Encoding]::UTF8.GetString($r.Stdout))
             $cases = $root['result'][0]['expressions'][0]['value']['cases']
+            $counts = [System.Collections.Generic.List[int]]::new()
             if ($null -ne $cases) {
                 $caseIndex = 0
                 foreach ($case in $cases.AsArray()) {
                     $mods = $case['modules']
+                    $moduleIndex = 0
                     if ($null -ne $mods) {
-                        $moduleIndex = 0
                         foreach ($m in $mods.AsArray()) {
                             [pscustomobject]@{
                                 Input = $_.Name
@@ -198,9 +218,20 @@ try {
                         }
                     }
 
+                    $counts.Add($moduleIndex)
                     $caseIndex++
                 }
             }
+
+            # Module count per case: the inventory the gate checks every golden against (completeness).
+            [pscustomobject]@{ Inventory = $_.Name; Counts = $counts.ToArray() }
+        }
+
+        $moduleCounts = [ordered]@{}
+        foreach ($i in @($modules | Where-Object { $_.PSObject.Properties['Inventory'] })) { $moduleCounts[$i.Inventory] = $i.Counts }
+        $modules = @($modules | Where-Object { -not $_.PSObject.Properties['Inventory'] })
+        if ($moduleCounts.Count -ne $corpus.Count) {
+            throw "Module inventory covers $($moduleCounts.Count) corpus files; expected $($corpus.Count)."
         }
 
         foreach ($m in $modules) {
@@ -235,7 +266,8 @@ try {
             $command = if ($k -eq 'parse') { 'opa parse --format json <module>.rego' } else { 'opa fmt <module>.rego' }
             $outputs["$k.tar.gz"] = New-DeterministicTarGz -Entries $entries
             $outputs["$k.meta.json"] = New-Sidecar -SidecarKind $k -Command $command -Golden "$k.tar.gz" -InputRoot 'cases.tar.gz' `
-                -Layout '<input without .yaml>/<case index>/<module index>' -InputHashes $corpusHashes -Goldens $null
+                -Layout '<input without .yaml>/<case index>/<module index>' -InputHashes $corpusHashes -Goldens $null `
+                -ModuleCounts $moduleCounts
             Write-Host "$k`: $($entries.Count) goldens from $($corpusHashes.Count) inputs"
         }
     }
