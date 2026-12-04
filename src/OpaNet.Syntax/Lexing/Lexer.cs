@@ -140,8 +140,57 @@ public sealed class Lexer
 
     private static bool IsDecimal(int ch) => ch is >= '0' and <= '9';
 
-    private static string Unquote(string literal) =>
-        literal.Length >= 2 ? literal[1..^1] : string.Empty;
+    // Decodes a string literal to its value as upstream does: raw strings verbatim, quoted strings with JSON
+    // escapes (`json.Unmarshal`). Returns null when the literal is malformed (the lexer already reported it).
+    private static string? DecodeStringLiteral(string literal)
+    {
+        if (literal.Length < 2 || literal[^1] != literal[0])
+        {
+            return null;
+        }
+
+        if (literal[0] == '`')
+        {
+            return literal[1..^1];
+        }
+
+        var value = new System.Text.StringBuilder(literal.Length);
+        for (var i = 1; i < literal.Length - 1; i++)
+        {
+            var ch = literal[i];
+            if (ch != '\\')
+            {
+                value.Append(ch);
+                continue;
+            }
+
+            if (++i >= literal.Length - 1)
+            {
+                return null;
+            }
+
+            switch (literal[i])
+            {
+                case '"': value.Append('"'); break;
+                case '\\': value.Append('\\'); break;
+                case '/': value.Append('/'); break;
+                case 'b': value.Append('\b'); break;
+                case 'f': value.Append('\f'); break;
+                case 'n': value.Append('\n'); break;
+                case 'r': value.Append('\r'); break;
+                case 't': value.Append('\t'); break;
+                case 'u' when i + 4 < literal.Length - 1 &&
+                    ushort.TryParse(literal.AsSpan(i + 1, 4), System.Globalization.NumberStyles.AllowHexSpecifier, null, out var unit):
+                    value.Append((char)unit);
+                    i += 4;
+                    break;
+                default:
+                    return null;
+            }
+        }
+
+        return value.ToString();
+    }
 
     private int Peek(int ahead = 0)
     {
@@ -571,8 +620,9 @@ public sealed class Lexer
             case ImportState.ExpectSeparatorOrEnd when kind == SyntaxKind.OpenBracketToken:
                 this.importState = ImportState.ExpectString;
                 return;
-            case ImportState.ExpectString when kind is SyntaxKind.StringToken or SyntaxKind.RawStringToken:
-                this.importPath.Add(Unquote(tokenText));
+            case ImportState.ExpectString when kind is SyntaxKind.StringToken or SyntaxKind.RawStringToken
+                && DecodeStringLiteral(tokenText) is { } segment:
+                this.importPath.Add(segment);
                 this.importState = ImportState.ExpectCloseBracket;
                 return;
             case ImportState.ExpectCloseBracket when kind == SyntaxKind.CloseBracketToken:

@@ -72,6 +72,29 @@ public sealed class LexerTests
     }
 
     [TestMethod]
+    public void QuotedImportSegments_AreDecodedBeforeKeywordClassification()
+    {
+        Kinds(Lexer.Lex("import rego[\"v\\u0032\"]\nand", RegoVersion.V1))[^2]
+            .Should().Be(SyntaxKind.AndKeyword);
+        Kinds(Lexer.Lex("import future[\"key\\u0077ords\"].and\nand or", RegoVersion.V1))[^3..]
+            .Should().Equal(SyntaxKind.AndKeyword, SyntaxKind.IdentifierToken, SyntaxKind.EndOfFileToken);
+        Kinds(Lexer.Lex("import future.keywords[`or`]\nor", RegoVersion.V1))[^2]
+            .Should().Be(SyntaxKind.OrKeyword);
+
+        var escaped = Lexer.Lex("import rego[\"v\\u0032\"]\nand", RegoVersion.V1);
+        escaped.Tokens[3].Text.Should().Be("\"v\\u0032\"", "token text stays the original source");
+    }
+
+    [TestMethod]
+    public void QuotedImportSegments_ThatDecodeToOtherNamesOrAreMalformed_DoNotUpgrade()
+    {
+        Kinds(Lexer.Lex("import rego[\"v\\u0033\"]\nand", RegoVersion.V1))[^2]
+            .Should().Be(SyntaxKind.IdentifierToken);
+        Kinds(Lexer.Lex("import rego[\"v\\q2\"]\nand", RegoVersion.V1))[^2]
+            .Should().Be(SyntaxKind.IdentifierToken);
+    }
+
+    [TestMethod]
     public void KeywordSet_RejectsV0Baseline()
     {
         var act = () => KeywordSet.ForBaseline((RegoVersion)0);
