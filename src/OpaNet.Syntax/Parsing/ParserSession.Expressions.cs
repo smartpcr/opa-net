@@ -395,6 +395,11 @@ internal sealed partial class ParserSession
                     return new GreenNode(SyntaxKind.Variable, [this.Take()]);
                 case SyntaxKind.DotToken when this.Peek(1) == SyntaxKind.NumberToken:
                     return new GreenNode(SyntaxKind.ScalarLiteral, [this.Take(), this.Take()]);
+                case SyntaxKind.StringToken when !this.Current.Diagnostics.Any(d => d.Span is { } s && this.Current.Span.Contains(s.Start))
+                    && Lexer.DecodeStringLiteral(this.Current.Text) is null:
+                    // parser.go parseString: the scanner skips `\u` digits unchecked; json.Unmarshal rejects them here.
+                    var illegal = this.Report($"illegal string literal: {this.Current.Text}");
+                    return new GreenNode(SyntaxKind.ScalarLiteral, [this.Take()], illegal);
                 case SyntaxKind.NumberToken or SyntaxKind.StringToken or SyntaxKind.RawStringToken
                     or SyntaxKind.TrueKeyword or SyntaxKind.FalseKeyword or SyntaxKind.NullKeyword:
                     return new GreenNode(SyntaxKind.ScalarLiteral, [this.Take()]);

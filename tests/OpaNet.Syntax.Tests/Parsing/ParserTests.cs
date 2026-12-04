@@ -215,6 +215,9 @@ public sealed class ParserTests
     [DataRow("import rego[\"\\ud800\"]", RegoVersion.V1, "rego[\"\\ud800\"]", "invalid import `rego[\"\uFFFD\"]`, must be one of: `rego.v1`, `rego.v2`")]
     [DataRow("import future[\"\\udc00\"]", RegoVersion.V1, "future[\"\\udc00\"]", "invalid import, must be `future.keywords`")]
     [DataRow("import data[\"\\ud800\"]", RegoVersion.V1, null, null)]
+    [DataRow("import data[\"\\uZZZZ\"]", RegoVersion.V1, "\"\\uZZZZ\"", "illegal string literal: \"\\uZZZZ\"")]
+    [DataRow("import rego[\"\\u00G1\"]", RegoVersion.V1, "\"\\u00G1\"", "illegal string literal: \"\\u00G1\"")]
+    [DataRow("import input.a[\"b\\u12x4\"]", RegoVersion.V2, "\"b\\u12x4\"", "illegal string literal: \"b\\u12x4\"")]
     [DataRow("import data[\"\\udc00\"].b[`c`]", RegoVersion.V2, null, null)]
     [DataRow("import future.keywords[\"in\"]", RegoVersion.V1, null, null)]
     [DataRow("import future.keywords.in", RegoVersion.V1, null, null)]
@@ -238,6 +241,23 @@ public sealed class ParserTests
             diagnostic.Span.Should().Be(new TextSpan(source.LastIndexOf(at!, StringComparison.Ordinal), at!.Length));
         }
 
+        tree.ToFullString().Should().Be(source);
+    }
+
+    [TestMethod]
+    [DataRow("x := \"\\uZZZZ\"", "\"\\uZZZZ\"")]
+    [DataRow("x := {\"a\\u00zz\": 1}", "\"a\\u00zz\"")]
+    [DataRow("allow if input.a == \"\\u-123\"", "\"\\u-123\"")]
+    public void MalformedUnicodeEscape_ReportsIllegalStringLiteral(string rule, string literal)
+    {
+        var source = $"package p\n{rule}\n";
+        var tree = Parser.Instance.Parse(SourceText.From(source), new ParserOptions(RegoVersion.V1));
+
+        var diagnostic = tree.Diagnostics.Should().ContainSingle().Subject;
+        diagnostic.Code.Should().Be(DiagnosticCodes.ParseError);
+        diagnostic.Message.Should().Be($"illegal string literal: {literal}");
+        diagnostic.Span.Should().Be(new TextSpan(source.IndexOf(literal, StringComparison.Ordinal), literal.Length));
+        tree.Root.ContainsErrors.Should().BeTrue();
         tree.ToFullString().Should().Be(source);
     }
 

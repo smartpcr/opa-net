@@ -141,7 +141,8 @@ public sealed class Lexer
     private static bool IsDecimal(int ch) => ch is >= '0' and <= '9';
 
     // Decodes a string literal to its value as upstream does: raw strings verbatim, quoted strings with JSON
-    // escapes (`json.Unmarshal`). Returns null when the literal is malformed (the lexer already reported it).
+    // escapes (`json.Unmarshal`). Returns null when the literal is malformed (reported by the lexer, or by the
+    // parser as `illegal string literal` for unchecked `\u` digits).
     internal static string? DecodeStringLiteral(string literal)
     {
         if (literal.Length < 2 || literal[^1] != literal[0])

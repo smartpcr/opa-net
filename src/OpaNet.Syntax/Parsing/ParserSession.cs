@@ -240,7 +240,7 @@ internal sealed partial class ParserSession
             var value = this.IsWord(token.Kind) ? token.Text : Lexer.DecodeStringLiteral(token.Text);
             if (value is null)
             {
-                return null; // malformed literal: the lexer already reported it
+                return null; // malformed literal: the lexer or ParsePrimary ("illegal string literal") reported it
             }
 
             segments.Add(ReplaceLoneSurrogates(value));
