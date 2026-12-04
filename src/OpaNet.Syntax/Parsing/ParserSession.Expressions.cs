@@ -301,6 +301,12 @@ internal sealed partial class ParserSession
         var left = this.Kind == SyntaxKind.MinusToken
             ? new GreenNode(SyntaxKind.UnaryExpression, [this.Take(), this.StartsTerm() ? this.ParsePostfixTerm() : this.MissingTerm(this.Illegal(null))])
             : this.ParsePostfixTerm();
+        return this.ContinueBinary(left, minPrecedence, keyValue);
+    }
+
+    // The infix loop of ParseBinary, resumed after an operand the caller has already read.
+    private GreenNode ContinueBinary(GreenNode left, int minPrecedence, bool keyValue)
+    {
         while (true)
         {
             // `k, v in xs`: a second left-hand side, only where a whole expression is expected.
@@ -456,41 +462,54 @@ internal sealed partial class ParserSession
         }
     }
 
-    // '[' ']' | '[' Term '|' Query ']' | '[' Terms ']'. The head is read once and re-used for a plain array.
+    // '[' ']' | '[' Term '|' Query ']' | '[' Terms ']'. The head is read once and never re-parsed: a plain array
+    // resumes the infix loop after it, so nested heads such as `[[[1]+1]+1]` cost linear, not exponential, time.
     private GreenNode ParseArray()
     {
+        const SyntaxKind Close = SyntaxKind.CloseBracketToken;
         var open = this.Take();
-        if (this.Kind == SyntaxKind.CloseBracketToken)
+        if (this.Kind == Close)
         {
             return new GreenNode(SyntaxKind.ArrayLiteral, [open, this.Take()]);
         }
 
-        var saved = this.Save();
-        if (this.StartsTerm())
+        if (!this.StartsTerm())
         {
-            var head = this.ParseBinary(int.MaxValue, keyValue: false);
-            if (this.Kind == SyntaxKind.BarToken && !head.ContainsErrors)
-            {
-                var bar = this.Take();
-                if (this.TryParseComprehensionBody(SyntaxKind.CloseBracketToken) is { } body)
-                {
-                    return new GreenNode(SyntaxKind.ArrayComprehension, [open, head, bar, body, this.Expect(SyntaxKind.CloseBracketToken)]);
-                }
-            }
-            else if (this.Kind is SyntaxKind.CommaToken or SyntaxKind.CloseBracketToken)
-            {
-                return new GreenNode(SyntaxKind.ArrayLiteral, [
-                    open, this.ParseTermList(SyntaxKind.CloseBracketToken, head), this.Expect(SyntaxKind.CloseBracketToken)]);
-            }
+            return new GreenNode(SyntaxKind.ArrayLiteral, [open, this.ParseTermList(Close, null), this.Expect(Close)]);
+        }
 
-            this.Restore(saved);
+        var head = this.ParseBinary(int.MaxValue, keyValue: false);
+        if (this.TryParseComprehension(head, Close) is { } comprehension)
+        {
+            return new GreenNode(SyntaxKind.ArrayComprehension, [open, head, .. comprehension, this.Expect(Close)]);
         }
 
         return new GreenNode(SyntaxKind.ArrayLiteral, [
-            open, this.ParseTermList(SyntaxKind.CloseBracketToken, null), this.Expect(SyntaxKind.CloseBracketToken)]);
+            open, this.ParseTermList(Close, this.ContinueBinary(head, 0, keyValue: false)), this.Expect(Close)]);
     }
 
-    // '{' '}' (empty object) | set / object literals | set / object comprehensions.
+    // After a clean head at '|', reads '|' Query. Otherwise (or when upstream would re-read the input as a plain
+    // collection) leaves the position just after the head so the caller can resume the infix loop from it.
+    private GreenNode[]? TryParseComprehension(GreenNode head, SyntaxKind close)
+    {
+        if (this.Kind != SyntaxKind.BarToken || head.ContainsErrors)
+        {
+            return null;
+        }
+
+        var afterHead = this.Save();
+        var bar = this.Take();
+        if (this.TryParseComprehensionBody(close) is { } body)
+        {
+            return [bar, body];
+        }
+
+        this.Restore(afterHead);
+        return null;
+    }
+
+    // '{' '}' (empty object) | set / object literals | set / object comprehensions. Like ParseArray, the key and value
+    // are read once; the fallback resumes the infix loop after them instead of re-parsing.
     private GreenNode ParseBraceTerm()
     {
         const SyntaxKind Close = SyntaxKind.CloseBraceToken;
@@ -500,50 +519,39 @@ internal sealed partial class ParserSession
             return new GreenNode(SyntaxKind.ObjectLiteral, [open, this.Take()]);
         }
 
-        var saved = this.Save();
-        if (this.StartsTerm())
+        if (!this.StartsTerm())
         {
-            var head = this.ParseBinary(int.MaxValue, keyValue: false);
-            if (this.Kind == SyntaxKind.BarToken && !head.ContainsErrors)
-            {
-                var bar = this.Take();
-                if (this.TryParseComprehensionBody(Close) is { } body)
-                {
-                    return new GreenNode(SyntaxKind.SetComprehension, [open, head, bar, body, this.Expect(Close)]);
-                }
-            }
-            else if (this.Kind is SyntaxKind.CommaToken or Close)
-            {
-                return new GreenNode(SyntaxKind.SetLiteral, [open, this.ParseTermList(Close, head), this.Expect(Close)]);
-            }
-            else if (this.Kind == SyntaxKind.ColonToken)
-            {
-                var colon = this.Take();
-                var value = this.StartsTerm() ? this.ParseBinary(int.MaxValue, keyValue: false) : null;
-                if (value is not null && this.Kind == SyntaxKind.BarToken && !head.ContainsErrors && !value.ContainsErrors)
-                {
-                    var bar = this.Take();
-                    if (this.TryParseComprehensionBody(Close) is { } body)
-                    {
-                        return new GreenNode(SyntaxKind.ObjectComprehension, [open, head, colon, value, bar, body, this.Expect(Close)]);
-                    }
-                }
-                else if (value is not null && this.Kind is SyntaxKind.CommaToken or Close)
-                {
-                    return this.ParseObject(open, new GreenNode(SyntaxKind.ObjectEntry, [head, colon, value]));
-                }
-            }
-
-            this.Restore(saved);
+            var missing = this.MissingTerm(this.Illegal(null));
+            return this.Kind == SyntaxKind.ColonToken
+                ? this.ParseObject(open, new GreenNode(SyntaxKind.ObjectEntry, [missing, this.Take(), this.ParseTerm(null)]))
+                : new GreenNode(SyntaxKind.SetLiteral, [open, this.ParseTermList(Close, missing), this.Expect(Close)]);
         }
 
-        var first = this.ParseTerm(null);
-        if (this.Kind == SyntaxKind.ColonToken)
+        var head = this.ParseBinary(int.MaxValue, keyValue: false);
+        if (this.TryParseComprehension(head, Close) is { } setComprehension)
         {
-            return this.ParseObject(open, new GreenNode(SyntaxKind.ObjectEntry, [first, this.Take(), this.ParseTerm(null)]));
+            return new GreenNode(SyntaxKind.SetComprehension, [open, head, .. setComprehension, this.Expect(Close)]);
         }
 
-        return new GreenNode(SyntaxKind.SetLiteral, [open, this.ParseTermList(Close, first), this.Expect(Close)]);
+        var first = this.ContinueBinary(head, 0, keyValue: false);
+        if (this.Kind != SyntaxKind.ColonToken)
+        {
+            return new GreenNode(SyntaxKind.SetLiteral, [open, this.ParseTermList(Close, first), this.Expect(Close)]);
+        }
+
+        var colon = this.Take();
+        if (!this.StartsTerm())
+        {
+            return this.ParseObject(open, new GreenNode(SyntaxKind.ObjectEntry, [first, colon, this.MissingTerm(this.Illegal(null))]));
+        }
+
+        var value = this.ParseBinary(int.MaxValue, keyValue: false);
+        if (first == head && !value.ContainsErrors && this.TryParseComprehension(head, Close) is { } objectComprehension)
+        {
+            return new GreenNode(SyntaxKind.ObjectComprehension, [open, head, colon, value, .. objectComprehension, this.Expect(Close)]);
+        }
+
+        return this.ParseObject(open, new GreenNode(SyntaxKind.ObjectEntry, [first, colon, this.ContinueBinary(value, 0, keyValue: false)]));
     }
 
     private GreenNode ParseObject(GreenNode open, GreenNode first)
