@@ -41,103 +41,196 @@ public static class Formatter
     }
 
     /// <summary>
-    /// Formats the outermost top-level rules and body expressions lying wholly inside <paramref name="span"/>, leaving
-    /// every byte outside them (and so outside the span) untouched. Used by LSP range formatting and BlockEditPlanner.
+    /// Formats the outermost top-level rules and expressions lying wholly inside <paramref name="span"/>, leaving every
+    /// byte outside them (and so outside the span) untouched. Used by LSP range formatting and BlockEditPlanner.
     /// </summary>
+    /// <remarks>
+    /// Each unit (a run of consecutive rules, or one expression: a body literal, a logical operand, a term) is formatted
+    /// on its own inside a synthetic module made of the original package and imports, so formatting decisions elsewhere
+    /// in the module never disable it, and comments inside the unit move with it. An edit is kept only if applying it
+    /// still parses and the result formats to exactly what the whole original module formats to; this rejects any
+    /// local result that would mean something else in context (for example dropped grouping parentheses).
+    /// </remarks>
     /// <param name="tree">The parsed module.</param>
     /// <param name="span">The range to format.</param>
-    /// <returns>
-    /// Non-overlapping changes in source order: one per run of consecutive covered rules and one per covered expression
-    /// outside them; empty when nothing changes or the module cannot be formatted.
-    /// </returns>
+    /// <returns>Non-overlapping changes in source order; empty when nothing changes or the module has errors.</returns>
     public static IReadOnlyList<TextChange> FormatRange(SyntaxTree tree, TextSpan span)
     {
         ArgumentNullException.ThrowIfNull(tree);
         var source = tree.Source.Text;
-        var formatted = Format(tree);
-        if (formatted == source)
+        var expected = Format(tree);
+        if (tree.ContainsErrors || expected == source)
         {
             return [];
         }
 
-        var formattedTree = Parser.ParseText(formatted, tree.Options);
-        if (formattedTree.ContainsErrors)
-        {
-            return [];
-        }
-
-        var before = Units.Of(tree);
-        var after = Units.Of(formattedTree);
-        var rulesMatch = before.Rules.Count == after.Rules.Count;
-        var literalsMatch = before.Literals.Count == after.Literals.Count;
-
+        var (headerEnd, units) = SelectUnits(tree, span);
+        var header = source[..headerEnd];
         var changes = new List<TextChange>();
-        var covered = new List<TextSpan>();
-        if (rulesMatch)
+        foreach (var unit in units)
         {
-            for (var i = 0; i < before.Rules.Count; i++)
+            if (FormatUnit(header, source, unit, tree.Options) is not { } text
+                || text == source.Substring(unit.Span.Start, unit.Span.Length))
             {
-                if (!span.Contains(before.Rules[i].Span))
-                {
-                    continue;
-                }
+                continue;
+            }
 
-                var last = i;
-                while (last + 1 < before.Rules.Count && span.Contains(before.Rules[last + 1].Span))
-                {
-                    last++;
-                }
-
-                var oldSpan = TextSpan.FromBounds(before.Rules[i].Span.Start, before.Rules[last].Span.End);
-                var newSpan = TextSpan.FromBounds(after.Rules[i].Span.Start, after.Rules[last].Span.End);
-                covered.Add(oldSpan);
-                AddChange(changes, source, oldSpan, formatted.Substring(newSpan.Start, newSpan.Length));
-                i = last;
+            var change = new TextChange(unit.Span, text);
+            if (IsEquivalent(tree, [change], expected))
+            {
+                changes.Add(change);
             }
         }
 
-        if (literalsMatch)
-        {
-            for (var i = 0; i < before.Literals.Count; i++)
-            {
-                var old = before.Literals[i];
-                if (!span.Contains(old.Span) || covered.Exists(c => c.Contains(old.Span)))
-                {
-                    continue;
-                }
-
-                var formattedUnit = after.Literals[i];
-                if (old.Shape != formattedUnit.Shape)
-                {
-                    return [];
-                }
-
-                covered.Add(old.Span);
-                var text = Reindent(formatted, formattedUnit, LineIndent(source, old.Span.Start), formattedTree);
-                AddChange(changes, source, old.Span, text);
-            }
-        }
-
-        changes.Sort((x, y) => x.Span.Start.CompareTo(y.Span.Start));
-        return changes;
+        return changes.Count <= 1 || IsEquivalent(tree, changes, expected) ? changes : [];
     }
 
-    private static void AddChange(List<TextChange> changes, string source, TextSpan oldSpan, string newText)
+    private static bool IsEquivalent(SyntaxTree tree, List<TextChange> changes, string expected)
     {
-        if (newText != source.Substring(oldSpan.Start, oldSpan.Length))
+        var result = Parser.ParseText(tree.Source.WithChanges(changes).Text, tree.Options);
+        return !result.ContainsErrors && Format(result) == expected;
+    }
+
+    private static readonly HashSet<SyntaxKind> ExpressionKinds =
+    [
+        SyntaxKind.Literal, SyntaxKind.NotExpression, SyntaxKind.LogicalAndExpression, SyntaxKind.LogicalOrExpression,
+        SyntaxKind.BinaryExpression, SyntaxKind.UnaryExpression, SyntaxKind.ParenthesizedExpression,
+        SyntaxKind.EveryExpression, SyntaxKind.Ref, SyntaxKind.Call, SyntaxKind.ArrayLiteral, SyntaxKind.ObjectLiteral,
+        SyntaxKind.SetLiteral, SyntaxKind.ArrayComprehension, SyntaxKind.ObjectComprehension,
+        SyntaxKind.SetComprehension, SyntaxKind.TemplateString,
+    ];
+
+    private readonly record struct Unit(TextSpan Span, bool IsRule);
+
+    // The end of the package/import header, and the outermost formattable units inside the span in source order.
+    private static (int HeaderEnd, List<Unit> Units) SelectUnits(SyntaxTree tree, TextSpan span)
+    {
+        var units = new List<Unit>();
+        var headerEnd = 0;
+        var pos = 0;
+        var previousWasSelectedRule = false;
+        foreach (var child in tree.GreenRoot.Children)
         {
-            changes.Add(new TextChange(oldSpan, newText));
+            var childSpan = new TextSpan(pos + child.LeadingTriviaWidth, child.Width);
+            if (child.Kind is SyntaxKind.PackageDeclaration or SyntaxKind.ImportDeclaration)
+            {
+                headerEnd = childSpan.End;
+            }
+
+            var selected = child.Kind == SyntaxKind.Rule && childSpan.Length > 0 && span.Contains(childSpan);
+            if (selected && previousWasSelectedRule)
+            {
+                units[^1] = new Unit(TextSpan.FromBounds(units[^1].Span.Start, childSpan.End), IsRule: true);
+            }
+            else if (selected)
+            {
+                units.Add(new Unit(childSpan, IsRule: true));
+            }
+            else if (child.Kind == SyntaxKind.Rule)
+            {
+                CollectExpressions(child, pos, span, units);
+            }
+
+            previousWasSelectedRule = selected;
+            pos += child.FullWidth;
         }
+
+        return (headerEnd, units);
+    }
+
+    private static void CollectExpressions(GreenNode node, int pos, TextSpan span, List<Unit> units)
+    {
+        if (node.IsToken)
+        {
+            return;
+        }
+
+        var nodeSpan = new TextSpan(pos + node.LeadingTriviaWidth, node.Width);
+        if (!nodeSpan.OverlapsWith(span))
+        {
+            return;
+        }
+
+        if (ExpressionKinds.Contains(node.Kind) && nodeSpan.Length > 0 && span.Contains(nodeSpan))
+        {
+            units.Add(new Unit(nodeSpan, IsRule: false));
+            return;
+        }
+
+        foreach (var child in node.Children)
+        {
+            CollectExpressions(child, pos, span, units);
+            pos += child.FullWidth;
+        }
+    }
+
+    private const string RuleSentinel = "__fmt_range_rule";
+    private const string LeadSentinel = "__fmt_range_lead";
+
+    // Formats one unit inside `header + unit` and returns its formatted text re-indented to the unit's position.
+    private static string? FormatUnit(string header, string source, Unit unit, ParserOptions options)
+    {
+        var unitText = source.Substring(unit.Span.Start, unit.Span.Length);
+        var synthetic = unit.IsRule
+            ? header + "\n\n" + unitText + "\n"
+            : header + "\n\n" + RuleSentinel + " if {\n\t" + LeadSentinel + "\n" + unitText + "\n}\n";
+        var syntheticTree = Parser.ParseText(synthetic, options);
+        if (syntheticTree.ContainsErrors)
+        {
+            return null;
+        }
+
+        var formatted = Format(syntheticTree);
+        var formattedTree = Parser.ParseText(formatted, options);
+        if (formattedTree.ContainsErrors)
+        {
+            return null;
+        }
+
+        int start, end;
+        string formattedIndent;
+        if (unit.IsRule)
+        {
+            var (formattedHeaderEnd, _) = SelectUnits(formattedTree, default);
+            start = formattedHeaderEnd;
+            while (start < formatted.Length && char.IsWhiteSpace(formatted[start]))
+            {
+                start++;
+            }
+
+            end = formatted.TrimEnd().Length;
+            formattedIndent = string.Empty;
+        }
+        else
+        {
+            const string Lead = "\n\t" + LeadSentinel + "\n\t";
+            const string Tail = "\n}\n";
+            var lead = formatted.IndexOf(Lead, StringComparison.Ordinal);
+            if (lead < 0 || !formatted.EndsWith(Tail, StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            start = lead + Lead.Length;
+            end = formatted.Length - Tail.Length;
+            formattedIndent = "\t";
+        }
+
+        if (end <= start)
+        {
+            return null;
+        }
+
+        var protectedRanges = MultiLineTokens(formattedTree, TextSpan.FromBounds(start, end));
+        var text = Reindent(formatted, TextSpan.FromBounds(start, end), formattedIndent, LineIndent(source, unit.Span.Start), protectedRanges);
+
+        // A grouping the formatter drops at the top level of a literal is still needed in context.
+        return unitText.StartsWith('(') && !text.StartsWith('(') ? "(" + text + ")" : text;
     }
 
     private static string LineIndent(string text, int offset)
     {
-        var lineStart = text.LastIndexOf('\n', Math.Max(0, offset - 1)) + 1;
-        if (offset == 0)
-        {
-            lineStart = 0;
-        }
-
+        var lineStart = offset == 0 ? 0 : text.LastIndexOf('\n', offset - 1) + 1;
         var end = lineStart;
         while (end < offset && (text[end] == ' ' || text[end] == '\t'))
         {
@@ -147,18 +240,16 @@ public static class Formatter
         return text[lineStart..end];
     }
 
-    // Moves the continuation lines of a formatted expression from its formatted indentation to the original one,
-    // leaving lines that start inside a multi-line token (raw strings, templates) byte for byte.
-    private static string Reindent(string formatted, Unit unit, string indent, SyntaxTree formattedTree)
+    // Moves continuation lines from the formatted indentation to the original one, leaving lines that start inside a
+    // multi-line token (raw strings, templates) byte for byte.
+    private static string Reindent(string formatted, TextSpan span, string formattedIndent, string indent, List<TextSpan> protectedRanges)
     {
-        var text = formatted.Substring(unit.Span.Start, unit.Span.Length);
-        var formattedIndent = LineIndent(formatted, unit.Span.Start);
+        var text = formatted.Substring(span.Start, span.Length);
         if (formattedIndent == indent || !text.Contains('\n', StringComparison.Ordinal))
         {
             return text;
         }
 
-        var protectedRanges = Units.MultiLineTokens(formattedTree, unit.Span);
         var sb = new StringBuilder(text.Length);
         var lineStart = 0;
         while (true)
@@ -172,8 +263,10 @@ public static class Formatter
 
             sb.Append(text, lineStart, nl + 1 - lineStart);
             lineStart = nl + 1;
-            var absolute = unit.Span.Start + lineStart;
-            if (!protectedRanges.Exists(r => absolute > r.Start && absolute < r.End)
+            var absolute = span.Start + lineStart;
+            if (lineStart < text.Length
+                && text[lineStart] != '\n'
+                && !protectedRanges.Exists(r => absolute > r.Start && absolute < r.End)
                 && string.CompareOrdinal(text, lineStart, formattedIndent, 0, formattedIndent.Length) == 0)
             {
                 sb.Append(indent);
@@ -184,80 +277,21 @@ public static class Formatter
         return sb.ToString();
     }
 
-    private readonly record struct Unit(TextSpan Span, string Shape);
-
-    // The rules (top level) and body expressions (all depths) of a tree, in source order, with spans excluding trivia.
-    private sealed class Units
+    private static List<TextSpan> MultiLineTokens(SyntaxTree tree, TextSpan within)
     {
-        public List<Unit> Rules { get; } = [];
-
-        public List<Unit> Literals { get; } = [];
-
-        public static Units Of(SyntaxTree tree)
+        var ranges = new List<TextSpan>();
+        var pos = 0;
+        foreach (var token in tree.GreenRoot.DescendantTokens())
         {
-            var units = new Units();
-            var pos = 0;
-            foreach (var child in tree.GreenRoot.Children)
+            var tokenSpan = new TextSpan(pos + token.LeadingWidth, token.Text.Length);
+            if (token.Text.Contains('\n', StringComparison.Ordinal) && within.OverlapsWith(tokenSpan))
             {
-                if (child.Kind == SyntaxKind.Rule)
-                {
-                    units.Rules.Add(Make(child, pos));
-                }
-
-                units.Walk(child, pos);
-                pos += child.FullWidth;
+                ranges.Add(tokenSpan);
             }
 
-            return units;
+            pos += token.FullWidth;
         }
 
-        public static List<TextSpan> MultiLineTokens(SyntaxTree tree, TextSpan within)
-        {
-            var ranges = new List<TextSpan>();
-            var pos = 0;
-            foreach (var token in tree.GreenRoot.DescendantTokens())
-            {
-                var start = pos + token.LeadingWidth;
-                if (token.Text.Contains('\n', StringComparison.Ordinal) && within.OverlapsWith(new TextSpan(start, token.Text.Length)))
-                {
-                    ranges.Add(new TextSpan(start, token.Text.Length));
-                }
-
-                pos += token.FullWidth;
-            }
-
-            return ranges;
-        }
-
-        // The node kinds along the first-child chain identify an expression's shape well enough to reject a mismatch.
-        private static Unit Make(GreenNode node, int pos)
-        {
-            var shape = new StringBuilder();
-            for (var n = node; n is not null && !n.IsToken; n = n.Children.Count > 0 ? n.Children[0] : null)
-            {
-                shape.Append((int)n.Kind).Append('/');
-            }
-
-            return new Unit(new TextSpan(pos + node.LeadingTriviaWidth, node.Width), shape.ToString());
-        }
-
-        private void Walk(GreenNode node, int pos)
-        {
-            if (node.IsToken)
-            {
-                return;
-            }
-
-            if (node.Kind == SyntaxKind.Literal)
-            {
-                this.Literals.Add(Make(node, pos));
-            }
-
-            foreach (var child in node.Children)
-            {
-                this.Walk(child, pos);
-                pos += child.FullWidth;
-            }
-        }
+        return ranges;
     }
 }

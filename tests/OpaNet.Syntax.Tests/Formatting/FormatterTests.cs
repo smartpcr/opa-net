@@ -39,6 +39,64 @@ public sealed class FormatterTests
     }
 
     [TestMethod]
+    public void FormatRange_WholeRuleWithAnInnerComment_KeepsTheComment()
+    {
+        const string Source = "package p\n\np if { input.a # keep me\n}\n";
+        var tree = Parse(Source);
+        var start = Source.IndexOf("p if", StringComparison.Ordinal);
+        var span = TextSpan.FromBounds(start, Source.Length - 1);
+
+        var result = tree.Source.WithChanges(Formatter.FormatRange(tree, span)).Text;
+
+        result.Should().Contain("# keep me");
+        result.Should().Be(Formatter.Format(tree));
+    }
+
+    [TestMethod]
+    public void FormatRange_ExpressionWhileAnUnrelatedRuleNormalizes_StillFormatsTheExpression()
+    {
+        const string Source = "package p\n\np if { true }\n\nq if {\n input.x   ==  1\n}\n";
+        const string Expression = "input.x   ==  1";
+        var tree = Parse(Source);
+        var span = new TextSpan(Source.IndexOf(Expression, StringComparison.Ordinal), Expression.Length);
+
+        var result = tree.Source.WithChanges(Formatter.FormatRange(tree, span)).Text;
+
+        result.Should().Be(Source.Replace(Expression, "input.x == 1", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    public void FormatRange_LogicalOperand_FormatsOnlyTheOperand()
+    {
+        const string Source = "package p\n\np if {\n  input.a   ==   1 or input.b\n}\n";
+        const string Operand = "input.a   ==   1";
+        var tree = Parser.ParseText(Source);
+        var span = new TextSpan(Source.IndexOf(Operand, StringComparison.Ordinal), Operand.Length);
+
+        var changes = Formatter.FormatRange(tree, span);
+
+        changes.Should().ContainSingle().Which.Span.Should().Be(span);
+        var result = tree.Source.WithChanges(changes).Text;
+        result[..span.Start].Should().Be(Source[..span.Start]);
+        result[^(Source.Length - span.End)..].Should().Be(Source[span.End..]);
+        result.Should().Be(Source.Replace(Operand, "input.a == 1", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    public void FormatRange_GroupedOperand_NeverChangesTheMeaning()
+    {
+        const string Source = "package p\n\np if {\n  (input.a   or input.b) and input.c\n}\n";
+        const string Group = "(input.a   or input.b)";
+        var tree = Parser.ParseText(Source);
+        var span = new TextSpan(Source.IndexOf(Group, StringComparison.Ordinal), Group.Length);
+
+        var result = tree.Source.WithChanges(Formatter.FormatRange(tree, span)).Text;
+
+        result.Should().Be(Source.Replace(Group, "(input.a or input.b)", StringComparison.Ordinal));
+        Formatter.Format(Parser.ParseText(result)).Should().Be(Formatter.Format(tree));
+    }
+
+    [TestMethod]
     public void FormatRange_SpanCoveringNoWholeRule_ChangesNothing()
     {
         var tree = Parse(Module);
