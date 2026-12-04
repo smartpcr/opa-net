@@ -13,4 +13,6 @@
     <ProjectReference Include="..\OpaNet.TestFixtures\OpaNet.TestFixtures.csproj" />
   </ItemGroup>
 
+  <Import Project="..\..\testdata\opa-1.23.0\Embedded.props" />
+
 </Project>
