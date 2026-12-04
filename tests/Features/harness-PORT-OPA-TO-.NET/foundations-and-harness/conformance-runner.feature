@@ -13,6 +13,18 @@ Feature: Conformance Runner
         And every case id joins its file and note with "#" and is unique
         And the total case count is logged
 
+    @S8 @A5 @in-process @gate @E2E-P1-08
+    Scenario: M0 NotReadyTarget reports zero passing without failing the gate
+        Given the embedded corpus
+        And the conformance target is NotReadyTarget
+        When every case runs through the conformance target
+        Then there is exactly one outcome per loaded case
+        And every case that is not excluded or skipped is Inconclusive "engine_not_ready"
+        And no case is passed, failed or unsupported
+        And the log contains "conformance.pass_count=0"
+        And the log contains "conformance.fail_count=0"
+        And the total case count is logged
+
     @S8 @in-process @gate @E2E-P1-10
     Scenario Outline: sort_bindings honoured
         Given a case with want_result rows "<want>"
