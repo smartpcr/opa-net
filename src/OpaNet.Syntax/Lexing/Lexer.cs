@@ -39,6 +39,7 @@ public sealed class Lexer
     private readonly Stack<TemplateFrame> templates = new();
     private readonly List<string> importPath = [];
     private ImportState importState;
+    private int importParens;
     private int position;
     private bool previousEndedWithNewline;
 
@@ -60,6 +61,7 @@ public sealed class Lexer
         ExpectSegment,
         ExpectSeparatorOrEnd,
         ExpectString,
+        ExpectCloseParen,
         ExpectCloseBracket,
     }
 
@@ -620,11 +622,23 @@ public sealed class Lexer
                 return;
             case ImportState.ExpectSeparatorOrEnd when kind == SyntaxKind.OpenBracketToken:
                 this.importState = ImportState.ExpectString;
+                this.importParens = 0;
+                return;
+            case ImportState.ExpectString when kind == SyntaxKind.OpenParenToken:
+                // Parentheses only group: upstream resolves `rego[("v2")]` to `rego.v2`.
+                this.importParens++;
                 return;
             case ImportState.ExpectString when kind is SyntaxKind.StringToken or SyntaxKind.RawStringToken
                 && DecodeStringLiteral(tokenText) is { } segment:
                 this.importPath.Add(segment);
-                this.importState = ImportState.ExpectCloseBracket;
+                this.importState = this.importParens > 0 ? ImportState.ExpectCloseParen : ImportState.ExpectCloseBracket;
+                return;
+            case ImportState.ExpectCloseParen when kind == SyntaxKind.CloseParenToken:
+                if (--this.importParens == 0)
+                {
+                    this.importState = ImportState.ExpectCloseBracket;
+                }
+
                 return;
             case ImportState.ExpectCloseBracket when kind == SyntaxKind.CloseBracketToken:
                 this.importState = ImportState.ExpectSeparatorOrEnd;

@@ -215,6 +215,12 @@ public sealed class ParserTests
     [DataRow("import rego[\"\\ud800\"]", RegoVersion.V1, "rego[\"\\ud800\"]", "invalid import `rego[\"\uFFFD\"]`, must be one of: `rego.v1`, `rego.v2`")]
     [DataRow("import future[\"\\udc00\"]", RegoVersion.V1, "future[\"\\udc00\"]", "invalid import, must be `future.keywords`")]
     [DataRow("import data[\"\\ud800\"]", RegoVersion.V1, null, null)]
+    [DataRow("import rego[(\"v9\")]", RegoVersion.V1, "rego[(\"v9\")]", "invalid import `rego.v9`, must be one of: `rego.v1`, `rego.v2`")]
+    [DataRow("import rego[(\"v2\")] as r", RegoVersion.V1, "r", "`rego` imports cannot be aliased")]
+    [DataRow("import future.keywords[((\"foo\"))]", RegoVersion.V1, "future.keywords[((\"foo\"))]", "unexpected keyword, must be one of [and contains every if in not or]")]
+    [DataRow("import future[(`stuff`)]", RegoVersion.V1, "future[(`stuff`)]", "invalid import, must be `future.keywords`")]
+    [DataRow("import future.keywords[(\"in\")]", RegoVersion.V1, null, null)]
+    [DataRow("import rego[(\"v1\")]", RegoVersion.V2, null, null)]
     [DataRow("import data[\"\\uZZZZ\"]", RegoVersion.V1, "\"\\uZZZZ\"", "illegal string literal: \"\\uZZZZ\"")]
     [DataRow("import rego[\"\\u00G1\"]", RegoVersion.V1, "\"\\u00G1\"", "illegal string literal: \"\\u00G1\"")]
     [DataRow("import input.a[\"b\\u12x4\"]", RegoVersion.V2, "\"b\\u12x4\"", "illegal string literal: \"b\\u12x4\"")]
@@ -275,6 +281,7 @@ public sealed class ParserTests
     [DataTestMethod]
     [DataRow(RegoVersion.V1, "", RegoVersion.V1)]
     [DataRow(RegoVersion.V1, "import rego.v2\n", RegoVersion.V2)]
+    [DataRow(RegoVersion.V1, "import rego[((\"v2\"))]\n", RegoVersion.V2)]
     [DataRow(RegoVersion.V2, "", RegoVersion.V2)]
     public void EffectiveVersion_IsV2AtV2BaselineOrWithRegoV2Import(RegoVersion baseline, string import, RegoVersion expected)
     {

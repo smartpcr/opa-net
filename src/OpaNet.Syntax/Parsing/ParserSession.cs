@@ -169,29 +169,42 @@ internal sealed partial class ParserSession
     }
 
     // strings.go ValueName for the term a node denotes.
-    private static string ValueName(GreenNode term) => term.Kind switch
+    private static string ValueName(GreenNode term) => Unparenthesize(term) switch
     {
-        SyntaxKind.ParenthesizedExpression => ValueName(term.Children[1]),
-        SyntaxKind.ScalarLiteral => term.Children[0].Kind switch
+        var t when t.Kind == SyntaxKind.ScalarLiteral => t.Children[0].Kind switch
         {
             SyntaxKind.StringToken or SyntaxKind.RawStringToken => "string",
             SyntaxKind.TrueKeyword or SyntaxKind.FalseKeyword => "boolean",
             SyntaxKind.NullKeyword => "null",
             _ => "number",
         },
-        SyntaxKind.UnaryExpression when term.Children[^1] is { Kind: SyntaxKind.ScalarLiteral } operand
+        { Kind: SyntaxKind.UnaryExpression } t when t.Children[^1] is { Kind: SyntaxKind.ScalarLiteral } operand
             && ValueName(operand) == "number" => "number",
-        SyntaxKind.Variable => "var",
-        SyntaxKind.Ref => "ref",
-        SyntaxKind.ArrayLiteral => "array",
-        SyntaxKind.ObjectLiteral => "object",
-        SyntaxKind.SetLiteral => "set",
-        SyntaxKind.ArrayComprehension => "arraycomprehension",
-        SyntaxKind.ObjectComprehension => "objectcomprehension",
-        SyntaxKind.SetComprehension => "setcomprehension",
-        SyntaxKind.TemplateString => "templatestring",
-        _ => "call",
+        var t => t.Kind switch
+        {
+            SyntaxKind.Variable => "var",
+            SyntaxKind.Ref => "ref",
+            SyntaxKind.ArrayLiteral => "array",
+            SyntaxKind.ObjectLiteral => "object",
+            SyntaxKind.SetLiteral => "set",
+            SyntaxKind.ArrayComprehension => "arraycomprehension",
+            SyntaxKind.ObjectComprehension => "objectcomprehension",
+            SyntaxKind.SetComprehension => "setcomprehension",
+            SyntaxKind.TemplateString => "templatestring",
+            _ => "call",
+        },
     };
+
+    // Parentheses only group: `("v2")` denotes the same term as `"v2"`.
+    private static GreenNode Unparenthesize(GreenNode term)
+    {
+        while (term.Kind == SyntaxKind.ParenthesizedExpression)
+        {
+            term = term.Children[1];
+        }
+
+        return term;
+    }
 
     // Ref.String: a segment that is a plain identifier prints as `.name`, any other string as `["..."]`.
     private static string FormatImportPath(IReadOnlyList<string> segments)
@@ -235,7 +248,7 @@ internal sealed partial class ParserSession
         foreach (var segment in path.Kind == SyntaxKind.Ref ? path.Children : [path])
         {
             var token = segment.Kind == SyntaxKind.BracketRefSegment
-                ? segment.Children[1].DescendantTokens().First()
+                ? Unparenthesize(segment.Children[1]).DescendantTokens().First()
                 : segment.DescendantTokens().Last();
             var value = this.IsWord(token.Kind) ? token.Text : Lexer.DecodeStringLiteral(token.Text);
             if (value is null)
