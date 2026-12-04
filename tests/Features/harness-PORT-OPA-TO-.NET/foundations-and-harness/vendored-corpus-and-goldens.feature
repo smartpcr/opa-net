@@ -13,6 +13,8 @@ Feature: Vendored Corpus and Goldens
         And every corpus entry name ends with ".yaml" and has content
         And the archive SHA-256 equals the "archive_sha256" recorded in SOURCE.txt
         And SOURCE.txt records "corpus_entries" as 1208
+        And SOURCE.txt records "tag" as "v1.23.0"
+        And SOURCE.txt records "commit" starting with "7c0ba9d"
         And the corpus entry count is written to the test log
 
     @in-process @gate @E2E-P1-05
