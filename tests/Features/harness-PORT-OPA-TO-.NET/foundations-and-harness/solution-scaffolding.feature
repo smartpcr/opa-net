@@ -38,7 +38,7 @@ Feature: Solution Scaffolding
         Then the file existed under the OS temp directory "opanet-tests" root during the test
         And the fixture directory no longer exists after dispose
 
-    @in-process @gate @E2E-P1-04
+    @in-process @gate @plan-stage-1.1-publication-gated
     Scenario Outline: publication gated
         Given the committed workflow "<workflow>" embedded in the test assembly
         When the workflow is split into "- name:" step blocks as plain text
@@ -50,7 +50,7 @@ Feature: Solution Scaffolding
             | .github/workflows/build.yml |
             | .github/workflows/release.yml |
 
-    @in-process @gate @E2E-P1-04
+    @in-process @gate @plan-stage-1.1-publication-gated
     Scenario: publication guard rejects an ungated push step
         Given a workflow text with a "dotnet nuget push" step that has no publication if:
         When the workflow is split into "- name:" step blocks as plain text
