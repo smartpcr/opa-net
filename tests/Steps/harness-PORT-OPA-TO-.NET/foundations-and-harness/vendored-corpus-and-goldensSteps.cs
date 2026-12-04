@@ -91,6 +91,18 @@ public sealed class VendoredCorpusAndGoldensSteps
         source[key].Should().Be(this.corpus!.Count.ToString(CultureInfo.InvariantCulture));
     }
 
+    [Then(@"^SOURCE\.txt records ""([^""]+)"" as ""([^""]+)""$")]
+    public void ThenSourceTxtRecordsText(string key, string expected)
+    {
+        EmbeddedCorpus.ReadSource(TestAssembly).Should().ContainKey(key).WhoseValue.Should().Be(expected);
+    }
+
+    [Then(@"^SOURCE\.txt records ""([^""]+)"" starting with ""([^""]+)""$")]
+    public void ThenSourceTxtRecordsStartingWith(string key, string prefix)
+    {
+        EmbeddedCorpus.ReadSource(TestAssembly).Should().ContainKey(key).WhoseValue.Should().StartWith(prefix);
+    }
+
     [Then(@"^the corpus entry count is written to the test log$")]
     public void ThenTheCorpusEntryCountIsWrittenToTheTestLog()
     {

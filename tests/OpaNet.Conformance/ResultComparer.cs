@@ -19,10 +19,9 @@ public sealed record ComparisonResult(bool Passed, string? Failure, bool? ErrorT
 /// <summary>
 /// Compares a case's <c>want_result</c>, <c>want_error_code</c> and <c>want_error</c> with a target's result,
 /// following upstream <c>v1/topdown/exported_test.go</c> <c>testRun</c> except that, without <c>sort_bindings</c>,
-/// result rows must match in order (architecture.md S8 step 3). <c>want_error</c> is always an ordinal substring
-/// match, as upstream: the corpus stores message fragments, not full <c>err.Error()</c> text. <c>strict_error</c>
-/// is not a comparison rule; it is an engine option (upstream <c>StrictBuiltinErrors</c>) that the target reads
-/// from <see cref="ConformanceCase.StrictError"/>.
+/// result rows must match in order (architecture.md S8 step 3). <c>want_error</c> is an ordinal substring match,
+/// or an exact ordinal match when <c>strict_error</c> is set (architecture.md S8 step 3, E2E-P1-10). The target
+/// also reads <see cref="ConformanceCase.StrictError"/> as the engine option (upstream <c>StrictBuiltinErrors</c>).
 /// </summary>
 public static class ResultComparer
 {
@@ -50,14 +49,15 @@ public static class ResultComparer
         var isError = actual.Kind == ConformanceActualKind.Error;
         if (testCase.WantError is { } wantText)
         {
-            textMatched = isError && ErrorTextMatches(wantText, actual.ErrorMessage!);
+            textMatched = isError && ErrorTextMatches(wantText, actual.ErrorMessage!, testCase.StrictError);
             if (!isError)
             {
                 failures.Add($"expected error text \"{wantText}\" but got success");
             }
             else if (textMatched == false)
             {
-                failures.Add($"expected error text containing \"{wantText}\" but got \"{actual.ErrorMessage}\"");
+                var how = testCase.StrictError ? "equal to (strict_error)" : "containing";
+                failures.Add($"expected error text {how} \"{wantText}\" but got \"{actual.ErrorMessage}\"");
             }
         }
 
@@ -87,14 +87,16 @@ public static class ResultComparer
     }
 
     /// <summary>
-    /// <c>want_error</c> check: the actual text must contain <paramref name="want"/> (ordinal), whatever
-    /// <c>strict_error</c> says, matching upstream <c>exported_test.go</c>.
+    /// <c>want_error</c> check: with <paramref name="strict"/> the actual text must equal <paramref name="want"/>;
+    /// otherwise it must contain it. Both comparisons are ordinal.
     /// </summary>
-    public static bool ErrorTextMatches(string want, string actual)
+    public static bool ErrorTextMatches(string want, string actual, bool strict)
     {
         ArgumentNullException.ThrowIfNull(want);
         ArgumentNullException.ThrowIfNull(actual);
-        return actual.Contains(want, StringComparison.Ordinal);
+        return strict
+            ? string.Equals(actual, want, StringComparison.Ordinal)
+            : actual.Contains(want, StringComparison.Ordinal);
     }
 
     /// <summary>

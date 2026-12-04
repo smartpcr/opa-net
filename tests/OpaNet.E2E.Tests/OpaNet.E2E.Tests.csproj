@@ -55,6 +55,8 @@
     <ProjectReference Include="..\..\src\OpaNet.LanguageServer\OpaNet.LanguageServer.csproj" />
     <ProjectReference Include="..\..\src\OpaNet\OpaNet.csproj" />
     <ProjectReference Include="..\OpaNet.TestFixtures\OpaNet.TestFixtures.csproj" />
+    <!-- Stage 1.3: the conformance harness (loader, comparer, summary) under test. -->
+    <ProjectReference Include="..\OpaNet.Conformance\OpaNet.Conformance.csproj" />
   </ItemGroup>
 
   <!-- Committed workflow files, read as plain text (no YAML package at this stage, no file-system I/O). -->

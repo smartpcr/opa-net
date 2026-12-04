@@ -175,6 +175,19 @@ public sealed class ValueModelAndStoreSteps
         this.codePointSubject.Value.Length.Should().Be(3);
     }
 
+    // The feature writes the astral code point as a C#-style \UXXXXXXXX escape; decode it, then build the RegoString.
+    [Given(@"^the RegoString decoded from the escaped text ""(.*)""$")]
+    public void GivenTheRegoStringDecodedFromTheEscapedText(string escaped)
+    {
+        var decoded = System.Text.RegularExpressions.Regex.Replace(
+            escaped,
+            @"\\U([0-9A-Fa-f]{8})",
+            m => char.ConvertFromUtf32(int.Parse(m.Groups[1].Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture)));
+        this.codePointSubject = new RegoString(decoded);
+        this.codePointSubject.Value.Should().Be("\U0001F600a");
+        this.codePointSubject.Value.Length.Should().Be(3);
+    }
+
     [When(@"^CodePointLength and Substring\(1, 1\) are evaluated$")]
     public void WhenCodePointLengthAndSubstringAreEvaluated()
     {
