@@ -61,6 +61,12 @@ public abstract class RegoValue : IEquatable<RegoValue>, IComparable<RegoValue>,
     public static int Compare(RegoValue? left, RegoValue? right) =>
         left is null ? (right is null ? 0 : -1) : left.CompareTo(right);
 
+    /// <summary>Converts a <see cref="System.Text.Json.JsonElement"/>, preserving raw number text (<see cref="RegoNumber.RawText"/>).</summary>
+    public static RegoValue FromJson(System.Text.Json.JsonElement element) => RegoJson.FromJsonElement(element);
+
+    /// <summary>Writes this value as JSON with sorted object keys (see <see cref="RegoJson.Write"/>).</summary>
+    public void WriteJson(System.Text.Json.Utf8JsonWriter writer) => RegoJson.Write(writer, this);
+
     /// <inheritdoc/>
     public int CompareTo(RegoValue? other)
     {
