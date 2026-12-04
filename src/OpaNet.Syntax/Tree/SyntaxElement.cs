@@ -44,7 +44,7 @@ public abstract class SyntaxElement
     /// <summary>Gets a value indicating whether the subtree holds an error node, a missing token or a diagnostic.</summary>
     public bool ContainsErrors => this.Green.ContainsErrors;
 
-    /// <summary>Gets the OPA location (row, byte column, text) of <see cref="Span"/>.</summary>
+    /// <summary>Gets the OPA location (row, code-point column, text) of <see cref="Span"/>.</summary>
     public Location Location => this.Tree.Source.GetLocation(this.Span);
 
     /// <summary>Returns the exact source text including trivia.</summary>

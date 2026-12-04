@@ -13,7 +13,7 @@ namespace OpaNet.Rego;
 /// </summary>
 /// <param name="File">The file (module path or URI); empty when the source has none.</param>
 /// <param name="Row">1-based line number. Lines are terminated by <c>\n</c> only, as OPA counts them.</param>
-/// <param name="Col">1-based column counted in UTF-8 bytes from the start of the line.</param>
+/// <param name="Col">1-based column counted in runes (code points) from the start of the line, as upstream's scanner counts.</param>
 /// <param name="Offset">0-based UTF-8 byte offset from the start of the source.</param>
 /// <param name="Text">The source text of the located node or token.</param>
 public sealed record Location(string File, int Row, int Col, int Offset, string Text);

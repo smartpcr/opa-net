@@ -108,15 +108,23 @@ public static partial class AstLowerer
                         return new Term(new NumberValue("-" + number.Text)) { Location = location };
                     }
 
+                    // parser.go parseTerm: `minus` is the interned ref (no location); `0` sits at the `-` token.
                     var minus = Op("minus");
-                    var zero = new Term(new NumberValue("0")) { Location = location };
+                    var zero = new Term(new NumberValue("0")) { Location = node.ChildNodesAndTokens[0].Location };
                     return new Term(new Call([minus, zero, this.LowerTerm(operand)])) { Location = location };
                 case SyntaxKind.ParenthesizedExpression:
-                    return this.LowerTerm((SyntaxNode)node.ChildNodesAndTokens[1]);
+                    // parser.go parseTerm: the inner term keeps its row/col, its text grows to the parentheses.
+                    var inner = this.LowerTerm((SyntaxNode)node.ChildNodesAndTokens[1]);
+                    return inner.Location is null ? inner : new Term(inner.Value) { Location = inner.Location with { Text = location.Text } };
                 case SyntaxKind.BinaryExpression:
-                    return new Term(new Call(this.LowerBinary(node))) { Location = location };
+                    // parser.go parseTermInfixCall: the call takes its left operand's row/col (a parenthesized operand
+                    // keeps its inner row/col) with its own text.
+                    var operands = this.LowerBinary(node);
+                    var left = operands.Count > 1 ? operands[1].Location : null;
+                    return new Term(new Call(operands)) { Location = left is null ? location : location with { Row = left.Row, Col = left.Col } };
                 case SyntaxKind.Ref:
-                    return new Term(this.LowerRef(node)) { Location = location };
+                    var reference = this.LowerRef(node);
+                    return new Term(reference) { Location = this.RefLocation(node, reference) ?? location };
                 case SyntaxKind.Call:
                     return this.LowerCall(node);
                 case SyntaxKind.ArrayLiteral:
@@ -192,11 +200,14 @@ public static partial class AstLowerer
                 // `k, v in xs`
                 var key = this.LowerTerm((SyntaxNode)children[0]);
                 var value = this.LowerTerm((SyntaxNode)children[2]);
-                return [MemberWithKeyOp, key, value, this.LowerTerm((SyntaxNode)children[4])];
+                return [MemberAt(true, children[3].Location), key, value, this.LowerTerm((SyntaxNode)children[4])];
             }
 
             var lhs = this.LowerTerm((SyntaxNode)children[0]);
-            var op = children[1].Kind == SyntaxKind.InKeyword ? MemberOp : Op(OperatorName(children[1].Kind));
+            var opLocation = children[1].Location;
+            var op = children[1].Kind == SyntaxKind.InKeyword
+                ? MemberAt(false, opLocation)
+                : OpAt(opLocation, new Var(OperatorName(children[1].Kind)));
             return [op, lhs, this.LowerTerm((SyntaxNode)children[2])];
         }
 
@@ -236,6 +247,20 @@ public static partial class AstLowerer
             }
 
             return new Ref(terms);
+        }
+
+        // parser.go parseTermFinish: a ref on a composite head copies the head's location, but its text starts at
+        // the head's last token (`[1, 2][0]` reads "][0]").
+        private Location? RefLocation(SyntaxNode node, Ref reference)
+        {
+            var headNode = node.ChildNodes().First();
+            if (headNode.Kind is SyntaxKind.Variable or SyntaxKind.Call || reference.Terms[0].Location is not { } head)
+            {
+                return null;
+            }
+
+            var start = headNode.DescendantTokens().Last().Span.Start;
+            return head with { Text = tree.Source.GetLocation(TextSpan.FromBounds(start, node.Span.End)).Text };
         }
 
         private Term LowerCall(SyntaxNode node)

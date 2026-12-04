@@ -206,11 +206,12 @@ public sealed class LexerTests
     }
 
     [TestMethod]
-    public void DiagnosticLocation_UsesByteColumns()
+    public void DiagnosticLocation_UsesCodePointColumns()
     {
+        // opa 1.23.0 reports `illegal ! character` at col 12: the scanner counts runes, so `é` is one column.
         var result = Lexer.Lex("x := \"\u00e9\" + !");
 
-        result.Diagnostics.Should().ContainSingle().Which.Location!.Col.Should().Be(13);
+        result.Diagnostics.Should().ContainSingle().Which.Location!.Col.Should().Be(12);
     }
 
     private static SyntaxKind[] Kinds(LexerResult result) => result.Tokens.Select(t => t.Kind).ToArray();

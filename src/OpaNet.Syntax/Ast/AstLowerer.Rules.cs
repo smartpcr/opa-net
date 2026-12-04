@@ -16,21 +16,23 @@ public static partial class AstLowerer
         private Package LowerPackage(SyntaxNode node)
         {
             var path = node.ChildNodes().Single();
-            var data = new Term(new Var("data")) { Location = node.ChildTokens().First().Location };
-            var terms = new List<Term> { data };
+            // parser.go parsePackage: the generated `data` root takes the location of the path's first term.
+            var terms = new List<Term>();
             if (path.Kind == SyntaxKind.Variable)
             {
+                terms.Add(new Term(new Var("data")) { Location = path.Location });
                 terms.Add(new Term(new StringValue(path.ToString())) { Location = path.Location });
             }
             else
             {
                 var reference = this.LowerRef(path);
                 var head = reference.Terms[0];
+                terms.Add(new Term(new Var("data")) { Location = head.Location });
                 terms.Add(new Term(new StringValue(((Var)head.Value).Name)) { Location = head.Location });
                 terms.AddRange(reference.Terms.Skip(1));
             }
 
-            return new Package { Path = new Ref(terms), Location = node.Location };
+            return new Package { Path = new Ref(terms), Location = node.ChildTokens().First().Location };
         }
 
         private Import LowerImport(SyntaxNode node)
@@ -40,7 +42,14 @@ public static partial class AstLowerer
                 ? new Term(new Ref([this.LowerVar(children[0])])) { Location = children[0].Location }
                 : new Term(this.LowerRef(children[0])) { Location = children[0].Location };
             var alias = children.Count > 1 ? children[1].ToString() : null;
-            return new Import { Path = path, Alias = alias, Location = node.Location };
+            // parser.go parseImport: the import's location is the `import` keyword token.
+            return new Import
+            {
+                Path = path,
+                Alias = alias,
+                AliasLocation = children.Count > 1 ? children[1].Location : null,
+                Location = node.ChildTokens().First().Location,
+            };
         }
 
         private List<Rule> LowerRule(SyntaxNode node)
@@ -93,7 +102,9 @@ public static partial class AstLowerer
 
             if (bodyNode is null)
             {
-                return [new Rule { Head = head.ToHead(), Body = TrueBody(location), Location = head.Location }];
+                // parser.go parseRules (contains, no body): the body keeps the rule's start-token location.
+                var start = node.DescendantTokens().First().Location;
+                return [new Rule { Head = head.ToHead(), Body = TrueBody(start), Location = head.Location }];
             }
 
             var body = this.LowerRuleBody(bodyNode);
@@ -116,10 +127,15 @@ public static partial class AstLowerer
         {
             var clause = clauses[index];
             var head = original.Copy();
-            head.Args = this.RegenerateWildcards(head.Args, clause.Location);
-            head.Location = clause.Location;
             var children = clause.ChildNodesAndTokens;
+
+            // parser.go parseElse: regenerated wildcards keep their term's location; the head sits at the `else`
+            // token and its text only grows when a value follows.
+            head.Args = this.RegenerateWildcards(head.Args, null);
             var op = children.Count > 1 && children[1] is SyntaxToken { Kind: SyntaxKind.ColonEqualsToken or SyntaxKind.EqualsToken } token ? token : null;
+            head.Location = op is null
+                ? children[0].Location
+                : tree.Source.GetLocation(TextSpan.FromBounds(children[0].Span.Start, children[2].Span.End));
             if (op is null)
             {
                 head.Value = new Term(new BooleanValue(true));
@@ -130,12 +146,18 @@ public static partial class AstLowerer
                 head.Value = this.LowerTerm((SyntaxNode)children[2]);
             }
 
+            // The rule's text is only completed after the rest of the else chain is parsed, so it spans that too.
+            var last = index;
+            while (last + 1 < clauses.Count && clauses[last + 1].Kind == SyntaxKind.ElseClause)
+            {
+                last++;
+            }
+
+            var location = tree.Source.GetLocation(TextSpan.FromBounds(clause.Span.Start, clauses[last].Span.End));
             var bodyNode = clause.ChildNodes().LastOrDefault(n => n.Kind == SyntaxKind.RuleBody);
-            var body = bodyNode is null ? TrueBody(clause.Location) : this.LowerRuleBody(bodyNode);
-            var next = index + 1 < clauses.Count && clauses[index + 1].Kind == SyntaxKind.ElseClause
-                ? this.LowerElse(clauses, index + 1, original)
-                : null;
-            return new Rule { Head = head.ToHead(), Body = body, Else = next, Location = clause.Location };
+            var body = bodyNode is null ? TrueBody(location) : this.LowerRuleBody(bodyNode);
+            var next = last > index ? this.LowerElse(clauses, index + 1, original) : null;
+            return new Rule { Head = head.ToHead(), Body = body, Else = next, Location = location };
         }
 
         private Body LowerRuleBody(SyntaxNode bodyNode)
@@ -143,11 +165,11 @@ public static partial class AstLowerer
             var content = bodyNode.ChildNodes().Single();
             return content.Kind == SyntaxKind.BracedBody
                 ? this.LowerQuery((SyntaxNode)content.ChildNodesAndTokens[1])
-                : new Body([this.LowerLiteral(content, 0)]);
+                : new Body([this.LowerStatement(content, 0)]);
         }
 
         private List<Term> RegenerateWildcards(IReadOnlyList<Term> args, Location? location) =>
-            [.. args.Select(a => a.Value is Var v && v.Name.StartsWith('$') ? this.Wildcard(location) : a)];
+            [.. args.Select(a => a.Value is Var v && v.Name.StartsWith('$') ? this.Wildcard(location ?? a.Location) : a)];
 
         private HeadParts LowerHead(SyntaxNode headNode)
         {
@@ -204,7 +226,8 @@ public static partial class AstLowerer
 
             if (head.Value is null && head.Key is null && (head.Reference.Terms.Count != 2 || head.Args.Count > 0))
             {
-                head.Value = new Term(new BooleanValue(true)) { Location = head.Location };
+                // parser.go parseHead: head.Location is only set by its deferred SetLoc, so this value has none.
+                head.Value = new Term(new BooleanValue(true));
             }
 
             return head;
@@ -241,16 +264,20 @@ public static partial class AstLowerer
                         throw new LoweringException(headNode, "rule argument list must take at least one argument");
                     }
 
-                    return this.Bodyless(new HeadParts { Reference = callRef!, Args = args, Value = new Term(new BooleanValue(true)) }, location);
+                    // ParseRuleFromCallExpr: everything but the rule sits at the operator term.
+                    var head = new HeadParts { Reference = callRef!, Args = args, Value = new Term(new BooleanValue(true)) { Location = lhs.Location } };
+                    return this.Bodyless(head, location, lhs.Location, lhs.Location);
                 }
 
                 switch (reference?.Terms.Count)
                 {
                     case > 2:
-                        return this.Bodyless(new HeadParts { Reference = reference!, Value = new Term(new BooleanValue(true)) }, location);
+                        var dotted = new HeadParts { Reference = reference!, Value = new Term(new BooleanValue(true)) { Location = lhs.Location } };
+                        return this.Bodyless(dotted, lhs.Location, lhs.Location, lhs.Location);
                     case 2:
                         var name = ((Var)reference!.Terms[0].Value).Name;
-                        return this.Bodyless(new HeadParts { Name = name, Reference = new Ref([reference.Terms[0]]), Key = reference.Terms[1] }, location);
+                        var set = new HeadParts { Name = name, Reference = new Ref([reference.Terms[0]]), Key = reference.Terms[1] };
+                        return this.Bodyless(set, lhs.Location, lhs.Location, lhs.Location);
                     default:
                         var kind = lhs.Value is Ref ? "ref" : "var";
                         throw new LoweringException(nameNode, $"{kind} cannot be used for rule name");
@@ -260,46 +287,47 @@ public static partial class AstLowerer
             var op = (SyntaxToken)children[next];
             var rhs = this.LowerTerm((SyntaxNode)children[next + 1]);
             var assign = op.Kind == SyntaxKind.ColonEqualsToken;
-            HeadParts head;
+            HeadParts parts;
             if (args is not null)
             {
-                head = new HeadParts { Reference = callRef!, Args = args, Value = rhs };
+                parts = new HeadParts { Reference = callRef!, Args = args, Value = rhs };
             }
             else if (reference is not null)
             {
-                head = new HeadParts { Reference = reference, Value = rhs };
+                parts = new HeadParts { Reference = reference, Value = rhs };
                 if (reference.Terms.Count == 2)
                 {
-                    head.Name = ((Var)reference.Terms[0].Value).Name;
-                    head.Key = reference.Terms[1];
+                    parts.Name = ((Var)reference.Terms[0].Value).Name;
+                    parts.Key = reference.Terms[1];
                 }
                 else if (reference.Terms.Count < 2)
                 {
-                    head.Name = ((Var)reference.Terms[0].Value).Name;
+                    parts.Name = ((Var)reference.Terms[0].Value).Name;
                 }
             }
             else if (lhs.Value is Var v)
             {
-                head = new HeadParts { Name = v.Name, Reference = new Ref([lhs]), Value = rhs };
+                parts = new HeadParts { Name = v.Name, Reference = new Ref([lhs]), Value = rhs };
             }
             else
             {
                 throw new LoweringException(nameNode, $"{nameNode} cannot be used for rule name");
             }
 
-            head.Assign = assign;
-            return this.Bodyless(head, location);
+            // parseCompleteRuleFromEq: rule and head take the expression's location, the body the value's.
+            parts.Assign = assign;
+            return this.Bodyless(parts, location, location, rhs.Location);
         }
 
-        private Rule Bodyless(HeadParts head, Location? location)
+        private Rule Bodyless(HeadParts head, Location? ruleLocation, Location? headLocation, Location? bodyLocation)
         {
-            head.Location = location;
+            head.Location = headLocation;
             if (head.Reference.Terms.Count < 2)
             {
                 head.Name ??= ((Var)head.Reference.Terms[0].Value).Name;
             }
 
-            return new Rule { Head = head.ToHead(), Body = TrueBody(location), Location = location };
+            return new Rule { Head = head.ToHead(), Body = TrueBody(bodyLocation), Location = ruleLocation };
         }
 
         private static bool IsGround(AstValue value) => value switch

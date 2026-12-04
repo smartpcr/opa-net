@@ -14,8 +14,8 @@ using System.Text;
 /// offset (<see cref="TextSpan"/>); this class is the <b>only</b> place that converts those offsets to the two
 /// external coordinate systems:
 /// <list type="bullet">
-/// <item>OPA <see cref="Location"/>: 1-based row, 1-based column counted in UTF-8 bytes (as upstream's scanner
-/// advances <c>col</c> by each rune's byte width), and 0-based UTF-8 byte offset.</item>
+/// <item>OPA <see cref="Location"/>: 1-based row, 1-based column counted in runes (upstream's scanner advances
+/// <c>col</c> by one per decoded rune, whatever its byte width), and 0-based UTF-8 byte offset.</item>
 /// <item>LSP <see cref="LinePosition"/>: 0-based line, 0-based character counted in UTF-16 code units.</item>
 /// </list>
 /// Lines are terminated by <c>\n</c> (so <c>\r\n</c> too); a lone <c>\r</c> does not end a line, matching how
@@ -234,7 +234,7 @@ public sealed class SourceText
     }
 
     /// <summary>
-    /// Returns the OPA location of <paramref name="span"/>: the row, UTF-8 byte column and byte offset of its start,
+    /// Returns the OPA location of <paramref name="span"/>: the row, code-point column and UTF-8 byte offset of its start,
     /// and its text.
     /// </summary>
     public Location GetLocation(TextSpan span)
@@ -245,7 +245,7 @@ public sealed class SourceText
         return new Location(
             this.Uri ?? string.Empty,
             line + 1,
-            this.ByteCount(lineStart, span.Start) + 1,
+            this.RuneCount(lineStart, span.Start) + 1,
             this.lineByteStarts[line] + this.ByteCount(lineStart, span.Start),
             this.text.Substring(span.Start, span.Length));
     }
@@ -266,26 +266,19 @@ public sealed class SourceText
         var line = location.Row - 1;
         var span = this.GetLineSpan(line);
 
-        // A byte column inside a multi-byte character resolves to the start of that character.
+        // Columns count runes (a surrogate pair is one rune, an escaped byte is one width-1 rune).
         var remaining = location.Col - 1;
         var offset = span.Start;
-        while (offset < span.End)
+        while (offset < span.End && remaining > 0)
         {
-            var units = this.IsSurrogatePairAt(offset, span.End) ? 2 : 1;
-            var bytes = this.ByteCount(offset, offset + units);
-            if (bytes > remaining)
-            {
-                break;
-            }
-
-            remaining -= bytes;
-            offset += units;
+            offset += this.IsSurrogatePairAt(offset, span.End) ? 2 : 1;
+            remaining--;
         }
 
         return new LinePosition(line, offset - span.Start);
     }
 
-    /// <summary>Converts an OPA location (row and UTF-8 byte column) to a UTF-16 offset.</summary>
+    /// <summary>Converts an OPA location (row and rune column) to a UTF-16 offset.</summary>
     public int GetOffset(Location location) => this.GetOffset(this.ToLinePosition(location));
 
     /// <summary>
@@ -353,6 +346,18 @@ public sealed class SourceText
 
     private bool IsSurrogatePairAt(int index, int end) =>
         index + 1 < end && char.IsHighSurrogate(this.text[index]) && char.IsLowSurrogate(this.text[index + 1]);
+
+    // Upstream's scanner advances col by one per decoded rune, whatever its byte width.
+    private int RuneCount(int start, int end)
+    {
+        var count = 0;
+        for (var i = start; i < end; i += this.IsSurrogatePairAt(i, end) ? 2 : 1)
+        {
+            count++;
+        }
+
+        return count;
+    }
 
     // A lone low surrogate U+DC80..U+DCFF stands for the invalid UTF-8 byte 0x80..0xFF.
     private bool IsEscapedByte(int index)

@@ -28,7 +28,7 @@ public static partial class AstLowerer
                 .OrderBy(s => s.Location!.Row)
                 .ToList();
             var all = new List<Annotations>();
-            foreach (var block in Blocks(comments))
+            foreach (var block in Blocks(comments).ToList())
             {
                 var location = block[0].Comment.Location!;
                 var raw = this.Parse(block);
@@ -36,6 +36,11 @@ public static partial class AstLowerer
                 {
                     continue;
                 }
+
+                // metadataParser.Parse writes the block text into the METADATA comment's own (shared) location.
+                location = location with { Text = BlockText(block) };
+                var index = comments.FindIndex(c => ReferenceEquals(c.Comment, block[0].Comment));
+                comments[index] = comments[index] with { Comment = new Comment { Text = block[0].Comment.Text, Location = location } };
 
                 var node = below.FirstOrDefault(s => s.Location!.Row > location.Row);
                 var scope = raw.Scope ?? node switch
@@ -71,6 +76,10 @@ public static partial class AstLowerer
         }
 
         private readonly Dictionary<Annotations, AstNode?> targets = new(ReferenceEqualityComparer.Instance);
+
+        // metadataParser.Parse rebuilds the block text as "# METADATA" plus "# " and each YAML line.
+        private static string BlockText(List<(Comment Comment, int Row, int Col, string Text)> block) =>
+            string.Concat(block.Skip(1).Select(c => "\n# " + (c.Text.StartsWith(' ') ? c.Text[1..] : c.Text)).Prepend("# METADATA"));
 
         // The comments of each block: a METADATA comment at column 1 and the column-1 comments on the rows right below.
         private static IEnumerable<List<(Comment Comment, int Row, int Col, string Text)>> Blocks(

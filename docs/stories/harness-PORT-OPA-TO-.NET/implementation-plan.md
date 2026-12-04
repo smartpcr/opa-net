@@ -113,7 +113,7 @@ versions only (C-22), and follows .editorconfig (this. qualification, usings ins
 ## Stage 2.1: Source Text and Lexer
 
 ### Implementation Steps
-- [ ] Implement `OpaNet.Syntax/Text/SourceText` (immutable, `LineStarts`, `WithChanges(TextChange[])`), `TextSpan`, and conversion between OPA `Location` (1-based row, 1-based byte column) and LSP `Position` (0-based line, UTF-16 units) -- the only place this conversion exists (architecture.md 2.1)
+- [ ] Implement `OpaNet.Syntax/Text/SourceText` (immutable, `LineStarts`, `WithChanges(TextChange[])`), `TextSpan`, and conversion between OPA `Location` (1-based row, 1-based code-point column) and LSP `Position` (0-based line, UTF-16 units) -- the only place this conversion exists (architecture.md 2.1)
 - [ ] Implement `RegoVersion` (`V1 = 1`, `V2 = 2`, no `V0`; C-2) and `Diagnostic` with OPA codes (`rego_parse_error`, `rego_compile_error`, `rego_type_error`, `rego_unsafe_var_error`, `rego_recursion_error`) and severity
 - [ ] Define the shared error primitives in assembly `OpaNet.Syntax`, namespace `OpaNet.Rego` (tech-spec 7.0.0 type placement, C-27): `Location`, `DiagnosticSeverity`, abstract `RegoException { Code }` and `RegoCompileException { Errors: IReadOnlyList<Diagnostic> }`, so the parser, compiler and facade all raise them without an upward reference
 - [ ] Implement `SyntaxKind` covering tokens, trivia kinds (whitespace, newline, comment) and node kinds including `ErrorNode`
@@ -125,7 +125,7 @@ versions only (C-22), and follows .editorconfig (this. qualification, usings ins
 
 ### Test Scenarios
 - [ ] Scenario: lexer is lossless -- Given every module in the embedded corpus, When lexed, Then concatenating every token's leading trivia, text and trailing trivia reproduces the module bytes exactly [proof: in-process; deps: embedded corpus]
-- [ ] Scenario: byte vs UTF-16 columns -- Given the line `x := "\u00e9" + y` (the escape denotes one U+00E9 character, two UTF-8 bytes) where `y` is at LSP character 11 (0-based UTF-16), When converted to an OPA `Location`, Then the column is byte column 13 (1-based), and converting back yields the original LSP position [proof: in-process; deps: none]
+- [ ] Scenario: code-point vs UTF-16 columns -- Given the line `x := "\u00e9" + y` (the escape denotes one U+00E9 character, two UTF-8 bytes) where `y` is at LSP character 11 (0-based UTF-16), When converted to an OPA `Location`, Then the column is code-point column 12 (1-based; the byte offset is 12), and converting back yields the original LSP position [proof: in-process; deps: none]
 - [ ] Scenario: keyword set per baseline -- Given the text `and := 1`, When lexed at V2, Then `and` is a keyword token, and at V1 without `import rego.v2` it is an identifier [proof: in-process; deps: none]
 
 ## Stage 2.2: Lossless Parser

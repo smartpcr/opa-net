@@ -72,10 +72,8 @@ public static partial class AstLowerer
 
     private sealed partial class Session(SyntaxTree tree)
     {
-        private static readonly Term MemberOp = RefOf(new Var("internal"), new StringValue("member_2"));
-        private static readonly Term MemberWithKeyOp = RefOf(new Var("internal"), new StringValue("member_3"));
-
         private readonly List<Diagnostic> extra = [];
+        private TextSpan? unlocatedNot;
         private readonly bool notBodies = tree.Keywords?.NotBodies ?? tree.EffectiveVersion == RegoVersion.V2;
         private int wildcard;
 
@@ -138,7 +136,10 @@ public static partial class AstLowerer
             }
 
             var comments = this.LowerComments();
-            var annotations = new MetadataBinder(comments, this.extra).Bind(statements, rules);
+            // Upstream only parses METADATA blocks when ProcessAnnotations is set; comments are kept either way.
+            IReadOnlyList<Annotations> annotations = tree.Options.ProcessAnnotations
+                ? new MetadataBinder(comments, this.extra).Bind(statements, rules)
+                : [];
             var module = new Module
             {
                 Package = package,
@@ -195,7 +196,7 @@ public static partial class AstLowerer
                         continue;
                     }
 
-                    var location = tree.Source.GetLocation(new TextSpan(trivia.Span.Start, 1));
+                    var location = tree.Source.GetLocation(trivia.Span);
                     var text = trivia.Text[1..];
                     comments.Add((new Comment { Text = Encoding.UTF8.GetBytes(text), Location = location }, location.Row, location.Col, text));
                 }
@@ -207,6 +208,13 @@ public static partial class AstLowerer
         private static Term RefOf(params AstValue[] values) => new(new Ref([.. values.Select(v => new Term(v))]));
 
         private static Term Op(string name) => RefOf(new Var(name));
+
+        // parser.go parseTermOp/parseTermOpName: the operator ref and each of its terms sit at the operator token.
+        private static Term OpAt(Location? location, params AstValue[] values) =>
+            new(new Ref([.. values.Select(v => new Term(v) { Location = location })])) { Location = location };
+
+        private static Term MemberAt(bool withKey, Location? location) =>
+            OpAt(location, new Var("internal"), new StringValue(withKey ? "member_3" : "member_2"));
 
         private static Body TrueBody(Location? location) => new([
             new Expr { Index = 0, Generated = true, Terms = new Term(new BooleanValue(true)) { Location = location }, Location = location },

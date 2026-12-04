@@ -19,17 +19,61 @@ public static partial class AstLowerer
             var exprs = new List<Expr>();
             foreach (var literal in query.ChildNodes())
             {
-                exprs.Add(this.LowerLiteral(literal, exprs.Count));
+                exprs.Add(this.LowerStatement(literal, exprs.Count));
             }
 
             return new Body(exprs);
         }
 
-        private Expr LowerLiteral(SyntaxNode literal, int index)
+        // parser.go parseLiteral: a statement-level literal; an implicit not body's expressions take its location.
+        private Expr LowerStatement(SyntaxNode literal, int index)
+        {
+            // parser.go parseLiteralExpr: the leading operand of a statement's and/or chain is read by parseExpr,
+            // which leaves a `not` operand's inner expression without a location.
+            var saved = this.unlocatedNot;
+            var leading = literal.Kind == SyntaxKind.Literal ? literal.ChildNodes().First() : literal;
+            var chained = false;
+            while (leading.Kind is SyntaxKind.LogicalOrExpression or SyntaxKind.LogicalAndExpression)
+            {
+                leading = (SyntaxNode)leading.ChildNodesAndTokens[0];
+                chained = true;
+            }
+
+            this.unlocatedNot = chained && leading.Kind == SyntaxKind.NotExpression ? leading.Span : null;
+            var expr = this.LowerLiteral(literal, index);
+            this.unlocatedNot = saved;
+            if (expr.Terms is not Not { ExplicitBody: false } not)
+            {
+                return expr;
+            }
+
+            var body = new Body([.. not.Body.Exprs.Select(e => new Expr
+            {
+                Index = e.Index,
+                Negated = e.Negated,
+                Generated = e.Generated,
+                Terms = e.Terms,
+                With = e.With,
+                Location = expr.Location,
+            })]);
+            return new Expr
+            {
+                Index = expr.Index,
+                Negated = expr.Negated,
+                Terms = new Not { Body = body, Location = not.Location },
+                With = expr.With,
+                Location = expr.Location,
+            };
+        }
+
+        private Expr LowerLiteral(SyntaxNode literal, int index, bool spanWith = true)
         {
             if (literal.Kind != SyntaxKind.Literal)
             {
-                return this.ToExpr(this.LowerExprNode(literal), index, literal.Location);
+                var start = literal.Kind is SyntaxKind.LogicalOrExpression or SyntaxKind.LogicalAndExpression
+                    ? this.LogicalStart(literal)
+                    : literal.Span.Start;
+                return this.ToExpr(this.LowerExprNode(literal), index, tree.Source.GetLocation(TextSpan.FromBounds(start, literal.Span.End)));
             }
 
             var children = literal.ChildNodes().ToList();
@@ -37,7 +81,9 @@ public static partial class AstLowerer
             var withs = children.Skip(1).Select(this.LowerWith).ToList();
 
             // parser.go attachWith: a trailing `with` replaces the modifiers of a parenthesized group's expression.
-            return this.ToExpr(withs.Count > 0 ? parts with { With = withs } : parts, index, literal.Location);
+            // Only parseLiteral spans the `with` modifiers; a group's operand keeps its expression's location.
+            var location = spanWith ? literal.Location : children[0].Location;
+            return this.ToExpr(withs.Count > 0 ? parts with { With = withs } : parts, index, location);
         }
 
         private Expr ToExpr(ExprParts parts, int index, Location? location) => new()
@@ -67,6 +113,7 @@ public static partial class AstLowerer
                 case SyntaxKind.LogicalOrExpression or SyntaxKind.LogicalAndExpression:
                     var (lhs, explicitLhs) = this.LowerOperand((SyntaxNode)node.ChildNodesAndTokens[0]);
                     var (rhs, explicitRhs) = this.LowerOperand((SyntaxNode)node.ChildNodesAndTokens[2]);
+                    location = tree.Source.GetLocation(TextSpan.FromBounds(this.LogicalStart(node), node.Span.End));
                     AstNode logical = node.Kind == SyntaxKind.LogicalOrExpression
                         ? new LogicalOr { Lhs = lhs, Rhs = rhs, ExplicitLhs = explicitLhs, ExplicitRhs = explicitRhs, Location = location }
                         : new LogicalAnd { Lhs = lhs, Rhs = rhs, ExplicitLhs = explicitLhs, ExplicitRhs = explicitRhs, Location = location };
@@ -84,7 +131,7 @@ public static partial class AstLowerer
                     var domain = this.LowerTerm((SyntaxNode)node.ChildNodesAndTokens[3]);
                     var body = this.LowerQuery((SyntaxNode)((SyntaxNode)node.ChildNodesAndTokens[4]).ChildNodesAndTokens[1]);
                     return new ExprParts(
-                        new Every { Key = bound.Count == 2 ? bound[0] : null, Value = bound[^1], Domain = domain, Body = body, Location = location },
+                        new Every { Key = bound.Count == 2 ? bound[0] : null, Value = bound[^1], Domain = domain, Body = body, Location = node.ChildNodesAndTokens[0].Location },
                         false,
                         []);
                 default:
@@ -93,6 +140,20 @@ public static partial class AstLowerer
                         ? new ExprParts(new CallTerms(call.Terms) { Location = term.Location }, false, [])
                         : new ExprParts(term, false, []);
             }
+        }
+
+        // parser.go parseLogicalOrChain/extendLoc: a chain sits where its leading operand does; without notBodies a
+        // negated operand is located after its `not`.
+        private int LogicalStart(SyntaxNode node)
+        {
+            while (node.Kind is SyntaxKind.LogicalOrExpression or SyntaxKind.LogicalAndExpression)
+            {
+                node = (SyntaxNode)node.ChildNodesAndTokens[0];
+            }
+
+            return node.Kind == SyntaxKind.NotExpression && !this.notBodies && node.ChildNodesAndTokens[1] is SyntaxNode operand
+                ? operand.Span.Start
+                : node.Span.Start;
         }
 
         private ExprParts LowerNot(SyntaxNode node)
@@ -115,9 +176,12 @@ public static partial class AstLowerer
                 return new ExprParts(new Not { Body = this.LowerGroup(operand), Location = node.Location }, false, []);
             }
 
-            // parser.go parseLiteralExpr moves the operand's `with` modifiers to the outer not expression.
+            // parser.go parseLiteralExpr moves the operand's `with` modifiers to the outer not expression; the inner
+            // expression sits at the operand (parseLiteral relocates it for a statement, see LowerStatement). When
+            // the not leads an and/or chain of a statement, nothing ever locates the inner expression.
             var inner = this.LowerExprNode(operand);
-            var expr = new Expr { Index = 0, Negated = inner.Negated, Terms = inner.Terms, Location = node.Location };
+            var location = node.Span == this.unlocatedNot ? null : operand.Location;
+            var expr = new Expr { Index = 0, Negated = inner.Negated, Terms = inner.Terms, Location = location };
             return new ExprParts(new Not { Body = new Body([expr]), Location = node.Location }, false, inner.With);
         }
 
@@ -133,6 +197,15 @@ public static partial class AstLowerer
                 return (this.LowerGroup(operand), false);
             }
 
+            // parser.go parseLogicalOperand reads the operand after `not` with parseExpr: without notBodies the
+            // negated expression sits at the operand, not at `not`.
+            if (operand.Kind == SyntaxKind.NotExpression && !this.notBodies
+                && operand.ChildNodesAndTokens[1] is SyntaxNode { Kind: not SyntaxKind.ParenthesizedExpression and not SyntaxKind.Literal } negatedNode)
+            {
+                var negated = this.LowerExprNode(negatedNode) with { Negated = true };
+                return (new Body([this.ToExpr(negated, 0, negatedNode.Location)]), false);
+            }
+
             return (new Body([this.LowerLiteral(operand, 0)]), false);
         }
 
@@ -142,12 +215,14 @@ public static partial class AstLowerer
             var inner = (SyntaxNode)paren.ChildNodesAndTokens[1];
             return inner.Kind == SyntaxKind.ParenthesizedExpression
                 ? this.LowerGroup(inner)
-                : new Body([this.LowerLiteral(inner, 0)]);
+                : new Body([this.LowerLiteral(inner, 0, spanWith: false)]);
         }
 
         private SomeDecl LowerSome(SyntaxNode node)
         {
+            // parser.go parseSome: the declaration sits at the `some` keyword token alone.
             var children = node.ChildNodesAndTokens;
+            var location = children[0].Location;
             var list = (SyntaxNode)children[1];
             if (children.Count == 2)
             {
@@ -162,14 +237,16 @@ public static partial class AstLowerer
                     symbols.Add(this.LowerVar(symbol));
                 }
 
-                return new SomeDecl { Symbols = symbols, Location = node.Location };
+                return new SomeDecl { Symbols = symbols, Location = location };
             }
 
+            // `x in xs` is read by parseTermInfixCall: the call sits at its first operand, the op at `in`.
             var terms = Terms(list).Select(this.LowerTerm).ToList();
             var domain = this.LowerTerm((SyntaxNode)children[3]);
-            var op = terms.Count == 2 ? MemberWithKeyOp : MemberOp;
-            var member = new Term(new Call([op, .. terms, domain])) { Location = node.Location };
-            return new SomeDecl { Symbols = [member], Location = node.Location };
+            var op = MemberAt(terms.Count == 2, children[2].Location);
+            var span = TextSpan.FromBounds(list.Span.Start, children[3].Span.End);
+            var member = new Term(new Call([op, .. terms, domain])) { Location = tree.Source.GetLocation(span) };
+            return new SomeDecl { Symbols = [member], Location = location };
         }
 
         private Term LowerTemplate(SyntaxNode node)
@@ -186,7 +263,7 @@ public static partial class AstLowerer
                     var text = TemplateText(token, multiLine);
                     if (text.Length > 0)
                     {
-                        parts.Add(new Term(new StringValue(text)) { Location = token.Location });
+                        parts.Add(new Term(new StringValue(text)) { Location = TemplatePartLocation(token) });
                     }
 
                     previous = token;
@@ -194,7 +271,7 @@ public static partial class AstLowerer
                 }
 
                 var literal = ((SyntaxNode)child).ChildNodes().Single();
-                var expr = this.LowerLiteral(literal, 0);
+                var expr = this.LowerStatement(literal, 0);
                 var commented = previous!.TrailingTrivia.Any(t => t.Kind == SyntaxKind.CommentTrivia)
                     || literal.DescendantTokens().First().LeadingTrivia.Any(t => t.Kind == SyntaxKind.CommentTrivia);
                 if (!commented && expr.Terms is Term { Value: StringValue or NumberValue or BooleanValue or NullValue } constant)
@@ -208,6 +285,19 @@ public static partial class AstLowerer
             }
 
             return new Term(new TemplateString(parts, multiLine)) { Location = node.Location };
+        }
+
+        // A continued template part starts after its `}`, where scanner.ContinueTemplateString resumes; the scanner
+        // has already read the first character, so a part opening with a newline sits at column 0 of the next row.
+        private Location TemplatePartLocation(SyntaxToken token)
+        {
+            if (!token.Text.StartsWith('}'))
+            {
+                return token.Location;
+            }
+
+            var location = tree.Source.GetLocation(TextSpan.FromBounds(token.Span.Start + 1, token.Span.End));
+            return location.Text.StartsWith('\n') ? location with { Row = location.Row + 1, Col = 0 } : location;
         }
 
         // The string content of one template-string token: delimiters stripped, `\{` unescaped and, for the

@@ -38,7 +38,11 @@ public static partial class AstLowerer
         public JsonObject? Custom { get; set; }
     }
 
-    private sealed class MetadataException(string message) : Exception(message);
+    // Line is the 1-based YAML line the error refers to (the block's comment index); 0 means the METADATA line.
+    private sealed class MetadataException(string message, long line = 0) : Exception(message)
+    {
+        public long Line { get; } = line;
+    }
 
     private sealed partial class MetadataBinder
     {
@@ -79,7 +83,8 @@ public static partial class AstLowerer
             }
             catch (MetadataException e)
             {
-                this.Report(location, e.Message);
+                var line = (int)Math.Min(e.Line, block.Count - 1);
+                this.Report(line > 0 ? block[line].Comment.Location! : location, e.Message);
                 return null;
             }
         }
@@ -118,7 +123,15 @@ public static partial class AstLowerer
                         raw.Schemas.AddRange(Sequence(value).Select(ParseSchema));
                         break;
                     case "custom":
-                        raw.Custom = ToJson(value) as JsonObject;
+                        // gopkg.in/yaml rejects anything but a mapping (or null) for the map[string]any field.
+                        raw.Custom = ToJson(value) switch
+                        {
+                            JsonObject obj => obj,
+                            null => null,
+                            _ => throw new MetadataException(
+                                $"yaml: unmarshal errors:\n  line {value.Start.Line}: cannot unmarshal {Describe(value)} into map[string]interface {{}}",
+                                value.Start.Line),
+                        };
                         break;
                 }
             }
@@ -249,35 +262,69 @@ public static partial class AstLowerer
                     return obj;
                 case YamlSequenceNode sequence:
                     return new JsonArray([.. sequence.Children.Select(ToJson)]);
-                case YamlScalarNode { Style: ScalarStyle.Plain } scalar:
-                    var text = scalar.Value ?? string.Empty;
-                    if (text is "" or "~" or "null" or "Null" or "NULL")
-                    {
-                        return null;
-                    }
-
-                    if (text is "true" or "True" or "TRUE" or "false" or "False" or "FALSE")
-                    {
-                        return JsonValue.Create(text[0] is 't' or 'T');
-                    }
-
-                    if (IntPattern().IsMatch(text) && long.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var l))
-                    {
-                        return JsonValue.Create(l);
-                    }
-
-                    if (FloatPattern().IsMatch(text) && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var d))
-                    {
-                        return JsonValue.Create(d);
-                    }
-
-                    return JsonValue.Create(text);
                 case YamlScalarNode scalar:
-                    return JsonValue.Create(scalar.Value ?? string.Empty);
+                    var text = scalar.Value ?? string.Empty;
+                    return ResolveTag(scalar) switch
+                    {
+                        "!!null" => null,
+                        "!!bool" => JsonValue.Create(ParseBool(text) ?? throw Unmarshal(scalar, "bool")),
+                        "!!int" => ParseInt(text) is { } l ? JsonValue.Create(l) : throw Unmarshal(scalar, "int"),
+                        "!!float" => ParseFloat(text) is { } d ? JsonValue.Create(d) : throw Unmarshal(scalar, "float"),
+                        _ => JsonValue.Create(text),
+                    };
                 default:
                     throw new MetadataException("yaml: unsupported node");
             }
         }
+
+        // The YAML tag a scalar resolves to: an explicit `!!tag` wins, a quoted or block scalar (or the
+        // non-specific `!` tag) is a string, and a plain scalar is resolved from its text.
+        private static string ResolveTag(YamlScalarNode scalar)
+        {
+            const string Prefix = "tag:yaml.org,2002:";
+            if (!scalar.Tag.IsEmpty && !scalar.Tag.IsNonSpecific)
+            {
+                var tag = scalar.Tag.Value;
+                return tag.StartsWith(Prefix, StringComparison.Ordinal) ? "!!" + tag[Prefix.Length..] : tag;
+            }
+
+            if (scalar.Style != ScalarStyle.Plain || scalar.Tag.IsNonSpecific)
+            {
+                return "!!str";
+            }
+
+            var text = scalar.Value ?? string.Empty;
+            return text is "" or "~" or "null" or "Null" or "NULL" ? "!!null"
+                : ParseBool(text) is not null ? "!!bool"
+                : ParseInt(text) is not null ? "!!int"
+                : ParseFloat(text) is not null ? "!!float"
+                : "!!str";
+        }
+
+        private static bool? ParseBool(string text) => text switch
+        {
+            "true" or "True" or "TRUE" => true,
+            "false" or "False" or "FALSE" => false,
+            _ => null,
+        };
+
+        private static long? ParseInt(string text) =>
+            IntPattern().IsMatch(text) && long.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var l) ? l : null;
+
+        private static double? ParseFloat(string text) =>
+            FloatPattern().IsMatch(text) && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : null;
+
+        private static MetadataException Unmarshal(YamlScalarNode scalar, string type) => new(
+            $"yaml: unmarshal errors:\n  line {scalar.Start.Line}: cannot unmarshal {Describe(scalar)} into {type}",
+            scalar.Start.Line);
+
+        // How gopkg.in/yaml names a node in an unmarshal error: "!!int `7`", "!!seq".
+        private static string Describe(YamlNode node) => node switch
+        {
+            YamlScalarNode scalar => $"{ResolveTag(scalar)} `{scalar.Value}`",
+            YamlSequenceNode => "!!seq",
+            _ => "!!map",
+        };
 
         [GeneratedRegex(@"^(?<head>[A-Za-z_][A-Za-z0-9_]*)(?<seg>\.[A-Za-z_][A-Za-z0-9_]*|\[""(?:[^""\\]|\\.)*""\]|\[[0-9]+\])*$")]
         private static partial Regex RefPattern();

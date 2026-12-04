@@ -249,7 +249,7 @@ Entities are grouped by owning project. Field lists are the key fields that cros
 | `RegoVersion` (enum) | `V1 = 1`, `V2 = 2` | No `V0` (D1). Default `V2` |
 | `SourceText` | `Uri`, `Text`, `LineStarts[]`, `Version` (LSP doc version, nullable) | Immutable; `WithChanges(TextChange[])` returns new instance |
 | `TextSpan` | `Start`, `Length` (UTF-16 offsets) | Internal coordinate system |
-| `Location` | `File`, `Row` (1-based), `Col` (1-based, byte column), `Offset`, `Text` | Matches OPA JSON `location` |
+| `Location` | `File`, `Row` (1-based), `Col` (1-based, code-point column as upstream's scanner counts), `Offset`, `Text` | Matches OPA JSON `location` |
 | `SyntaxKind` (enum) | token kinds, trivia kinds, node kinds, `ErrorNode` | |
 | `GreenNode` | `Kind`, `FullWidth`, `Children[]`, `Diagnostics[]` | Position-free, shared |
 | `SyntaxNode` (red) | `Green`, `Parent`, `Position`, `Span`, `FullSpan` | Lazily created |

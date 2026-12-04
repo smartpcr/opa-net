@@ -78,6 +78,12 @@ public static class AstJsonWriter
             w.WritePropertyName("path");
             this.Term(import.Path);
             this.LocationField(import);
+            if (includeLocations && import.AliasLocation is not null)
+            {
+                w.WritePropertyName("alias_location");
+                this.Location(import.AliasLocation);
+            }
+
             if (!string.IsNullOrEmpty(import.Alias))
             {
                 w.WriteString("alias", import.Alias);
@@ -182,14 +188,14 @@ public static class AstJsonWriter
                     w.WritePropertyName("body");
                     this.Body(not.Body);
                     w.WriteBoolean("explicit_body", not.ExplicitBody);
-                    this.LocationField(not);
+                    // cmd/parse.go's NodeToggle has no Not entry, so `opa parse` never writes its location.
                     w.WriteEndObject();
                     break;
                 case LogicalAnd and:
-                    this.Logical("and", and, and.Lhs, and.Rhs, and.ExplicitLhs, and.ExplicitRhs);
+                    this.Logical("and", and.Lhs, and.Rhs, and.ExplicitLhs, and.ExplicitRhs);
                     break;
                 case LogicalOr or:
-                    this.Logical("or", or, or.Lhs, or.Rhs, or.ExplicitLhs, or.ExplicitRhs);
+                    this.Logical("or", or.Lhs, or.Rhs, or.ExplicitLhs, or.ExplicitRhs);
                     break;
             }
 
@@ -218,7 +224,7 @@ public static class AstJsonWriter
             w.WriteEndObject();
         }
 
-        private void Logical(string type, AstNode node, Body lhs, Body rhs, bool explicitLhs, bool explicitRhs)
+        private void Logical(string type, Body lhs, Body rhs, bool explicitLhs, bool explicitRhs)
         {
             w.WriteStartObject();
             w.WriteString("type", type);
@@ -236,7 +242,7 @@ public static class AstJsonWriter
                 w.WriteBoolean("explicit_rhs", true);
             }
 
-            this.LocationField(node);
+            // `opa parse --json-include locations` toggles every node kind but And/Or (cmd/parse.go NodeToggle).
             w.WriteEndObject();
         }
 
@@ -526,6 +532,13 @@ public static class AstJsonWriter
             w.WriteString("file", location.File);
             w.WriteNumber("row", location.Row);
             w.WriteNumber("col", location.Col);
+            // Location.Text is []byte upstream, so encoding/json writes it base64-encoded. `opa parse` keeps the text
+            // only with --json-include locations (IncludeLocationText); comment locations otherwise omit it.
+            if (includeLocations && !string.IsNullOrEmpty(location.Text))
+            {
+                w.WriteBase64String("text", System.Text.Encoding.UTF8.GetBytes(location.Text));
+            }
+
             w.WriteEndObject();
         }
 

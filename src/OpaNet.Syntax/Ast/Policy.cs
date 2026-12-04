@@ -43,6 +43,9 @@ public sealed class Import : AstNode
 
     /// <summary>Gets the alias, or <see langword="null"/> when none is given.</summary>
     public string? Alias { get; init; }
+
+    /// <summary>Gets the location of the alias variable, or <see langword="null"/> when there is no alias.</summary>
+    public Location? AliasLocation { get; init; }
 }
 
 /// <summary>A rule (<c>ast.Rule</c>), a <c>default</c> rule, or an <c>else</c> clause of one.</summary>
