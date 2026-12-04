@@ -23,7 +23,13 @@ public sealed class SolutionScaffoldingSteps
 {
     private const string WorkflowResourcePrefix = ".github/";
 
-    private static readonly string[] ForbiddenEnginePrefixes = ["OpenTelemetry", "Microsoft.AspNetCore"];
+    private static readonly string[] ForbiddenEnginePrefixes =
+    [
+        "OpenTelemetry",
+        "Microsoft.AspNetCore",
+        "Microsoft.Extensions.Logging",
+        "Serilog",
+    ];
 
     private readonly List<string> engineAssemblyNames = [];
     private readonly Dictionary<string, string?> frameworkNames = new(StringComparer.Ordinal);
@@ -110,6 +116,8 @@ public sealed class SolutionScaffoldingSteps
         this.subjectDeclared.Should().NotContain(forbidden, $"{this.layeringSubject} must not depend on the evaluator, even transitively");
     }
 
+    // The legacy wording stays bound until the feature line is updated to the logging-inclusive text.
+    [Then("none of these engine libraries references an OpenTelemetry, ASP.NET Core or logging assembly")]
     [Then("none of these engine libraries references an OpenTelemetry or ASP.NET Core assembly")]
     public void ThenNoEngineLibraryReferencesTelemetryOrWeb(DataTable table)
     {
