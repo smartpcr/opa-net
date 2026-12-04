@@ -1,0 +1,260 @@
+// -----------------------------------------------------------------------
+// <copyright file="AstLowerer.Terms.cs" company="Microsoft Corp.">
+//     Copyright (c) Microsoft Corp. All rights reserved.
+// </copyright>
+// -----------------------------------------------------------------------
+
+namespace OpaNet.Rego.Ast;
+
+using System.Text;
+using System.Text.Json;
+using OpaNet.Rego.Syntax;
+
+/// <content>Term lowering (parser.go parseTerm .. parseTermIn).</content>
+public static partial class AstLowerer
+{
+    private sealed partial class Session
+    {
+        private static string OperatorName(SyntaxKind kind) => kind switch
+        {
+            SyntaxKind.PlusToken => "plus",
+            SyntaxKind.MinusToken => "minus",
+            SyntaxKind.AsteriskToken => "mul",
+            SyntaxKind.SlashToken => "div",
+            SyntaxKind.PercentToken => "rem",
+            SyntaxKind.AmpersandToken => "and",
+            SyntaxKind.BarToken => "or",
+            SyntaxKind.EqualsEqualsToken => "equal",
+            SyntaxKind.ExclamationEqualsToken => "neq",
+            SyntaxKind.LessThanToken => "lt",
+            SyntaxKind.LessThanEqualsToken => "lte",
+            SyntaxKind.GreaterThanToken => "gt",
+            SyntaxKind.GreaterThanEqualsToken => "gte",
+            SyntaxKind.ColonEqualsToken => "assign",
+            SyntaxKind.EqualsToken => "eq",
+            _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Not an infix operator."),
+        };
+
+        // Go's json.Unmarshal decodes an unpaired surrogate escape to U+FFFD.
+        private static string ReplaceLoneSurrogates(string value)
+        {
+            StringBuilder? fixedUp = null;
+            for (var i = 0; i < value.Length; i++)
+            {
+                var c = value[i];
+                if (char.IsHighSurrogate(c) && i + 1 < value.Length && char.IsLowSurrogate(value[i + 1]))
+                {
+                    fixedUp?.Append(c).Append(value[i + 1]);
+                    i++;
+                    continue;
+                }
+
+                if (char.IsSurrogate(c))
+                {
+                    fixedUp ??= new StringBuilder(value, 0, i, value.Length);
+                    fixedUp.Append('\uFFFD');
+                    continue;
+                }
+
+                fixedUp?.Append(c);
+            }
+
+            return fixedUp?.ToString() ?? value;
+        }
+
+        private static string DecodeString(SyntaxToken token) => token.Kind == SyntaxKind.RawStringToken
+            ? token.Text[1..^1]
+            : ReplaceLoneSurrogates(Lexer.DecodeStringLiteral(token.Text)
+                ?? throw new LoweringException(token, $"illegal string literal: {token.Text}"));
+
+        private static SyntaxNode Unparenthesize(SyntaxNode node)
+        {
+            while (node.Kind == SyntaxKind.ParenthesizedExpression && !IsGroup(node))
+            {
+                node = (SyntaxNode)node.ChildNodesAndTokens[1];
+            }
+
+            return node;
+        }
+
+        // A parenthesized logical group (`(a or b)`, `(not x)`, `(a with x)`) rather than a parenthesized term.
+        private static bool IsGroup(SyntaxNode paren) =>
+            paren.ChildNodesAndTokens[1] is SyntaxNode inner && (inner.Kind is SyntaxKind.LogicalOrExpression
+                or SyntaxKind.LogicalAndExpression or SyntaxKind.NotExpression or SyntaxKind.Literal
+                || (inner.Kind == SyntaxKind.ParenthesizedExpression && IsGroup(inner)));
+
+        private Term LowerVar(SyntaxNode variable)
+        {
+            var token = variable.ChildTokens().Single();
+            return token.Text == "_"
+                ? this.Wildcard(variable.Location)
+                : new Term(new Var(token.Text)) { Location = variable.Location };
+        }
+
+        private Term LowerTerm(SyntaxNode node)
+        {
+            var location = node.Location;
+            switch (node.Kind)
+            {
+                case SyntaxKind.Variable:
+                    var variable = this.LowerVar(node);
+                    return variable.Value is Var { Name: "data" or "input" } ? new Term(new Ref([variable])) { Location = location } : variable;
+                case SyntaxKind.ScalarLiteral:
+                    return new Term(LowerScalar(node)) { Location = location };
+                case SyntaxKind.UnaryExpression:
+                    var operand = (SyntaxNode)node.ChildNodesAndTokens[1];
+                    if (operand.Kind == SyntaxKind.ScalarLiteral && LowerScalar(operand) is NumberValue number)
+                    {
+                        return new Term(new NumberValue("-" + number.Text)) { Location = location };
+                    }
+
+                    var minus = Op("minus");
+                    var zero = new Term(new NumberValue("0")) { Location = location };
+                    return new Term(new Call([minus, zero, this.LowerTerm(operand)])) { Location = location };
+                case SyntaxKind.ParenthesizedExpression:
+                    return this.LowerTerm((SyntaxNode)node.ChildNodesAndTokens[1]);
+                case SyntaxKind.BinaryExpression:
+                    return new Term(new Call(this.LowerBinary(node))) { Location = location };
+                case SyntaxKind.Ref:
+                    return new Term(this.LowerRef(node)) { Location = location };
+                case SyntaxKind.Call:
+                    return this.LowerCall(node);
+                case SyntaxKind.ArrayLiteral:
+                    return new Term(new ArrayValue(this.LowerTermList(node))) { Location = location };
+                case SyntaxKind.SetLiteral:
+                    // ast.Set and ast.Object keep one of equal elements/keys (3.5 and 3.50 are equal).
+                    var elements = new List<Term>();
+                    foreach (var element in this.LowerTermList(node))
+                    {
+                        if (!elements.Any(e => AstComparer.Compare(e, element) == 0))
+                        {
+                            elements.Add(element);
+                        }
+                    }
+
+                    return new Term(new SetValue(elements)) { Location = location };
+                case SyntaxKind.ObjectLiteral:
+                    var items = new List<ObjectItem>();
+                    foreach (var entry in Terms(node.ChildNodes().FirstOrDefault()))
+                    {
+                        var parts = entry.ChildNodes().ToList();
+                        var key = this.LowerTerm(parts[0]);
+                        var item = new ObjectItem(key, this.LowerTerm(parts[1]));
+                        var existing = items.FindIndex(i => AstComparer.Compare(i.Key, key) == 0);
+                        if (existing >= 0)
+                        {
+                            items[existing] = items[existing] with { Value = item.Value };
+                        }
+                        else
+                        {
+                            items.Add(item);
+                        }
+                    }
+
+                    return new Term(new ObjectValue(items)) { Location = location };
+                case SyntaxKind.ArrayComprehension or SyntaxKind.SetComprehension:
+                    var head = this.LowerTerm((SyntaxNode)node.ChildNodesAndTokens[1]);
+                    var body = this.LowerQuery((SyntaxNode)node.ChildNodesAndTokens[3]);
+                    return new Term(node.Kind == SyntaxKind.ArrayComprehension
+                        ? new ArrayComprehension(head, body)
+                        : new SetComprehension(head, body)) { Location = location };
+                case SyntaxKind.ObjectComprehension:
+                    var k = this.LowerTerm((SyntaxNode)node.ChildNodesAndTokens[1]);
+                    var v = this.LowerTerm((SyntaxNode)node.ChildNodesAndTokens[3]);
+                    return new Term(new ObjectComprehension(k, v, this.LowerQuery((SyntaxNode)node.ChildNodesAndTokens[5]))) { Location = location };
+                case SyntaxKind.TemplateString:
+                    return this.LowerTemplate(node);
+                default:
+                    throw new LoweringException(node, $"unexpected {node.Kind} in term position");
+            }
+        }
+
+        private static AstValue LowerScalar(SyntaxNode node)
+        {
+            var tokens = node.ChildTokens().ToList();
+            var token = tokens[^1];
+            return token.Kind switch
+            {
+                SyntaxKind.NumberToken => new NumberValue(tokens.Count == 2 ? "." + token.Text : token.Text),
+                SyntaxKind.StringToken or SyntaxKind.RawStringToken => new StringValue(DecodeString(token)),
+                SyntaxKind.TrueKeyword => new BooleanValue(true),
+                SyntaxKind.FalseKeyword => new BooleanValue(false),
+                SyntaxKind.NullKeyword => NullValue.Instance,
+                _ => throw new LoweringException(node, $"unexpected {token.Kind} literal"),
+            };
+        }
+
+        private List<Term> LowerBinary(SyntaxNode node)
+        {
+            var children = node.ChildNodesAndTokens;
+            if (children.Count == 5)
+            {
+                // `k, v in xs`
+                var key = this.LowerTerm((SyntaxNode)children[0]);
+                var value = this.LowerTerm((SyntaxNode)children[2]);
+                return [MemberWithKeyOp, key, value, this.LowerTerm((SyntaxNode)children[4])];
+            }
+
+            var lhs = this.LowerTerm((SyntaxNode)children[0]);
+            var op = children[1].Kind == SyntaxKind.InKeyword ? MemberOp : Op(OperatorName(children[1].Kind));
+            return [op, lhs, this.LowerTerm((SyntaxNode)children[2])];
+        }
+
+        private Ref LowerRef(SyntaxNode node)
+        {
+            var children = node.ChildNodes().ToList();
+            var baseNode = Unparenthesize(children[0]);
+            var terms = new List<Term>();
+            if (baseNode.Kind == SyntaxKind.Variable)
+            {
+                terms.Add(this.LowerVar(baseNode));
+            }
+            else
+            {
+                var head = this.LowerTerm(baseNode);
+                if (head.Value is Ref inner)
+                {
+                    terms.AddRange(inner.Terms);
+                }
+                else
+                {
+                    terms.Add(head);
+                }
+            }
+
+            foreach (var segment in children.Skip(1))
+            {
+                if (segment.Kind == SyntaxKind.DotRefSegment)
+                {
+                    var name = segment.ChildTokens().Last();
+                    terms.Add(new Term(new StringValue(name.Text)) { Location = name.Location });
+                }
+                else
+                {
+                    terms.Add(this.LowerTerm((SyntaxNode)segment.ChildNodesAndTokens[1]));
+                }
+            }
+
+            return new Ref(terms);
+        }
+
+        private Term LowerCall(SyntaxNode node)
+        {
+            var callee = (SyntaxNode)node.ChildNodesAndTokens[0];
+            var op = callee.Kind == SyntaxKind.Variable
+                ? new Term(new Ref([this.LowerVar(callee)])) { Location = callee.Location }
+                : new Term(this.LowerRef(callee)) { Location = callee.Location };
+            var args = this.LowerTermList((SyntaxNode)node.ChildNodesAndTokens[1]);
+            if (args.Count == 0 && op.Value is Ref { Terms: [{ Value: Var { Name: "set" } }] })
+            {
+                return new Term(new SetValue([])) { Location = node.Location };
+            }
+
+            return new Term(new Call([op, .. args])) { Location = node.Location };
+        }
+
+        // The terms of the TermList child of an array, set, argument or rule argument list.
+        private List<Term> LowerTermList(SyntaxNode node) =>
+            [.. Terms(node.ChildNodes().FirstOrDefault(n => n.Kind == SyntaxKind.TermList)).Select(this.LowerTerm)];
+    }
+}

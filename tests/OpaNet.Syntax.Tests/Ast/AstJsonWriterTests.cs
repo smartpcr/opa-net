@@ -97,6 +97,19 @@ public sealed class AstJsonWriterTests
         AstComparer.CompareUtf8("\U0001F600", "\uFFFD").Should().BePositive();
     }
 
+    [TestMethod]
+    public void CompareNumbers_ExtremeExponents_KeepExactOrder()
+    {
+        // long.MinValue exponent: previously Math.Abs overflowed.
+        AstComparer.CompareNumbers("1e-9223372036854775808", "0").Should().BePositive();
+        AstComparer.CompareNumbers("-1e-9223372036854775808", "0").Should().BeNegative();
+
+        // Distinct exponents beyond 2^60: previously both saturated to the same value and compared equal.
+        AstComparer.CompareNumbers("1e1152921504606846977", "1e1152921504606846976").Should().BePositive();
+        AstComparer.CompareNumbers("1e-1152921504606846977", "1e-1152921504606846976").Should().BeNegative();
+        AstComparer.CompareNumbers("10e1152921504606846976", "1e1152921504606846977").Should().Be(0);
+    }
+
     private static string Compact(string json) => JsonNode.Parse(json)!.ToJsonString();
 
     private static Term Var(string name) => new(new Var(name));

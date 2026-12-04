@@ -16,8 +16,6 @@ using System.Numerics;
 /// </summary>
 public static class AstComparer
 {
-    private const long MaxExponent = 1L << 60;
-
     /// <summary>Gets a comparer of terms by value.</summary>
     public static IComparer<Term> Terms { get; } = Comparer<Term>.Create(Compare);
 
@@ -294,21 +292,15 @@ public static class AstComparer
     private static int Digits(BigInteger value) => value.IsZero ? 1 : BigInteger.Abs(value).ToString(CultureInfo.InvariantCulture).Length;
 
     /// <summary>Splits a JSON number into an integer mantissa and a base-10 exponent: value = mantissa * 10^exponent.</summary>
-    private static (BigInteger Mantissa, long Exponent) ParseDecimal(string text)
+    private static (BigInteger Mantissa, BigInteger Exponent) ParseDecimal(string text)
     {
         var span = text.AsSpan();
-        var exponent = 0L;
+        var exponent = BigInteger.Zero;
         var e = span.IndexOfAny('e', 'E');
         if (e >= 0)
         {
-            // Exponents beyond +/-2^60 saturate: such numbers differ in magnitude from anything a text can hold.
-            var exponentText = span[(e + 1)..];
-            if (!long.TryParse(exponentText, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out exponent) ||
-                Math.Abs(exponent) > MaxExponent)
-            {
-                exponent = exponentText.StartsWith("-") ? -MaxExponent : MaxExponent;
-            }
-
+            // Arbitrary-precision exponent: no saturation or overflow for texts like 1e-9223372036854775808.
+            exponent = BigInteger.Parse(span[(e + 1)..], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
             span = span[..e];
         }
 

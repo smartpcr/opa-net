@@ -48,6 +48,8 @@ public sealed class Import : AstNode
 /// <summary>A rule (<c>ast.Rule</c>), a <c>default</c> rule, or an <c>else</c> clause of one.</summary>
 public sealed class Rule : AstNode
 {
+    private IReadOnlyList<Annotations> annotations = [];
+
     /// <summary>Gets a value indicating whether this is a <c>default</c> rule.</summary>
     public bool Default { get; init; }
 
@@ -61,10 +63,13 @@ public sealed class Rule : AstNode
     public Rule? Else { get; init; }
 
     /// <summary>Gets the <c># METADATA</c> blocks attached to this rule.</summary>
-    public IReadOnlyList<Annotations> Annotations { get; init; } = [];
+    public IReadOnlyList<Annotations> Annotations { get => this.annotations; init => this.annotations = value; }
 
     /// <summary>Gets the module containing this rule (back-reference set by the lowerer; not part of comparisons).</summary>
     public Module? Module { get; internal set; }
+
+    // The lowerer attaches annotations once the whole module is known (annotations.go attachRuleAnnotations).
+    internal void SetAnnotations(IReadOnlyList<Annotations> value) => this.annotations = value;
 }
 
 /// <summary>The kind of a rule (architecture.md 3.2).</summary>

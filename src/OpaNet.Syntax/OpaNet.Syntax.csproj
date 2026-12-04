@@ -8,4 +8,8 @@
     <Description>Rego v2 source text, lexer, lossless syntax tree, AST lowering and formatter.</Description>
   </PropertyGroup>
 
+  <ItemGroup>
+    <PackageReference Include="YamlDotNet" />
+  </ItemGroup>
+
 </Project>
