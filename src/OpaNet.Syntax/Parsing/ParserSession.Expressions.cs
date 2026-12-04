@@ -15,7 +15,13 @@ internal sealed partial class ParserSession
     private const int InPrecedence = 1;
 
     // Error-free speculative parses by (token index, kind), so nested `{`/`(` operands are not re-parsed exponentially.
-    private readonly Dictionary<(int Index, int Kind), (GreenNode? Node, int End)> speculations = [];
+    // A result also depends on the remaining depth budget (architecture.md 1.1.1), so each entry records the depth it
+    // was parsed at, how much deeper it went, and whether it hit the limit; see CanReplay.
+    private readonly Dictionary<(int Index, int Kind), Speculation> speculations = [];
+
+    // Deepest depth reached, and whether the depth guard refused entry, since the innermost active speculation began.
+    private int peakDepth;
+    private bool depthLimited;
 
     private static int Precedence(SyntaxKind kind) => kind switch
     {
@@ -91,7 +97,7 @@ internal sealed partial class ParserSession
     /// <summary>Literal := Or ('with' Target 'as' Value)*.</summary>
     private GreenNode ParseLiteral()
     {
-        if (!this.Enter())
+        if (!this.EnterTracked())
         {
             return this.Abort();
         }
@@ -165,7 +171,7 @@ internal sealed partial class ParserSession
     // and parens are a group only when they hold a logical expression; otherwise both are read as terms.
     private GreenNode ParseLogicalOperand(bool bodyOperand, bool negated)
     {
-        if (!this.Enter())
+        if (!this.EnterTracked())
         {
             return this.Abort();
         }
@@ -228,15 +234,44 @@ internal sealed partial class ParserSession
     private (GreenNode Node, int End)? Speculate(int kind, Func<GreenNode?> parse)
     {
         var saved = this.Save();
-        if (!this.speculations.TryGetValue((saved.Index, kind), out var hit))
+        var key = (saved.Index, kind);
+        if (this.speculations.TryGetValue(key, out var hit) && this.CanReplay(hit))
         {
+            this.peakDepth = Math.Max(this.peakDepth, this.depth + hit.Needed);
+            this.depthLimited |= hit.Limited;
+        }
+        else
+        {
+            var (outerPeak, outerLimited) = (this.peakDepth, this.depthLimited);
+            (this.peakDepth, this.depthLimited) = (this.depth, false);
             var node = parse();
-            hit = node is null || node.ContainsErrors ? (null, saved.Index) : (node, this.state.Index);
-            this.speculations[(saved.Index, kind)] = hit;
+            var ok = node is not null && !node.ContainsErrors;
+            hit = new Speculation(ok ? node : null, ok ? this.state.Index : saved.Index, this.depth, this.peakDepth - this.depth, this.depthLimited);
+            this.speculations[key] = hit;
             this.Restore(saved);
+            this.peakDepth = Math.Max(outerPeak, this.peakDepth);
+            this.depthLimited = outerLimited || hit.Limited;
         }
 
         return hit.Node is null ? null : (hit.Node, hit.End);
+    }
+
+    // A cached result is exact at the depth it was parsed at. Elsewhere it is valid only if the depth guard never
+    // fired and the subtree still fits the remaining budget; otherwise a real parse would differ, so re-speculate.
+    private bool CanReplay(Speculation hit) =>
+        hit.Depth == this.depth || (!hit.Limited && this.depth + hit.Needed <= this.maxDepth);
+
+    // Enter() plus bookkeeping of the depth a speculation needs; every depth-guarded parse in the session goes here.
+    private bool EnterTracked()
+    {
+        if (!this.Enter())
+        {
+            this.depthLimited = true;
+            return false;
+        }
+
+        this.peakDepth = Math.Max(this.peakDepth, this.depth);
+        return true;
     }
 
     /// <summary>Expr := some | every | Term [(':=' | '=') Term].</summary>
@@ -388,7 +423,7 @@ internal sealed partial class ParserSession
 
     private GreenNode ParsePrimary()
     {
-        if (!this.Enter())
+        if (!this.EnterTracked())
         {
             return this.Abort();
         }
@@ -626,4 +661,8 @@ internal sealed partial class ParserSession
 
         return new GreenNode(SyntaxKind.TermList, items);
     }
+
+    /// <summary>A cached speculation: its error-free node (or null) and end index, the depth it ran at, the extra depth
+    /// it entered, and whether the depth guard refused entry during it.</summary>
+    private readonly record struct Speculation(GreenNode? Node, int End, int Depth, int Needed, bool Limited);
 }
