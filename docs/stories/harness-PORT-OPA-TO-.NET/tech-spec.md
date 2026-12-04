@@ -204,7 +204,305 @@ A hard constraint is a rule whose violation fails review regardless of test resu
 
 ## 7. Contract details delegated to this spec
 
-`architecture.md` section 8 assigns these details to `tech-spec.md`. They refine, and never change, the shapes in `architecture.md` 3.6, 4.1, 4.4 and 4.5.
+`architecture.md` section 8 assigns these details to `tech-spec.md`: exact C# signatures for its sections 4.1 and 4.2 (7.0), the error-code catalog (7.1), the `BlockEdit.payload` schema per `op` (7.2), and package versions (7.3). They refine, and never change, the shapes in `architecture.md` 3.6, 4.1, 4.2, 4.4 and 4.5. Where a refinement is additive (a member or overload `architecture.md` does not list), it is marked `// additive` and listed for alignment in the Iteration Summary.
+
+### 7.0 C# signatures (`architecture.md` 4.1 and 4.2)
+
+Conventions for every signature below: `net10.0`, nullable enabled, file-scoped namespaces with `using` directives inside the namespace (C-23), immutable types are `sealed` and thread-safe. A type is declared in the **lowest** assembly that needs it (C-27); the assembly is named in each block's header comment. Bodies are omitted; members not shown are `internal`.
+
+#### 7.0.1 Shared primitives (assembly `OpaNet.Syntax`, namespace `OpaNet.Rego`)
+
+```csharp
+namespace OpaNet.Rego;
+
+public enum RegoVersion { V1 = 1, V2 = 2 }                    // no V0 (C-2)
+
+public enum DiagnosticSeverity { Error, Warning, Information }
+
+public sealed record SourceLocation(string File, int Row, int Column, int Offset, int Length); // Row/Column 1-based, as OPA
+
+public sealed record Diagnostic(string Code, string Message, SourceLocation? Location, DiagnosticSeverity Severity);
+
+public abstract class RegoException : Exception
+{
+    protected RegoException(string code, string message, Exception? inner = null);
+    public string Code { get; }                                // catalog code from 7.1
+}
+
+public sealed class RegoCompileException : RegoException
+{
+    public RegoCompileException(IReadOnlyList<Diagnostic> errors);   // Code = Errors[0].Code
+    public IReadOnlyList<Diagnostic> Errors { get; }
+}
+```
+
+#### 7.0.2 Facade (assembly `OpaNet`, namespace `OpaNet.Rego`) -- refines `architecture.md` 4.1
+
+```csharp
+namespace OpaNet.Rego;
+
+using System.Text.Json;
+using OpaNet.Rego.Bundles;
+using OpaNet.Rego.Compiler;
+using OpaNet.Rego.Runtime;
+
+public sealed class RegoEngineBuilder
+{
+    public RegoEngineBuilder();
+    public RegoEngineBuilder WithRegoVersion(RegoVersion version);                 // default V2
+    public RegoEngineBuilder WithCapabilities(Capabilities capabilities);          // default Capabilities.Supported
+    public RegoEngineBuilder WithBuiltinServices(BuiltinServices services);        // additive: injects IClock/IRandom/HttpMessageHandler/IDnsResolver (C-43)
+    public RegoEngineBuilder AddModule(string path, string text);
+    public RegoEngineBuilder AddBundle(Bundle bundle);
+    public RegoEngineBuilder AddData(JsonDocument data, string? path = null);      // path "a/b" mounts at data.a.b
+    public RegoEngineBuilder AddSchema(string reference, JsonDocument schema);     // reference as in OPA schema annotations, e.g. "input"
+    public RegoEngineBuilder ConfigureBuiltins(Action<IBuiltinRegistryBuilder> configure);
+    public RegoEngine Build();   // throws RegoCompileException; RegoConfigurationException (7.0.4)
+}
+
+public sealed class RegoEngine
+{
+    public CompiledPolicySet Policy { get; }
+    public RegoVersion DefaultRegoVersion { get; }                                 // additive
+    public Capabilities Capabilities { get; }                                      // additive: the resolved profile, never the Supported sentinel
+    public PreparedQuery Prepare(string query);                                    // throws RegoCompileException
+}
+
+public sealed class PreparedQuery
+{
+    public string Query { get; }                                                   // additive
+    public Task<ResultSet> EvaluateAsync(JsonDocument? input = null, EvalOptions? options = null,
+                                         CancellationToken cancellationToken = default);
+    public Task<ResultSet> EvaluateAsync(RegoValue? input, EvalOptions? options = null,
+                                         CancellationToken cancellationToken = default);
+    // throws RegoEvalException (eval_* codes); OperationCanceledException is never surfaced -- it becomes eval_cancel_error
+}
+
+public enum TraceLevel { Off, Notes, Full }                    // brief name; maps to /api/v1/eval "trace": "off" | "notes" | "full"
+
+public sealed record EvalOptions
+{
+    public TraceLevel Trace { get; init; } = TraceLevel.Off;
+    public TimeSpan? Timeout { get; init; }                    // linked CTS; null = no deadline (host passes 5 s default, C-63)
+    public int MaxTraceEvents { get; init; } = 50_000;         // ResultSet.TraceTruncated set when exceeded
+    public bool StrictBuiltinErrors { get; init; }             // OPA --strict-builtin-errors
+}
+
+public sealed class ResultSet
+{
+    public IReadOnlyList<RegoResult> Results { get; }
+    public bool IsUndefined { get; }                           // Results.Count == 0
+    public bool Allowed { get; }                               // exactly one result, one expression, value is boolean true
+    public IReadOnlyList<TraceEvent> Trace { get; }            // empty when TraceLevel.Off
+    public bool TraceTruncated { get; }
+    public EvalMetrics Metrics { get; }
+}
+
+public sealed record RegoResult(IReadOnlyList<RegoValue> Expressions, IReadOnlyDictionary<string, RegoValue> Bindings);
+
+public sealed record EvalMetrics(TimeSpan Duration, long RuleEvaluations, long BuiltinCalls, long CacheHits);
+
+public sealed class RegoEvalException : RegoException
+{
+    public RegoEvalException(Diagnostic error, Exception? inner = null);
+    public Diagnostic Error { get; }
+}
+
+public static class RegoTestRunner                              // FOLLOW-ON (section 4.1); signature fixed now
+{
+    public static Task<TestReport> RunAsync(RegoEngine engine, TestRunOptions options, CancellationToken cancellationToken);
+}
+```
+
+#### 7.0.3 Syntax and compiler seams (`architecture.md` 4.2)
+
+```csharp
+// assembly OpaNet.Syntax
+namespace OpaNet.Rego.Syntax;
+
+public sealed record ParserOptions(RegoVersion Baseline = RegoVersion.V2, bool ProcessAnnotations = true,
+                                   IReadOnlySet<string>? Features = null);         // null = all OPA 1.23.0 features (C-7)
+
+public interface IRegoParser
+{
+    SyntaxTree Parse(SourceText text, ParserOptions options);  // never throws; diagnostics on SyntaxTree.Diagnostics
+}
+
+public readonly record struct LoweringResult(Module? Module, IReadOnlyList<Diagnostic> Diagnostics);
+
+public interface IAstLowerer
+{
+    LoweringResult Lower(SyntaxTree tree);                      // rules containing error nodes are dropped, others lowered
+}
+
+public static class Formatter
+{
+    public static string Format(SyntaxTree tree);                                   // opa fmt bytes (C-11)
+    public static IReadOnlyList<TextChange> FormatRange(SyntaxTree tree, TextSpan span); // used by BlockEditPlanner (C-52)
+}
+
+// assembly OpaNet.Compiler
+namespace OpaNet.Rego.Compiler;
+
+public interface ICompilerStage
+{
+    string Name { get; }                                        // OPA stage name, e.g. "CheckTypes" (C-10)
+    void Run(CompilerContext context);                          // records errors on context; never throws for policy errors
+}
+
+public sealed class CompilerPipeline
+{
+    public static CompilerPipeline CreateDefault(Capabilities capabilities, SchemaSet schemas);
+    public IReadOnlyList<string> StageNames { get; }
+    public CompileResult Run(IReadOnlyList<Module> modules, string? stopAfter = null); // stopAfter: "CheckTypes" for LSP
+}
+
+public sealed record CompileResult(CompiledPolicySet? Policy, IReadOnlyList<Diagnostic> Errors, TypeEnvironment Types);
+
+public sealed class Capabilities
+{
+    public static Capabilities Opa_1_23_0 { get; }              // vendored capabilities.json verbatim
+    public static Capabilities Supported { get; }               // sentinel; resolved at Build() to Opa_1_23_0 INTERSECT registry (C-12)
+    public static Capabilities Load(Stream capabilitiesJson);
+    public IReadOnlyCollection<BuiltinDecl> Builtins { get; }
+    public IReadOnlySet<string> Features { get; }
+}
+
+public sealed class SchemaSet                                   // JsonSchema.Net-backed (7.3)
+{
+    public static SchemaSet Empty { get; }
+    public SchemaSet Add(string reference, JsonDocument schema); // validates the schema document; throws RegoCompileException(rego_type_error) if invalid
+}
+```
+
+#### 7.0.4 Runtime seams (assembly `OpaNet.Runtime`, namespace `OpaNet.Rego.Runtime`)
+
+```csharp
+namespace OpaNet.Rego.Runtime;
+
+using System.Net;
+
+public abstract class RegoValue : IEquatable<RegoValue>, IComparable<RegoValue>  // ordering per C-8
+{
+    public abstract RegoValueKind Kind { get; }
+    public static RegoValue FromJson(JsonElement element);       // preserves raw number text
+    public abstract void WriteJson(Utf8JsonWriter writer);
+}
+public enum RegoValueKind { Null, Boolean, Number, String, Array, Object, Set }   // declaration order == sort order
+
+public interface IBuiltinImplementation
+{
+    string Name { get; }                                         // OPA builtin name, e.g. "sprintf"
+    RegoValue? Invoke(BuiltinContext context, ReadOnlySpan<RegoValue> args);       // null = undefined; throw BuiltinException on error
+}
+
+public interface IBuiltinRegistryBuilder
+{
+    IBuiltinRegistryBuilder Add(IBuiltinImplementation implementation);           // duplicate name -> ArgumentException
+    IBuiltinRegistryBuilder Remove(string name);                                  // used by the designer profile (C-61)
+}
+
+public sealed record BuiltinServices(NodaTime.IClock Clock, IRandom Random,
+                                     HttpMessageHandler? HttpHandler = null, IDnsResolver? DnsResolver = null)
+{
+    public static BuiltinServices Default { get; }               // SystemClock.Instance, crypto RNG, no network
+}
+
+public sealed class BuiltinContext
+{
+    public CancellationToken CancellationToken { get; }
+    public BuiltinServices Services { get; }
+    public IDictionary<object, object?> QueryCache { get; }       // per-query; cleared after EvaluateAsync
+    public SourceLocation? CallSite { get; }
+}
+
+public interface IRandom { int NextInt32(int maxExclusive); void NextBytes(Span<byte> buffer); }
+public interface IDnsResolver { IReadOnlyList<IPAddress> Resolve(string host, CancellationToken cancellationToken); }
+
+public class BuiltinException : Exception
+{
+    public BuiltinException(string message, string code = "eval_builtin_error");
+    public string Code { get; }
+}
+
+public enum TraceOp { Enter, Exit, Eval, Redo, Fail, Note, Unify, Index }
+public readonly record struct TraceEvent(TraceOp Op, int QueryId, int ParentId, SourceLocation? Location,
+                                         string Node, string? Message);
+public interface ITracer
+{
+    bool Enabled { get; }
+    void Trace(in TraceEvent traceEvent);                         // synchronous; must not throw
+}
+
+public interface IStore { IStoreSnapshot OpenSnapshot(); }
+public interface IStoreSnapshot : IDisposable { RegoValue? Read(ReadOnlySpan<string> path); }
+
+public sealed class RegoConfigurationException : RegoException  // Code = "opanet_missing_builtins"
+{
+    public IReadOnlyList<string> MissingBuiltins { get; }
+}
+```
+
+#### 7.0.5 Bundles, CLI and host seams
+
+```csharp
+// assembly OpaNet.Bundles
+namespace OpaNet.Rego.Bundles;
+
+public readonly record struct BundleEntry(string Path, ReadOnlyMemory<byte> Content);
+public interface IBundleSource { IEnumerable<BundleEntry> Enumerate(); }          // DirectoryBundleSource, TarGzBundleSource(Stream), InMemoryBundleSource
+public static class BundleReader { public static Bundle Read(IBundleSource source, RegoVersion defaultVersion = RegoVersion.V2); } // precedence C-3
+public static class BundleWriter { public static void Write(Bundle bundle, Stream destination); }   // .tar.gz
+
+// assembly OpaNet.Cli
+namespace OpaNet.Rego.Cli;
+
+public interface IConsole { TextWriter Out { get; } TextWriter Error { get; } TextReader In { get; } }
+public interface IFileSystemView
+{
+    bool FileExists(string path);
+    bool DirectoryExists(string path);
+    IEnumerable<string> EnumerateFiles(string directory, string searchPattern, bool recursive);
+    Stream OpenRead(string path);
+    Stream OpenWrite(string path);                               // create or truncate
+}
+public static class CliApp { public static int Run(string[] args, IConsole console, IFileSystemView fileSystem); } // exit codes 7.1
+
+// assembly OpaNet.Designer.Host
+namespace OpaNet.Rego.Designer;
+
+public sealed record WorkspaceInfo(string Id, string Name);
+public sealed record WorkspaceFileInfo(string Path, string ETag);
+public sealed record WorkspaceFile(string WorkspaceId, string Path, string Content, string ETag);
+public enum WriteOutcome { Created, Updated, ETagMismatch }
+public readonly record struct WriteResult(WriteOutcome Outcome, string? ETag);
+
+public interface IWorkspaceStore                                 // FileSystemWorkspaceStore, InMemoryWorkspaceStore
+{
+    Task<IReadOnlyList<WorkspaceInfo>> ListWorkspacesAsync(CancellationToken cancellationToken);
+    Task<IReadOnlyList<WorkspaceFileInfo>> ListFilesAsync(string workspaceId, CancellationToken cancellationToken);
+    Task<WorkspaceFile?> ReadAsync(string workspaceId, string path, CancellationToken cancellationToken);
+    Task<WriteResult> WriteAsync(string workspaceId, string path, string content, string? ifMatch, CancellationToken cancellationToken);
+    Task<WriteOutcome?> DeleteAsync(string workspaceId, string path, string? ifMatch, CancellationToken cancellationToken); // null = not found
+    // all methods throw ArgumentException (mapped to 400 opanet_invalid_path) for paths escaping the root (C-62)
+}
+
+// assembly OpaNet.LanguageServer
+namespace OpaNet.Rego.LanguageServer;
+
+public sealed class LanguageServerSession : IAsyncDisposable
+{
+    public static LanguageServerSession Start(StreamJsonRpc.IJsonRpcMessageHandler transport,
+                                              LanguageServerOptions options, IWorkspaceLoader loader);
+    public Task Completion { get; }
+}
+public sealed class BlockEditPlanner
+{
+    public BlockEditResult Plan(DocumentState document, BlockEdit edit);   // pure (C-51); never mutates document
+}
+```
+
+The host passes a `StreamJsonRpc.WebSocketMessageHandler` (one message per frame, `architecture.md` 4.4); A13 tests pass a `HeaderDelimitedMessageHandler` over an in-memory `System.IO.Pipelines.Pipe` pair.
 
 ### 7.1 Error-code catalog
 
@@ -236,38 +534,100 @@ CLI exit codes (`architecture.md` 2.9): `0` success, `1` policy, compile or eval
 
 ### 7.2 `BlockEdit` payload schema per `op`
 
-Envelope (`architecture.md` 3.6, 4.4.2): `{ uri, version, op, target, parent?, index?, payload }`. `OperandInput = { kind: 'ref' | 'literal' | 'call' | 'template' | 'empty', text?: string, expectedType?: string }`; `text` is required except for `empty`, and must parse as a single Rego term at the module's baseline or the edit is rejected with `invalid_payload`.
+Envelope (`architecture.md` 3.6, 4.4.2): `{ uri, version, op, target?, parent?, index?, payload }`. Addressing follows the exchange in `architecture.md` S4 exactly: **ops that create a node address the container through `parent` + `index` and carry no `target`; ops that act on an existing node address it through `target`.** `architecture.md` 3.6 types `target` as required; S4 omits it for `insert`, so this spec makes `target` optional for `insert` and `insertRule` only, and the planner rejects any other combination with `invalid_payload` (alignment item in the Iteration Summary).
 
-| `op` | `target` | `parent` / `index` | `payload` | Brief interaction |
-| --- | --- | --- | --- | --- |
-| `insert` | Group id to insert into (a rule's top-level body group for rule-level inserts) | -- / position in `children` (append when absent) | `{ block: NewCondition }` where `NewCondition` is `{ kind:'compare', op, left: OperandInput, right: OperandInput }`, `{ kind:'call', name, args: OperandInput[] }`, `{ kind:'iterate', form:'some' or 'every', vars: string[], domain: OperandInput }`, `{ kind:'assign', name, value: OperandInput }`, or `{ kind:'group', groupKind:'all' or 'any' or 'none', explicitBody: bool }` | 1 (palette -> group), 3 (schema field -> group, as `compare` with `left` = ref and `right` = `empty`) |
-| `move` | Condition id to move | Destination group id / position | `{}` | 4 |
-| `delete` | Condition or rule id | -- | `{}` | -- |
-| `setGroupKind` | Group id | -- | `{ kind: 'all' or 'any' or 'none', explicitBody?: bool }` | 6 |
-| `setOperator` | `compare` id | -- | `{ op: '==' or '!=' or '<' or '<=' or '>' or '>=' or 'in' }` | inspector |
-| `setOperand` | Condition id owning the slot | -- | `{ slot: 'left' or 'right' or 'domain' or 'value' or 'arg:<i>', operand: OperandInput }` | 2 (schema field -> slot), 5 (rule -> slot) |
-| `insertRule` | `ModuleModel` uri sentinel `"module"` | -- / rule position | `{ kind: 'boolean' or 'value' or 'set' or 'object' or 'function' or 'default', name: string, args?: string[] }`; emits a v2 head (`if`, `:=`, `contains`) with an empty body placeholder | palette rule block |
-| `wrapInGroup` | First condition id of a contiguous sibling run | -- | `{ ids: BlockId[], groupKind: 'all' or 'any' or 'none', explicitBody: bool }`; `ids` must be contiguous siblings in `target`'s parent | inspector |
+`OperandInput = { kind: 'ref' | 'literal' | 'call' | 'template' | 'empty', text?: string }`. `text` is required except for `empty`, and must parse as a single Rego term at the module's baseline, otherwise `invalid_payload`. An `empty` operand is written as a fresh `__slot_<n>__` variable (C-53).
 
-Validation order inside `BlockEditPlanner` (first failure wins): `version` mismatch -> JSON-RPC `-32801`; `stale_model`; `unknown_block`; `stale_target`; `unmodelled_target`; `invalid_payload`; `scope_binding_in_operand`; `would_break_syntax`. A fixed order makes rejection codes deterministic for A14 property tests.
+#### 7.2.1 Addressing per `op`
 
-### 7.3 Package additions
+| `op` | `target` | `parent` | `index` | `payload` | Brief interaction |
+| --- | --- | --- | --- | --- | --- |
+| `insert` | absent | Group id that receives the new condition (a rule's top-level body group for rule-level inserts) | Position in `parent.children`; append when absent | A `NewCondition` object **directly** (discriminated by `kind`, 7.2.2) -- e.g. S4's `{ kind:"compare", op:"==", left:{kind:"ref",text:"input.user.role"}, right:{kind:"empty"} }` | 1 (palette -> group), 3 (schema field -> group) |
+| `move` | Condition id to move | Destination group id | Position in destination | `{}` | 4 |
+| `delete` | Condition or rule id | absent | absent | `{}` | -- |
+| `setGroupKind` | Group id | absent | absent | `{ kind: 'all' or 'any' or 'none', explicitBody?: bool }` | 6 |
+| `setOperator` | `compare` id | absent | absent | `{ op: '==' or '!=' or '<' or '<=' or '>' or '>=' or 'in' }` | inspector |
+| `setOperand` | Condition id owning the slot | absent | absent | `{ slot: 'left' or 'right' or 'domain' or 'value' or 'arg:<i>', operand: OperandInput }` | 2 (schema field -> slot), 5 (rule -> slot) |
+| `insertRule` | absent | absent | Position among the module's rules; append when absent | `NewRule` (7.2.3) | palette rule block |
+| `wrapInGroup` | First condition id of a contiguous sibling run | absent | absent | `{ ids: BlockId[], groupKind: 'all' or 'any' or 'none', explicitBody: bool }`; `ids` must be contiguous siblings under `target`'s parent and start with `target` | inspector |
 
-Only packages consumed by code that lands in this story are added. Exact versions are pinned in `Directory.Packages.props` in the first PR that references them and must be the latest stable release supporting `net10.0` on that day; the floors below are the oldest acceptable.
+#### 7.2.2 `NewCondition` and body synthesis
 
-| Package | Floor | Consumer in this story | Notes |
+Every `NewCondition` must print to syntactically valid Rego on its own, because the planner's post-parse check (C-53) runs before the reply. Where the user has not supplied content yet, the planner synthesises **placeholder conditions** from slots instead of emitting an empty body. The placeholder condition is `__slot_<a>__ == __slot_<b>__`; it parses, compiles only to `rego_unsafe_var_error` (relabelled "Empty slot", 7.1), and projects back through the ordinary `compare` rule of `architecture.md` 3.6.1 as `compare` with two `empty` operands -- so it is a normal, editable, droppable block, never a `code` block.
+
+| `kind` | Fields | Printed as | Synthesis when content is missing |
 | --- | --- | --- | --- |
-| `YamlDotNet` | 16.3.0 | `tests/OpaNet.Conformance` (corpus YAML), `OpaNet.Bundles` (`data.yaml`) | -- |
-| `StreamJsonRpc` | 2.22.x | `OpaNet.LanguageServer`, `OpaNet.Designer.Host` | JSON-RPC plumbing only; handlers are ours |
-| `Microsoft.AspNetCore.Mvc.Testing` | 10.0.0 | `tests/OpaNet.Designer.Host.Tests` | Must match the `Microsoft.AspNetCore.App` 10.0 shared framework |
-| `CommandLineParser` | 2.9.1 (already pinned) | `OpaNet.Cli` | Replaces the brief's System.CommandLine (`architecture.md` 0) |
-| `BenchmarkDotNet` | 0.13.5 (already pinned) -- see R-12 | `tests/OpaNet.Benchmarks` | Non-gating |
-| `OpenTelemetry*` | 1.9.0 (already pinned) | `OpaNet.Designer.Host` only (C-26) | -- |
-| `System.Text.Json` | 9.0.7 (already pinned) | All JSON | On `net10.0` the in-box 10.x assembly wins; the pin is inert but harmless |
+| `compare` | `op`, `left: OperandInput`, `right: OperandInput` | `<left> <op> <right>` | Missing operands are `empty` -> slots |
+| `call` | `name`, `args: OperandInput[]` | `<name>(<args>)` | `args` padded with `empty` to the declared arity from `BuiltinCatalog` / user function head; unknown `name` -> `invalid_payload` |
+| `assign` | `name`, `value: OperandInput` | `<name> := <value>` | `value` `empty` -> slot |
+| `iterate`, `form: 'some'` | `vars: string[]` (1 or 2), `domain: OperandInput` | `some <vars> in <domain>` | `domain` `empty` -> slot. `body` must be absent, else `invalid_payload` (a `some ... in` declaration has no body) |
+| `iterate`, `form: 'every'` | `vars: string[]` (1 or 2), `domain: OperandInput`, `body?: NewCondition[]` | `every <vars> in <domain> {` newline, each body condition on its own line in the given order, `}` | `body` absent or empty -> exactly one placeholder condition. The `every` body projects as `GroupBlock{kind:'all', explicitBody:true}` (3.6.1), so later `insert`s with `parent` = that group id add the intended nested conditions; `iterate` and `assign` are allowed inside it (C-54) |
+| `group` | `groupKind: 'all' or 'any' or 'none'`, `explicitBody: bool`, `children?: NewCondition[]` | `all`: children joined with `and`; `any`: joined with `or`; `none`: `not { <children, one per line> }`. With `explicitBody` each operand is written as `{ ... }` | `all`/`any` need at least two children and `none` at least one; missing children are filled with placeholder conditions up to that minimum. Children are printed in the given order, so supplied nested conditions are never dropped |
 
-Deferred until their consuming builtins land (follow-on): `NodaTime` (time), `JsonSchema.Net` (`json.verify_schema`; the type checker reads schema annotations with `System.Text.Json` only), a GraphQL parser package, React Flow. This deliberately differs from `architecture.md` section 8, which lists NodaTime and JsonSchema.Net for this story.
+Nesting rules applied by the printer, so the inserted text parses with the intended structure (precedence C-4):
 
-npm (`web/designer/package.json`, exact versions in `package-lock.json`): `react`, `react-dom`, `typescript` (strict), `vite`, `monaco-languageclient` 10.x, `@typefox/monaco-editor-react` (the line matching monaco-languageclient 10), `@dnd-kit/react`, `vitest`, `jsdom`, `@playwright/test` (CI-only job). No package outside this list without a tech-spec update.
+1. A `group` of kind `any` inserted as an operand of an `and` chain, or any `group` inserted as an operand of a `not`, is parenthesised: `a and (b or c)`, `not (b or c)`.
+2. `NewCondition` arrays (`every.body`, `group.children`) are validated recursively; `iterate`/`assign` children are allowed only where C-54 allows them (directly in a rule body, or in a group with `explicitBody: true`; an `every` body and a `none` group printed as `not { ... }` are always explicit), otherwise the whole edit is rejected `scope_binding_in_operand` -- nothing is partially applied.
+3. Reply edits contain the whole synthesised text in one `TextEdit`, so Monaco records one undo stop (`architecture.md` 4.4.2).
+
+#### 7.2.3 `NewRule`
+
+`{ kind: 'boolean' | 'value' | 'set' | 'object' | 'function' | 'default', name: string, args?: string[] }`. Every rule is emitted in v2 syntax with a placeholder body so the new rule projects immediately:
+
+| `kind` | Printed as |
+| --- | --- |
+| `boolean` | `<name> if <placeholder>` |
+| `value` | `<name> := __slot_<a>__ if <placeholder>` |
+| `set` | `<name> contains __slot_<a>__ if <placeholder>` |
+| `object` | `<name>[__slot_<a>__] := __slot_<b>__ if <placeholder>` |
+| `function` | `<name>(<args>) := __slot_<a>__ if <placeholder>`; `args` required, at least one |
+| `default` | `default <name> := false` (default values must be ground terms, so no slot is used) |
+
+`name` must be a valid Rego identifier, must not be `and` or `or` (C-5) and must not start with `__slot_`; otherwise `invalid_payload`.
+
+#### 7.2.4 Validation order
+
+Inside `BlockEditPlanner` (first failure wins): `version` mismatch -> JSON-RPC `-32801`; `stale_model`; `invalid_payload` for addressing shape (7.2.1); `unknown_block` (any of `target`, `parent`, `payload.ids` missing); `stale_target`; `unmodelled_target`; `invalid_payload` for content (7.2.2, 7.2.3); `scope_binding_in_operand`; `would_break_syntax`. A fixed order makes rejection codes deterministic for A14 property tests.
+
+### 7.3 Package versions
+
+Every version below is an **exact pin**, verified against nuget.org and the npm registry on 2026-12-03. NuGet pins go into `Directory.Packages.props` (C-22) in the PR that creates the first consuming project; npm pins go into `web/designer/package.json` as exact versions (no `^` or `~`; `web/designer/.npmrc` sets `save-exact=true`) and are frozen by the committed `package-lock.json`. Changing any pin requires a PR that edits this table.
+
+#### 7.3.1 NuGet -- additions and changes to `Directory.Packages.props`
+
+| Package | Exact version | Action | Consumer in this story | Why this version |
+| --- | --- | --- | --- | --- |
+| `YamlDotNet` | 18.1.0 | add | `tests/OpaNet.Conformance` (corpus YAML), `OpaNet.Bundles` (`data.yaml`) | Latest stable |
+| `StreamJsonRpc` | 2.26.150 | add | `OpaNet.LanguageServer`, `OpaNet.Designer.Host` (`WebSocketMessageHandler`), LSP tests (`HeaderDelimitedMessageHandler`) | Latest stable 2.26 patch |
+| `NodaTime` | 3.3.7 | add | `OpaNet.Runtime`: `BuiltinServices.Clock` is `NodaTime.IClock` (7.0.4), so every clock read in the engine is injectable (C-43). Time builtins (follow-on) build on the same type | Latest stable; assigned by `architecture.md` section 8 |
+| `NodaTime.Testing` | 3.3.7 | add | `tests/OpaNet.Runtime.Tests` (`FakeClock`) | Must equal `NodaTime` |
+| `JsonSchema.Net` | 9.7.1 | add | `OpaNet.Compiler`: `SchemaSet.Add` validates each schema document (from `AddSchema`, `--schema`, workspace schemas) against its declared draft and resolves `$ref` before the type checker converts it to Rego types; `rego/schemaTree` walks the resolved schema. `json.verify_schema` / `json.match_schema` (follow-on) reuse it | Latest stable; assigned by `architecture.md` section 8 |
+| `Microsoft.AspNetCore.Mvc.Testing` | 10.0.15 | add | `tests/OpaNet.Designer.Host.Tests` (`WebApplicationFactory`, `TestServer`) | Latest 10.0 servicing release; 11.0.0 targets .NET 11 and is excluded by C-21 |
+| `BenchmarkDotNet` | 0.15.8 | **change** from 0.13.5 | `tests/OpaNet.Benchmarks` | 0.13.5 predates .NET 10 (R-12); 0.15.8 is latest stable. No other project references it today |
+| `BenchmarkDotNet.Diagnostics.Windows` | 0.15.8 | **change** from 0.13.5 | none yet | Kept in lock-step with `BenchmarkDotNet` |
+| `CommandLineParser` | 2.9.1 | keep | `OpaNet.Cli` | Already pinned; replaces the brief's System.CommandLine (`architecture.md` 0) |
+| `OpenTelemetry`, `OpenTelemetry.Api`, `OpenTelemetry.Extensions.Hosting`, `OpenTelemetry.Exporter.OpenTelemetryProtocol` | 1.9.0 | keep | `OpaNet.Designer.Host` only (C-26) | Already pinned |
+| `System.Text.Json` | 9.0.7 | keep, not referenced | -- | In-box on `net10.0`; no `PackageReference` is added by this story |
+
+Not added in this story because no code in the walking skeleton consumes them (section 4.1): a GraphQL parser package (`graphql.*`) and any regex/RE2 helper. They are chosen and pinned by the follow-on story that implements those builtins.
+
+#### 7.3.2 npm -- `web/designer/package.json`
+
+| Package | Exact version | Role | Compatibility note |
+| --- | --- | --- | --- |
+| `react`, `react-dom` | 19.3.1 | UI | Within the peer range of both Monaco and dnd-kit packages below |
+| `typescript` | 5.9.3 | Compiler (`strict`, C-28) | 7.0.2 is the npm `latest` tag but is the new native compiler line; 5.9.3 is the last 5.x and is what the Vite/Vitest/ESLint plugin ecosystem targets today |
+| `vite` | 8.4.0 | Build | -- |
+| `@vitejs/plugin-react` | 6.3.0 | Build | Peer `vite ^8.0.0` |
+| `monaco-languageclient` | 10.7.0 | LSP client (brief mandates v10) | 11.0.3 exists; staying on 10.x per the brief. Depends on `@codingame/monaco-vscode-*` `^25.1.2` |
+| `@typefox/monaco-editor-react` | 7.7.0 | React wrapper | Last line built on `@codingame/monaco-vscode-*` 25.x, matching `monaco-languageclient` 10.7.0; 8.x requires `monaco-languageclient` 11 |
+| `@codingame/monaco-vscode-api` (and the `*-service-override` packages it pulls in) | 25.1.2 | Monaco runtime | Declared explicitly so the lockfile cannot drift to a 25.x minor that the two packages above were not released against |
+| `@dnd-kit/react` | 0.5.3 | Canvas drag-and-drop | Pre-1.0 (R-17); peer `react ^19` |
+| `vitest` | 5.1.2 | Unit tests (A16) | Peer `vite ^8.0.0` |
+| `jsdom` | 31.0.1 | Vitest DOM | -- |
+| `@playwright/test` | 1.65.1 | CI-only E2E job (A17, D10) | npm `latest` tag currently points at an alpha; 1.65.1 is the newest stable |
+
+No package outside these two tables may be added without a PR that updates them. React Flow is not installed in this story (rule dependency graph is follow-on, section 4.1).
 
 ---
 
@@ -277,7 +637,7 @@ Likelihood (L) and impact (I) are High / Medium / Low. "Signal" is the earliest 
 
 | Id | Risk | L | I | Signal | Mitigation | Fallback if mitigation fails |
 | --- | --- | --- | --- | --- | --- | --- |
-| R-1 | **The walking skeleton itself exceeds 13 points.** It still contains a lossless parser for a 4.3k-line Go grammar, ports of `compile.go` (8.9k lines), `check.go`, `index.go` and `eval.go` (5.9k lines), a language server with a block projector/planner, and a React canvas | H | H | Parser round trip (G1) not green by the first third of the story; conformance pass count flat for two consecutive checkpoints | Harness first so progress is a number (`conformance.pass_count`) from day one; cut-line in section 9 decides in advance what is dropped | Execute the cut-line in order; never lower a gate criterion silently -- each cut is an operator-visible scope change |
+| R-1 | **The walking skeleton itself exceeds 13 points.** It still contains a lossless parser for a 4.3k-line Go grammar, ports of `compile.go` (8.9k lines), `check.go`, `index.go` and `eval.go` (5.9k lines), a language server with a block projector/planner, and a React canvas | H | H | Parser round trip (G1) not green by the first third of the story; conformance pass count flat for two consecutive checkpoints | Harness first so progress is a number (`conformance.pass_count`) from day one; section 9 proposes a provisional cut order for operator approval (open question `skeleton-cut-line`) | Only after the operator approves: execute the approved order; until then every criterion in sections 2 and 3 stays committed, and no gate criterion is ever lowered silently |
 | R-2 | Upstream v2 still moving (issue #9540 corrections in 1.23.0) | M | M | Upstream commits touching `v1/ast/rego_v2.go`, `parser.go`, or `testdata/v1/logic_operators` after the pin | Pin to tag (C-1); stage-by-stage file mapping (C-10) so a re-sync is a diff, not a rewrite | Stay on 1.23.0 semantics; record the delta as known divergences in `exclusions.json` |
 | R-3 | `want_error` text parity: 250 cases assert message text, 248 set `strict_error` | H | M | `want_error` pass rate lags `want_result` pass rate | Port messages verbatim with the raising code (C-9); track the error-text pass rate as its own counter | Exclude with reason and owner; parity is follow-on (section 4.1) |
 | R-4 | Lossless parser AST diverges from OPA's AST | M | H | A2 golden mismatches | A2 gate compares AST JSON for the whole corpus; lowering is a separate step from parsing so fixes are local | Treat each divergence as a lowering bug; the compiler never sees the lossless tree |
@@ -285,20 +645,23 @@ Likelihood (L) and impact (I) are High / Medium / Low. "Signal" is the earliest 
 | R-6 | Continuation-passing evaluator allocates heavily in .NET | M | L (this story) | BenchmarkDotNet allocations per eval | No target this story (NG-8); keep structure one-to-one with `eval.go` | Optimise in a follow-on story after conformance, as the brief prescribes |
 | R-7 | Canvas cannot express a construct authors use | H | M | Proportion of `code` blocks in real policies during pilot | `code` fallback from day one (C-56); canvas is never the source of truth (C-50) | Users edit that rule in Monaco; no data loss is possible |
 | R-8 | `and`/`or` scoping surprises authors (Iterate or Assign dropped into an operand) | H | L | `opanet.blockedit.rejections{code=scope_binding_in_operand}` | Planner rejects with a human-readable reason (C-54); Vitest covers the drop feedback | -- |
-| R-9 | Block ids unstable across edits, so a drop targets the wrong node | M | H | A14 property-test failures; `stale_target` spikes | Id allocator matching rules (`architecture.md` 3.6.2); version guard with one retry (4.4.2); deterministic rejection order (7.2) | Gesture is dropped with "Document changed -- drop again"; never applied to shifted ranges |
+| R-9 | Block ids unstable across edits, so a drop targets the wrong node | M | H | A14 property-test failures; `stale_target` spikes | Id allocator matching rules (`architecture.md` 3.6.2); version guard with one retry (4.4.2); deterministic rejection order (7.2.4) | Gesture is dropped with "Document changed -- drop again"; never applied to shifted ranges |
 | R-10 | monaco-languageclient 10 / monaco-vscode-api churn breaks the editor shell | M | M | Build or Vitest failures after dependency bumps | One adapter module per library (C-29); exact versions locked in `package-lock.json` | Hold the lockfile at the last green version |
 | R-11 | Designer host in one process: a native fault or OOM takes down both LSP and eval | L | M | Host restarts during pilot | Body, depth and trace caps (C-63); kill switches `Designer:CanvasEnabled`, `Designer:EvalEnabled` (`architecture.md` 6.2) | Local single-user tool (D11): restart is the recovery; isolation is follow-on |
-| R-12 | Pinned `BenchmarkDotNet` 0.13.5 predates .NET 10 and may not recognise the `net10.0` runtime moniker | H | L | `tests/OpaNet.Benchmarks` fails to run (it still builds) | Benchmarks are non-gating (A19); bump the central pin when the benchmark job is enabled | Leave the project unbuilt in CI until bumped |
+| R-12 | The repo's central `BenchmarkDotNet` pin (0.13.5) predates .NET 10 and does not know the `net10.0` runtime moniker | H | L | `tests/OpaNet.Benchmarks` builds but fails at run time with an unknown-runtime error | Bump the central pin to 0.15.8 (7.3.1) in the PR that creates the project. The project is compiled by `dotnet build OpaNet.sln` on every CI leg like every other project (S-1); only **running** benchmarks is non-gating (A19) | If 0.15.8 still fails at run time, the optional benchmark job is marked `continue-on-error` while the project keeps compiling on the gate; the issue is filed against the benchmark job, never resolved by excluding the project from the build |
 | R-13 | `Microsoft.Extensions.*` pinned at 9.0.0 while the host's `Microsoft.AspNetCore.App` 10.0 shared framework carries 10.x | M | L | NU1605 downgrade warnings, or binding to framework assemblies | The host does not add explicit `Microsoft.Extensions.*` references; it uses the shared framework | Raise the central pins to 10.0.x in the same PR that creates the host |
 | R-14 | Dropping `net462` from `src/OpaNet` breaks a consumer of the already-published `OpaNet` package | L | L | A `net462` consumer restore fails after upgrade | The published package is an empty assembly (version line `0.6`); no API exists to break | Consumers stay on the old package version |
 | R-15 | Vendoring Apache-2.0 tests into an internal-only repo conflicts with company policy (brief open decision) | L | M | Legal review comment | `NOTICE` and attribution (C-64) | Replace vendored files with a CI download step plus SHA-256 check; goldens unaffected |
 | R-16 | Gate has no `opa`, so goldens can go stale silently | M | M | Sidecar input SHA-256 mismatch | Stale-golden test fails the gate (`architecture.md` 9.3) | Regenerate off-gate with `scripts/regen-goldens.ps1` and review the diff |
+| R-17 | `@dnd-kit/react` is pre-1.0 (0.5.3) and the Monaco stack (`monaco-languageclient` 10.7.0, `@codingame/monaco-vscode-*` 25.1.2) is one major behind npm `latest` | M | M | Breaking change in a dnd-kit minor; security advisory against the 25.x Monaco line | Exact pins and committed lockfile (7.3.2); one adapter module per library (C-29) so a swap touches one folder | Hold pins; an upgrade to `monaco-languageclient` 11 / `@typefox/monaco-editor-react` 8 is a separate PR that edits 7.3.2 |
 
 ---
 
-## 9. Cut-line (pre-agreed descoping order for R-1)
+## 9. Cut-line (provisional descoping order for R-1 -- awaiting operator approval)
 
-If R-1 materialises, scope is cut in this order and no other. Each step is a visible operator decision recorded in the story, not a silent reduction. Items above the line are never cut, because without them neither clause of the prompt is met.
+**Status: provisional.** This order is a proposal; the operator has not approved it (open question `skeleton-cut-line`, section 12). Until approval, **nothing in this table is cut**: every success criterion in section 2 and every in-scope item in section 3 remains committed and is gated as written. 
+
+If the operator approves this order and R-1 then materialises, scope is cut in this order and no other, one step at a time, and each step is recorded in the story as an operator-visible scope change. If the operator chooses a different answer (split the story, or keep full scope), this section is replaced by that decision. The "never cut" row lists what neither clause of the prompt can be met without.
 
 | Order | Cut | What remains true | Prompt clause still met? |
 | --- | --- | --- | --- |
@@ -357,7 +720,7 @@ Every change in this story is additive except one, so rollback is a revert, not 
 
 | Prompt fragment | Sections |
 | --- | --- |
-| "port opa" -- the Rego language engine | 1.1 (1), 2 G1-G6, 3 S-2..S-8, 6.1, 7.1, 8 R-2..R-6 |
+| "port opa" -- the Rego language engine | 1.1 (1), 2 G1-G6, 3 S-2..S-8, 6.1, 7.0, 7.1, 8 R-2..R-6 |
 | "to .net" -- managed, in-process, repo conventions | 1.2, 6.2 (C-20..C-29), 7.3, 8 R-12..R-14 |
-| "support web ui editor" -- canvas + Monaco on one source | 1.1 (2), 2 G7-G9, 3 S-9..S-11, 6.4, 7.2, 8 R-7..R-11 |
+| "support web ui editor" -- canvas + Monaco on one source | 1.1 (2), 2 G7-G9, 3 S-9..S-11, 6.4, 7.0.5, 7.2, 7.3.2, 8 R-7..R-11, R-17 |
 | 13 points vs 42 engineer-month target | 1.3, 4.1, 8 R-1, 9 |
