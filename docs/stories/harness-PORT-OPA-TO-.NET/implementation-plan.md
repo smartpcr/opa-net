@@ -31,6 +31,8 @@ versions only (C-22), and follows .editorconfig (this. qualification, usings ins
 - [ ] Add `tests/OpaNet.Syntax.Tests/LayeringTests.cs` asserting via `Assembly.GetReferencedAssemblies()` that `OpaNet.LanguageServer` does not reference `OpaNet.Runtime` and that Syntax/Compiler/Runtime/OpaNet reference no `OpenTelemetry*`, `Microsoft.AspNetCore*` or logging assemblies (C-26)
 - [ ] Add `tests/OpaNet.Syntax.Tests/TargetFrameworkTests.cs` asserting every `OpaNet.*` engine assembly carries `TargetFrameworkAttribute` `.NETCoreApp,Version=v10.0`
 - [ ] Verify `.github/workflows/build.yml` auto-detects the new test projects on ubuntu and windows, Debug and Release; adjust its test-project discovery glob to include `tests/**` if it only scans `src/`
+- [ ] Gate publication before any new package exists: add `&& vars.OPANET_PUBLISH_ENABLED == 'true'` to the `Publish NuGet package` step condition in `build.yml` (and the publish step of `release.yml`), because from this stage on the `OpaNet` package depends on unpublished `OpaNet.Syntax`/`Compiler`/`Runtime`/`Bundles` packages; packages remain uploaded as the `nuget-packages` artifact only until publication is approved (rollback: unset the variable)
+- [ ] Set `<IncludeBuildOutput>true</IncludeBuildOutput>` in `src/OpaNet` and each new library csproj (overriding the packable default in Directory.Build.props for these projects only) so packed libraries contain their assemblies
 
 ### Dependencies
 - _none -- start stage_
@@ -39,6 +41,7 @@ versions only (C-22), and follows .editorconfig (this. qualification, usings ins
 - [ ] Scenario: net10-only outputs -- Given the solution after this stage, When `TargetFrameworkTests` loads each `OpaNet.*` engine assembly, Then every `TargetFrameworkAttribute.FrameworkName` equals `.NETCoreApp,Version=v10.0` and none is `.NETFramework` [proof: in-process; deps: none]
 - [ ] Scenario: LSP layering boundary -- Given the built `OpaNet.LanguageServer` assembly, When `LayeringTests` enumerates `GetReferencedAssemblies()`, Then no reference named `OpaNet.Runtime` exists and engine libraries reference no OpenTelemetry or ASP.NET Core assembly [proof: in-process; deps: none]
 - [ ] Scenario: temp dir fixture lifecycle -- Given a new `TempDirFixture`, When a test writes `a.rego` into it and disposes the fixture, Then the file existed under `Path.GetTempPath()/opanet-tests/` during the test and the directory no longer exists after dispose [proof: service:local-fs; deps: TempDirFixture creates and deletes its own directory under the OS temp dir, no gate setup]
+- [ ] Scenario: publication gated -- Given the committed `.github/workflows/build.yml` and `release.yml`, When `tests/OpaNet.Syntax.Tests/WorkflowGuardTests.cs` splits each file into `- name:` step blocks as plain text (no YAML package is referenced yet in this stage), Then every step whose `run` contains `dotnet nuget push` has an `if:` containing `vars.OPANET_PUBLISH_ENABLED == 'true'` [proof: in-process; deps: workflow files embedded into the test assembly as resources]
 
 ## Stage 1.2: Vendored Corpus and Goldens
 
@@ -112,6 +115,7 @@ versions only (C-22), and follows .editorconfig (this. qualification, usings ins
 ### Implementation Steps
 - [ ] Implement `OpaNet.Syntax/Text/SourceText` (immutable, `LineStarts`, `WithChanges(TextChange[])`), `TextSpan`, and conversion between OPA `Location` (1-based row, 1-based byte column) and LSP `Position` (0-based line, UTF-16 units) -- the only place this conversion exists (architecture.md 2.1)
 - [ ] Implement `RegoVersion` (`V1 = 1`, `V2 = 2`, no `V0`; C-2) and `Diagnostic` with OPA codes (`rego_parse_error`, `rego_compile_error`, `rego_type_error`, `rego_unsafe_var_error`, `rego_recursion_error`) and severity
+- [ ] Define the shared error primitives in assembly `OpaNet.Syntax`, namespace `OpaNet.Rego` (tech-spec 7.0.0 type placement, C-27): `Location`, `DiagnosticSeverity`, abstract `RegoException { Code }` and `RegoCompileException { Errors: IReadOnlyList<Diagnostic> }`, so the parser, compiler and facade all raise them without an upward reference
 - [ ] Implement `SyntaxKind` covering tokens, trivia kinds (whitespace, newline, comment) and node kinds including `ErrorNode`
 - [ ] Implement the `Lexer` producing tokens with leading/trailing trivia for identifiers, numbers, strings, raw strings, template strings (`$"..."`), operators and punctuation
 - [ ] Implement version-dependent keyword classification: at V2 `and`/`or` are reserved; `import rego.v2` and `future.keywords.and|or|not` upgrade a V1 module (C-3, C-7)
@@ -194,7 +198,7 @@ versions only (C-22), and follows .editorconfig (this. qualification, usings ins
 - [ ] Implement `Capabilities` loading OPA's `capabilities.json` format (builtins, features, future keywords, `allow_net`) and the well-known instance `Capabilities.Opa_1_23_0` from the embedded vendored file
 - [ ] Implement `FunctionType`, `BuiltinDescriptor` (name, args, result, `Nondeterministic`, categories, description, infix) and `BuiltinCatalog` built from `builtin_metadata.json` + `capabilities.json` (one declaration table for checker, registry and IntelliSense)
 - [ ] Implement `Capabilities.CreateSupported(IEnumerable<string> implementedNames)` = all five features + `Opa_1_23_0.Builtins INTERSECT implementedNames` (D12, C-12)
-- [ ] Implement `RegoConfigurationException { MissingBuiltins }` (code `opanet_missing_builtins`) and `Capabilities.ValidateAgainst(registryNames)` that throws it
+- [ ] Implement the pure query `Capabilities.FindMissingBuiltins(IEnumerable<string> registryNames)` returning the sorted capability builtin names absent from the registry; the compiler raises no configuration exception (`RegoConfigurationException` is Runtime-owned and is created in Stage 4.1, tech-spec 7.0.0)
 
 ### Dependencies
 - _none -- start stage_
@@ -202,7 +206,7 @@ versions only (C-22), and follows .editorconfig (this. qualification, usings ins
 ### Test Scenarios
 - [ ] Scenario: pinned instance -- Given `Capabilities.Opa_1_23_0`, When inspected, Then it has 207 builtins and the five features, and `BuiltinCatalog` resolves `count` to one array/set/object/string argument and a number result [proof: in-process; deps: embedded capabilities.json]
 - [ ] Scenario: supported profile is an intersection -- Given implemented names `{count, plus, not_a_builtin}`, When `CreateSupported` runs, Then the profile contains exactly `count` and `plus` plus all five features [proof: in-process; deps: none]
-- [ ] Scenario: fail fast on missing builtins -- Given `Opa_1_23_0` and a registry implementing only `count`, When `ValidateAgainst` runs, Then `RegoConfigurationException` is thrown and `MissingBuiltins` has 206 names including `crypto.sha256` [proof: in-process; deps: none]
+- [ ] Scenario: missing builtins are reported -- Given `Opa_1_23_0` and registry names `{count}`, When `FindMissingBuiltins` runs, Then it returns 206 sorted names including `crypto.sha256` and excluding `count` [proof: in-process; deps: none]
 
 ## Stage 3.2: Compiler Pipeline Stages
 
@@ -281,8 +285,10 @@ versions only (C-22), and follows .editorconfig (this. qualification, usings ins
 ## Stage 4.1: Evaluator Core
 
 ### Implementation Steps
+- [ ] Define the Runtime evaluation contracts first, in assembly `OpaNet.Runtime`, namespace `OpaNet.Rego` (tech-spec 7.0.0): `EvalOptions` (`Trace`, `Timeout`), `TraceLevel`, `ResultSet` (`Results`, `Bindings`, `Allowed`), `Result`, `ExprValue`, `EvalMetrics`, `RegoEvalException : RegoException` and `RegoConfigurationException : RegoException { MissingBuiltins }` (code `opanet_missing_builtins`)
+- [ ] Define the injection seams `IRandom` (default `SystemRandom`, test `SeededRandom`) and `IDnsResolver` (no default implementation) in `OpaNet.Runtime`, namespace `OpaNet.Rego.Runtime`, before any consumer
 - [ ] Add `NodaTime` 3.3.7 and `NodaTime.Testing` 3.3.7 to `Directory.Packages.props`; define `BuiltinContext` carrying `CancellationToken`, `NodaTime.IClock`, `IRandom`, `HttpMessageHandler?`, `IDnsResolver?` and a per-query cache
-- [ ] Implement `IBuiltinImplementation`, `BuiltinRegistry`/`IBuiltinRegistryBuilder` (name -> implementation) and `BuiltinException` mapped to `eval_builtin_error`
+- [ ] Implement `IBuiltinImplementation`, `BuiltinRegistry`/`IBuiltinRegistryBuilder` (name -> implementation) and `BuiltinException` mapped to `eval_builtin_error`; `BuiltinRegistry.ValidateAgainst(Capabilities)` calls `Capabilities.FindMissingBuiltins` and throws `RegoConfigurationException` when the list is non-empty
 - [ ] Port `topdown/eval.go` core as `Evaluator`: continuation-passing evaluation, unification, ref evaluation over base documents in `IStore`
 - [ ] Port virtual-document evaluation: complete rules, partial set/object rules, functions, `default`, `else`, and the virtual-document cache
 - [ ] Port comprehensions (array/set/object) with comprehension indexing, `some ... in`, `every`, and `with` modifiers on `input`, `data` and functions
@@ -297,6 +303,7 @@ versions only (C-22), and follows .editorconfig (this. qualification, usings ins
 - [ ] Scenario: complete rule conflict -- Given `p := 1 if true` and `p := 2 if true`, When `data.x.p` is evaluated, Then `RegoEvalException` with code `eval_conflict_error` and upstream's message is thrown [proof: in-process; deps: none]
 - [ ] Scenario: cancellation -- Given a test-only builtin that waits on its `CancellationToken`, When evaluation is started with a token cancelled after the builtin is entered, Then `RegoEvalException` with code `eval_cancel_error` is thrown and no result is returned [proof: in-process; deps: none]
 - [ ] Scenario: with modifier -- Given `allow if input.user == "alice"`, When evaluated as `data.x.allow with input.user as "alice"` with empty input, Then the result is `true` [proof: in-process; deps: none]
+- [ ] Scenario: registry fails fast -- Given a `BuiltinRegistry` containing only `count` and `Capabilities.Opa_1_23_0`, When `ValidateAgainst` runs, Then `RegoConfigurationException` with code `opanet_missing_builtins` is thrown and `MissingBuiltins` has 206 names including `crypto.sha256` [proof: in-process; deps: none]
 
 ## Stage 4.2: Logical Operators and Tracing
 
@@ -309,6 +316,7 @@ versions only (C-22), and follows .editorconfig (this. qualification, usings ins
 
 ### Dependencies
 - phase-runtime-and-facade/stage-evaluator-core
+- phase-runtime-and-facade/stage-skeleton-builtins
 
 ### Test Scenarios
 - [ ] Scenario: S2 v1 vs v2 not -- Given identical text `deny if not count(input.user.roles) > 0` with input `{"user":{}}`, When evaluated with the module at V2 and at V1, Then V2 yields `deny == true` and V1 yields `deny` undefined [proof: in-process; deps: none]
@@ -340,9 +348,9 @@ versions only (C-22), and follows .editorconfig (this. qualification, usings ins
 ## Stage 4.4: Builtin Plugin Packages
 
 ### Implementation Steps
-- [ ] Create `src/OpaNet.Builtins.Crypto`, `src/OpaNet.Builtins.Net`, `src/OpaNet.Builtins.GraphQL`, `src/OpaNet.Builtins.JsonSchema` (`net10.0`, packable, reference `OpaNet.Runtime` only) and add to `OpaNet.sln`
+- [ ] Create `src/OpaNet.Builtins.Crypto`, `src/OpaNet.Builtins.Net`, `src/OpaNet.Builtins.GraphQL`, `src/OpaNet.Builtins.JsonSchema` (`net10.0`, packable with `<IncludeBuildOutput>true</IncludeBuildOutput>`, reference `OpaNet.Runtime` only) and add to `OpaNet.sln`
 - [ ] Add `AddCryptoBuiltins`, `AddNetBuiltins(HttpMessageHandler?, IDnsResolver?)`, `AddGraphQLBuiltins`, `AddJsonSchemaBuiltins` extension methods that register no builtins in this story (architecture.md 2.4, tech-spec S-6)
-- [ ] Define `IDnsResolver` and `IRandom` seams in `OpaNet.Runtime` and document them in each package's XML docs as the follow-on injection points
+- [ ] Consume the `IDnsResolver` and `IRandom` seams already defined in Stage 4.1 (no new seam types here) and document them in each package's XML docs as the follow-on injection points
 
 ### Dependencies
 - phase-runtime-and-facade/stage-skeleton-builtins
@@ -355,8 +363,8 @@ versions only (C-22), and follows .editorconfig (this. qualification, usings ins
 
 ### Implementation Steps
 - [ ] Implement `RegoEngineBuilder` in `src/OpaNet` (`WithRegoVersion` default V2, `WithCapabilities` default `Capabilities.Supported`, `AddModule`, `AddData`, `AddSchema`, `ConfigureBuiltins`, `Build`) per architecture.md 4.1; `AddBundle` is added in Stage 5.1
-- [ ] Implement `RegoEngine` (`Policy`, `Prepare`), `PreparedQuery.EvaluateAsync` (both `JsonDocument` and `RegoValue` overloads), `EvalOptions` (`Trace`, `Timeout`), `ResultSet` (`Results`, `Bindings`, `Allowed`)
-- [ ] Implement `RegoCompileException { Errors: Diagnostic[] }`, `RegoEvalException { Code }`; `WithRegoVersion` rejects undefined enum values with `ArgumentOutOfRangeException` (`opanet_invalid_rego_version`, C-2)
+- [ ] Implement `RegoEngine` (`Policy`, `Prepare`) and `PreparedQuery.EvaluateAsync` (both `JsonDocument` and `RegoValue` overloads) passing through the Runtime-owned `EvalOptions` and `ResultSet` from Stage 4.1 (the facade defines no evaluation contract types)
+- [ ] Surface the Syntax-owned `RegoCompileException` (Stage 2.1) from `Build()` and the Runtime-owned `RegoEvalException` / `RegoConfigurationException` (Stage 4.1) unchanged; `Build()` calls `BuiltinRegistry.ValidateAgainst`; `WithRegoVersion` rejects undefined enum values with `ArgumentOutOfRangeException` (`opanet_invalid_rego_version`, C-2)
 - [ ] Wire all four builtin plug-in packages by default in the facade
 - [ ] Emit `ActivitySource("OpaNet.Rego")` spans `rego.compile`/`rego.eval` and `Meter` instruments `opanet.compile.duration`, `opanet.eval.duration`, `opanet.builtin.errors` with the tags of architecture.md 6.2 (no OpenTelemetry package, C-26)
 - [ ] Add `FacadeTests` reproducing the brief's public-API sample (S1) and XML doc comments on every public type
@@ -414,7 +422,7 @@ versions only (C-22), and follows .editorconfig (this. qualification, usings ins
 ## Stage 5.2: Opanet CLI Commands
 
 ### Implementation Steps
-- [ ] Create `src/OpaNet.Cli` (`net10.0`, `PackAsTool`, `ToolCommandName=opanet`) using the already-pinned `CommandLineParser` 2.9.1; add `tests/OpaNet.Cli.Tests`
+- [ ] Create `src/OpaNet.Cli` (`net10.0`, `PackAsTool`, `ToolCommandName=opanet`, `<IncludeBuildOutput>true</IncludeBuildOutput>` overriding the packable default) using the already-pinned `CommandLineParser` 2.9.1; add `tests/OpaNet.Cli.Tests`
 - [ ] Implement `IConsole`, `IFileSystemView` with `PhysicalFileSystemView` and `InMemoryFileSystemView`, and `CliApp.Run(args, IConsole, IFileSystemView)`; `Program.Main` passes the physical view
 - [ ] Implement `opanet eval` (`-d`, `-i`, `-b`, `--format json|pretty`, `--rego-version 1|2` default 2, `--capabilities`, `--fail`, `--fail-defined`) emitting the `opa eval --format json` shape
 - [ ] Implement `opanet fmt [-w]`, `opanet check [--strict] [-s]`, `opanet parse --format json`, `opanet build -b -o`
@@ -493,7 +501,8 @@ versions only (C-22), and follows .editorconfig (this. qualification, usings ins
 
 ### Test Scenarios
 - [ ] Scenario: every corpus module projects -- Given every v2 corpus module, When projected, Then no exception occurs and every `code` block's `text` equals the source slice at its `range` [proof: in-process; deps: embedded corpus]
-- [ ] Scenario: v2 condition tree -- Given `allow if input.a or (input.b and not { input.c })`, When projected, Then the rule body is `any` with children `compare|ref` and `all`, whose second child is a `none` group with `explicitBody: true` [proof: in-process; deps: none]
+- [ ] Scenario: v2 condition tree -- Given `allow if input.a == 1 or (input.b == 2 and not { input.c == 3 })`, When projected, Then the rule body is a `GroupBlock{kind:'all', explicitBody:false}` with exactly one child, an `any` group whose children are a `compare` (`op: "=="`) and an `all` group; that `all` group's children are a `compare` and a `none` group with `explicitBody: true` containing one `compare` (architecture.md 3.6.1) [proof: in-process; deps: none]
+- [ ] Scenario: bare reference falls back to code -- Given `allow if input.a`, When projected, Then the rule body is a `GroupBlock{kind:'all', explicitBody:false}` with one `code` child whose `text` is `input.a` (bare refs have no `ConditionBlock` variant, architecture.md 3.6.1 "Anything else") [proof: in-process; deps: none]
 - [ ] Scenario: per-rule stale -- Given a valid two-rule module projected at v1, When rule 2 gets a syntax error at v2, Then `staleScope = rules`, `staleRuleIds` lists only rule 2's id, rule 2 is `readOnly` with its v1 projection, and rule 1 is fresh [proof: in-process; deps: none]
 - [ ] Scenario: module stale -- Given a broken `package` line, When projected, Then `staleScope = module` and every rule id is in `staleRuleIds` [proof: in-process; deps: none]
 - [ ] Scenario: id stability -- Given a projected module, When an unrelated rule's text changes, Then every block id of the untouched rule is unchanged [proof: in-process; deps: none]
@@ -537,13 +546,14 @@ versions only (C-22), and follows .editorconfig (this. qualification, usings ins
 - [ ] Add `Microsoft.AspNetCore.Mvc.Testing` 10.0.15 to `Directory.Packages.props`; create `tests/OpaNet.Designer.Host.Tests` with `DesignerHostFactory : WebApplicationFactory<Program>` using `TestServer` (no socket)
 - [ ] Implement `GET /lsp` WebSocket upgrade bridging to `LanguageServerSession` via StreamJsonRpc `WebSocketMessageHandler` (one message per frame)
 - [ ] Enforce max 16 concurrent sessions (`503 opanet_session_limit` before upgrade) and session-fault handling (close 1011) per architecture.md 1.1.1
-- [ ] Implement `GET /healthz` returning `{ status, version, opaCapabilities: "1.23.0" }` and static file serving from `wwwroot`
+- [ ] Implement `GET /healthz` returning `{ status, version, opaCapabilities: "1.23.0" }`, static file serving from `wwwroot` (`UseDefaultFiles` + `UseStaticFiles`) and `MapFallbackToFile("index.html")` for client routes
 
 ### Dependencies
 - _none -- start stage_
 
 ### Test Scenarios
 - [ ] Scenario: health endpoint -- Given the host started by `DesignerHostFactory`, When `GET /healthz` is called, Then the response is 200 with `opaCapabilities` equal to `1.23.0` [proof: service:designer-host; deps: DesignerHostFactory (WebApplicationFactory + TestServer, in-memory, no socket) created by the test]
+- [ ] Scenario: designer assets served -- Given `DesignerHostFactory` with `WebRootPath` set to a `TempDirFixture` directory holding `index.html` (`<div id="root"></div>`) and `assets/app.js`, When `GET /`, `GET /assets/app.js` and `GET /workspaces/w1` are requested, Then all return 200, `/` and `/workspaces/w1` return the `index.html` body and `/assets/app.js` has content type `text/javascript` [proof: service:designer-host; deps: DesignerHostFactory (TestServer, no socket) + service:local-fs TempDirFixture web root]
 - [ ] Scenario: A15a full S4 exchange -- Given a `TestServer.CreateWebSocketClient()` connection to `/lsp`, When the client sends `initialize`, `didOpen`, `rego/blockModel`, `rego/applyBlockEdit` (insert into a group), applies the edits and sends `didChange`, Then the next `rego/blockModel` contains the inserted `compare` block [proof: service:designer-host; deps: DesignerHostFactory with TestServer WebSocket client, in-memory IWorkspaceStore]
 - [ ] Scenario: request failure isolation -- Given a session where a test-only handler throws, When that request is sent followed by `textDocument/hover`, Then the first gets a JSON-RPC error and the hover succeeds on the same session [proof: service:designer-host; deps: DesignerHostFactory with a test handler registered via ConfigureTestServices]
 - [ ] Scenario: session limit -- Given 16 open `/lsp` sessions, When a 17th upgrade is attempted, Then it receives 503 with code `opanet_session_limit` [proof: service:designer-host; deps: DesignerHostFactory]
@@ -596,7 +606,9 @@ versions only (C-22), and follows .editorconfig (this. qualification, usings ins
 - [ ] Implement `lsp/connection.ts` opening `ws://<host>/lsp` and one shared JSON-RPC connection for Monaco and canvas; reconnect and replay `didOpen` on close code 1011
 - [ ] Implement the `editor/` adapter over `monaco-languageclient` 10.7.0 and `@typefox/monaco-editor-react` 7.7.0 (one adapter module, C-29) sending `initializationOptions { workspaceId, defaultRegoVersion: 2 }`
 - [ ] Implement layout regions (left rail, centre split, right inspector, bottom problems/run) and the `workspace/` file list with load/save via `/api/v1/workspaces` and etags
-- [ ] Extend `.github/workflows/build.yml` with a Node setup step running `npm ci && npm test` in `web/designer` on both OS legs (tech-spec S-12)
+- [ ] Extend `.github/workflows/build.yml` with a Node setup step running `npm ci && npm test && npm run build` in `web/designer` on both OS legs before `dotnet build` (tech-spec S-12), so every leg compiles the production frontend into the host's `wwwroot`
+- [ ] Add an opt-in `BuildDesignerAssets` MSBuild target to `src/OpaNet.Designer.Host/OpaNet.Designer.Host.csproj` (runs `npm ci` + `npm run build` in `web/designer` before `Publish` when `-p:BuildDesigner=true`) and include `wwwroot/**` in publish output, so `dotnet publish src/OpaNet.Designer.Host -c Release -p:BuildDesigner=true -o artifacts/designer-host` yields one runnable host containing the designer; add `wwwroot/` build output to `.gitignore`
+- [ ] Add a Release-ubuntu CI step that runs that publish command and uploads `artifacts/designer-host` as the `designer-host` workflow artifact
 
 ### Dependencies
 - phase-designer-host/stage-host-endpoints-and-lsp-bridge
@@ -605,6 +617,7 @@ versions only (C-22), and follows .editorconfig (this. qualification, usings ins
 - [ ] Scenario: initialize options -- Given a mocked WebSocket, When the editor adapter starts, Then the first JSON-RPC message is `initialize` with `initializationOptions.defaultRegoVersion` equal to 2 and the open workspace id [proof: in-process; deps: Vitest + jsdom, mocked socket, node_modules from npm ci]
 - [ ] Scenario: reconnect replays documents -- Given two open Monaco models, When the mocked socket closes with code 1011, Then the client reconnects and sends `didOpen` for both models with their current text [proof: in-process; deps: Vitest + jsdom, mocked socket]
 - [ ] Scenario: save conflict surfaced -- Given a mocked `PUT` returning 412, When the user saves, Then the file list shows a conflict state and the buffer is not discarded [proof: in-process; deps: Vitest + jsdom, mocked fetch]
+- [ ] Scenario: published host contains the designer -- Given `dotnet publish src/OpaNet.Designer.Host -c Release -p:BuildDesigner=true -o artifacts/designer-host` on the Release-ubuntu leg, When the CI assertion step inspects the output, Then `wwwroot/index.html` exists and every `assets/*.js` / `assets/*.css` file it references exists in `wwwroot/assets` [proof: service:local-fs; deps: CI runner workspace `artifacts/designer-host` produced by the publish step; node_modules from npm ci]
 
 ## Stage 8.2: Read Only Canvas
 
@@ -675,9 +688,9 @@ versions only (C-22), and follows .editorconfig (this. qualification, usings ins
 ## Stage 9.1: Playwright Browser Suite
 
 ### Implementation Steps
-- [ ] Add `web/designer/e2e/` with `@playwright/test` 1.65.1, a `globalSetup` starting `dotnet <built OpaNet.Designer.Host.dll> --urls http://127.0.0.1:0 --Workspace:Root <temp dir>` and parsing `Now listening on:` for `baseURL`, and a `globalTeardown` killing the PID (architecture.md 9.0 rule 4)
+- [ ] Add `web/designer/e2e/` with `@playwright/test` 1.65.1, a `globalSetup` starting `dotnet artifacts/designer-host/OpaNet.Designer.Host.dll --urls http://127.0.0.1:0 --Workspace:Root <temp dir>` (the Stage 8.1 publish output, which already contains the compiled designer in `wwwroot`), parsing `Now listening on:` for `baseURL`, then failing fast unless `GET /` returns 200 HTML containing `<div id="root">`; a `globalTeardown` kills the PID (architecture.md 9.0 rule 4)
 - [ ] Write specs for the six drag-and-drop interactions, undo/redo across both views, and the run panel trace overlay (A17)
-- [ ] Add a separate CI-only `playwright` job to `build.yml` (`npx playwright install chromium`) that is not a required check and cannot fail the gate (D10); the specs are excluded from `npm test`
+- [ ] Add a separate CI-only `playwright` job to `build.yml` that first runs `dotnet publish src/OpaNet.Designer.Host -c Release -p:BuildDesigner=true -o artifacts/designer-host` (frontend compiled by the `BuildDesignerAssets` target), then `npx playwright install chromium` and the specs; it is not a required check and cannot fail the gate (D10); the specs are excluded from `npm test`
 
 ### Dependencies
 - _none -- start stage_
@@ -690,7 +703,8 @@ versions only (C-22), and follows .editorconfig (this. qualification, usings ins
 ## Stage 9.2: Packaging Benchmarks and Docs
 
 ### Implementation Steps
-- [ ] Extend the `build.yml` pack step from `src/OpaNet` to every packable project of architecture.md 1.2 plus the `opanet` tool (publishing stays follow-on)
+- [ ] Extend the `build.yml` pack step from `src/OpaNet` to every packable project of architecture.md 1.2 plus the `opanet` tool; the packed set stays artifact-only because the Stage 1.1 `OPANET_PUBLISH_ENABLED` gate still blocks `dotnet nuget push` (publishing stays follow-on)
+- [ ] Audit that every packable csproj overrides the inherited `IncludeBuildOutput=false` (Directory.Build.props, packable `PropertyGroup`) with `<IncludeBuildOutput>true</IncludeBuildOutput>` (set at creation in Stages 1.1, 4.4 and 5.2; add it to any project missed) (scoped per project so the root default is untouched); add `scripts/verify-packages.ps1` asserting each `.nupkg` contains `lib/net10.0/<PackageId>.dll` (libraries) or `tools/net10.0/any/opanet.dll` + `DotnetToolSettings.xml` (tool), and run it after packing
 - [ ] Bump `BenchmarkDotNet` and `BenchmarkDotNet.Diagnostics.Windows` to 0.15.8 in `Directory.Packages.props` (R-12); create `tests/OpaNet.Benchmarks` (console, `net10.0`) over a fixed policy set; add an optional non-gating benchmark job
 - [ ] Add `tests/OpaNet.Runtime.Tests/BenchmarkSmokeTests.cs` invoking each benchmark method once directly and asserting its result
 - [ ] Fill `docs/design.md` and `docs/implementation.md` with pointers to this story's architecture and tech spec, and update `README.md` and `CLAUDE.md` with the new projects, the `web/designer` commands and the golden regeneration procedure
@@ -702,4 +716,7 @@ versions only (C-22), and follows .editorconfig (this. qualification, usings ins
 ### Test Scenarios
 - [ ] Scenario: benchmark bodies are correct -- Given `BenchmarkSmokeTests`, When each `[Benchmark]` method is invoked once without the BenchmarkDotNet harness, Then each returns the expected decision (e.g. `allow == true`) [proof: in-process; deps: none]
 - [ ] Scenario: every packable project packs -- Given the Release leg on ubuntu, When `dotnet pack` runs for each packable project into `./packages`, Then one `.nupkg` per packable project of architecture.md 1.2 plus the `opanet` tool package exists, counted by a CI assertion step [proof: service:local-fs; deps: CI runner workspace directory created by the job, no external service]
+- [ ] Scenario: packages carry binaries -- Given the packed `./packages`, When `scripts/verify-packages.ps1` lists each archive's entries, Then every library package contains `lib/net10.0/<PackageId>.dll` and the tool package contains `tools/net10.0/any/opanet.dll` and `DotnetToolSettings.xml`; a package with no assembly fails the step [proof: service:local-fs; deps: CI runner workspace `./packages` produced by the pack step]
+- [ ] Scenario: packed tool is consumable offline -- Given a `nuget.config` whose only source is `./packages`, When `dotnet tool install opanet --tool-path <tmp>/tools --configfile <that nuget.config>` runs and `<tmp>/tools/opanet version` executes, Then the install succeeds without any remote source and the tool prints the package version [proof: service:local-fs; deps: CI packaging step on the Release-ubuntu leg; `<tmp>` under the runner temp dir created and deleted by the step; no network]
+- [ ] Scenario: new packages stay unpublished -- Given the committed `build.yml` and `release.yml`, When `WorkflowGuardTests` (Stage 1.1) re-runs against the extended workflows, Then every step that runs `dotnet nuget push` has an `if:` containing `vars.OPANET_PUBLISH_ENABLED == 'true'` and the pack step packs more than one project [proof: in-process; deps: workflow files embedded into the test assembly as resources]
 - [ ] Scenario: exclusions audited -- Given the final `exclusions.json`, When `ExclusionsFileTests` runs, Then every entry has non-empty `reason` and `owner` and names an existing case [proof: in-process; deps: embedded exclusions.json]
