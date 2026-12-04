@@ -1,5 +1,5 @@
 # Azure Pipelines twin of .github/workflows/e2e-foundations-and-harness.yml.
-# Story harness:PORT-OPA-TO-.NET, Phase 1 "Foundations and Harness" (Stage 1.1 Solution Scaffolding).
+# Story harness:PORT-OPA-TO-.NET, Phase 1 "Foundations and Harness" (Stage 1.1 Solution Scaffolding, Stage 1.2 Vendored Corpus and Goldens).
 # Microsoft-hosted agents only: no lab pool, Key Vault or secrets are needed (e2e-scenarios.md section 0.1).
 trigger:
   branches:
