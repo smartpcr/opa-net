@@ -78,7 +78,7 @@ jobs:
           path: packages/*.nupkg
 
       - name: Publish NuGet package
-        if: matrix.configuration == 'Release' && matrix.os == 'ubuntu-latest' && env.NUGET_API_KEY != ''
+        if: matrix.configuration == 'Release' && matrix.os == 'ubuntu-latest' && env.NUGET_API_KEY != '' && vars.OPANET_PUBLISH_ENABLED == 'true'
         shell: bash
         run: |
           set -euo pipefail

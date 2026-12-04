@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>net10.0</TargetFrameworks>
+    <RootNamespace>OpaNet.Compiler</RootNamespace>
+    <IsPackable>true</IsPackable>
+    <IncludeBuildOutput>true</IncludeBuildOutput>
+    <Description>Rego v2 compiler pipeline, type checker, rule index and capabilities.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\OpaNet.Syntax\OpaNet.Syntax.csproj" />
+  </ItemGroup>
+
+</Project>

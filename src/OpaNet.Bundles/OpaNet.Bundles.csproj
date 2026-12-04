@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>net10.0</TargetFrameworks>
+    <RootNamespace>OpaNet.Bundles</RootNamespace>
+    <IsPackable>true</IsPackable>
+    <IncludeBuildOutput>true</IncludeBuildOutput>
+    <Description>Reads and writes OPA bundles (directory and .tar.gz) for the Rego v2 engine.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\OpaNet.Compiler\OpaNet.Compiler.csproj" />
+    <ProjectReference Include="..\OpaNet.Runtime\OpaNet.Runtime.csproj" />
+  </ItemGroup>
+
+</Project>

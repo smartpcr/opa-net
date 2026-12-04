@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>net10.0</TargetFrameworks>
+    <RootNamespace>OpaNet.LanguageServer</RootNamespace>
+    <IsPackable>true</IsPackable>
+    <IncludeBuildOutput>true</IncludeBuildOutput>
+    <Description>Transport-agnostic Rego language server with block projection for the policy designer.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\OpaNet.Syntax\OpaNet.Syntax.csproj" />
+    <ProjectReference Include="..\OpaNet.Compiler\OpaNet.Compiler.csproj" />
+  </ItemGroup>
+
+</Project>

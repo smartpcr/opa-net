@@ -84,7 +84,7 @@ jobs:
           path: packages/*.nupkg
 
       - name: Publish package to GitHub Packages
-        if: ${{ env.NUGET_API_KEY != '' }}
+        if: ${{ env.NUGET_API_KEY != '' && vars.OPANET_PUBLISH_ENABLED == 'true' }}
         run: dotnet nuget push ./packages/*.nupkg --api-key "$NUGET_API_KEY" --source "$NUGET_SOURCE" --skip-duplicate
 
       - name: Prepare release notes
