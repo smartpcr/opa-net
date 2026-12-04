@@ -114,7 +114,7 @@ internal sealed class ResolveRefsStage : ICompilerStage
     }
 
     // compile.go isEmptyBody: a single `true` expression.
-    private static bool IsEmptyBody(Body body) =>
+    internal static bool IsEmptyBody(Body body) =>
         body.Exprs.Count == 1 && body.Exprs[0].Terms is Term { Value: BooleanValue { Value: true } };
 
     // compile.go isConstantRule.
@@ -141,7 +141,7 @@ internal sealed class ResolveRefsStage : ICompilerStage
             : CopyRule(resolved, resolved.Head, resolved.Body, @else);
     }
 
-    private sealed class Resolver(Dictionary<string, Ref> globals)
+    internal sealed class Resolver(Dictionary<string, Ref> globals)
     {
         private readonly List<HashSet<string>> ignore = [];
 
@@ -217,7 +217,7 @@ internal sealed class ResolveRefsStage : ICompilerStage
             return CopyRule(rule, newHead, this.ResolveBody(rule.Body), rule.Else);
         }
 
-        private static HashSet<string> DeclaredBodyVars(Body body)
+        internal static HashSet<string> DeclaredBodyVars(Body body)
         {
             var vars = new HashSet<string>(StringComparer.Ordinal);
             new AstVisitor(x =>

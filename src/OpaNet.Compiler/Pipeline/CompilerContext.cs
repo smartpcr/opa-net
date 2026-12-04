@@ -9,6 +9,7 @@
 namespace OpaNet.Rego.Compiler.Pipeline;
 
 using OpaNet.Rego.Ast;
+using OpaNet.Rego.Compiler.Pipeline.Stages;
 
 /// <summary>
 /// The mutable state one compilation threads through its stages: the modules (replaced wholesale, as the AST is
@@ -73,6 +74,15 @@ public sealed class CompilerContext
     /// <summary>Gets or sets the rule dependency graph (<c>SetGraph</c>).</summary>
     public RuleGraph? Graph { get; set; }
 
+    /// <summary>Gets the generated vars <c>RewriteLocalVars</c> introduced, mapped to the vars they replace.</summary>
+    public Dictionary<string, string> RewrittenVars { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Gets or sets the generator of <c>__localN__</c> vars (<c>InitLocalVarGen</c>).</summary>
+    internal LocalVarGenerator? LocalVarGen { get; set; }
+
+    /// <summary>Gets a value indicating whether a module was replaced since the last <see cref="RefreshDerived"/>.</summary>
+    internal bool ModulesChanged { get; private set; }
+
     /// <summary>Gets the errors recorded so far, in recording order.</summary>
     public IReadOnlyList<Diagnostic> Errors => this.errors;
 
@@ -98,6 +108,7 @@ public sealed class CompilerContext
         }
 
         this.modules[name] = module;
+        this.ModulesChanged = true;
         foreach (var rule in module.Rules)
         {
             for (var r = rule; r is not null; r = r.Else)
@@ -122,6 +133,50 @@ public sealed class CompilerContext
     /// <summary>compile.go errRecoverable: records errors that let the remaining stages run.</summary>
     /// <returns><see langword="false"/> once the error limit is reached.</returns>
     public bool ErrorRecoverable(params Diagnostic[] errs) => this.Record(true, errs);
+
+    /// <summary>
+    /// compile.go GetArity: a builtin's declared arity, else the arg count of the rules at <paramref name="reference"/>,
+    /// else -1.
+    /// </summary>
+    public int GetArity(Ref reference)
+    {
+        if (this.Capabilities.Catalog.TryGet(RegoText.Format(reference), out var builtin))
+        {
+            return builtin.Decl.Args.Count;
+        }
+
+        var rules = this.RuleTree?.Find(reference.Terms)?.Values;
+        return rules is { Count: > 0 } ? rules[0].Head.Args.Count : -1;
+    }
+
+    /// <summary>
+    /// Upstream stages mutate the rules the trees and graph point at; here modules are replaced, so the trees and
+    /// graph built so far are rebuilt over the current modules.
+    /// </summary>
+    internal void RefreshDerived()
+    {
+        if (!this.ModulesChanged)
+        {
+            return;
+        }
+
+        this.ModulesChanged = false;
+        if (this.ModuleTree is not null)
+        {
+            this.ModuleTree = ModuleTreeNode.Build(this.modules);
+        }
+
+        if (this.RuleTree is not null)
+        {
+            this.RuleTree = RuleTreeNode.Build(this.ModuleTree ?? ModuleTreeNode.Build(this.modules), this.RuleRef);
+        }
+
+        if (this.Graph is not null)
+        {
+            var tree = this.RuleTree ?? RuleTreeNode.Build(ModuleTreeNode.Build(this.modules), this.RuleRef);
+            this.Graph = RuleGraph.Build(this.SortedModules, r => RuleGraph.GetRulesDynamic(tree, r, this.RuleRef));
+        }
+    }
 
     /// <summary>Records <paramref name="name"/> as executed.</summary>
     internal void MarkExecuted(string name) => this.executed.Add(name);

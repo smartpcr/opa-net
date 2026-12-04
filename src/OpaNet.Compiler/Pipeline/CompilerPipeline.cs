@@ -63,6 +63,7 @@ public sealed class CompilerPipeline
         foreach (var stage in this.stages)
         {
             stage.Run(context);
+            context.RefreshDerived();
             context.MarkExecuted(stage.Name);
             if (context.Stopped || stage.Name == this.StopAfterStage)
             {
@@ -87,6 +88,13 @@ public sealed class CompilerPipeline
             [Pipeline.StageNames.SetRuleTree] = ModuleStages.SetRuleTree,
             [Pipeline.StageNames.SetGraph] = ModuleStages.SetGraph,
             [Pipeline.StageNames.CheckRecursion] = ModuleStages.CheckRecursion,
+            [Pipeline.StageNames.InitLocalVarGen] = LocalVarStages.InitLocalVarGen,
+            [Pipeline.StageNames.RewriteRuleHeadRefs] = LocalVarStages.RewriteRuleHeadRefs,
+            [Pipeline.StageNames.RewriteLocalVars] = LocalVarStages.RewriteLocalVars,
+            [Pipeline.StageNames.CheckSafetyRuleHeads] = SafetyStages.CheckSafetyRuleHeads,
+            [Pipeline.StageNames.CheckSafetyRuleBodies] = SafetyStages.CheckSafetyRuleBodies,
+            [Pipeline.StageNames.RewriteComprehensionTerms] = ComprehensionTermsStage.Stage,
+            [Pipeline.StageNames.RewriteRefsInHead] = ComprehensionTermsStage.RefsInHead,
         };
 
         return Pipeline.StageNames.Upstream.Select(name =>
@@ -120,6 +128,9 @@ public sealed class CompileResult
 
     /// <summary>Gets the rule graph, or <see langword="null"/> if compilation stopped before <c>SetGraph</c>.</summary>
     public RuleGraph? Graph => this.Context.Graph;
+
+    /// <summary>Gets the generated local var names mapped to the names written in the source (upstream <c>RewrittenVars</c>).</summary>
+    public IReadOnlyDictionary<string, string> RewrittenVars => this.Context.RewrittenVars;
 
     /// <summary>Gets a value indicating whether any rule-tree node carries a rule index.</summary>
     public bool HasRuleIndices

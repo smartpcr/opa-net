@@ -12,6 +12,10 @@
     <ProjectReference Include="..\OpaNet.Syntax\OpaNet.Syntax.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="OpaNet.Compiler.Tests" />
+  </ItemGroup>
+
   <!-- The vendored OPA 1.23.0 declarations behind Capabilities.Opa_1_23_0 and BuiltinCatalog (D3, C-1). -->
   <ItemGroup>
     <EmbeddedResource Include="..\..\testdata\opa-1.23.0\capabilities.json" LogicalName="OpaNet.Rego.Compiler.opa-1.23.0.capabilities.json" Link="Capabilities\opa-1.23.0\capabilities.json" />
