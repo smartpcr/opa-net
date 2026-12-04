@@ -12,7 +12,7 @@ namespace OpaNet.Rego.Compiler.Pipeline.Stages;
 using OpaNet.Rego.Ast;
 
 /// <summary>compile.go localVarGenerator: <c>__localN__</c> names that do not occur in the modules.</summary>
-internal sealed class LocalVarGenerator(VarSet exclude)
+internal sealed class LocalVarGenerator(VarSet exclude, string suffix = "")
 {
     private int next;
 
@@ -31,7 +31,7 @@ internal sealed class LocalVarGenerator(VarSet exclude)
     {
         while (true)
         {
-            var name = "__local" + this.next++ + "__";
+            var name = "__local" + suffix + this.next++ + "__";
             if (!exclude.Contains(name))
             {
                 return name;

@@ -185,6 +185,14 @@ internal static class ModuleStages
             }
         }
 
+        errors.AddRange(CheckVariableOverrides(module));
+        return errors;
+    }
+
+    // rego_v1.go checkRootDocumentOverrides, the part that applies to queries: `data := ...` / `input := ...`.
+    internal static List<Diagnostic> CheckVariableOverrides(object node)
+    {
+        var errors = new List<Diagnostic>();
         new AstVisitor(x =>
         {
             if (x is Expr { Terms: CallTerms { Terms.Count: >= 2 } call } expr
@@ -198,7 +206,7 @@ internal static class ModuleStages
             }
 
             return false;
-        }).Walk(module);
+        }).Walk(node);
         return errors;
     }
 

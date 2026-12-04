@@ -72,7 +72,7 @@ internal sealed class ComprehensionTermsStage(LocalVarGenerator gen)
         return ResolveRefsStage.CopyRule(r, head, body, r.Else is null ? null : this.Rule(r.Else));
     }
 
-    private Body Body(Body body) => new([.. body.Exprs.Select(this.Expr)]);
+    internal Body Body(Body body) => new([.. body.Exprs.Select(this.Expr)]);
 
     private Expr Expr(Expr e)
     {

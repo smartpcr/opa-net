@@ -80,6 +80,15 @@ public sealed class CompilerContext
     /// <summary>Gets or sets the generator of <c>__localN__</c> vars (<c>InitLocalVarGen</c>).</summary>
     internal LocalVarGenerator? LocalVarGen { get; set; }
 
+    /// <summary>Gets a value indicating whether <c>print</c> calls are rewritten rather than erased.</summary>
+    public bool EnablePrintStatements { get; init; }
+
+    /// <summary>Gets the builtins stages require beyond the calls left in the modules (e.g. an erased <c>print</c>).</summary>
+    internal HashSet<string> RequiredBuiltins { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Gets or sets the required capabilities (<c>BuildRequiredCapabilities</c>).</summary>
+    public RequiredCapabilities? Required { get; set; }
+
     /// <summary>Gets a value indicating whether a module was replaced since the last <see cref="RefreshDerived"/>.</summary>
     internal bool ModulesChanged { get; private set; }
 

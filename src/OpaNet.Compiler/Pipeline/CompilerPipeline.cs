@@ -24,6 +24,11 @@ public sealed class CompilerPipeline
     /// <param name="stages">The stages, in order.</param>
     /// <param name="stopAfter">The stage after which to stop, or <see langword="null"/> to run them all.</param>
     public CompilerPipeline(Capabilities capabilities, IEnumerable<ICompilerStage> stages, string? stopAfter = null)
+        : this(capabilities, stages, stopAfter, enablePrintStatements: false)
+    {
+    }
+
+    private CompilerPipeline(Capabilities capabilities, IEnumerable<ICompilerStage> stages, string? stopAfter, bool enablePrintStatements)
     {
         this.Capabilities = capabilities ?? throw new ArgumentNullException(nameof(capabilities));
         this.stages = [.. stages ?? throw new ArgumentNullException(nameof(stages))];
@@ -33,10 +38,17 @@ public sealed class CompilerPipeline
         }
 
         this.StopAfterStage = stopAfter;
+        this.EnablePrintStatements = enablePrintStatements;
     }
 
     /// <summary>Gets the capabilities compilations target.</summary>
     public Capabilities Capabilities { get; }
+
+    /// <summary>
+    /// Gets a value indicating whether <c>print</c> calls are kept (rewritten to <c>internal.print</c>) rather than
+    /// erased, as upstream's <c>WithEnablePrintStatements</c>.
+    /// </summary>
+    public bool EnablePrintStatements { get; }
 
     /// <summary>Gets the stage names, in execution order.</summary>
     public IReadOnlyList<string> StageNames => [.. this.stages.Select(s => s.Name)];
@@ -52,14 +64,19 @@ public sealed class CompilerPipeline
     /// <summary>Returns a copy of this pipeline that stops after the stage named <paramref name="stageName"/>.</summary>
     /// <param name="stageName">An OPA stage name, e.g. <c>CheckTypes</c>.</param>
     /// <returns>The pipeline.</returns>
-    public CompilerPipeline StopAfter(string stageName) => new(this.Capabilities, this.stages, stageName);
+    public CompilerPipeline StopAfter(string stageName) => new(this.Capabilities, this.stages, stageName, this.EnablePrintStatements);
+
+    /// <summary>Returns a copy of this pipeline with print statements enabled or disabled.</summary>
+    /// <param name="enabled">Whether <c>print</c> calls are kept.</param>
+    /// <returns>The pipeline.</returns>
+    public CompilerPipeline WithPrintStatements(bool enabled) => new(this.Capabilities, this.stages, this.StopAfterStage, enabled);
 
     /// <summary>Compiles <paramref name="modules"/>.</summary>
     /// <param name="modules">The modules by name (file name).</param>
     /// <returns>The result; errors are sorted as upstream sorts them.</returns>
     public CompileResult Compile(IReadOnlyDictionary<string, Module> modules)
     {
-        var context = new CompilerContext(modules, this.Capabilities);
+        var context = new CompilerContext(modules, this.Capabilities) { EnablePrintStatements = this.EnablePrintStatements };
         foreach (var stage in this.stages)
         {
             stage.Run(context);
@@ -95,6 +112,11 @@ public sealed class CompilerPipeline
             [Pipeline.StageNames.CheckSafetyRuleBodies] = SafetyStages.CheckSafetyRuleBodies,
             [Pipeline.StageNames.RewriteComprehensionTerms] = ComprehensionTermsStage.Stage,
             [Pipeline.StageNames.RewriteRefsInHead] = ComprehensionTermsStage.RefsInHead,
+            [Pipeline.StageNames.CheckVoidCalls] = ValidationStages.CheckVoidCalls,
+            [Pipeline.StageNames.RewritePrintCalls] = PrintCallsStage.Stage,
+            [Pipeline.StageNames.CheckRuleConflicts] = ValidationStages.CheckRuleConflicts,
+            [Pipeline.StageNames.CheckUndefinedFuncs] = ValidationStages.CheckUndefinedFuncs,
+            [Pipeline.StageNames.BuildRequiredCapabilities] = RequiredCapabilitiesStage.Stage,
         };
 
         return Pipeline.StageNames.Upstream.Select(name =>
@@ -143,6 +165,18 @@ public sealed class CompileResult
         }
     }
 
+    /// <summary>
+    /// Gets the builtins, features and future keywords the modules require (<c>BuildRequiredCapabilities</c>), or
+    /// <see langword="null"/> if compilation stopped before that stage.
+    /// </summary>
+    public RequiredCapabilities? RequiredCapabilities => this.Context.Required;
+
     /// <summary>Gets the final compilation state.</summary>
     public CompilerContext Context { get; }
 }
+
+/// <summary>compile.go <c>Compiler.Required</c>: what a compiled policy needs from its target's capabilities.</summary>
+/// <param name="Builtins">The builtin names, sorted.</param>
+/// <param name="Features">The feature names, sorted (e.g. <c>rego_v1</c>).</param>
+/// <param name="FutureKeywords">The imported future keywords, sorted.</param>
+public sealed record RequiredCapabilities(IReadOnlyList<string> Builtins, IReadOnlyList<string> Features, IReadOnlyList<string> FutureKeywords);

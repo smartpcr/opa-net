@@ -86,16 +86,19 @@ internal sealed class ResolveRefsStage : ICompilerStage
         _ => throw new InvalidOperationException("illegal import"),
     });
 
-    private static Dictionary<string, Ref> StoreGlobals(Module module, List<Ref> rules)
+    private static Dictionary<string, Ref> StoreGlobals(Module module, List<Ref> rules) => Globals(module.Package, module.Imports, rules);
+
+    // compile.go getGlobals.
+    internal static Dictionary<string, Ref> Globals(Package package, IEnumerable<Import> imports, List<Ref> rules)
     {
         var globals = new Dictionary<string, Ref>(StringComparer.Ordinal);
         foreach (var reference in rules)
         {
             var v = ((Var)reference.Terms[0].Value).Name;
-            globals.TryAdd(v, RegoText.Append(module.Package.Path, new Term(new StringValue(v))));
+            globals.TryAdd(v, RegoText.Append(package.Path, new Term(new StringValue(v))));
         }
 
-        foreach (var import in module.Imports)
+        foreach (var import in imports)
         {
             if (import.Path.Value is not Ref path)
             {
@@ -291,6 +294,14 @@ internal sealed class ResolveRefsStage : ICompilerStage
 
         private Body ResolveBody(Body body) =>
             IsEmptyBody(body) ? body : new Body([.. body.Exprs.Select(this.ResolveExpr)]);
+
+        /// <summary>compile.go queryCompiler.resolveRefs: vars the query declares are not resolved.</summary>
+        public Body ResolveQuery(Body body)
+        {
+            this.ignore.Clear();
+            this.ignore.Add(DeclaredBodyVars(body));
+            return new Body([.. body.Exprs.Select(this.ResolveExpr)]);
+        }
 
         private Expr ResolveExpr(Expr expr)
         {

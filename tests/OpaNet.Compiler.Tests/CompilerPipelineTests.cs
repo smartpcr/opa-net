@@ -29,6 +29,24 @@ internal static class PipelineTestModules
 
         return modules;
     }
+
+    /// <summary>Parses modules whose locations carry the module name as file, as upstream prints it in messages.</summary>
+    public static IReadOnlyDictionary<string, Module> ParseNamed(params (string Name, string Source)[] sources) =>
+        ParseNamed(ParserOptions.Default, sources);
+
+    /// <summary>Parses named modules with <paramref name="options"/>.</summary>
+    public static IReadOnlyDictionary<string, Module> ParseNamed(ParserOptions options, params (string Name, string Source)[] sources)
+    {
+        var modules = new Dictionary<string, Module>(StringComparer.Ordinal);
+        foreach (var (name, source) in sources)
+        {
+            var (module, diagnostics) = AstLowerer.Lower(Parser.Instance.Parse(SourceText.From(source, name), options));
+            diagnostics.Should().BeEmpty();
+            modules[name] = module!;
+        }
+
+        return modules;
+    }
 }
 
 /// <summary>Stage 3.2: the module-tree stages, recursion check, error handling and <c>StopAfter</c>.</summary>
