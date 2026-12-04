@@ -231,4 +231,7 @@ internal sealed class FModule
 
     /// <summary>Gets or sets a value indicating whether <c>and</c>/<c>or</c> are keywords at the end of the module.</summary>
     public bool RegoV2Imported { get; set; }
+
+    /// <summary>Gets or sets the parse baseline, which is the formatting target (upstream <c>Opts.RegoVersion</c>).</summary>
+    public RegoVersion Baseline { get; set; } = RegoVersion.V1;
 }

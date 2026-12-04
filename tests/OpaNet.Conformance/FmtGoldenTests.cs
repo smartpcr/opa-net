@@ -48,19 +48,31 @@ public sealed class FmtGoldenTests
     }
 
     [TestMethod]
-    public void EveryCorpusModule_FormattedTwice_EqualsFormattedOnce()
+    [DataRow(RegoVersion.V1)]
+    [DataRow(RegoVersion.V2)]
+    public void EveryCorpusModule_FormattedTwice_EqualsFormattedOnce(RegoVersion baseline)
     {
+        var options = new ParserOptions(baseline);
         var failures = new List<string>();
+        var exercised = 0;
         foreach (var (name, module) in ModulesByGoldenName())
         {
-            var tree = Parse(module);
+            var tree = Parser.Instance.Parse(SourceText.From(module), options);
             if (tree.ContainsErrors)
             {
                 continue;
             }
 
+            exercised++;
             var once = Formatter.Format(tree);
-            var twice = Formatter.Format(Parse(once));
+            var reparsed = Parser.Instance.Parse(SourceText.From(once), options);
+            if (reparsed.ContainsErrors)
+            {
+                failures.Add($"{name}: formatted output does not parse at {baseline}");
+                continue;
+            }
+
+            var twice = Formatter.Format(reparsed);
             if (twice != once)
             {
                 failures.Add($"{name}: {FirstDifference(once, twice)}");
@@ -68,7 +80,54 @@ public sealed class FmtGoldenTests
         }
 
         failures.ForEach(Console.WriteLine);
-        failures.Should().BeEmpty($"formatting is idempotent ({failures.Count} modules are not)");
+        exercised.Should().BeGreaterThan(1000, $"the corpus must exercise the {baseline} baseline");
+        failures.Should().BeEmpty($"formatting at {baseline} reparses and is idempotent ({failures.Count} of {exercised} modules are not)");
+    }
+
+    [TestMethod]
+    public void EveryCorpusRule_FormatRange_ChangesOnlyBytesInsideTheRuleAndReparses()
+    {
+        var options = new ParserOptions(RegoVersion.V1);
+        var failures = new List<string>();
+        var ranges = 0;
+        foreach (var (name, module) in ModulesByGoldenName())
+        {
+            var tree = Parser.Instance.Parse(SourceText.From(module), options);
+            if (tree.ContainsErrors)
+            {
+                continue;
+            }
+
+            var pos = 0;
+            foreach (var child in tree.GreenRoot.Children)
+            {
+                var span = new TextSpan(pos + child.LeadingTriviaWidth, child.Width);
+                pos += child.FullWidth;
+                if (child.Kind != SyntaxKind.Rule)
+                {
+                    continue;
+                }
+
+                ranges++;
+                var changes = Formatter.FormatRange(tree, span);
+                var result = tree.Source.WithChanges(changes).Text;
+                var suffix = module.Length - span.End;
+                if (!changes.All(c => span.Contains(c.Span))
+                    || result[..span.Start] != module[..span.Start]
+                    || result[^suffix..] != module[span.End..])
+                {
+                    failures.Add($"{name}: {span} changed bytes outside the range");
+                }
+                else if (Parser.Instance.Parse(SourceText.From(result), options).ContainsErrors)
+                {
+                    failures.Add($"{name}: {span} produced text that does not parse");
+                }
+            }
+        }
+
+        failures.ForEach(Console.WriteLine);
+        ranges.Should().BeGreaterThan(1000);
+        failures.Should().BeEmpty($"range formatting stays inside the range ({failures.Count} of {ranges} rules do not)");
     }
 
     private static SyntaxTree Parse(string text) => Parser.Instance.Parse(SourceText.From(text), new ParserOptions(RegoVersion.V1));

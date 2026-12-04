@@ -10,6 +10,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Numerics;
 
 /// <summary>
 /// Lowers the lossless green tree into the formatter model, reproducing the locations upstream's parser assigns
@@ -32,6 +33,7 @@ internal sealed class FmtLowering
         var lowering = new FmtLowering(tree);
         var module = lowering.LowerModule(new Nd(tree.GreenRoot, 0));
         module.RegoV2Imported = tree.Keywords?.HasRegoV2Import ?? false;
+        module.Baseline = tree.Options.Baseline;
         return module;
     }
 
@@ -887,6 +889,38 @@ internal sealed class FmtLowering
         _ => false,
     };
 
+    // Exact canonical form of a JSON number literal (sign, significant digits, exponent), so value equality never
+    // rounds: 1e-29 != 2e-29, 1.00000000000000000000000001 != 1, while 1e400 == 10e399 and 3.5 == 35e-1.
+    internal static string CanonicalNumber(string s)
+    {
+        var negative = s.StartsWith('-');
+        var mantissa = negative ? s[1..] : s;
+        var exponent = BigInteger.Zero;
+        var e = mantissa.IndexOfAny(['e', 'E']);
+        if (e >= 0)
+        {
+            exponent = BigInteger.Parse(mantissa[(e + 1)..], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
+            mantissa = mantissa[..e];
+        }
+
+        var dot = mantissa.IndexOf('.', StringComparison.Ordinal);
+        if (dot >= 0)
+        {
+            exponent -= mantissa.Length - dot - 1;
+            mantissa = mantissa.Remove(dot, 1);
+        }
+
+        mantissa = mantissa.TrimStart('0');
+        if (mantissa.Length == 0)
+        {
+            return "0";
+        }
+
+        var significant = mantissa.TrimEnd('0');
+        exponent += mantissa.Length - significant.Length;
+        return (negative ? "-" : string.Empty) + significant + "e" + exponent.ToString(CultureInfo.InvariantCulture);
+    }
+
     // Upstream's Term.Equal: structural, with numbers compared by value (3.5 == 3.50 == 35e-1).
     private static bool TermEquals(FTerm a, FTerm b)
     {
@@ -898,11 +932,7 @@ internal sealed class FmtLowering
         switch (a.Kind)
         {
             case FTermKind.Number:
-                const NumberStyles Style = NumberStyles.Float;
-                return a.Value == b.Value
-                    || (decimal.TryParse(a.Value, Style, CultureInfo.InvariantCulture, out var x)
-                        && decimal.TryParse(b.Value, Style, CultureInfo.InvariantCulture, out var y)
-                        && x == y);
+                return a.Value == b.Value || CanonicalNumber(a.Value) == CanonicalNumber(b.Value);
             case FTermKind.Object:
                 return a.Pairs.Count == b.Pairs.Count
                     && a.Pairs.All(p => b.Pairs.Any(q => TermEquals(p.Key, q.Key) && TermEquals(p.Value, q.Value)));

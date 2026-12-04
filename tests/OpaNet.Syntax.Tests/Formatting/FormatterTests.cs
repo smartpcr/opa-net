@@ -57,6 +57,75 @@ public sealed class FormatterTests
     }
 
     [TestMethod]
+    public void FormatRange_OverOneExpressionInsideARule_FormatsOnlyThatExpression()
+    {
+        var tree = Parse(Module);
+        const string Expression = "input.x   ==   1";
+        var span = new TextSpan(Module.IndexOf(Expression, StringComparison.Ordinal), Expression.Length);
+
+        var changes = Formatter.FormatRange(tree, span);
+
+        changes.Should().ContainSingle();
+        span.Contains(changes[0].Span).Should().BeTrue();
+        var result = tree.Source.WithChanges(changes).Text;
+        result[..span.Start].Should().Be(Module[..span.Start]);
+        result[^(Module.Length - span.End)..].Should().Be(Module[span.End..]);
+        result.Should().Be(Module.Replace(Expression, "input.x == 1", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    public void FormatRange_MultiLineExpression_KeepsTheOriginalIndentationAndRawStringBytes()
+    {
+        const string Source = "package p\n\nb if {\n    x := [1,\n2]\n    y := `a\n\tb`\n}\n";
+        var tree = Parse(Source);
+        var start = Source.IndexOf("x :=", StringComparison.Ordinal);
+        var end = Source.IndexOf('`', StringComparison.Ordinal) + "`a\n\tb`".Length;
+
+        var result = tree.Source.WithChanges(Formatter.FormatRange(tree, TextSpan.FromBounds(start, end))).Text;
+
+        result.Should().Be("package p\n\nb if {\n    x := [\n    \t1,\n    \t2,\n    ]\n    y := `a\n\tb`\n}\n");
+        Parse(result).ContainsErrors.Should().BeFalse();
+    }
+
+    [TestMethod]
+    public void FormatRange_V2BaselineRule_FormatsTheRule()
+    {
+        const string Source = "package p\n\np if {   not   input.a }\n";
+        var tree = Parser.ParseText(Source);
+        var start = Source.IndexOf("p if", StringComparison.Ordinal);
+
+        var result = tree.Source.WithChanges(Formatter.FormatRange(tree, new TextSpan(start, Source.Length - 1 - start))).Text;
+
+        result.Should().Be("package p\n\np if not input.a\n");
+    }
+
+    [TestMethod]
+    [DataRow("package p\n\np if { not input.a }\n", "p if not input.a\n")]
+    [DataRow("package p\n\np if { input.a   or   input.b }\n", "p if input.a or input.b\n")]
+    [DataRow("package p\n\np if { input.a; not { input.b; input.c } }\n", "\tnot { input.b; input.c }\n")]
+    public void Format_DefaultV2Baseline_AddsNoFutureImportsAndReparses(string source, string expected)
+    {
+        var formatted = Formatter.Format(Parser.ParseText(source));
+
+        formatted.Should().Contain(expected).And.NotContain("import");
+        var reparsed = Parser.ParseText(formatted);
+        reparsed.ContainsErrors.Should().BeFalse(formatted);
+        Formatter.Format(reparsed).Should().Be(formatted);
+    }
+
+    [TestMethod]
+    [DataRow("p := {1e-29, 2e-29}", "p := {1e-29, 2e-29}")]
+    [DataRow("p := {1e-29: 1, 2e-29: 2}", "p := {1e-29: 1, 2e-29: 2}")]
+    [DataRow("p := {1, 1.00000000000000000000000000001}", "p := {1, 1.00000000000000000000000000001}")]
+    [DataRow("p := {123456789012345678901234567890, 123456789012345678901234567891}", "p := {123456789012345678901234567890, 123456789012345678901234567891}")]
+    [DataRow("p := {1e400, 10e399, 1000e397}", "p := {1e400}")]
+    [DataRow("p := {3.5, 35e-1, 3.50}", "p := {3.5}")]
+    public void Format_SetAndObjectLiterals_DeduplicateNumbersByExactValue(string rule, string expected)
+    {
+        Formatter.Format(Parse("package p\n\n" + rule + "\n")).Should().Be("package p\n\n" + expected + "\n");
+    }
+
+    [TestMethod]
     public void Format_TreeWithErrors_ReturnsTheSourceUnchanged()
     {
         const string Broken = "package p\n\na   :=   \n";

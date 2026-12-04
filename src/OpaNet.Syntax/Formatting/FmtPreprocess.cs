@@ -37,7 +37,14 @@ internal sealed partial class FmtWriter
 {
     private static FmtOpts Preprocess(FModule module, out HashSet<string> extraFutureKeywordImports)
     {
-        var o = new FmtOpts { RegoV1 = true, Ifs = true, Contains = true, AllowKeywordsInRefs = true };
+        var o = new FmtOpts
+        {
+            RegoV1 = true,
+            RegoV2 = module.Baseline == RegoVersion.V2,
+            Ifs = true,
+            Contains = true,
+            AllowKeywordsInRefs = true,
+        };
         var extra = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var imp in module.Imports)
@@ -187,9 +194,15 @@ internal sealed partial class FmtWriter
 
     private static bool IsFutureImport(FImport imp) => PathOf(imp) is [{ Kind: FTermKind.Var, Value: "future" }, ..];
 
-    // formatImports for the v1 target, without dropping redundant directive imports (plain `opa fmt`).
+    // formatImports for a single-version target, without dropping redundant directive imports (plain `opa fmt`).
     private static void FormatImports(FModule module, FmtOpts o, HashSet<string> extra)
     {
+        if (module.Baseline == RegoVersion.V2)
+        {
+            // Every future keyword is standard in v2 (and future imports are rejected), so none is ever added.
+            return;
+        }
+
         var imps = module.Imports;
         var regoV2Imported = imps.Any(i => IsRegoImport(i, "v2"));
         if (regoV2Imported)
@@ -281,7 +294,7 @@ internal sealed partial class FmtWriter
             }
 
             return a.Kind == FTermKind.Number
-                ? decimal.Parse(a.Value, System.Globalization.CultureInfo.InvariantCulture).CompareTo(decimal.Parse(b.Value, System.Globalization.CultureInfo.InvariantCulture))
+                ? double.Parse(a.Value, System.Globalization.CultureInfo.InvariantCulture).CompareTo(double.Parse(b.Value, System.Globalization.CultureInfo.InvariantCulture))
                 : string.CompareOrdinal(a.Value, b.Value);
         }
     }
