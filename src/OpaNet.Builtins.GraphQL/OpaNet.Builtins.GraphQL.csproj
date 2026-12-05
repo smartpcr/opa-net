@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>net10.0</TargetFrameworks>
+    <RootNamespace>OpaNet.Rego.Runtime</RootNamespace>
+    <IsPackable>true</IsPackable>
+    <IncludeBuildOutput>true</IncludeBuildOutput>
+    <Description>Rego builtin plug-in package for graphql.*. Registers no builtins yet.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\OpaNet.Runtime\OpaNet.Runtime.csproj" />
+  </ItemGroup>
+
+</Project>
