@@ -262,12 +262,12 @@ public sealed partial class TypeChecker
             }
 
             case ArrayValue array:
-                return tpe is ArrayType arrayType
+                return (tpe is RecursiveType { Type: ArrayType innerArr } ? innerArr : tpe) is ArrayType arrayType
                        && (array.Elements.Count == arrayType.Static.Count || arrayType.Dynamic is not null)
                        && array.Elements.Select((e, i) => Unify1(env, e, RegoTypes.SelectIndex(arrayType, i), union)).All(x => x);
             case ObjectValue obj:
             {
-                if (tpe is not ObjectType objType || (obj.Items.Count != objType.Static.Count && objType.Dynamic?.Value is null))
+                if ((tpe is RecursiveType { Type: ObjectType innerObj } ? innerObj : tpe) is not ObjectType objType || (obj.Items.Count != objType.Static.Count && objType.Dynamic?.Value is null))
                 {
                     return false;
                 }

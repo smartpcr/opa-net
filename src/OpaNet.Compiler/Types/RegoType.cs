@@ -260,3 +260,35 @@ public sealed record FunctionType(IReadOnlyList<RegoType?> Args, RegoType? Resul
     /// <inheritdoc/>
     public override string ToString() => this.ArgsToString() + " => " + Sprint(this.Result);
 }
+
+/// <summary>
+/// A recursive JSON schema definition (<c>types.Recursive</c>): a named reference back to a type that contains it,
+/// e.g. the <c>child</c> of <c>{"properties": {"child": {"$ref": "#"}}}</c>. It renders by name only and compares,
+/// selects and unifies as the type it wraps; equality is by identity, since the wrapped type may contain this one.
+/// </summary>
+public sealed record RecursiveType : RegoType
+{
+    /// <summary>Initializes a new instance of the <see cref="RecursiveType"/> class.</summary>
+    /// <param name="name">The <c>$ref</c>, e.g. <c>#/definitions/node</c>.</param>
+    /// <param name="type">The referenced type, or <see langword="null"/> until the definition is complete.</param>
+    public RecursiveType(string name, RegoType? type)
+    {
+        this.Name = name;
+        this.Type = type;
+    }
+
+    /// <summary>Gets the <c>$ref</c> naming the definition.</summary>
+    public string Name { get; }
+
+    /// <summary>Gets the referenced type (<c>Unwrap</c>); set once the definition it names is parsed.</summary>
+    public RegoType? Type { get; internal set; }
+
+    /// <inheritdoc/>
+    public bool Equals(RecursiveType? other) => ReferenceEquals(this, other);
+
+    /// <inheritdoc/>
+    public override int GetHashCode() => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this);
+
+    /// <inheritdoc/>
+    public override string ToString() => "recursive(" + this.Name + ")";
+}

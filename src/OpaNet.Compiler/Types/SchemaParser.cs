@@ -6,17 +6,22 @@
 
 // Ported from open-policy-agent/opa at commit 7c0ba9d (tag v1.23.0), Apache-2.0: v1/ast/compile.go (schemaParser,
 // mergeSchemas). Upstream walks gojsonschema's compiled SubSchema; this port walks the raw schema JSON and resolves
-// local `$ref`s itself. A recursive `$ref` is typed `any` (upstream builds a types.Recursive, which is not ported).
+// local `$ref`s itself. A `$ref` met again while its definition is still being parsed becomes a RecursiveType that
+// points back at the definition's type once it is complete, as upstream's cachedDef/types.Recursive does. Upstream
+// reads tuples only from draft-04..07 `items` arrays (gojsonschema has no later drafts); for a draft 2020-12 schema
+// this port reads `prefixItems` as the tuple and `items` as the type of the remaining elements (`false`: none).
 namespace OpaNet.Rego.Compiler.Types;
 
 using System.Text.Json.Nodes;
 
 /// <summary>Converts a JSON schema to the type of the documents it describes (<c>schemaParser</c>).</summary>
 /// <param name="root">The schema document, against which <c>$ref</c>s resolve.</param>
-internal sealed class SchemaParser(JsonNode root)
+/// <param name="prefixItems">Whether tuples are <c>prefixItems</c> (draft 2020-12) rather than an <c>items</c> array.</param>
+internal sealed class SchemaParser(JsonNode root, bool prefixItems = false)
 {
-    private readonly Dictionary<string, RegoType?> definitions = new(StringComparer.Ordinal);
-    private readonly HashSet<string> processing = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, CachedDefinition> definitions = new(StringComparer.Ordinal);
+
+    private string TupleKeyword => prefixItems ? "prefixItems" : "items";
 
     /// <summary>parseSchema: the type of <see cref="SchemaParser"/>'s root schema.</summary>
     /// <returns>The type.</returns>
@@ -33,7 +38,8 @@ internal sealed class SchemaParser(JsonNode root)
 
     private static JsonObject? Properties(JsonObject schema) => schema["properties"] as JsonObject is { Count: > 0 } p ? p : null;
 
-    private static bool HasItems(JsonObject schema) => schema["items"] is JsonObject or JsonArray { Count: > 0 };
+    private bool HasItems(JsonObject schema) =>
+        schema["items"] is JsonObject or JsonArray { Count: > 0 } || (prefixItems && schema["prefixItems"] is JsonArray { Count: > 0 });
 
     private RegoType? Parse(JsonNode? node)
     {
@@ -45,20 +51,28 @@ internal sealed class SchemaParser(JsonNode root)
 
         if (schema["$ref"] is JsonValue refValue && refValue.TryGetValue<string>(out var reference))
         {
-            if (this.definitions.TryGetValue(reference, out var cached))
+            if (this.definitions.TryGetValue(reference, out var existing))
             {
-                return cached;
+                return existing.Processing ? existing.Recursive ??= new RecursiveType(reference, null) : existing.Type;
             }
 
-            if (!this.processing.Add(reference))
+            var definition = new CachedDefinition();
+            this.definitions[reference] = definition;
+            try
             {
-                return RegoTypes.A;
+                definition.Type = this.Parse(SchemaSet.Resolve(root, reference));
+            }
+            finally
+            {
+                definition.Processing = false;
             }
 
-            var resolved = this.Parse(SchemaSet.Resolve(root, reference));
-            this.processing.Remove(reference);
-            this.definitions[reference] = resolved;
-            return resolved;
+            if (definition.Recursive is not null)
+            {
+                definition.Recursive.Type = definition.Type;
+            }
+
+            return definition.Type;
         }
 
         var types = TypesOf(schema);
@@ -94,7 +108,7 @@ internal sealed class SchemaParser(JsonNode root)
                     s = SchemaSet.Resolve(root, target);
                 }
 
-                if (s is JsonObject so && !(TypesOf(so).Count == 0 && so["anyOf"] is not null && Properties(so) is null && !HasItems(so)))
+                if (s is JsonObject so && !(TypesOf(so).Count == 0 && so["anyOf"] is not null && Properties(so) is null && !this.HasItems(so)))
                 {
                     parts.Add((JsonObject)so.DeepClone());
                 }
@@ -105,7 +119,7 @@ internal sealed class SchemaParser(JsonNode root)
                 return RegoTypes.A;
             }
 
-            var merged = MergeSchemas(parts);
+            var merged = this.MergeSchemas(parts);
             if (types.Count > 0)
             {
                 var mergedTypes = TypesOf(merged);
@@ -113,7 +127,7 @@ internal sealed class SchemaParser(JsonNode root)
                 {
                     var self = (JsonObject)schema.DeepClone();
                     self.Remove("allOf");
-                    return this.Parse(MergeSchemas([merged, self]));
+                    return this.Parse(this.MergeSchemas([merged, self]));
                 }
 
                 if (TypesText(types) != TypesText(mergedTypes))
@@ -149,6 +163,18 @@ internal sealed class SchemaParser(JsonNode root)
                     : RegoTypes.NewObject(null, new DynamicProperty(RegoTypes.A, RegoTypes.A));
             }
 
+            if (types.Contains("array") && prefixItems)
+            {
+                var tuple = schema["prefixItems"] is JsonArray prefix ? prefix.Select(this.Parse).ToList() : [];
+                var rest = schema["items"] switch
+                {
+                    JsonValue v when v.TryGetValue<bool>(out var allowed) => allowed ? RegoTypes.A : null,
+                    JsonObject single => this.Parse(single),
+                    _ => RegoTypes.A,
+                };
+                return new ArrayType(tuple, rest);
+            }
+
             if (types.Contains("array"))
             {
                 return schema["items"] switch
@@ -166,7 +192,7 @@ internal sealed class SchemaParser(JsonNode root)
             return this.Parse(WithType(schema, "object"));
         }
 
-        if (!types.Contains("array") && Properties(schema) is null && HasItems(schema))
+        if (!types.Contains("array") && Properties(schema) is null && this.HasItems(schema))
         {
             return this.Parse(WithType(schema, "array"));
         }
@@ -184,7 +210,7 @@ internal sealed class SchemaParser(JsonNode root)
     }
 
     // mergeSchemas: the allOf parts must agree on their types; object properties and array items are combined.
-    private static JsonObject MergeSchemas(List<JsonObject> schemas)
+    private JsonObject MergeSchemas(List<JsonObject> schemas)
     {
         for (var i = 0; i < schemas.Count; i++)
         {
@@ -193,7 +219,7 @@ internal sealed class SchemaParser(JsonNode root)
             {
                 schemas[i] = WithType(schemas[i], "object");
             }
-            else if (Properties(schemas[i]) is null && HasItems(schemas[i]) && !types.Contains("array"))
+            else if (Properties(schemas[i]) is null && this.HasItems(schemas[i]) && !types.Contains("array"))
             {
                 schemas[i] = WithType(schemas[i], "array");
             }
@@ -218,7 +244,7 @@ internal sealed class SchemaParser(JsonNode root)
                     }
                 }
             }
-            else if (resultTypes.Contains("array") && result["items"] is JsonArray { Count: > 0 } myItems && schemas[i]["items"] is JsonArray { Count: > 0 } theirItems)
+            else if (resultTypes.Contains("array") && result[this.TupleKeyword] is JsonArray { Count: > 0 } myItems && schemas[i][this.TupleKeyword] is JsonArray { Count: > 0 } theirItems)
             {
                 for (var j = 0; j < theirItems.Count; j++)
                 {
@@ -236,5 +262,14 @@ internal sealed class SchemaParser(JsonNode root)
         }
 
         return result;
+    }
+    // cachedDef: a definition being parsed (Processing) hands out one RecursiveType to the $refs that reach it again.
+    private sealed class CachedDefinition
+    {
+        public RegoType? Type { get; set; }
+
+        public RecursiveType? Recursive { get; set; }
+
+        public bool Processing { get; set; } = true;
     }
 }

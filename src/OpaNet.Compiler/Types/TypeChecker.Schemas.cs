@@ -93,7 +93,7 @@ public sealed partial class TypeChecker
     // override: replaces the type at the path within object type t by o, adding the missing keys.
     private static RegoType Override(IReadOnlyList<Term> path, RegoType t, RegoType o)
     {
-        if (t is not ObjectType obj)
+        if (RegoTypes.UnwrapRecursive(t) is not ObjectType obj)
         {
             return GetObjectType(path, o, DynamicAnyAny);
         }

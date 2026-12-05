@@ -6,9 +6,11 @@
 
 // Ported from open-policy-agent/opa at commit 7c0ba9d (tag v1.23.0), Apache-2.0: v1/ast/schema.go (SchemaSet,
 // loadSchema), compileSchema in v1/ast/compile.go and v1/loader Schemas (the `--schema` file/directory layout).
-// gojsonschema is replaced by JsonSchema.Net: a schema is built in the dialect its `$schema` declares (draft-04, which
-// JsonSchema.Net does not implement, is built as draft-06) and validated against that draft's meta-schema. Only local
-// `$ref`s (`#` and JSON pointers such as `#/definitions/user`) are resolved; nothing is fetched over the network.
+// gojsonschema is replaced by JsonSchema.Net: a schema is built in the dialect its `$schema` declares and validated
+// against that draft's meta-schema. JsonSchema.Net has no draft-04 dialect, so a draft-04 schema is not built; it is
+// validated against the draft-04 meta-schema (Draft04MetaSchema, restated in draft-06 keywords). Only local `$ref`s
+// (`#` and JSON pointers such as `#/definitions/user`) in schema positions are resolved; `$ref` inside instance data
+// (`const`, `enum`, `examples`, `default`) is not a reference. Nothing is fetched over the network.
 namespace OpaNet.Rego.Compiler.Types;
 
 using System.Text.Json;
@@ -98,7 +100,7 @@ public sealed class SchemaSet
         Compile(schema);
         try
         {
-            return new SchemaParser(schema!).Parse();
+            return new SchemaParser(schema!, DialectOf(schema!).Dialect == Dialect.Draft202012).Parse();
         }
         catch (SchemaException e)
         {
@@ -120,7 +122,11 @@ public sealed class SchemaSet
             var copy = schema.DeepClone();
             (copy as JsonObject)?.Remove("$schema");
             using var doc = JsonDocument.Parse(copy.ToJsonString());
-            JsonSchema.Build(doc.RootElement, new BuildOptions { Dialect = dialect, SchemaRegistry = new SchemaRegistry() });
+            if (dialect is not null)
+            {
+                JsonSchema.Build(doc.RootElement, new BuildOptions { Dialect = dialect, SchemaRegistry = new SchemaRegistry() });
+            }
+
             var result = meta.Evaluate(doc.RootElement, new EvaluationOptions { OutputFormat = OutputFormat.List });
             if (!result.IsValid)
             {
@@ -159,13 +165,14 @@ public sealed class SchemaSet
         return node;
     }
 
-    private static (Dialect Dialect, JsonSchema Meta) DialectOf(JsonNode schema)
+    // The dialect to build the schema in (none for draft-04) and the meta-schema it must satisfy.
+    private static (Dialect? Dialect, JsonSchema Meta) DialectOf(JsonNode schema)
     {
         var declared = (schema as JsonObject)?["$schema"]?.GetValue<string>()?.TrimEnd('#');
         return declared switch
         {
             null => (Dialect.Draft07, MetaSchemas.Draft7),
-            "http://json-schema.org/draft-04/schema" or "https://json-schema.org/draft-04/schema" => (Dialect.Draft06, MetaSchemas.Draft6),
+            "http://json-schema.org/draft-04/schema" or "https://json-schema.org/draft-04/schema" => (null, Draft04Meta.Value),
             "http://json-schema.org/draft-06/schema" or "https://json-schema.org/draft-06/schema" => (Dialect.Draft06, MetaSchemas.Draft6),
             "http://json-schema.org/draft-07/schema" or "https://json-schema.org/draft-07/schema" => (Dialect.Draft07, MetaSchemas.Draft7),
             "https://json-schema.org/draft/2019-09/schema" => (Dialect.Draft201909, MetaSchemas.Draft201909),
@@ -174,33 +181,111 @@ public sealed class SchemaSet
         };
     }
 
+    // Resolves every $ref of the schema `node` and of its subschemas: only keywords whose values are schemas are
+    // walked, so literal data such as {"const": {"$ref": "x"}} is not taken for a reference.
     private static void CheckRefs(JsonNode root, JsonNode? node)
     {
-        switch (node)
+        if (node is not JsonObject schema)
         {
-            case JsonObject o:
-                foreach (var (key, value) in o)
-                {
-                    if (key == "$ref" && value is JsonValue v && v.TryGetValue<string>(out var reference))
-                    {
-                        Resolve(root, reference);
-                    }
-                    else
-                    {
-                        CheckRefs(root, value);
-                    }
-                }
+            return;
+        }
 
-                break;
-            case JsonArray a:
-                foreach (var item in a)
-                {
-                    CheckRefs(root, item);
-                }
+        if (schema["$ref"] is JsonValue v && v.TryGetValue<string>(out var reference))
+        {
+            Resolve(root, reference);
+        }
 
-                break;
+        foreach (var (key, value) in schema)
+        {
+            switch (key, value)
+            {
+                case ("items" or "allOf" or "anyOf" or "oneOf" or "prefixItems", JsonArray schemas):
+                    foreach (var item in schemas)
+                    {
+                        CheckRefs(root, item);
+                    }
+
+                    break;
+                case ("properties" or "patternProperties" or "definitions" or "$defs" or "dependentSchemas" or "dependencies", JsonObject map):
+                    foreach (var (_, item) in map)
+                    {
+                        CheckRefs(root, item);
+                    }
+
+                    break;
+                case ("items" or "additionalItems" or "additionalProperties" or "contains" or "propertyNames" or "if" or "then"
+                      or "else" or "not" or "unevaluatedItems" or "unevaluatedProperties" or "contentSchema", JsonObject):
+                    CheckRefs(root, value);
+                    break;
+            }
         }
     }
+
+    // The draft-04 meta-schema (http://json-schema.org/draft-04/schema#), restated for a draft-06 evaluator: its one
+    // draft-04-only constraint, multipleOf's boolean exclusiveMinimum, becomes the numeric "exclusiveMinimum": 0.
+    // Draft-04 keywords themselves (boolean exclusiveMinimum/exclusiveMaximum, which require minimum/maximum) are
+    // described as data, so a draft-06 number there is rejected and a draft-04 boolean is accepted.
+    private static readonly Lazy<JsonSchema> Draft04Meta = new(() =>
+    {
+        const string text = """
+        {
+          "$schema": "http://json-schema.org/draft-06/schema#",
+          "$id": "https://opanet.invalid/draft-04/schema",
+          "definitions": {
+            "schemaArray": { "type": "array", "minItems": 1, "items": { "$ref": "#" } },
+            "positiveInteger": { "type": "integer", "minimum": 0 },
+            "positiveIntegerDefault0": { "allOf": [ { "$ref": "#/definitions/positiveInteger" }, { "default": 0 } ] },
+            "simpleTypes": { "enum": [ "array", "boolean", "integer", "null", "number", "object", "string" ] },
+            "stringArray": { "type": "array", "items": { "type": "string" }, "minItems": 1, "uniqueItems": true }
+          },
+          "type": "object",
+          "properties": {
+            "id": { "type": "string" },
+            "$schema": { "type": "string" },
+            "title": { "type": "string" },
+            "description": { "type": "string" },
+            "default": {},
+            "multipleOf": { "type": "number", "exclusiveMinimum": 0 },
+            "maximum": { "type": "number" },
+            "exclusiveMaximum": { "type": "boolean", "default": false },
+            "minimum": { "type": "number" },
+            "exclusiveMinimum": { "type": "boolean", "default": false },
+            "maxLength": { "$ref": "#/definitions/positiveInteger" },
+            "minLength": { "$ref": "#/definitions/positiveIntegerDefault0" },
+            "pattern": { "type": "string", "format": "regex" },
+            "additionalItems": { "anyOf": [ { "type": "boolean" }, { "$ref": "#" } ], "default": {} },
+            "items": { "anyOf": [ { "$ref": "#" }, { "$ref": "#/definitions/schemaArray" } ], "default": {} },
+            "maxItems": { "$ref": "#/definitions/positiveInteger" },
+            "minItems": { "$ref": "#/definitions/positiveIntegerDefault0" },
+            "uniqueItems": { "type": "boolean", "default": false },
+            "maxProperties": { "$ref": "#/definitions/positiveInteger" },
+            "minProperties": { "$ref": "#/definitions/positiveIntegerDefault0" },
+            "required": { "$ref": "#/definitions/stringArray" },
+            "additionalProperties": { "anyOf": [ { "type": "boolean" }, { "$ref": "#" } ], "default": {} },
+            "definitions": { "type": "object", "additionalProperties": { "$ref": "#" }, "default": {} },
+            "properties": { "type": "object", "additionalProperties": { "$ref": "#" }, "default": {} },
+            "patternProperties": { "type": "object", "additionalProperties": { "$ref": "#" }, "default": {} },
+            "dependencies": { "type": "object", "additionalProperties": { "anyOf": [ { "$ref": "#" }, { "$ref": "#/definitions/stringArray" } ] } },
+            "enum": { "type": "array", "minItems": 1, "uniqueItems": true },
+            "type": {
+              "anyOf": [
+                { "$ref": "#/definitions/simpleTypes" },
+                { "type": "array", "items": { "$ref": "#/definitions/simpleTypes" }, "minItems": 1, "uniqueItems": true }
+              ]
+            },
+            "format": { "type": "string" },
+            "allOf": { "$ref": "#/definitions/schemaArray" },
+            "anyOf": { "$ref": "#/definitions/schemaArray" },
+            "oneOf": { "$ref": "#/definitions/schemaArray" },
+            "not": { "$ref": "#" }
+          },
+          "dependencies": { "exclusiveMaximum": [ "maximum" ], "exclusiveMinimum": [ "minimum" ] },
+          "default": {}
+        }
+        """;
+        using var doc = JsonDocument.Parse(text);
+        return JsonSchema.Build(doc.RootElement.Clone(), new BuildOptions { Dialect = Dialect.Draft06, SchemaRegistry = new SchemaRegistry() });
+    });
 
     private static JsonNode ParseJson(string json, string source)
     {

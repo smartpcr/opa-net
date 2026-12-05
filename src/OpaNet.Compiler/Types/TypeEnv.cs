@@ -258,7 +258,7 @@ internal sealed class TypeTreeNode(AstValue? key)
         {
             var existing = curr.Child(path[i].Value);
             var child = existing ?? curr.ChildOrNew(path[i].Value);
-            if (existing is not null && child.Value is ObjectType o && i + 1 < path.Count)
+            if (existing is not null && RegoTypes.UnwrapRecursive(child.Value) is ObjectType o && i + 1 < path.Count)
             {
                 child.Value = InsertIntoObject(o, path.Skip(i + 1).ToList(), tpe, env);
             }
@@ -267,7 +267,7 @@ internal sealed class TypeTreeNode(AstValue? key)
         }
 
         curr.Value = MergeTypes(curr.Value, tpe);
-        if (tpe is ObjectType && curr.ChildCount > 0 && curr.Value is ObjectType merged)
+        if (RegoTypes.UnwrapRecursive(tpe) is ObjectType && curr.ChildCount > 0 && RegoTypes.UnwrapRecursive(curr.Value) is ObjectType merged)
         {
             foreach (var (leafPath, leafType) in curr.Leafs())
             {
@@ -292,6 +292,7 @@ internal sealed class TypeTreeNode(AstValue? key)
             return a;
         }
 
+        (a, b) = (RegoTypes.UnwrapRecursive(a)!, RegoTypes.UnwrapRecursive(b)!);
         switch (a)
         {
             case ObjectType objA when b is ObjectType objB && objA.Static.Count == 0 && objB.Static.Count == 0:

@@ -39,6 +39,8 @@ public sealed partial class TypeChecker
             case ObjectType obj:
                 result.AddRange(obj.Static.Select(p => p.Key));
                 break;
+            case RecursiveType rec:
+                return OneOfForType(rec.Type);
             case AnyType any:
                 result.AddRange(any.Of.SelectMany(OneOfForType));
                 break;
@@ -288,7 +290,7 @@ public sealed partial class TypeChecker
                     var child = RegoTypes.Select(tpe, head.Value);
                     if (child is null)
                     {
-                        if (tpe is ArrayType { Dynamic: null } arr && head.Value is NumberValue n
+                        if (RegoTypes.UnwrapRecursive(tpe) is ArrayType { Dynamic: null } arr && head.Value is NumberValue n
                             && long.TryParse(RegoText.Format(n), out var index) && (index < 0 || index >= arr.Static.Count))
                         {
                             return RefErrIndexOutOfBounds(varRewriter(reference), location, idx, index, arr.Static.Count);

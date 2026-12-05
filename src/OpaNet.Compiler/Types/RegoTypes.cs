@@ -50,6 +50,7 @@ public static class RegoTypes
     /// <summary>types.Compare: orders by kind, then structurally within a kind; null (unknown) sorts first.</summary>
     public static int Compare(RegoType? a, RegoType? b)
     {
+        (a, b) = (UnwrapRecursive(a), UnwrapRecursive(b));
         var rank = Rank(a).CompareTo(Rank(b));
         if (rank != 0)
         {
@@ -73,6 +74,11 @@ public static class RegoTypes
             case ObjectType objectA:
             {
                 var objectB = (ObjectType)b!;
+                if (ReferenceEquals(objectA, objectB))
+                {
+                    return 0;
+                }
+
                 if (objectA.Dynamic is not null && objectB.Dynamic is null)
                 {
                     return 1;
@@ -224,7 +230,7 @@ public static class RegoTypes
     /// <summary>types.Select: the type of the property or item <paramref name="key"/> (a constant) of <paramref name="a"/>.</summary>
     public static RegoType? Select(RegoType? a, AstValue key)
     {
-        switch (a)
+        switch (UnwrapRecursive(a))
         {
             case ArrayType array:
                 return key is NumberValue n && long.TryParse(n.Text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var pos)
@@ -290,7 +296,7 @@ public static class RegoTypes
     /// <summary>types.Keys: the type of the keys that can be enumerated for <paramref name="a"/>.</summary>
     public static RegoType? Keys(RegoType? a)
     {
-        switch (a)
+        switch (UnwrapRecursive(a))
         {
             case ArrayType:
                 return N;
@@ -336,7 +342,7 @@ public static class RegoTypes
     /// <summary>types.Values: the type of the values that can be enumerated for <paramref name="a"/>.</summary>
     public static RegoType? Values(RegoType? a)
     {
-        switch (a)
+        switch (UnwrapRecursive(a))
         {
             case ArrayType array:
             {
@@ -384,17 +390,31 @@ public static class RegoTypes
     }
 
     /// <summary>types.Nil: whether <paramref name="a"/> is, or contains, an unknown type.</summary>
-    public static bool Nil(RegoType? a) =>
-        a switch
+    public static bool Nil(RegoType? a) => Nil(a, null);
+
+    /// <summary>unwrapRecursive: the type a <see cref="RecursiveType"/> stands for; any other type unchanged.</summary>
+    public static RegoType? UnwrapRecursive(RegoType? a) => a is RecursiveType r ? r.Type : a;
+
+    // nilRec: arrays and objects already visited are skipped, so a recursive type terminates.
+    private static bool Nil(RegoType? a, HashSet<RegoType>? seen)
+    {
+        a = UnwrapRecursive(a);
+        if (a is ArrayType or ObjectType && !(seen ??= new(ReferenceEqualityComparer.Instance)).Add(a))
+        {
+            return false;
+        }
+
+        return a switch
         {
             null => true,
-            FunctionType f => f.Args.Any(Nil) || Nil(f.Result),
-            ArrayType array => array.Static.Any(Nil) || (array.Dynamic is not null && Nil(array.Dynamic)),
-            ObjectType obj => obj.Static.Any(p => Nil(p.Value))
-                              || (obj.Dynamic is not null && (Nil(obj.Dynamic.Key) || Nil(obj.Dynamic.Value))),
-            SetType set => Nil(set.Of),
+            FunctionType f => f.Args.Any(t => Nil(t, seen)) || Nil(f.Result, seen),
+            ArrayType array => array.Static.Any(t => Nil(t, seen)) || (array.Dynamic is not null && Nil(array.Dynamic, seen)),
+            ObjectType obj => obj.Static.Any(p => Nil(p.Value, seen))
+                              || (obj.Dynamic is not null && (Nil(obj.Dynamic.Key, seen) || Nil(obj.Dynamic.Value, seen))),
+            SetType set => Nil(set.Of, seen),
             _ => false,
         };
+    }
 
     /// <summary>types.Arity: the function's arity, 0 for a non-function and -1 for an unknown type.</summary>
     public static int Arity(RegoType? a) => a is null ? -1 : a is FunctionType f ? f.Args.Count : 0;

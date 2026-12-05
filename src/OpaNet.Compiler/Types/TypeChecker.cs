@@ -97,7 +97,7 @@ public sealed partial class TypeChecker
     }
 
     internal static bool IsEmptyCollectionType(RegoType? tpe) =>
-        tpe switch
+        RegoTypes.UnwrapRecursive(tpe) switch
         {
             ObjectType o => o.Static.Count == 0 && o.Dynamic is null,
             ArrayType a => a.Static.Count == 0 && a.Dynamic is null,
@@ -108,6 +108,12 @@ public sealed partial class TypeChecker
     // unifies: whether two types are compatible.
     internal static bool Unifies(RegoType? a, RegoType? b)
     {
+        if (a is null || b is null)
+        {
+            return false;
+        }
+
+        (a, b) = (RegoTypes.UnwrapRecursive(a), RegoTypes.UnwrapRecursive(b));
         if (a is null || b is null)
         {
             return false;

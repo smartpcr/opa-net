@@ -33,6 +33,23 @@ public sealed class SchemaTests
         }
         """;
 
+    // A definition that refers to itself: the inner reference is upstream's recursive(#/definitions/node) type.
+    private const string RecursiveSchema = """
+        {
+          "type": "object",
+          "properties": { "node": { "$ref": "#/definitions/node" } },
+          "definitions": {
+            "node": { "type": "object", "properties": { "age": { "type": "integer" }, "child": { "$ref": "#/definitions/node" } } }
+          }
+        }
+        """;
+
+    private const string Draft04 = "http://json-schema.org/draft-04/schema#";
+
+    private const string Draft06 = "http://json-schema.org/draft-06/schema#";
+
+    private const string Draft202012 = "https://json-schema.org/draft/2020-12/schema";
+
     private const string PodSchema = """{ "type": "object", "properties": { "kind": { "type": "string" } } }""";
 
     [TestMethod]
@@ -85,6 +102,10 @@ public sealed class SchemaTests
     [DataRow("""{ "$schema": "http://example.com/unknown", "type": "string" }""")]
     [DataRow("""{ "type": "object", "properties": { "u": { "$ref": "#/definitions/missing" } } }""")]
     [DataRow("""{ "type": "object", "properties": { "u": { "$ref": "https://example.com/remote.json" } } }""")]
+    [DataRow("""{ "allOf": [ { "$ref": "literal" } ] }""")]
+    [DataRow("""{ "additionalProperties": { "$ref": "#/nope" } }""")]
+    [DataRow("""{ "items": [ { "$ref": "#/nope" } ] }""")]
+    [DataRow("""{ "definitions": { "a": { "not": { "$ref": "#/nope" } } } }""")]
     public void InvalidSchemas_AreRejected(string json)
     {
         var act = () => new SchemaSet().Add("schema.input", json);
@@ -106,6 +127,102 @@ public sealed class SchemaTests
         SchemaSet.LoadType(set.Get(SchemaSet.RootRef.Extend("input"))).ToString().Should().Be("object<a: string>");
         var invalid = () => new SchemaSet().Add("schema.input", $$"""{ "$schema": "{{draft}}", "minLength": -1 }""");
         invalid.Should().Throw<SchemaException>();
+    }
+
+    [TestMethod]
+    [DataRow("""{ "const": { "$ref": "literal" } }""")]
+    [DataRow("""{ "enum": [ { "$ref": "literal" } ] }""")]
+    [DataRow("""{ "default": { "$ref": "literal" }, "examples": [ { "$ref": "literal" } ] }""")]
+    [DataRow("""{ "properties": { "a": { "const": { "$ref": "#/nope" } } } }""")]
+    public void RefInsideInstanceData_IsNotAReference(string json)
+    {
+        var act = () => new SchemaSet().Add("schema.input", json);
+
+        act.Should().NotThrow();
+    }
+
+    [TestMethod]
+    [DataRow(Draft04, """ "minimum": 0, "exclusiveMinimum": true """, true)]
+    [DataRow(Draft04, """ "exclusiveMinimum": 5 """, false)]
+    [DataRow(Draft04, """ "exclusiveMinimum": true """, false)]
+    [DataRow(Draft04, """ "properties": { "a": true } """, false)]
+    [DataRow(Draft04, """ "multipleOf": 0 """, false)]
+    [DataRow(Draft06, """ "exclusiveMinimum": 5 """, true)]
+    [DataRow(Draft06, """ "minimum": 0, "exclusiveMinimum": true """, false)]
+    [DataRow(Draft06, """ "properties": { "a": true } """, true)]
+    [DataRow(Draft202012, """ "prefixItems": [ { "type": "string" } ] """, true)]
+    [DataRow(Draft202012, """ "prefixItems": { "type": "string" } """, false)]
+    public void DraftSpecificKeywords_FollowTheDeclaredDraft(string draft, string keywords, bool valid)
+    {
+        var act = () => new SchemaSet().Add("schema.input", $$"""{ "$schema": "{{draft}}", {{keywords}} }""");
+
+        if (valid)
+        {
+            act.Should().NotThrow();
+        }
+        else
+        {
+            act.Should().Throw<SchemaException>().Which.Message.Should().StartWith("unable to compile the schema: ");
+        }
+    }
+
+    [TestMethod]
+    [DataRow("p if input.node.child.child.age = \"x\"\n", "match error", new[] { "left  : number", "right : string" })]
+    [DataRow("p if input.node.child.child.child.child.age = \"x\"\n", "match error", new[] { "left  : number", "right : string" })]
+    [DataRow("p if input.node.child = 1\n", "match error", new[] { "left  : recursive(#/definitions/node)", "right : number" })]
+    [DataRow("p if input.node.child.child.nope\n", "undefined ref: input.node.child.child.nope",
+        new[] { "input.node.child.child.nope", "                       ^", "                       have: \"nope\"", "                       want (one of): [\"age\" \"child\"]" })]
+    public void RecursiveSchema_KeepsItsConstraintsAtEveryLevel(string rules, string message, string[] details)
+    {
+        var schemas = new SchemaSet();
+        schemas.Add(SchemaSet.RootRef, JsonNode.Parse(RecursiveSchema)!);
+
+        var result = Pipeline.WithSchemas(schemas).Compile(Parse(rules));
+
+        var error = result.Errors.Should().ContainSingle().Subject;
+        (error.Code, error.Location!.Row, error.Message).Should().Be((DiagnosticCodes.TypeError, 3, message));
+        error.Details.Should().Equal(details);
+    }
+
+    [TestMethod]
+    public void RecursiveSchema_TypesTheReferenceByName()
+    {
+        // Upstream overflows its stack on a root "#" cycle; here the root and a definition cycle both terminate.
+        var rootCycle = SchemaSet.LoadType(JsonNode.Parse("""{ "type": "object", "properties": { "age": { "type": "integer" }, "child": { "$ref": "#" } } }"""));
+        var definitionCycle = SchemaSet.LoadType(JsonNode.Parse(RecursiveSchema));
+
+        rootCycle.ToString().Should().Be("object<age: number, child: object<age: number, child: recursive(#)>>");
+        definitionCycle.ToString().Should().Be("object<node: object<age: number, child: recursive(#/definitions/node)>>");
+        var rec = RegoTypes.Select(RegoTypes.Select(definitionCycle, new StringValue("node")), new StringValue("child")).Should().BeOfType<RecursiveType>().Subject;
+        rec.Type.Should().BeSameAs(RegoTypes.Select(definitionCycle, new StringValue("node")));
+        RegoTypes.Nil(definitionCycle).Should().BeFalse();
+        RegoTypes.Compare(rec, rec.Type).Should().Be(0);
+    }
+
+    [TestMethod]
+    [DataRow(""" "prefixItems": [ { "type": "string" } ], "items": false """, "array<string>")]
+    [DataRow(""" "prefixItems": [ { "type": "string" } ], "items": { "type": "number" } """, "array<string>[number]")]
+    [DataRow(""" "prefixItems": [ { "type": "string" } ] """, "array<string>[any]")]
+    [DataRow(""" "items": { "type": "number" } """, "array[number]")]
+    public void Draft202012Arrays_ReadPrefixItemsAsTheTuple(string keywords, string type)
+    {
+        var schema = JsonNode.Parse($$"""{ "$schema": "{{Draft202012}}", "type": "array", {{keywords}} }""");
+
+        SchemaSet.LoadType(schema).ToString().Should().Be(type);
+    }
+
+    [TestMethod]
+    public void Draft202012Tuple_TypesInputElements()
+    {
+        var schemas = new SchemaSet();
+        schemas.Add(SchemaSet.RootRef, JsonNode.Parse($$"""{ "$schema": "{{Draft202012}}", "type": "array", "prefixItems": [ { "type": "string" } ], "items": false }""")!);
+        var modules = Parse("p if input[0] = 1\n");
+
+        var error = Pipeline.WithSchemas(schemas).Compile(modules).Errors.Should().ContainSingle().Subject;
+
+        (error.Code, error.Location!.Row, error.Message).Should().Be((DiagnosticCodes.TypeError, 3, "match error"));
+        error.Details.Should().Equal("left  : string", "right : number");
+        Pipeline.Compile(modules).Errors.Should().BeEmpty("without a schema input is any");
     }
 
     [TestMethod]
