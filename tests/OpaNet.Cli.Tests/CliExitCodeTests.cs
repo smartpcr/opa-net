@@ -278,6 +278,63 @@ public sealed class CliExitCodeTests
         files.FileExists("ignored.tar.gz").Should().BeFalse();
     }
 
+    [TestMethod]
+    public void Build_TwoBundlesWithManifestsAndDisjointRoots_MergesThem()
+    {
+        var files = new InMemoryFileSystemView(new Dictionary<string, string>
+        {
+            ["a/.manifest"] = "{\"roots\": [\"a\"], \"rego_version\": 1}",
+            ["a/data.json"] = "{\"a\": {\"level\": 1}}",
+            ["a/policy.rego"] = "package a\n\nimport rego.v1\n\ndoubled := data.a.level * 2\n",
+            ["b/.manifest"] = "{\"roots\": [\"b\"]}",
+            ["b/data.json"] = "{\"b\": {\"level\": 2}}",
+            ["b/policy.rego"] = "package b\n\ndoubled := data.b.level * 2\n",
+        });
+        var build = new StringConsole();
+        var eval = new StringConsole();
+
+        var exit = CliApp.Run(["build", "-b", "a", "-b", "b", "-o", "out.tar.gz"], build, files);
+        var evalExit = CliApp.Run(["eval", "-b", "out.tar.gz", "data.a.doubled * 10 + data.b.doubled", "--format", "pretty"], eval, files);
+
+        exit.Should().Be(ExitCodes.Ok, build.StdErr);
+        evalExit.Should().Be(ExitCodes.Ok, eval.StdOut + eval.StdErr);
+        eval.StdOut.Should().Be("24\n");
+    }
+
+    [TestMethod]
+    public void Build_TwoBundlesWithOverlappingRoots_ExitsOneAndWritesNoArchive()
+    {
+        var files = new InMemoryFileSystemView(new Dictionary<string, string>
+        {
+            ["a/policy.rego"] = "package a\n\nx := 1\n",
+            ["b/policy.rego"] = "package b\n\nx := 2\n",
+        });
+        var console = new StringConsole();
+
+        var exit = CliApp.Run(["build", "-b", "a", "-b", "b", "-o", "out.tar.gz"], console, files);
+
+        exit.Should().Be(ExitCodes.Error);
+        console.StdErr.Should().Contain("overlapped roots");
+        files.FileExists("out.tar.gz").Should().BeFalse();
+    }
+
+    [TestMethod]
+    public void Build_PlainPathsWithTheSameBundlePath_ExitsTwo()
+    {
+        var files = new InMemoryFileSystemView(new Dictionary<string, string>
+        {
+            ["a/policy.rego"] = "package a\n\nx := 1\n",
+            ["b/policy.rego"] = "package b\n\nx := 2\n",
+        });
+        var console = new StringConsole();
+
+        var exit = CliApp.Run(["build", "a/policy.rego", "b/policy.rego", "-o", "out.tar.gz"], console, files);
+
+        exit.Should().Be(ExitCodes.Usage);
+        console.StdErr.Should().Contain("'a/policy.rego' and 'b/policy.rego' both map to bundle file 'policy.rego'");
+        files.FileExists("out.tar.gz").Should().BeFalse();
+    }
+
     private static (int Exit, string StdOut, string StdErr) Run(string[] args)
     {
         var console = new StringConsole();

@@ -182,41 +182,44 @@ internal sealed class Commands(IConsole console, IFileSystemView files)
     public int Build(BuildVerb verb)
     {
         var version = ToRegoVersion(verb.RegoVersion);
-        var roots = verb.Bundles.Concat(verb.Paths).ToList();
-        if (roots.Count == 0)
+        if (!verb.Bundles.Any() && !verb.Paths.Any())
         {
             throw new CliUsageException("build: expected at least one path or -b bundle directory");
         }
 
-        var entries = new List<BundleEntry>();
-        foreach (var root in roots)
+        // Like opa build, each -b root is a bundle of its own; the plain paths together form one more bundle.
+        var parts = verb.Bundles.Select(root => (Label: (string?)root, Entries: this.ReadBuildRoot(root))).ToList();
+        if (verb.Paths.Any())
         {
-            if (files.DirectoryExists(root))
-            {
-                entries.AddRange(files.EnumerateFiles(root).Select(f => new BundleEntry(f, files.ReadAllBytes(Join(root, f)))));
-            }
-            else
-            {
-                entries.Add(new BundleEntry(Path.GetFileName(root), files.ReadAllBytes(root)));
-            }
+            parts.Add((null, this.ReadBuildPaths(verb.Paths)));
         }
 
+        var entries = parts.SelectMany(p => p.Entries).ToList();
         Bundle bundle;
         try
         {
-            var read = BundleReader.Read(new InMemoryBundleSource(entries), version);
-            var manifest = read.Manifest;
-            bundle = new Bundle(
-                new BundleManifest
-                {
-                    Revision = manifest.Revision,
-                    Roots = manifest.Roots,
-                    RegoVersion = manifest.RegoVersion ?? version,
-                    FileRegoVersions = manifest.FileRegoVersions,
-                    Metadata = manifest.Metadata,
-                },
-                read.Modules,
-                read.Data);
+            if (parts.Count == 1)
+            {
+                var read = BundleReader.Read(new InMemoryBundleSource(parts[0].Entries), version);
+                var manifest = read.Manifest;
+                bundle = new Bundle(
+                    new BundleManifest
+                    {
+                        Revision = manifest.Revision,
+                        Roots = manifest.Roots,
+                        RegoVersion = manifest.RegoVersion ?? version,
+                        FileRegoVersions = manifest.FileRegoVersions,
+                        Metadata = manifest.Metadata,
+                    },
+                    read.Modules,
+                    read.Data);
+            }
+            else
+            {
+                var read = parts.Select((p, i) => (p.Label, Prefix: BundlePrefix(p.Label, i), Bundle: BundleReader.Read(new InMemoryBundleSource(p.Entries), version))).ToList();
+                entries.InsertRange(0, parts.Zip(read).SelectMany(p => p.First.Entries.Select(e => new BundleEntry(Join(p.Second.Prefix, e.Path), e.Content))));
+                bundle = MergeBundles(read, version);
+            }
 
             // opa build compiles the bundle and writes nothing when it does not compile; the bundle carries each
             // module's effective Rego version (manifest and per-file overrides) into the compile.
@@ -264,6 +267,92 @@ internal sealed class Commands(IConsole console, IFileSystemView files)
     }
 
     private static bool IsRego(string path) => path.EndsWith(".rego", StringComparison.Ordinal);
+
+    // The directory a merged bundle's modules are written under: the -b path as given, without '.', '..' or drive
+    // segments, so 'a/policy.rego' and 'b/policy.rego' stay distinct (upstream keeps the loader path). The plain
+    // paths keep their own relative names.
+    private static string BundlePrefix(string? label, int index)
+    {
+        if (label is null)
+        {
+            return string.Empty;
+        }
+
+        var segments = label.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries)
+            .Where(s => s is not "." and not ".." && !s.Contains(':', StringComparison.Ordinal))
+            .ToArray();
+        return segments.Length > 0 ? string.Join('/', segments) : "bundle" + index.ToString(CultureInfo.InvariantCulture);
+    }
+
+    // Upstream bundle.MergeWithRegoVersion: the bundles' roots must not overlap; the result owns all of them, takes
+    // every module and the data under each root, and pins the module versions a bundle manifest chose.
+    private static Bundle MergeBundles(IReadOnlyList<(string? Label, string Prefix, Bundle Bundle)> parts, RegoVersion version)
+    {
+        var roots = new List<(string[] Segments, string Root, string Label, int Part)>();
+        var modules = new List<BundleModule>();
+        var fileVersions = new Dictionary<string, RegoVersion>(StringComparer.Ordinal);
+        var data = RegoObject.Empty;
+        foreach (var ((label, prefix, bundle), part) in parts.Select((p, i) => (p, i)))
+        {
+            var name = label ?? "<paths>";
+            foreach (var root in bundle.Manifest.Roots)
+            {
+                var segments = root.Split('/', StringSplitOptions.RemoveEmptyEntries);
+                foreach (var other in roots.Where(o => o.Part != part))
+                {
+                    if (IsPrefix(segments, other.Segments) || IsPrefix(other.Segments, segments))
+                    {
+                        throw new RegoBundleException(
+                            $"bundles '{other.Label}' and '{name}' have overlapped roots: '{other.Root}' and '{root}'; give each bundle a .manifest with disjoint roots");
+                    }
+                }
+
+                roots.Add((segments, root, name, part));
+            }
+
+            foreach (var module in bundle.Modules)
+            {
+                var path = Join(prefix, module.Path);
+                modules.Add(new BundleModule(path, module.Raw, module.EffectiveVersion, module.Parsed));
+                if (bundle.Manifest.RegoVersionFor(module.Path) is { } chosen && chosen != version)
+                {
+                    fileVersions[BundleManifest.EscapeGlob(path)] = chosen;
+                }
+            }
+
+            data = MergeData(data, bundle.Data, name, []);
+        }
+
+        return new Bundle(
+            new BundleManifest { Roots = [.. roots.Select(r => r.Root)], RegoVersion = version, FileRegoVersions = fileVersions },
+            modules,
+            data);
+    }
+
+    private static RegoObject MergeData(RegoObject target, RegoObject source, string bundle, List<string> at)
+    {
+        foreach (var (key, value) in source)
+        {
+            if (!target.TryGetValue(key, out var existing))
+            {
+                target = target.SetItem(key, value);
+                continue;
+            }
+
+            List<string> path = [.. at, key is RegoString s ? s.Value : key.ToString()!];
+            if (existing is not RegoObject existingObject || value is not RegoObject valueObject)
+            {
+                throw new RegoBundleException($"bundle '{bundle}' conflicts with data already defined at '/{string.Join('/', path)}'");
+            }
+
+            target = target.SetItem(key, MergeData(existingObject, valueObject, bundle, path));
+        }
+
+        return target;
+    }
+
+    private static bool IsPrefix(string[] prefix, string[] path) =>
+        prefix.Length <= path.Length && prefix.SequenceEqual(path[..prefix.Length], StringComparer.Ordinal);
 
     private static bool IsJson(string path) => path.EndsWith(".json", StringComparison.Ordinal);
 
@@ -333,6 +422,37 @@ internal sealed class Commands(IConsole console, IFileSystemView files)
         files.DirectoryExists(path)
             ? new InMemoryBundleSource(files.EnumerateFiles(path).Select(f => new BundleEntry(f, files.ReadAllBytes(Join(path, f)))))
             : new TarGzBundleSource(new MemoryStream(files.ReadAllBytes(path), writable: false));
+
+    // A build root: a directory contributes its files relative to itself, a file contributes itself by name.
+    private List<BundleEntry> ReadBuildRoot(string root) =>
+        files.DirectoryExists(root)
+            ? [.. files.EnumerateFiles(root).Select(f => new BundleEntry(f, files.ReadAllBytes(Join(root, f))))]
+            : [new BundleEntry(Path.GetFileName(root), files.ReadAllBytes(root))];
+
+    // The plain build paths share one bundle namespace, so two of them that map to the same bundle file (e.g.
+    // a/policy.rego and b/policy.rego, or two directories with a root data.json) are a usage error, not a silent clash.
+    private List<BundleEntry> ReadBuildPaths(IEnumerable<string> paths)
+    {
+        var entries = new List<BundleEntry>();
+        var sources = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var path in paths)
+        {
+            var directory = files.DirectoryExists(path);
+            foreach (var entry in this.ReadBuildRoot(path))
+            {
+                var source = directory ? Join(path, entry.Path) : path;
+                if (!sources.TryAdd(entry.Path, source))
+                {
+                    throw new CliUsageException(
+                        $"build: '{sources[entry.Path]}' and '{source}' both map to bundle file '{entry.Path}'; pass their common parent directory, or pass each bundle directory with -b");
+                }
+
+                entries.Add(entry);
+            }
+        }
+
+        return entries;
+    }
 
     private IEnumerable<string> ExpandRegoFiles(IEnumerable<string> paths)
     {
