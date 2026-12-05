@@ -80,6 +80,9 @@ public sealed class CompilerContext
     /// <summary>Gets the generated vars <c>RewriteLocalVars</c> introduced, mapped to the vars they replace.</summary>
     public Dictionary<string, string> RewrittenVars { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>Gets the comprehension indices <c>BuildComprehensionIndices</c> found, by comprehension term.</summary>
+    public Dictionary<Term, Indexing.ComprehensionIndex> ComprehensionIndices { get; } = new(ReferenceEqualityComparer.Instance);
+
     /// <summary>Gets or sets the generator of <c>__localN__</c> vars (<c>InitLocalVarGen</c>).</summary>
     internal LocalVarGenerator? LocalVarGen { get; set; }
 

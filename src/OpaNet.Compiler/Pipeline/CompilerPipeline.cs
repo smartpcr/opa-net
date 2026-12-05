@@ -67,8 +67,6 @@ public sealed class CompilerPipeline
         Pipeline.StageNames.CheckTypes,
         Pipeline.StageNames.CheckUnsafeBuiltins,
         Pipeline.StageNames.CheckDeprecatedBuiltins,
-        Pipeline.StageNames.BuildRuleIndices,
-        Pipeline.StageNames.BuildComprehensionIndices,
     ];
 
     /// <summary>Gets the stage names, in execution order.</summary>
@@ -146,6 +144,8 @@ public sealed class CompilerPipeline
             [Pipeline.StageNames.RewriteWithValues] = ExprTermsStages.RewriteWithValues,
             [Pipeline.StageNames.RewriteEquals] = ExprTermsStages.RewriteEquals,
             [Pipeline.StageNames.RewriteDynamicTerms] = ExprTermsStages.RewriteDynamicTerms,
+            [Pipeline.StageNames.BuildRuleIndices] = IndexingStages.BuildRuleIndices,
+            [Pipeline.StageNames.BuildComprehensionIndices] = IndexingStages.BuildComprehensionIndices,
         };
 
         // Every upstream stage must be either ported or an explicitly listed placeholder, never both or neither.
@@ -207,6 +207,17 @@ public sealed class CompileResult
             return found;
         }
     }
+
+    /// <summary>
+    /// Gets the rule index <c>BuildRuleIndices</c> attached at <paramref name="path"/> (e.g. <c>data.pkg.allow</c>),
+    /// or <see langword="null"/> if there is none.
+    /// </summary>
+    /// <param name="path">A ground ref into <c>data</c>.</param>
+    /// <returns>The index.</returns>
+    public Indexing.IRuleIndex? RuleIndex(Ref path) => this.RuleTree?.Find(path.Terms)?.Index;
+
+    /// <summary>Gets the comprehension indices <c>BuildComprehensionIndices</c> found, by comprehension term (by reference).</summary>
+    public IReadOnlyDictionary<Term, Indexing.ComprehensionIndex> ComprehensionIndices => this.Context.ComprehensionIndices;
 
     /// <summary>
     /// Gets the builtins, features and future keywords the modules require (<c>BuildRequiredCapabilities</c>), or
