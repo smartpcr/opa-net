@@ -147,6 +147,8 @@ internal static class WorkspaceEndpoints
         return string.IsNullOrWhiteSpace(value) ? null : value;
     }
 
-    // Routing leaves an encoded '/' (%2F) in the value; decode it so "..%2Fx" is judged as the path "../x".
-    private static string Decode(string? value) => value is null ? string.Empty : Uri.UnescapeDataString(value);
+    // Routing has already percent-decoded the value except for '/' (left as %2F); decode only that, so "..%2Fx" is
+    // judged as the path "../x" while a literal '%' in a name (requested as %25) is not decoded a second time.
+    private static string Decode(string? value) =>
+        value is null ? string.Empty : value.Replace("%2F", "/", StringComparison.OrdinalIgnoreCase);
 }

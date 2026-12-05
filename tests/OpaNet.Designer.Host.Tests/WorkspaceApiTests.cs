@@ -69,6 +69,31 @@ public sealed class WorkspaceApiTests
     }
 
     [TestMethod]
+    public async Task FileNameContainingPercent_RoundTripsThroughListGetPutDelete()
+    {
+        using var root = new TempDirFixture();
+        root.WriteFile("w/a%41.rego", "package a\n");
+        await using var factory = CreateFactory(root);
+        using var client = factory.CreateClient();
+
+        (await client.GetStringAsync("/api/v1/workspaces/w/files")).Should().Contain("\"path\":\"a%41.rego\"");
+        var url = "/api/v1/workspaces/w/files/" + Uri.EscapeDataString("a%41.rego");
+
+        using var get = await client.GetAsync(url);
+        get.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await get.Content.ReadAsStringAsync()).Should().Be("package a\n");
+
+        using var put = await client.SendAsync(Put(url, "package a\n\nallow := true\n", get.Headers.ETag!.Tag));
+        put.StatusCode.Should().Be(HttpStatusCode.OK);
+        File.ReadAllText(root.Combine("w/a%41.rego")).Should().Be("package a\n\nallow := true\n");
+        File.Exists(root.Combine("w/aA.rego")).Should().BeFalse();
+
+        using var deleted = await client.DeleteAsync(url);
+        deleted.StatusCode.Should().Be(HttpStatusCode.OK);
+        File.Exists(root.Combine("w/a%41.rego")).Should().BeFalse();
+    }
+
+    [TestMethod]
     [DataRow("/api/v1/workspaces/w/files/..%2Fescape.rego")]
     [DataRow("/api/v1/workspaces/w/files/a/..%2F..%2Fescape.rego")]
     [DataRow("/api/v1/workspaces/w/files/%2Fescape.rego")]
