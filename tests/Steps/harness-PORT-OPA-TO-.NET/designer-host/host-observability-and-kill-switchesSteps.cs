@@ -194,13 +194,14 @@ public sealed class HostObservabilityAndKillSwitchesSteps
         instrumentName.Should().Be(SessionsActive);
 
         // The server records -1 when its session loop ends, just after the close handshake.
-        using var cts = new CancellationTokenSource(Timeout);
-        while (this.deltas.Count < 2)
+        // Poll until a deadline rather than cancelling, so a missing -1 fails with the recorded deltas.
+        var deadline = Stopwatch.StartNew();
+        while (this.deltas.Count < 2 && deadline.Elapsed < Timeout)
         {
-            await Task.Delay(10, cts.Token);
+            await Task.Delay(10);
         }
 
-        this.deltas.Should().Equal([1L, -1L]);
+        this.deltas.Should().Equal([1L, -1L], "the gauge must fall when the session closes");
     }
 
     [Then(@"^a traced eval request with a traceparent header yields a ""([^""]+)"" activity on the same trace id$")]
