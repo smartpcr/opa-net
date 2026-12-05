@@ -30,29 +30,49 @@ export function useCanvasSelection(
   const index = useMemo(() => indexBlocks(model), [model]);
   const modelRef = useRef(model);
   modelRef.current = model;
+  // The latest Monaco cursor (in any document), kept so a model that arrives or refreshes after the cursor moved is
+  // remapped to the block now under it.
+  const cursorRef = useRef<{ uri: string; position: Position } | undefined>(undefined);
+  // Whether the current selection came from a canvas click; such a selection is kept by id across refreshes rather
+  // than being recomputed from the cursor.
+  const fromClickRef = useRef(false);
+  const uriRef = useRef(uri);
 
   useEffect(() => {
-    if (editor === undefined || uri === undefined) {
+    if (editor === undefined) {
       return undefined;
     }
 
     const subscription = editor.onCursorChange((event) => {
+      cursorRef.current = event;
       if (event.uri === uri) {
+        fromClickRef.current = false;
         setSelectedId(blockIdAt(modelRef.current, event.position));
       }
     });
     return () => subscription.dispose();
   }, [editor, uri]);
 
-  // A refreshed model keeps the selection while its id survives (ids are stable across edits, 3.6.2).
+  // Reconcile when the model arrives or refreshes, or the document changes: a click selection survives while its id
+  // does (ids are stable across edits, 3.6.2); otherwise the selection follows the latest cursor.
   useEffect(() => {
-    setSelectedId((current) => (current !== undefined && !index.has(current) ? undefined : current));
-  }, [index]);
+    if (uriRef.current !== uri) {
+      uriRef.current = uri;
+      fromClickRef.current = false;
+    }
 
-  useEffect(() => setSelectedId(undefined), [uri]);
+    if (fromClickRef.current) {
+      setSelectedId((current) => (current !== undefined && index.has(current) ? current : undefined));
+      return;
+    }
+
+    const cursor = cursorRef.current;
+    setSelectedId(cursor !== undefined && cursor.uri === uri ? blockIdAt(model, cursor.position) : undefined);
+  }, [index, model, uri]);
 
   const select = useCallback(
     (id: BlockId) => {
+      fromClickRef.current = true;
       setSelectedId(id);
       const entry = index.get(id);
       if (entry !== undefined && model !== undefined && uri !== undefined && isBlockInteractive(model, entry)) {

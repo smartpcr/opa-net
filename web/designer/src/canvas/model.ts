@@ -83,15 +83,18 @@ export function rangeContains(range: Range, position: Position): boolean {
 
 /**
  * Monaco cursor -> block id (S3 step 11): the innermost interactive block whose range contains `position`. Returns
- * `undefined` inside stale and `code` rules (their ranges are untrusted or unmodelled); inside a `code` condition of a
- * fresh rule it returns the nearest interactive ancestor.
+ * `undefined` inside `code` rules (unmodelled) and wherever no fresh rule contains the cursor; inside a `code`
+ * condition of a fresh rule it returns the nearest interactive ancestor. Stale rules are never consulted: their cached
+ * ranges may not match the current text (3.6.3) and can overlap a fresh rule's current range.
  */
 export function blockIdAt(model: ModuleModel | undefined, position: Position): BlockId | undefined {
   if (model === undefined) {
     return undefined;
   }
 
-  const rule = model.rules.find((candidate) => rangeContains(candidate.range, position));
+  const rule = model.rules.find(
+    (candidate) => !isRuleStale(model, candidate) && rangeContains(candidate.range, position),
+  );
   if (rule === undefined || !isRuleInteractive(model, rule)) {
     return undefined;
   }

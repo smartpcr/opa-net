@@ -11,10 +11,14 @@ export const STALE_BADGE = 'stale -- fix syntax errors';
 export const MODULE_READ_ONLY_BANNER =
   'Read-only: the package or imports have syntax errors. Fix them in the text editor to edit blocks again.';
 export const EDIT_IN_TEXT_EDITOR = 'Edit in text editor';
+export const REFRESH_FAILED = 'Block model refresh failed; showing the last projection, which may be out of date:';
 
 export interface BlockCanvasProps {
   model: ModuleModel | undefined;
-  /** The last `rego/blockModel` failure, shown only while there is no model to render. */
+  /**
+   * The last `rego/blockModel` failure. Without a model it replaces the canvas; with a retained model it is shown as an
+   * alert above it, so an out-of-date projection never looks healthy.
+   */
   error?: string;
   selectedId?: BlockId;
   /** A block was clicked. Whether that also reveals it in Monaco is the selection controller's decision. */
@@ -49,8 +53,14 @@ export function BlockCanvas({ model, error, selectedId, onSelect, onEditInText }
       data-canvas=""
       data-stale-scope={model.staleScope}
       data-version={model.version}
+      data-refresh-failed={error === undefined ? undefined : ''}
       aria-readonly={moduleStale}
     >
+      {error !== undefined && (
+        <div className="canvas-banner canvas-error" role="alert" data-refresh-error="">
+          {REFRESH_FAILED} {error}
+        </div>
+      )}
       {moduleStale && (
         <div className="canvas-banner" role="status" data-read-only-banner="">
           {MODULE_READ_ONLY_BANNER}

@@ -36,7 +36,7 @@ class FakeEditor implements CodeEditorLike {
   }
 }
 
-function Harness({ bridge, model }: { bridge: EditorBridge; model: ModuleModel }) {
+function Harness({ bridge, model }: { bridge: EditorBridge; model: ModuleModel | undefined }) {
   const selection = useCanvasSelection(bridge, FIXTURE_URI, model);
   return (
     <BlockCanvas
@@ -116,6 +116,52 @@ describe('canvas selection sync', () => {
     act(() => block('r7')?.querySelector<HTMLButtonElement>('.code-edit')?.click());
     expect(editor.setSelection).toHaveBeenLastCalledWith({ startLineNumber: 30, startColumn: 1, endLineNumber: 33, endColumn: 2 });
     expect(editor.focus).toHaveBeenCalledTimes(1);
+  });
+
+  it('maps a cursor that moved before the first model once the model arrives, and remaps it on refresh', () => {
+    act(() => root.render(<Harness bridge={bridge} model={undefined} />));
+    // LSP (3, 5) is inside allow's first compare b2.
+    act(() => editor.moveTo(4, 6));
+    expect(selected()).toEqual([]);
+
+    act(() => root.render(<Harness bridge={bridge} model={everyKindModel()} />));
+    expect(selected()).toEqual(['b2']);
+
+    // A refresh that makes the rule under the cursor stale drops the selection; a fresh one brings it back.
+    act(() => root.render(<Harness bridge={bridge} model={everyKindModel({ version: 2, staleScope: 'rules', staleRuleIds: ['r1'], stale: true })} />));
+    expect(selected()).toEqual([]);
+    act(() => root.render(<Harness bridge={bridge} model={everyKindModel({ version: 3 })} />));
+    expect(selected()).toEqual(['b2']);
+  });
+
+  it('keeps a canvas-click selection across refreshes while its id survives', () => {
+    act(() => root.render(<Harness bridge={bridge} model={everyKindModel()} />));
+    act(() => block('b15')?.click());
+    expect(selected()).toEqual(['b15']);
+
+    // The reveal left the cursor inside b16, but the refresh keeps the clicked group selected.
+    act(() => root.render(<Harness bridge={bridge} model={everyKindModel({ version: 2 })} />));
+    expect(selected()).toEqual(['b15']);
+
+    const withoutDeny = everyKindModel({ version: 3 });
+    withoutDeny.rules = withoutDeny.rules.filter((rule) => rule.id !== 'r3');
+    act(() => root.render(<Harness bridge={bridge} model={withoutDeny} />));
+    expect(selected()).toEqual([]);
+
+    // A later cursor move takes over again.
+    act(() => editor.moveTo(4, 6));
+    expect(selected()).toEqual(['b2']);
+  });
+
+  it('never lets a stale rule cached range shadow a fresh rule under the cursor', () => {
+    // r2 (stale) comes before r3 in the module; its last-good range still spans lines that now hold r3.
+    const model = everyKindModel({ staleScope: 'rules', staleRuleIds: ['r2'], stale: true });
+    model.rules = model.rules.map((rule) => (rule.id === 'r2' ? { ...rule, range: { start: { line: 14, character: 0 }, end: { line: 21, character: 1 } } } : rule));
+    expect(blockIdAt(model, { line: 19, character: 8 })).toBe('b16');
+
+    act(() => root.render(<Harness bridge={bridge} model={model} />));
+    act(() => editor.moveTo(20, 9));
+    expect(selected()).toEqual(['b16']);
   });
 
   it('ignores cursor moves in another document', () => {

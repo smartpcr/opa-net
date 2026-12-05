@@ -2,7 +2,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CODE_CONDITION_TEXT, everyKindModel, LEGACY_TEXT } from '../test/moduleModels';
-import { BlockCanvas, EDIT_IN_TEXT_EDITOR, STALE_BADGE } from './BlockCanvas';
+import { BlockCanvas, EDIT_IN_TEXT_EDITOR, REFRESH_FAILED, STALE_BADGE } from './BlockCanvas';
 import { indexBlocks } from './model';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -24,6 +24,23 @@ describe('BlockCanvas', () => {
   });
 
   const block = (id: string) => container.querySelector<HTMLElement>(`[data-block-id="${id}"]`);
+
+  it('keeps the last projection visible behind an alert when a refresh fails, and clears it on the next success', () => {
+    const model = everyKindModel();
+    act(() => root.render(<BlockCanvas model={model} />));
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+
+    act(() => root.render(<BlockCanvas model={model} error="request failed: canvas disabled" />));
+    const alert = container.querySelector<HTMLElement>('[data-refresh-error]');
+    expect(alert?.getAttribute('role')).toBe('alert');
+    expect(alert?.textContent).toBe(`${REFRESH_FAILED} request failed: canvas disabled`);
+    expect(container.querySelector('[data-canvas]')?.hasAttribute('data-refresh-failed')).toBe(true);
+    expect(block('r1')).not.toBeNull();
+
+    act(() => root.render(<BlockCanvas model={everyKindModel({ version: model.version + 1 })} />));
+    expect(container.querySelector('[data-refresh-error]')).toBeNull();
+    expect(container.querySelector('[data-canvas]')?.hasAttribute('data-refresh-failed')).toBe(false);
+  });
 
   it('renders every rule, condition and operand kind with a data-block-id node', () => {
     const model = everyKindModel();
