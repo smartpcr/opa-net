@@ -40,6 +40,7 @@ internal static class OperatorBuiltins
     private static bool MemberWithKey(RegoValue key, RegoValue value, RegoValue collection) => collection switch
     {
         RegoObject obj => obj.TryGetValue(key, out var found) && found == value,
+        RegoSet set => set.Contains(key) && key == value,
         RegoArray array => key is RegoNumber index && index.TryGetInt64(out var i) && i >= 0 && i < array.Count
                            && array[(int)i] == value,
         _ => false,
