@@ -5,11 +5,11 @@
 
 # ---- designer bundle -------------------------------------------------------------------------------------------
 FROM node:22-bookworm-slim AS web
-WORKDIR /web
+# The repo layout is kept: vite.config.ts emits the bundle into ../../src/OpaNet.Designer.Host/wwwroot.
+WORKDIR /repo/web/designer
 COPY web/designer/ ./
-# The designer package.json lands with the web designer stages; until then the host serves an empty web root.
-RUN if [ -f package.json ]; then npm ci && npm run build; fi \
- && mkdir -p dist
+RUN npm ci && npm run build \
+ && test -f /repo/src/OpaNet.Designer.Host/wwwroot/index.html
 
 # ---- publish ---------------------------------------------------------------------------------------------------
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS publish
@@ -18,7 +18,7 @@ WORKDIR /repo
 COPY . .
 RUN dotnet publish src/OpaNet.Designer.Host/OpaNet.Designer.Host.csproj -c Release -o /app \
  && mkdir -p /app/wwwroot
-COPY --from=web /web/dist/ /app/wwwroot/
+COPY --from=web /repo/src/OpaNet.Designer.Host/wwwroot/ /app/wwwroot/
 
 # ---- runtime ---------------------------------------------------------------------------------------------------
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime

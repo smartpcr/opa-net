@@ -33,6 +33,32 @@ if (Select-String -Path $composeFile -Pattern '^\s{2}designer-host:' -Quiet) {
 }
 
 $hasVolumeInit = Select-String -Path $composeFile -Pattern '^\s{2}volume-init:' -Quiet
+
+# Phase 9's `tests` image is the Playwright image matching the @playwright/test version the designer locks.
+if (Select-String -Path $composeFile -Pattern 'PLAYWRIGHT_VERSION' -Quiet) {
+    $lockFile = Join-Path $PSScriptRoot '..' '..' 'web' 'designer' 'package-lock.json'
+    $lock = Get-Content $lockFile -Raw | ConvertFrom-Json -AsHashtable
+    $env:PLAYWRIGHT_VERSION = $lock['packages']['node_modules/@playwright/test']['version']
+    if (-not $env:PLAYWRIGHT_VERSION) {
+        Write-Error "@playwright/test is not locked in $lockFile"
+        exit 2
+    }
+}
+
+# Host-side evidence directory (artifacts/e2e/<phase>): compose.log is written here before `down -v`, and phases that
+# bind-mount OPANET_E2E_OUT (Phase 9: /out in `tests`) write their test output here. Uid 1000 in the containers
+# differs from the runner's uid, so the directory is opened up on Linux/macOS.
+$outDir = Join-Path $PSScriptRoot '..' '..' 'artifacts' 'e2e' $Phase
+if (Test-Path $outDir) {
+    Remove-Item -Recurse -Force $outDir
+}
+New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+$outDir = (Resolve-Path $outDir).Path
+if (-not $IsWindows) {
+    chmod 0777 $outDir
+}
+$env:OPANET_E2E_OUT = $outDir
+
 $exitCode = 1
 try {
     docker compose -f $composeFile build
@@ -53,6 +79,13 @@ try {
     $exitCode = $LASTEXITCODE
 }
 finally {
+    try {
+        docker compose -f $composeFile --profile init logs --no-color --timestamps 2>&1 |
+            Out-File -FilePath (Join-Path $outDir 'compose.log') -Encoding utf8
+    }
+    catch {
+        Write-Warning "Could not capture compose logs: $_"
+    }
     docker compose -f $composeFile --profile init down -v --remove-orphans
     exit $exitCode
 }

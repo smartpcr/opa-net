@@ -247,3 +247,5 @@ web/designer/src/__forge_e2e__/
 # Playwright browser suite output (web/designer/e2e)
 web/designer/test-results/
 web/designer/playwright-report/
+# QA browser specs staged by the Stage 9.1 Reqnroll steps (removed after each run)
+web/designer/e2e/__forge_e2e__/

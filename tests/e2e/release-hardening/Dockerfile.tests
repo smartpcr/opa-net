@@ -1,0 +1,5 @@
+# syntax=docker/dockerfile:1
+# `tests` service of tests/e2e/release-hardening/docker-compose.yml: the Playwright image whose browsers match the
+# @playwright/test version locked in web/designer/package-lock.json (PLAYWRIGHT_VERSION, set by run-compose.ps1).
+ARG PLAYWRIGHT_VERSION
+FROM mcr.microsoft.com/playwright:v${PLAYWRIGHT_VERSION}-noble
