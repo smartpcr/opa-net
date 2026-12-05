@@ -52,6 +52,7 @@ public sealed class IntelliSenseFeaturesSteps : IAsyncDisposable
     private readonly IReqnrollOutputHelper output;
     private readonly List<Session> sessions = [];
     private readonly List<string> responses = [];
+    private readonly List<string> openedFixtures = [];
 
     private Session? session;
     private string? workspaceId;
@@ -145,6 +146,8 @@ public sealed class IntelliSenseFeaturesSteps : IAsyncDisposable
         foreach (var (uri, text) in modules)
         {
             await this.Current.OpenAsync(uri, text);
+            (await this.Current.NextForAsync(uri)).Uri.Should().Be(uri, "each didOpen publishes its syntax diagnostics");
+            this.openedFixtures.Add(uri);
         }
     }
 
@@ -286,7 +289,16 @@ public sealed class IntelliSenseFeaturesSteps : IAsyncDisposable
     }
 
     [Then(@"^the IntelliSense server logged no compile failure$")]
-    public void ThenNoLogs() => this.Current.Logs.Should().BeEmpty();
+    public async Task ThenNoLogs()
+    {
+        // The compile (and its only failure log) runs when the debounce fires; fire it so this check is not vacuous.
+        this.openedFixtures.Should().NotBeEmpty("the fixture files must be open so a compile is pending");
+        this.Current.Scheduler.Pending.Should().Be(1, "opening the fixture files schedules one debounced compile");
+        this.Current.Scheduler.Advance(LanguageServerOptions.DefaultCompileDebounce);
+        this.Current.Scheduler.Pending.Should().Be(0);
+        await this.Current.AwaitCompileAsync(this.openedFixtures);
+        this.Current.Logs.Should().BeEmpty();
+    }
 
     // ---------------- lifecycle ----------------
     [AfterScenario]
@@ -300,6 +312,7 @@ public sealed class IntelliSenseFeaturesSteps : IAsyncDisposable
         }
 
         this.sessions.Clear();
+        this.openedFixtures.Clear();
         this.session = null;
     }
 
@@ -392,7 +405,7 @@ public sealed class IntelliSenseFeaturesSteps : IAsyncDisposable
             this.server = LanguageServerSession.Start(
                 new HeaderDelimitedMessageHandler(toClient.Writer, toServer.Reader, LanguageServerSession.CreateMessageFormatter()),
                 loader,
-                new LanguageServerOptions { Capabilities = capabilities, Scheduler = new ManualDebounceScheduler(), Meter = this.meter });
+                new LanguageServerOptions { Capabilities = capabilities, Scheduler = this.Scheduler, Meter = this.meter });
             this.Client = new JsonRpc(new HeaderDelimitedMessageHandler(toServer.Writer, toClient.Reader, LanguageServerSession.CreateMessageFormatter()));
             this.Client.AddLocalRpcTarget(new ClientTarget(this));
             this.Client.StartListening();
@@ -401,6 +414,35 @@ public sealed class IntelliSenseFeaturesSteps : IAsyncDisposable
         public JsonRpc Client { get; }
 
         public ConcurrentQueue<string> Logs { get; } = new();
+
+        public ManualDebounceScheduler Scheduler { get; } = new();
+
+        /// <summary>
+        /// Waits until the fired compile has published diagnostics for every <paramref name="uris"/> or reported a
+        /// failure; the server sends notifications in order, so a failed compile's log arrives instead of publishes.
+        /// </summary>
+        public async Task AwaitCompileAsync(IEnumerable<string> uris)
+        {
+            var waiting = new HashSet<string>(uris, StringComparer.Ordinal);
+            using var overall = new CancellationTokenSource(MessageTimeout);
+            while (waiting.Count > 0 && this.Logs.IsEmpty)
+            {
+                using var tick = CancellationTokenSource.CreateLinkedTokenSource(overall.Token);
+                tick.CancelAfter(TimeSpan.FromMilliseconds(50));
+                try
+                {
+                    waiting.Remove((await this.inbox.Reader.ReadAsync(tick.Token)).Uri);
+                }
+                catch (OperationCanceledException) when (!overall.IsCancellationRequested)
+                {
+                    // Poll again so a compile-failure log ends the wait without the full timeout.
+                }
+                catch (OperationCanceledException)
+                {
+                    throw new TimeoutException($"The compile did not publish diagnostics for [{string.Join(", ", waiting)}] within {MessageTimeout}.");
+                }
+            }
+        }
 
         public Task OpenAsync(string uri, string text) =>
             this.Client.NotifyWithParameterObjectAsync(
