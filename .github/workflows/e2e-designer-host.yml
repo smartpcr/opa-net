@@ -1,4 +1,5 @@
-# E2E for story harness:PORT-OPA-TO-.NET, Phase 7 "Designer Host" (Stage 7.1 Host Endpoints and LSP Bridge).
+# E2E for story harness:PORT-OPA-TO-.NET, Phase 7 "Designer Host" (Stage 7.1 Host Endpoints and LSP Bridge,
+# Stage 7.2 Workspace Store and Eval API).
 # Two paths (e2e-scenarios.md section 0.1):
 #   - gate:    OPANET_DESIGNER_HOST_URL unset; every scenario runs the host in-process on DesignerHostFactory
 #              (WebApplicationFactory + TestServer, no socket, no docker).

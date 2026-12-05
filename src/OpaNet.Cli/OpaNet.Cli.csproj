@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Explicit override: Directory.Build.props would otherwise give Windows legs net462;net10.0 (C-20). -->
+    <TargetFrameworks>net10.0</TargetFrameworks>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>OpaNet.Rego.Cli</RootNamespace>
+    <IsPackable>true</IsPackable>
+    <!-- Directory.Build.props sets IncludeBuildOutput=false for packable projects; a tool must ship its build output. -->
+    <IncludeBuildOutput>true</IncludeBuildOutput>
+    <PackAsTool>true</PackAsTool>
+    <!-- AssemblyName and PackageId stay OpaNet.Cli; only the shell command is opanet. -->
+    <ToolCommandName>opanet</ToolCommandName>
+    <Description>The opanet command line: eval, fmt, check, parse and build for Rego v2 policies (an opa-compatible CLI).</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="CommandLineParser" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\OpaNet\OpaNet.csproj" />
+    <ProjectReference Include="..\OpaNet.Bundles\OpaNet.Bundles.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="OpaNet.Cli.Tests" />
+  </ItemGroup>
+
+</Project>
