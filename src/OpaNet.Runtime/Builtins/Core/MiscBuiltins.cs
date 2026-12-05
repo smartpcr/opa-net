@@ -109,30 +109,58 @@ internal static class MiscBuiltins
         public RegoValue? Invoke(BuiltinContext context, ReadOnlySpan<RegoValue> args) =>
             throw new NotSupportedException("walk has many results; the evaluator calls Enumerate");
 
+        private static readonly Comparer<RegoValue> Order = Comparer<RegoValue>.Create(RegoValue.Compare);
+
+        // Lazy, like walk.go's iter: each pair is yielded before the next node is visited, so a consumer that stops
+        // early never builds the rest. Live state is one child enumerator per level of the current path.
         public IEnumerable<RegoValue> Enumerate(BuiltinContext context, RegoValue[] args)
         {
-            var results = new List<RegoValue>();
-            Walk(context, [], args[0], results);
-            return results;
-        }
+            var path = new List<RegoValue>();
+            var stack = new Stack<IEnumerator<(RegoValue Key, RegoValue Value)>>();
+            try
+            {
+                context.CancellationToken.ThrowIfCancellationRequested();
+                yield return Pair(path, args[0]);
+                stack.Push(Children(args[0]).GetEnumerator());
+                while (stack.Count > 0)
+                {
+                    var children = stack.Peek();
+                    if (!children.MoveNext())
+                    {
+                        stack.Pop().Dispose();
+                        if (path.Count > 0)
+                        {
+                            path.RemoveAt(path.Count - 1);
+                        }
 
-        private static void Walk(BuiltinContext context, List<RegoValue> path, RegoValue value, List<RegoValue> results)
-        {
-            context.CancellationToken.ThrowIfCancellationRequested();
-            results.Add(new RegoArray(System.Collections.Immutable.ImmutableArray.Create<RegoValue>(new RegoArray(path), value)));
-            IEnumerable<(RegoValue Key, RegoValue Value)> children = value switch
+                        continue;
+                    }
+
+                    context.CancellationToken.ThrowIfCancellationRequested();
+                    var (key, child) = children.Current;
+                    path.Add(key);
+                    yield return Pair(path, child);
+                    stack.Push(Children(child).GetEnumerator());
+                }
+            }
+            finally
             {
-                RegoArray a => a.Items.Select((v, i) => ((RegoValue)RegoNumber.FromInt64(i), v)),
-                RegoObject o => o.Select(e => (e.Key, e.Value)).OrderBy(e => e.Key, Comparer<RegoValue>.Create(RegoValue.Compare)),
-                RegoSet s => s.Order(Comparer<RegoValue>.Create(RegoValue.Compare)).Select(v => (v, v)),
-                _ => [],
-            };
-            foreach (var (key, child) in children)
-            {
-                path.Add(key);
-                Walk(context, path, child, results);
-                path.RemoveAt(path.Count - 1);
+                while (stack.Count > 0)
+                {
+                    stack.Pop().Dispose();
+                }
             }
         }
+
+        private static RegoValue Pair(List<RegoValue> path, RegoValue value) =>
+            new RegoArray(System.Collections.Immutable.ImmutableArray.Create<RegoValue>(new RegoArray(path), value));
+
+        private static IEnumerable<(RegoValue Key, RegoValue Value)> Children(RegoValue value) => value switch
+        {
+            RegoArray a => a.Items.Select((v, i) => ((RegoValue)RegoNumber.FromInt64(i), v)),
+            RegoObject o => o.Select(e => (e.Key, e.Value)).OrderBy(e => e.Key, Order),
+            RegoSet s => s.Order(Order).Select(v => (v, v)),
+            _ => [],
+        };
     }
 }
