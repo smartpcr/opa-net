@@ -102,7 +102,7 @@ public sealed class RuleTreeNode
     public bool Hide { get; internal set; }
 
     /// <summary>Gets or sets the rule index attached by <c>BuildRuleIndices</c>; <see langword="null"/> until then.</summary>
-    public object? Index { get; set; }
+    public Indexing.IRuleIndex? Index { get; set; }
 
     /// <summary>compile.go NewRuleTree.</summary>
     /// <param name="moduleTree">The module tree.</param>
@@ -156,6 +156,30 @@ public sealed class RuleTreeNode
         }
 
         return node;
+    }
+
+    /// <summary>
+    /// compile.go isVirtual: whether <paramref name="reference"/> is, or is inside or above, a virtual document --
+    /// its ground prefix reaches a node with rules, or ends on a node of the tree.
+    /// </summary>
+    public bool IsVirtual(Ref reference)
+    {
+        var node = this;
+        foreach (var term in RegoText.GroundPrefix(reference).Terms)
+        {
+            node = node.Child(term.Value);
+            if (node is null)
+            {
+                return false;
+            }
+
+            if (node.Values.Count > 0)
+            {
+                return true;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>Visits the tree depth-first in key order; returning <see langword="true"/> skips a node's children.</summary>
