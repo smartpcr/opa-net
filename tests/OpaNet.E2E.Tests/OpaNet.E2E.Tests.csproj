@@ -74,6 +74,11 @@
     <ProjectReference Include="..\..\src\OpaNet.Bundles\OpaNet.Bundles.csproj" />
     <ProjectReference Include="..\..\src\OpaNet.LanguageServer\OpaNet.LanguageServer.csproj" />
     <ProjectReference Include="..\..\src\OpaNet\OpaNet.csproj" />
+    <!-- Stage 4.4: the four builtin plug-in packages, loaded beside (never through) OpaNet.Runtime. -->
+    <ProjectReference Include="..\..\src\OpaNet.Builtins.Crypto\OpaNet.Builtins.Crypto.csproj" />
+    <ProjectReference Include="..\..\src\OpaNet.Builtins.Net\OpaNet.Builtins.Net.csproj" />
+    <ProjectReference Include="..\..\src\OpaNet.Builtins.GraphQL\OpaNet.Builtins.GraphQL.csproj" />
+    <ProjectReference Include="..\..\src\OpaNet.Builtins.JsonSchema\OpaNet.Builtins.JsonSchema.csproj" />
     <ProjectReference Include="..\OpaNet.TestFixtures\OpaNet.TestFixtures.csproj" />
     <!-- Stage 1.3: the conformance harness (loader, comparer, summary) under test. -->
     <ProjectReference Include="..\OpaNet.Conformance\OpaNet.Conformance.csproj" />
