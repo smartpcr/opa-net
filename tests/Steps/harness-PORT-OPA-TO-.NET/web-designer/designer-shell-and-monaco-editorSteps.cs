@@ -597,11 +597,37 @@ public sealed class DesignerShellAndMonacoEditorSteps
         {
             if (File.Exists(Path.Combine(dir.FullName, "OpaNet.sln")))
             {
-                return dir.FullName;
+                return OnDiskCasing(dir);
             }
         }
 
         throw new InvalidOperationException($"OpaNet.sln was not found above {AppContext.BaseDirectory}.");
+    }
+
+    // AppContext.BaseDirectory keeps the caller's casing (e.g. "e:\work\..."). Node keys ES modules by URL, so a cwd
+    // whose casing differs from the real path makes the spec import a second copy of `vitest` and fail with
+    // "Vitest failed to find the current suite". Every path handed to node is therefore rebuilt from on-disk names.
+    private static string OnDiskCasing(DirectoryInfo dir)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return dir.FullName;
+        }
+
+        var segments = new Stack<string>();
+        for (var current = dir; current.Parent is not null; current = current.Parent)
+        {
+            var actual = current.Parent.EnumerateDirectories(current.Name).FirstOrDefault();
+            segments.Push(actual?.Name ?? current.Name);
+        }
+
+        var root = dir.Root.FullName;
+        if (root.Length >= 2 && root[1] == ':')
+        {
+            root = char.ToUpperInvariant(root[0]) + root[1..];
+        }
+
+        return Path.Combine([root, .. segments]);
     }
 
     private static string NpmCommand() => OperatingSystem.IsWindows() ? "cmd.exe" : "npm";
