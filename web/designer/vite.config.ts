@@ -36,7 +36,8 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
-    include: e2eSpec ? [e2eSpec] : ['src/**/*.test.ts', 'src/**/*.test.tsx'],
+    // e2e/*.test.ts unit-test the browser suite's host lifecycle; the browser specs themselves are e2e/*.spec.ts.
+    include: e2eSpec ? [e2eSpec] : ['src/**/*.test.ts', 'src/**/*.test.tsx', 'e2e/**/*.test.ts'],
     exclude: e2eSpec ? configDefaults.exclude : [...configDefaults.exclude, 'src/__forge_e2e__/**'],
     restoreMocks: true,
   },

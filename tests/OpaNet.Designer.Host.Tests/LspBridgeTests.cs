@@ -17,6 +17,7 @@ using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using OpaNet.Rego.Designer;
 using OpaNet.Rego.Designer.Lsp;
 using OpaNet.Rego.LanguageServer;
 using OpaNet.Rego.LanguageServer.Analysis;
@@ -70,6 +71,32 @@ public sealed class LspBridgeTests
 
         var published = await client.WaitForDiagnosticsAsync(Uri, p => p.Version == 8 && p.Diagnostics.Count > 0);
         published.Diagnostics.Should().Contain(d => d.Message == DiagnosticMapper.EmptySlotMessage, "diagnostics {0}", JsonSerializer.Serialize(published, LspJson.Options));
+    }
+
+    [TestMethod]
+    [DataRow("""{ "type": "object", "properties": { "user": { "type": "object", "properties": { "role": { "type": "string" } } } } }""", true, DisplayName = "valid schema")]
+    [DataRow("""{ "type": 42 }""", false, DisplayName = "invalid schema is ignored")]
+    public async Task SchemaTree_ListsInputFieldsFromTheWorkspaceSchemaFile(string schema, bool expectFields)
+    {
+        var store = new InMemoryWorkspaceStore();
+        await store.WriteAsync("w1", StoreSchemaWorkspaceLoader.InputSchemaPath, schema, null, CancellationToken.None);
+        await using var factory = new DesignerHostFactory(configureTestServices: s => s.AddSingleton<IWorkspaceStore>(store));
+        await using var client = await LspSocketClient.ConnectAsync(factory);
+
+        await client.RequestAsync("initialize", new InitializeParams(null, null, new InitializationOptions("w1", 2)));
+        var roots = await client.RequestAsync("rego/schemaTree", new SchemaTreeParams("w1"));
+
+        var input = roots[0];
+        input.GetProperty("path").GetString().Should().Be("input");
+        var paths = Flatten(input).ToList();
+        if (expectFields)
+        {
+            paths.Should().Contain(["input.user", "input.user.role"]);
+        }
+        else
+        {
+            paths.Should().Equal(["input"], "an invalid schema file leaves input untyped instead of failing initialize");
+        }
     }
 
     [TestMethod]
@@ -278,6 +305,10 @@ public sealed class LspBridgeTests
 
         return offset + position.Character;
     }
+
+    /// <summary>The paths of <paramref name="node"/> and its descendants, depth first.</summary>
+    private static IEnumerable<string> Flatten(JsonElement node) =>
+        [node.GetProperty("path").GetString()!, .. node.GetProperty("children").EnumerateArray().SelectMany(Flatten)];
 
     /// <summary>A host extension method that always throws, registered via <c>ConfigureTestServices</c>.</summary>
     private sealed class ThrowingTarget
