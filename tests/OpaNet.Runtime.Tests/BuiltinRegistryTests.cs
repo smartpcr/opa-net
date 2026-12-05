@@ -54,6 +54,17 @@ public sealed class BuiltinRegistryTests
     }
 
     [TestMethod]
+    public void Names_IsImmutableSnapshot_CannotBeMutatedThroughCast()
+    {
+        var registry = BuiltinRegistry.Create([new StubBuiltin("count"), new StubBuiltin("abs")]);
+        IReadOnlyList<string> names = registry.Names;
+
+        (names is string[]).Should().BeFalse();
+        (names is IList<string> list && !list.IsReadOnly).Should().BeFalse();
+        registry.ToBuilder().Build().Names.Should().Equal("abs", "count");
+    }
+
+    [TestMethod]
     public void BuiltinContext_DefaultsNowToOneClockRead_AndExposesServices()
     {
         var instant = Instant.FromUtc(2026, 1, 2, 3, 4, 5);

@@ -1,0 +1,340 @@
+// -----------------------------------------------------------------------
+// <copyright file="EvalContext.cs" company="Microsoft Corp.">
+//     Copyright (c) Microsoft Corp. All rights reserved.
+// </copyright>
+// -----------------------------------------------------------------------
+// Ported from open-policy-agent/opa v1/topdown/eval.go (eval, evalExpr, biunify, evalTerm) at commit 7c0ba9d (v1.23.0),
+// Apache-2.0.
+
+namespace OpaNet.Rego.Runtime;
+
+using System.Collections.Immutable;
+using OpaNet.Rego.Ast;
+
+/// <summary>
+/// One evaluation (OPA <c>eval</c>): continuation-passing evaluation of bodies, unification and term values. Every
+/// evaluation function takes a continuation and returns <see langword="true"/> to stop the search; bindings made
+/// before a continuation runs are undone before the function returns.
+/// </summary>
+internal sealed partial class EvalContext
+{
+    private static readonly Location NoLocation = new(string.Empty, 0, 0, 0, string.Empty);
+    private static readonly Term TrueTerm = new(new BooleanValue(true));
+
+    private readonly Evaluator evaluator;
+    private readonly IStoreTransaction transaction;
+    private readonly EvalOptions options;
+    private readonly BuiltinContext builtinContext;
+    private readonly CancellationToken token;
+    private readonly List<(Dictionary<string, RegoValue> Frame, string Name)> trail = [];
+    private RegoValue? input;
+    private ImmutableList<(ImmutableArray<string> Path, RegoValue Value)> dataOverrides = [];
+    private ImmutableDictionary<string, Mock> mocks = ImmutableDictionary<string, Mock>.Empty;
+    private EvalCache cache = new();
+    private readonly Dictionary<Expr, RegoValue> captured = new(ReferenceEqualityComparer.Instance);
+    private int depth;
+
+    public EvalContext(Evaluator evaluator, IStoreTransaction transaction, RegoValue? input, EvalOptions options,
+                       BuiltinContext builtinContext)
+    {
+        this.evaluator = evaluator;
+        this.transaction = transaction;
+        this.input = input;
+        this.options = options;
+        this.builtinContext = builtinContext;
+        this.token = builtinContext.CancellationToken;
+    }
+
+    public long RuleEvaluations { get; private set; }
+
+    public long BuiltinCalls { get; private set; }
+
+    public long CacheHits { get; private set; }
+
+    public IReadOnlyList<Result> EvalQuery(Body query, IReadOnlyDictionary<string, string> rewrittenVars)
+    {
+        var frame = new Dictionary<string, RegoValue>(StringComparer.Ordinal);
+        var results = new List<Result>();
+        foreach (var expr in query.Exprs.Where(e => !e.Generated && !e.Negated && e.Terms is Term))
+        {
+            this.captured[expr] = RegoBoolean.True;
+        }
+
+        this.EvalBody(frame, query.Exprs, 0, () =>
+        {
+            results.Add(this.CaptureResult(frame, query, rewrittenVars));
+            return false;
+        });
+        return results;
+    }
+
+    internal static RegoEvalException Conflict(Location? location, string message) =>
+        new(RegoEvalException.ConflictErrorCode, message, location);
+
+    internal static RegoEvalException Internal(Location? location, string message) =>
+        new(Evaluator.InternalErrorCode, message, location);
+
+    private static bool IsFalse(RegoValue value) => value is RegoBoolean { Value: false };
+
+    private static bool Exists(Func<Func<bool>, bool> search)
+    {
+        var found = false;
+        search(() => found = true);
+        return found;
+    }
+
+    private Result CaptureResult(Dictionary<string, RegoValue> frame, Body query, IReadOnlyDictionary<string, string> rewritten)
+    {
+        var expressions = new List<ExprValue>();
+        foreach (var expr in query.Exprs)
+        {
+            if (expr.Generated)
+            {
+                continue;
+            }
+
+            var value = this.captured.GetValueOrDefault(expr) ?? RegoBoolean.True;
+            expressions.Add(new ExprValue(value, expr.Location?.Text ?? string.Empty, expr.Location ?? NoLocation));
+        }
+
+        var bindings = new SortedDictionary<string, RegoValue>(StringComparer.Ordinal);
+        foreach (var (name, value) in frame)
+        {
+            if (rewritten.TryGetValue(name, out var original))
+            {
+                bindings[original] = value;
+            }
+            else if (!name.StartsWith("__", StringComparison.Ordinal) && !name.StartsWith(Var.WildcardPrefix, StringComparison.Ordinal))
+            {
+                bindings[name] = value;
+            }
+        }
+
+        return new Result(expressions, bindings);
+    }
+
+    private bool Bind(Dictionary<string, RegoValue> frame, string name, RegoValue value, Func<bool> k)
+    {
+        var mark = this.trail.Count;
+        frame[name] = value;
+        this.trail.Add((frame, name));
+        var stop = k();
+        this.Undo(mark);
+        return stop;
+    }
+
+    private void Undo(int mark)
+    {
+        for (var i = this.trail.Count - 1; i >= mark; i--)
+        {
+            var (frame, name) = this.trail[i];
+            frame.Remove(name);
+        }
+
+        this.trail.RemoveRange(mark, this.trail.Count - mark);
+    }
+
+    private bool EvalBody(Dictionary<string, RegoValue> frame, IReadOnlyList<Expr> exprs, int index, Func<bool> k) =>
+        index == exprs.Count ? k() : this.EvalExpr(frame, exprs[index], () => this.EvalBody(frame, exprs, index + 1, k));
+
+    private bool EvalExpr(Dictionary<string, RegoValue> frame, Expr expr, Func<bool> k) =>
+        expr.With.Count > 0 ? this.EvalWith(frame, expr, k) : this.EvalExprNoWith(frame, expr, k);
+
+    private bool EvalExprNoWith(Dictionary<string, RegoValue> frame, Expr expr, Func<bool> k)
+    {
+        if (expr.Negated)
+        {
+            return !Exists(kk => this.EvalExprPositive(frame, expr, kk)) && k();
+        }
+
+        return this.EvalExprPositive(frame, expr, k);
+    }
+
+    private bool EvalExprPositive(Dictionary<string, RegoValue> frame, Expr expr, Func<bool> k) => expr.Terms switch
+    {
+        Term term when this.captured.ContainsKey(expr) => this.EvalTerm(frame, term, v =>
+        {
+            // OPA rego.go rewriteQueryToCaptureValue: a top-level query term reports its value, even false.
+            this.captured[expr] = v;
+            return k();
+        }),
+        Term term => this.EvalTerm(frame, term, v => !IsFalse(v) && k()),
+        CallTerms call => this.EvalCall(frame, call.Terms, expr.Location, k),
+        SomeDecl some => this.EvalSome(frame, some.Symbols, 0, expr.Location, k),
+        Every every => this.EvalEvery(frame, every, k),
+        Not not => !Exists(kk => this.EvalBody(frame, not.Body.Exprs, 0, kk)) && k(),
+        LogicalAnd and => this.EvalBody(frame, and.Lhs.Exprs, 0, () => this.EvalBody(frame, and.Rhs.Exprs, 0, k)),
+        LogicalOr or => this.EvalBody(frame, or.Lhs.Exprs, 0, k) || this.EvalBody(frame, or.Rhs.Exprs, 0, k),
+        _ => throw Internal(expr.Location, $"unsupported expression {expr.Terms.GetType().Name}"),
+    };
+
+    // A leftover `some` declaration only introduces names; `some x in xs` the compiler did not rewrite is a call.
+    private bool EvalSome(Dictionary<string, RegoValue> frame, IReadOnlyList<Term> symbols, int index, Location? location, Func<bool> k)
+    {
+        if (index == symbols.Count)
+        {
+            return k();
+        }
+
+        Func<bool> next = () => this.EvalSome(frame, symbols, index + 1, location, k);
+        return symbols[index].Value is Call call ? this.EvalCall(frame, call.Terms, location, next) : next();
+    }
+
+    private RegoValue? EvalFirst(Dictionary<string, RegoValue> frame, Term term)
+    {
+        RegoValue? first = null;
+        this.EvalTerm(frame, term, v =>
+        {
+            first = v;
+            return true;
+        });
+        return first;
+    }
+
+    /// <summary>Enumerates the values of <paramref name="term"/>, binding the unbound variables of its refs.</summary>
+    private bool EvalTerm(Dictionary<string, RegoValue> frame, Term term, Func<RegoValue, bool> k)
+    {
+        switch (term.Value)
+        {
+            case NullValue:
+                return k(RegoNull.Instance);
+            case BooleanValue b:
+                return k(RegoBoolean.Of(b.Value));
+            case NumberValue n:
+                return k(RegoNumber.Parse(n.Text));
+            case StringValue s:
+                return k(new RegoString(s.Value));
+            case Var v:
+                if (frame.TryGetValue(v.Name, out var bound))
+                {
+                    return k(bound);
+                }
+
+                return v.Name switch
+                {
+                    "input" => this.input is { } inputValue && k(inputValue),
+                    "data" => this.EvalData(frame, this.DataRoot, [], [term], 1, k),
+                    _ => throw Internal(term.Location, $"var {v.Name} is unbound"),
+                };
+            case Ref r:
+                return this.EvalRef(frame, r, k);
+            case ArrayValue a:
+                return this.EvalTerms(frame, a.Elements, 0, new RegoValue[a.Elements.Count], vs => k(new RegoArray(vs)));
+            case SetValue s:
+                return this.EvalTerms(frame, s.Elements, 0, new RegoValue[s.Elements.Count], vs => k(new RegoSet(vs)));
+            case ObjectValue o:
+                var flat = o.Items.SelectMany(i => new[] { i.Key, i.Value }).ToArray();
+                return this.EvalTerms(frame, flat, 0, new RegoValue[flat.Length], vs =>
+                {
+                    var entries = new List<KeyValuePair<RegoValue, RegoValue>>(o.Items.Count);
+                    for (var i = 0; i < vs.Length; i += 2)
+                    {
+                        entries.Add(new(vs[i], vs[i + 1]));
+                    }
+
+                    return k(new RegoObject(entries));
+                });
+            case Call call:
+                return this.EvalCallValue(frame, call.Terms, term.Location, k);
+            case ArrayComprehension or SetComprehension or ObjectComprehension:
+                return this.EvalComprehension(frame, term, k);
+            default:
+                throw Internal(term.Location, $"unsupported term {term.Value.TypeName}");
+        }
+    }
+
+    private bool EvalTerms(Dictionary<string, RegoValue> frame, IReadOnlyList<Term> terms, int index, RegoValue[] buffer,
+                           Func<RegoValue[], bool> k)
+    {
+        if (index == terms.Count)
+        {
+            return k((RegoValue[])buffer.Clone());
+        }
+
+        return this.EvalTerm(frame, terms[index], v =>
+        {
+            buffer[index] = v;
+            return this.EvalTerms(frame, terms, index + 1, buffer, k);
+        });
+    }
+
+    /// <summary>Whether <paramref name="term"/> has a value under the current bindings (its refs may enumerate).</summary>
+    private static bool IsEvaluable(Dictionary<string, RegoValue> frame, Term term) => term.Value switch
+    {
+        Var v => frame.ContainsKey(v.Name) || v.Name is "input" or "data",
+        Ref r => IsEvaluable(frame, r.Terms[0]),
+        ArrayValue a => a.Elements.All(e => IsEvaluable(frame, e)),
+        SetValue s => s.Elements.All(e => IsEvaluable(frame, e)),
+        ObjectValue o => o.Items.All(i => IsEvaluable(frame, i.Key) && IsEvaluable(frame, i.Value)),
+        Call c => c.Terms.Skip(1).All(e => IsEvaluable(frame, e)),
+        _ => true,
+    };
+
+    /// <summary>OPA <c>biunify</c>: unifies two terms.</summary>
+    private bool Unify(Dictionary<string, RegoValue> frame, Term a, Term b, Func<bool> k)
+    {
+        if (IsEvaluable(frame, a))
+        {
+            return this.EvalTerm(frame, a, va => this.UnifyValue(frame, b, va, k));
+        }
+
+        if (IsEvaluable(frame, b))
+        {
+            return this.EvalTerm(frame, b, vb => this.UnifyValue(frame, a, vb, k));
+        }
+
+        if (a.Value is ArrayValue aa && b.Value is ArrayValue ba)
+        {
+            return aa.Elements.Count == ba.Elements.Count && this.UnifyPairs(frame, aa.Elements, ba.Elements, 0, k);
+        }
+
+        throw Internal(a.Location, $"cannot unify {a.Value.TypeName} with {b.Value.TypeName}: both sides are unbound");
+    }
+
+    private bool UnifyPairs(Dictionary<string, RegoValue> frame, IReadOnlyList<Term> a, IReadOnlyList<Term> b, int index, Func<bool> k) =>
+        index == a.Count ? k() : this.Unify(frame, a[index], b[index], () => this.UnifyPairs(frame, a, b, index + 1, k));
+
+    /// <summary>Unifies the pattern <paramref name="pattern"/> with the ground <paramref name="value"/>.</summary>
+    private bool UnifyValue(Dictionary<string, RegoValue> frame, Term pattern, RegoValue value, Func<bool> k)
+    {
+        switch (pattern.Value)
+        {
+            case Var v when !IsEvaluable(frame, pattern):
+                return this.Bind(frame, v.Name, value, k);
+            case ArrayValue a when !IsEvaluable(frame, pattern):
+                return value is RegoArray array && array.Count == a.Elements.Count
+                    && this.UnifyValues(frame, a.Elements, array.Items, 0, k);
+            case ObjectValue o when !IsEvaluable(frame, pattern):
+                return value is RegoObject obj && obj.Count == o.Items.Count && this.UnifyItems(frame, o.Items, obj, 0, k);
+            default:
+                return this.EvalTerm(frame, pattern, pv => pv == value && k());
+        }
+    }
+
+    private bool UnifyValues(Dictionary<string, RegoValue> frame, IReadOnlyList<Term> patterns, IReadOnlyList<RegoValue> values,
+                             int index, Func<bool> k) =>
+        index == patterns.Count
+            ? k()
+            : this.UnifyValue(frame, patterns[index], values[index], () => this.UnifyValues(frame, patterns, values, index + 1, k));
+
+    private bool UnifyItems(Dictionary<string, RegoValue> frame, IReadOnlyList<ObjectItem> items, RegoObject obj, int index, Func<bool> k)
+    {
+        if (index == items.Count)
+        {
+            return k();
+        }
+
+        return this.EvalTerm(frame, items[index].Key, key =>
+            obj.TryGetValue(key, out var value)
+            && this.UnifyValue(frame, items[index].Value, value, () => this.UnifyItems(frame, items, obj, index + 1, k)));
+    }
+
+    private sealed class EvalCache
+    {
+        public Dictionary<Compiler.Pipeline.RuleTreeNode, RegoValue?> Documents { get; } = new(ReferenceEqualityComparer.Instance);
+
+        public Dictionary<(Term Term, RegoValue Context), Dictionary<RegoValue, RegoValue>> Comprehensions { get; } = [];
+    }
+
+    private sealed record Mock(RegoValue? Value, string? Function);
+}

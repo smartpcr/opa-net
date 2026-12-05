@@ -7,6 +7,7 @@
 namespace OpaNet.Rego.Runtime;
 
 using System.Collections.Frozen;
+using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using OpaNet.Rego.Compiler;
 
@@ -29,14 +30,14 @@ public sealed class BuiltinRegistry
     private BuiltinRegistry(IEnumerable<KeyValuePair<string, IBuiltinImplementation>> implementations)
     {
         this.implementations = implementations.ToFrozenDictionary(StringComparer.Ordinal);
-        this.Names = this.implementations.Keys.Order(StringComparer.Ordinal).ToArray();
+        this.Names = this.implementations.Keys.Order(StringComparer.Ordinal).ToImmutableArray();
     }
 
     /// <summary>Gets a registry with no builtins.</summary>
     public static BuiltinRegistry Empty { get; } = new([]);
 
     /// <summary>Gets the registered names, sorted ordinally.</summary>
-    public IReadOnlyList<string> Names { get; }
+    public ImmutableArray<string> Names { get; }
 
     /// <summary>Gets the number of registered builtins.</summary>
     public int Count => this.implementations.Count;
