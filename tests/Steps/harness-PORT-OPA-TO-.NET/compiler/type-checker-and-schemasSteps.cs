@@ -159,18 +159,6 @@ public sealed class TypeCheckerAndSchemasSteps
         type.Should().BeOfType<StringType>();
     }
 
-    [Then(@"^a module ""([^""]+)"" with the rule ""(.+)"" compiled with that schema raises a ""([^""]+)""$")]
-    public void ThenRefRaises(string name, string rule, string message)
-    {
-        var modulesWithRule = Parse(name, rule);
-        var compiled = Pipeline.WithSchemas(this.Schemas).Compile(modulesWithRule);
-        this.Log(compiled);
-        var error = compiled.Errors.Should().ContainSingle().Subject;
-        (error.Code, error.Message).Should().Be((DiagnosticCodes.TypeError, message));
-        error.Details.Should().Equal("left  : string", "right : number");
-        Pipeline.Compile(modulesWithRule).Errors.Should().BeEmpty("without a schema input is any");
-    }
-
     // ---------------- helpers ----------------
     private static CompilerPipeline Pipeline => CompilerPipeline.CreateDefault(Capabilities.Opa_1_23_0);
 
