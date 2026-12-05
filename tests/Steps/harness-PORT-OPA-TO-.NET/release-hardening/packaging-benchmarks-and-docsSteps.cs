@@ -242,9 +242,8 @@ public sealed class PackagingBenchmarksAndDocsSteps
     {
         var ids = this.PackSet.Packages.Select(p => p.Id).ToList();
         ids.Should().OnlyHaveUniqueItems().And.BeEquivalentTo(this.packableProjects);
-        Directory.EnumerateFileSystemEntries(this.PackSet.Directory)
-            .Should().BeEquivalentTo(this.PackSet.Packages.Select(p => p.File), "pack must write only the package files (no .snupkg, .symbols.nupkg or other output)")
-            .And.HaveCount(this.packableProjects!.Count);
+        Directory.EnumerateFileSystemEntries(this.PackSet.Directory).Select(Path.GetFullPath)
+            .Should().BeEquivalentTo(this.PackSet.Packages.Select(p => Path.GetFullPath(p.File)), "pack must write only the .nupkg files (no .snupkg, .symbols.nupkg or other entries)");
     }
 
     [Then(@"^the build\.yml verify step expects exactly the packed package ids$")]
@@ -648,7 +647,6 @@ public sealed class PackagingBenchmarksAndDocsSteps
                 result.ExitCode.Should().Be(0, "dotnet pack {0} must succeed:\n{1}", project, result.Combined);
             }
 
-            // No symbols filter: a .symbols.nupkg would duplicate its id and fail the one-package-per-project check.
             var packages = Directory.EnumerateFiles(dir, "*.nupkg")
                 .Select(ReadPackage)
                 .ToList();
