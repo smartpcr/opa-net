@@ -41,6 +41,8 @@ public sealed class LanguageServerSession : IAsyncDisposable
     private readonly object gate = new();
     private readonly Dictionary<string, PublishedCompile> publishedCompile = new(StringComparer.Ordinal);
     private readonly Task sendLoop;
+    private readonly TaskCompletionSource faultSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private Task? completion;
     private WorkspaceAnalyzer? analyzer;
     private DocumentStore? documents;
     private IDisposable? pendingCompile;
@@ -61,13 +63,21 @@ public sealed class LanguageServerSession : IAsyncDisposable
         }
 
         this.metrics = new LanguageServerMetrics(options.Meter ?? this.ownedMeter!);
-        this.rpc = new JsonRpc(transport) { SynchronizationContext = new SerialSynchronizationContext() };
+        this.rpc = new SessionRpc(transport, this) { SynchronizationContext = new SerialSynchronizationContext() };
         this.rpc.AddLocalRpcTarget(new Target(this), new JsonRpcTargetOptions { AllowNonPublicInvocation = true });
+        foreach (var target in options.AdditionalTargets ?? [])
+        {
+            this.rpc.AddLocalRpcTarget(target);
+        }
+
         this.sendLoop = Task.Run(this.SendLoopAsync);
     }
 
-    /// <summary>Gets a task that completes when the connection closes.</summary>
-    public Task Completion => this.rpc.Completion;
+    /// <summary>
+    /// Gets a task that completes when the connection closes, or faults when the transport fails or the session is
+    /// faulted (<see cref="Fault"/>; architecture.md 1.1.1, session fault).
+    /// </summary>
+    public Task Completion => this.completion ?? this.rpc.Completion;
 
     /// <summary>Gets the analyzer, once <c>initialize</c> has loaded the workspace.</summary>
     internal WorkspaceAnalyzer? Analyzer => this.analyzer;
@@ -95,7 +105,22 @@ public sealed class LanguageServerSession : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(options.Capabilities, nameof(options));
         var session = new LanguageServerSession(transport, loader, options);
         session.rpc.StartListening();
+        session.completion = session.ObserveCompletionAsync();
         return session;
+    }
+
+    /// <summary>
+    /// Ends this session with a session fault (architecture.md 1.1.1): <see cref="Completion"/> faults with
+    /// <paramref name="reason"/> so the host disposes the session and closes its transport. Use it when the session's
+    /// own state, such as a <c>DocumentState</c>, can no longer be trusted. A handler, including a host extension
+    /// target, can instead throw <see cref="SessionFaultException"/>, which fails that request and faults the session.
+    /// Only the first fault is kept.
+    /// </summary>
+    /// <param name="reason">Why the session cannot continue.</param>
+    public void Fault(Exception reason)
+    {
+        ArgumentNullException.ThrowIfNull(reason);
+        this.faultSignal.TrySetException(reason);
     }
 
     /// <inheritdoc/>
@@ -400,6 +425,12 @@ public sealed class LanguageServerSession : IAsyncDisposable
 
     private void Enqueue(string method, object argument) => this.outbound.Writer.TryWrite((method, argument));
 
+    private async Task ObserveCompletionAsync()
+    {
+        var ended = await Task.WhenAny(this.rpc.Completion, this.faultSignal.Task).ConfigureAwait(false);
+        await ended.ConfigureAwait(false);
+    }
+
     private async Task SendLoopAsync()
     {
         await foreach (var (method, argument) in this.outbound.Reader.ReadAllAsync().ConfigureAwait(false))
@@ -418,13 +449,16 @@ public sealed class LanguageServerSession : IAsyncDisposable
     private T Measure<T>(string method, Func<T> handler)
     {
         var started = Stopwatch.GetTimestamp();
+        var failed = true;
         try
         {
-            return handler();
+            var result = handler();
+            failed = false;
+            return result;
         }
         finally
         {
-            this.metrics.RecordRequest(method, Stopwatch.GetElapsedTime(started));
+            this.metrics.RecordRequest(method, Stopwatch.GetElapsedTime(started), failed);
         }
     }
 
@@ -567,6 +601,50 @@ public sealed class LanguageServerSession : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Sees every exception a local method throws, including host extension targets; a
+    /// <see cref="SessionFaultException"/> faults the session. The request still gets its JSON-RPC error.
+    /// Host extension requests are timed here, since they do not go through <see cref="Measure{T}"/>.
+    /// </summary>
+    private sealed class SessionRpc(IJsonRpcMessageHandler transport, LanguageServerSession session) : JsonRpc(transport)
+    {
+        protected override async ValueTask<JsonRpcMessage> DispatchRequestAsync(
+            JsonRpcRequest request, TargetMethod targetMethod, CancellationToken cancellationToken)
+        {
+            if (targetMethod.TargetObjectType == typeof(Target) || request.IsNotification)
+            {
+                return await base.DispatchRequestAsync(request, targetMethod, cancellationToken).ConfigureAwait(false);
+            }
+
+            var started = Stopwatch.GetTimestamp();
+            var failed = true;
+            try
+            {
+                var response = await base.DispatchRequestAsync(request, targetMethod, cancellationToken).ConfigureAwait(false);
+                failed = response is JsonRpcError;
+                return response;
+            }
+            finally
+            {
+                session.metrics.RecordRequest(request.Method ?? string.Empty, Stopwatch.GetElapsedTime(started), failed);
+            }
+        }
+
+        protected override bool IsFatalException(Exception ex)
+        {
+            for (var current = ex; current is not null; current = current.InnerException)
+            {
+                if (current is SessionFaultException fault)
+                {
+                    session.Fault(fault);
+                    break;
+                }
+            }
+
+            return false;
+        }
+    }
+
     /// <summary>The compile diagnostics last published for a document and the text they are positioned against.</summary>
     private sealed record PublishedCompile(SourceText Text, IReadOnlyList<Diagnostic> Diagnostics);
 
@@ -577,13 +655,16 @@ public sealed class LanguageServerSession : IAsyncDisposable
         public async Task<InitializeResult> InitializeAsync(InitializeParams? request, CancellationToken cancellationToken)
         {
             var started = Stopwatch.GetTimestamp();
+            var failed = true;
             try
             {
-                return await session.InitializeAsync(request, cancellationToken).ConfigureAwait(true);
+                var result = await session.InitializeAsync(request, cancellationToken).ConfigureAwait(true);
+                failed = false;
+                return result;
             }
             finally
             {
-                session.metrics.RecordRequest("initialize", Stopwatch.GetElapsedTime(started));
+                session.metrics.RecordRequest("initialize", Stopwatch.GetElapsedTime(started), failed);
             }
         }
 

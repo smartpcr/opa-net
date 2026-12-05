@@ -210,14 +210,27 @@ public sealed class RegoEngineBuilder
         return target;
     }
 
-    private RegoEngine BuildCore()
-    {
-        var builder = BuiltinRegistry.CreateBuilder()
+    /// <summary>
+    /// Computes the default supported profile (C-12): every OPA 1.23.0 builtin implemented by the registry a builder
+    /// starts with, before any <see cref="ConfigureBuiltins"/> callback. This is the profile <see cref="Build"/>
+    /// resolves <see cref="Capabilities.Supported"/> to, so the language server and the engine agree on which
+    /// builtins exist.
+    /// </summary>
+    /// <returns>The resolved supported profile.</returns>
+    public static Capabilities SupportedCapabilities() =>
+        Capabilities.CreateSupported(CreateDefaultRegistryBuilder().Build().Names);
+
+    private static BuiltinRegistry.Builder CreateDefaultRegistryBuilder() =>
+        BuiltinRegistry.CreateBuilder()
             .AddDefaultBuiltins()
             .AddCryptoBuiltins()
             .AddNetBuiltins()
             .AddGraphQLBuiltins()
             .AddJsonSchemaBuiltins();
+
+    private RegoEngine BuildCore()
+    {
+        var builder = CreateDefaultRegistryBuilder();
         foreach (var configure in this.builtinConfigurations)
         {
             configure(builder);
