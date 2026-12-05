@@ -28,6 +28,15 @@ public sealed class RegoV2CompilerSemanticsSteps
     // none, so this is 0 (matching CompileConformanceTests); a corpus bump that changes it must update it deliberately.
     private const int ExpectedV2CompileErrorCaseCount = 0;
 
+    // The classifier and case compiler are the ones the A4 conformance gate uses (CompileConformanceTests.Classify and
+    // .Compile), bound once rather than copied, so the control table proves the real gate. A rename or signature change
+    // fails loudly here instead of letting a stale copy keep passing.
+    private static readonly Func<ConformanceCase, (string Outcome, string? Failure)> Classify =
+        BindConformance<Func<ConformanceCase, (string Outcome, string? Failure)>>("Classify");
+
+    private static readonly Func<ConformanceCase, CompileResult> CompileCase =
+        BindConformance<Func<ConformanceCase, CompileResult>>("Compile");
+
     private readonly IReqnrollOutputHelper output;
     private readonly Dictionary<string, Module> modules = new(StringComparer.Ordinal);
 
@@ -240,78 +249,14 @@ public sealed class RegoV2CompilerSemanticsSteps
     }
 
     // ---------------- helpers ----------------
-    // Mirrors OpaNet.Conformance.CompileConformanceTests.Classify: excluded/skipped cases are not compiled; a case whose
-    // only errors are undefined namespaced functions is unsupported_builtin; otherwise the first error must carry the
-    // wanted code and want_error (when given) must occur in OPA's error text.
-    private static (string Outcome, string? Failure) Classify(ConformanceCase testCase)
+
+    private static TDelegate BindConformance<TDelegate>(string name)
+        where TDelegate : Delegate
     {
-        if (ConformanceCorpus.Exclusions.ContainsKey(testCase.Id))
-        {
-            return ("excluded", null);
-        }
-
-        if (testCase.Skip)
-        {
-            return ("skipped", null);
-        }
-
-        var compiled = CompileCase(testCase);
-        if (IsUnsupportedBuiltin(compiled))
-        {
-            return (ConformanceActual.UnsupportedBuiltinPrefix, null);
-        }
-
-        if (compiled.Success)
-        {
-            return ("fail", $"compiled without errors, want {testCase.WantErrorCode}");
-        }
-
-        var first = compiled.Errors[0];
-        if (first.Code != testCase.WantErrorCode)
-        {
-            return ("fail", $"got {first.Code}: {first.Message}, want {testCase.WantErrorCode}");
-        }
-
-        if (testCase.WantError is null)
-        {
-            return ("code_pass", null);
-        }
-
-        var text = ErrorText(compiled.Errors);
-        return text.Contains(testCase.WantError, StringComparison.Ordinal)
-            ? ("error_text_pass", null)
-            : ("fail", $"error text {text} does not contain {testCase.WantError}");
-    }
-
-    private static bool IsUnsupportedBuiltin(CompileResult compiled)
-    {
-        const string Prefix = "undefined function ";
-        var names = compiled.Errors
-            .Select(e => e.Code == DiagnosticCodes.TypeError && e.Message.StartsWith(Prefix, StringComparison.Ordinal) ? e.Message[Prefix.Length..] : null)
-            .ToList();
-        return names.Count > 0 && names.All(n => n is not null && n.Contains('.') && !n.StartsWith("data.", StringComparison.Ordinal));
-    }
-
-    // ast.Errors.Error(): one error prints as "1 error occurred: file:row: code: message"; several get an "N errors occurred:" header.
-    private static string ErrorText(IReadOnlyList<Diagnostic> errors)
-    {
-        static string One(Diagnostic e) => e.Location is { } l ? $"{l.File}:{l.Row}: {e.Code}: {e.Message}" : $"{e.Code}: {e.Message}";
-        return errors.Count == 1
-            ? $"1 error occurred: {One(errors[0])}"
-            : $"{errors.Count} errors occurred:\n" + string.Join('\n', errors.Select(One));
-    }
-
-    // Upstream's case runner names the modules test-<i>.rego and parses them at the v1 baseline.
-    private static CompileResult CompileCase(ConformanceCase testCase)
-    {
-        var caseModules = new Dictionary<string, Module>(StringComparer.Ordinal);
-        for (var i = 0; i < testCase.Modules.Count; i++)
-        {
-            var name = $"test-{i}.rego";
-            caseModules[name] = Lower(name, testCase.Modules[i], requireClean: false);
-        }
-
-        return Pipeline.Compile(caseModules);
+        const System.Reflection.BindingFlags Flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+        var method = typeof(CompileConformanceTests).GetMethod(name, Flags, [typeof(ConformanceCase)])
+            ?? throw new InvalidOperationException($"{nameof(CompileConformanceTests)}.{name}(ConformanceCase) was not found; the E2E controls must call the conformance gate's own method.");
+        return method.CreateDelegate<TDelegate>();
     }
 
     private static Module Lower(string name, string source, bool requireClean)
