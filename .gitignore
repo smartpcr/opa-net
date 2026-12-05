@@ -240,3 +240,6 @@ benchmark-log*.txt
 
 # Designer bundle: built by `npm run build` in web/designer (or the BuildDesignerAssets target), never committed
 src/OpaNet.Designer.Host/wwwroot/
+
+# Stage 8.1 E2E: Vitest specs staged by the Reqnroll steps for one run, then removed.
+web/designer/src/__forge_e2e__/
