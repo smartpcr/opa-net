@@ -63,11 +63,33 @@ public sealed class V2BuiltinCoverageTests
         Unregistered(referenced).Should().Equal("crypto.sha256");
     }
 
+    [TestMethod]
+    [DataRow("x := count(\"a\") with count as crypto.sha256", "package p\n\nq := 1\n")]
+    [DataRow("data.p.q = x", "package p\n\nq := y if {\n\ty := count(\"a\") with count as crypto.sha256\n}\n")]
+    public void BuiltinsUsedOnlyAsWithReplacements_AreChecked(string query, string module)
+    {
+        var testCase = new ConformanceCase
+        {
+            File = "synthetic.yaml",
+            Index = 0,
+            Id = "synthetic.yaml#with replacement",
+            Note = "with replacement",
+            Query = query,
+            Modules = [module],
+        };
+
+        var referenced = ReferencedBuiltins([testCase]);
+
+        referenced.Should().Contain(["count", "crypto.sha256"]);
+        Unregistered(referenced).Should().Equal("crypto.sha256");
+    }
+
     private static IEnumerable<string> Unregistered(IEnumerable<string> names) =>
         names.Where(n => !DefaultBuiltins.Registry.Contains(n));
 
     // The builtins each case's compiled modules require (CompileResult.RequiredCapabilities.Builtins), plus every
-    // builtin its query calls: the query as written and, when it compiles, as rewritten (generated calls included).
+    // builtin its modules and query call or name as a `with` mock: the query as written and, when it compiles, as
+    // rewritten (generated calls included).
     private static SortedSet<string> ReferencedBuiltins(IEnumerable<ConformanceCase> cases)
     {
         var catalog = Capabilities.Opa_1_23_0.Catalog;
@@ -81,6 +103,7 @@ public sealed class V2BuiltinCoverageTests
                 if (Parse(testCase.Modules[i], name) is { } module)
                 {
                     modules[name] = module;
+                    CollectCalls(module, catalog, names);
                 }
             }
 
@@ -120,8 +143,23 @@ public sealed class V2BuiltinCoverageTests
             names.Add(name);
         }
 
+        // A function mock names builtins without calling them: `with count as crypto.sha256` needs both.
+        if (node is With with)
+        {
+            foreach (var term in new[] { with.Target, with.Value })
+            {
+                if (term.Value switch { Ref r => RefName(r), Var v => v.Name, _ => null } is { } replaced && catalog.Contains(replaced))
+                {
+                    names.Add(replaced);
+                }
+            }
+        }
+
         IEnumerable<object?> children = node switch
         {
+            Module m => m.Rules,
+            Rule r => [r.Head, r.Body, r.Else],
+            Head h => [.. h.Args, h.Key, h.Value],
             Body b => b.Exprs,
             Expr e => [e.Terms, .. e.With],
             With w => [w.Target, w.Value],
