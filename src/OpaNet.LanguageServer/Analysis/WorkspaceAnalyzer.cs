@@ -84,6 +84,36 @@ public sealed class WorkspaceAnalyzer
     }
 
     /// <summary>
+    /// Returns the modules of the workspace as the editor sees them: the saved baseline with each open document's
+    /// module in place of its URI (an open document without a valid package hides its saved module). Ordered by URI.
+    /// </summary>
+    /// <param name="openDocuments">A snapshot of the open documents.</param>
+    /// <returns>The modules.</returns>
+    public IReadOnlyList<Module> CurrentModules(IReadOnlyList<DocumentState> openDocuments)
+    {
+        ArgumentNullException.ThrowIfNull(openDocuments);
+        SortedDictionary<string, Module> modules;
+        lock (this.gate)
+        {
+            modules = new SortedDictionary<string, Module>(this.savedModules, StringComparer.Ordinal);
+        }
+
+        foreach (var document in openDocuments)
+        {
+            if (document.Module is { } module)
+            {
+                modules[document.Uri] = module;
+            }
+            else
+            {
+                modules.Remove(document.Uri);
+            }
+        }
+
+        return [.. modules.Values];
+    }
+
+    /// <summary>
     /// Compiles the workspace with <paramref name="openDocuments"/> and returns the compile diagnostics of each open
     /// document. Errors without a file go to <paramref name="fallbackUri"/> (the last edited document).
     /// </summary>
