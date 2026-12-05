@@ -2,8 +2,8 @@
 Feature: Conformance Burn Down
     Stage 4.6 of Phase "Runtime and Facade": the whole embedded OPA 1.23.0 corpus runs through the public facade
     (FacadeConformanceTarget) and the A5 gate holds: every case is passed, excluded with an exclusions.json reason,
-    classified "unsupported_builtin: <name>", or skipped upstream (skip: true); zero cases fail and the counts are
-    logged. The A6 differential set, evaluated through the facade, equals the committed `opa eval --format json`
+    or classified "unsupported_builtin: <name>"; no other outcome (failed, inconclusive, skipped) is allowed, and the
+    counts are logged. The A6 differential set, evaluated through the facade, equals the committed `opa eval --format json`
     goldens (goldens/eval.tar.gz, generated off-gate by scripts/regen-goldens.ps1). Corpus, exclusions and goldens
     are embedded; clock and randomness are injected; no network, clock or DNS is touched.
 
@@ -13,7 +13,7 @@ Feature: Conformance Burn Down
         And the burn-down conformance target is the public facade
         When every corpus case runs through the facade conformance target
         Then zero corpus cases fail through the facade
-        And every corpus case is passed, excluded with an exclusions.json reason, unsupported_builtin, or upstream-skipped
+        And every corpus case is passed, excluded with an exclusions.json reason, or unsupported_builtin
         And every excluded corpus case has a non-blank exclusions.json reason and owner
         And every unsupported corpus case names a builtin outside the facade capabilities
         And at least one corpus case passes through the facade

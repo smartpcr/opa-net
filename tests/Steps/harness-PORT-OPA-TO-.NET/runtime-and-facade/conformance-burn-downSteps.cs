@@ -85,21 +85,16 @@ public sealed class ConformanceBurnDownSteps
         failed.Should().BeEmpty("the A5 gate allows zero failing cases");
     }
 
-    [Then(@"^every corpus case is passed, excluded with an exclusions\.json reason, unsupported_builtin, or upstream-skipped$")]
+    [Then(@"^every corpus case is passed, excluded with an exclusions\.json reason, or unsupported_builtin$")]
     public void ThenEveryCaseIsClassified()
     {
         this.outcomes.Should().HaveCount(this.cases!.Count, "there is one outcome per case");
         var unclassified = this.outcomes!
             .Where(o => o.Outcome.Kind is not (ConformanceOutcomeKind.Passed or ConformanceOutcomeKind.Excluded
-                or ConformanceOutcomeKind.Unsupported or ConformanceOutcomeKind.Skipped))
+                or ConformanceOutcomeKind.Unsupported))
             .Select(o => $"{o.Case.Id}: {o.Outcome.Kind}: {o.Outcome.Message}")
             .ToList();
-        unclassified.Should().BeEmpty("an Inconclusive case without an exclusion or unsupported_builtin reason fails A5");
-
-        foreach (var (testCase, outcome) in this.outcomes!.Where(o => o.Outcome.Kind == ConformanceOutcomeKind.Skipped))
-        {
-            testCase.Skip.Should().BeTrue($"{testCase.Id} is only skippable when upstream marks it skip: true");
-        }
+        unclassified.Should().BeEmpty("A5 allows only Passed, an exclusions.json reason, or unsupported_builtin (no failed, inconclusive or skipped case)");
     }
 
     [Then(@"^every excluded corpus case has a non-blank exclusions\.json reason and owner$")]
