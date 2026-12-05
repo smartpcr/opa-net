@@ -50,6 +50,7 @@ public sealed class SkeletonBuiltinsTests
              "[\"ff\",\"-1010\",\"10\",\"12345678901234567890\"]")]
     [DataRow("{1, 2, 3} - {2}", "[1,3]")]
     [DataRow("[-9223372036854775808 / -1, -9223372036854775808 / 2]", "[9223372036854775808,-4611686018427387904]")]
+    [DataRow("[1e-700000000 * 1, 1e-700000000 / 3, 1e-700000000 + 0.5]", "[0,0,0.5]")]
     public void Numbers(string query, string expected) => Json(query).Should().Be(RegoJson.ToJsonString(RegoJson.Parse(expected)));
 
     [TestMethod]
@@ -109,6 +110,14 @@ public sealed class SkeletonBuiltinsTests
     [DataRow("1 / 0", "eval_builtin_error", "div: divide by zero")]
     [DataRow("1 % 0", "eval_builtin_error", "rem: modulo by zero")]
     [DataRow("1.5 % 1", "eval_builtin_error", "rem: modulo on floating-point number")]
+    [DataRow("1e700000000 / 1", "eval_builtin_error", "div: number too big")]
+    [DataRow("1e700000000 + 1", "eval_builtin_error", "plus: number too big")]
+    [DataRow("-1e700000000 * 0.5", "eval_builtin_error", "mul: number too big")]
+    [DataRow("1e600000000 - 0.5", "eval_builtin_error", "minus: number too big")]
+    [DataRow("round(1e700000000)", "eval_builtin_error", "round: number too big")]
+    [DataRow("abs(-1e700000000)", "eval_builtin_error", "abs: number too big")]
+    [DataRow("sum([1e700000000, 1])", "eval_builtin_error", "sum: number too big")]
+    [DataRow("1e700000000 % 1", "eval_builtin_error", "rem: modulo on floating-point number")]
     [DataRow("{1} - input.n", "eval_type_error", "minus: operand 2 must be set but got number")]
     [DataRow("input.s - 1", "eval_type_error", "minus: operand 1 must be one of {number, set} but got string")]
     [DataRow("numbers.range(1.5, 2)", "eval_type_error", "numbers.range: operand 1 must be integer number but got floating-point number")]
@@ -224,6 +233,8 @@ public sealed class SkeletonBuiltinsTests
     [DataRow("5.00495e-30104", false)]
     [DataRow("1e25000", true)]
     [DataRow("0e99999999", true)]
+    [DataRow("1e700000000", false)]
+    [DataRow("1e-700000000", true)]
     public void JsonUnmarshal_ExponentFormsBeyondTheBinaryExponentLimit_AreRejected(string number, bool accepted)
     {
         var act = () => Evaluate("x := json.unmarshal(input.s)", new EvalOptions { StrictBuiltinErrors = true }, RegoJson.Parse($"{{\"s\":\"{number}\"}}"));
@@ -239,9 +250,11 @@ public sealed class SkeletonBuiltinsTests
     }
 
     [TestMethod]
-    public void JsonUnmarshal_UnparsableExponent_IsAnInvalidFloat()
+    [DataRow("1e99999999999999999999")]
+    [DataRow("1e99999999999999")]
+    public void JsonUnmarshal_UnparsableExponent_IsAnInvalidFloat(string number)
     {
-        var act = () => Evaluate("x := json.unmarshal(\"1e99999999999999999999\")", new EvalOptions { StrictBuiltinErrors = true });
+        var act = () => Evaluate("x := json.unmarshal(input.s)", new EvalOptions { StrictBuiltinErrors = true }, RegoJson.Parse($"{{\"s\":\"{number}\"}}"));
 
         act.Should().Throw<RegoEvalException>().Which.Message.Should().Be("json.unmarshal: invalid number: invalid float");
     }

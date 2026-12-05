@@ -19,8 +19,21 @@ internal readonly struct GoBigFloat
     /// <summary>The mantissa precision Go gives a <c>big.Float</c> parsed by <c>SetString</c> or created by an operation on such values.</summary>
     public const int DefaultPrecision = 64;
 
-    private GoBigFloat(bool negative, BigInteger mantissa, long exponent, int precision)
+    /// <summary>OPA's <c>maxNumberExp</c> (ast/term.go): numbers in exponent form beyond <c>2^±1e5</c> are "too big".</summary>
+    public const long MaxNumberExp = 100_000;
+
+    private const string TooBig = "number too big";
+
+    private readonly bool isInf;
+
+    private GoBigFloat(bool negative, BigInteger mantissa, long exponent, int precision, bool isInf = false)
     {
+        this.isInf = isInf;
+        if (isInf)
+        {
+            mantissa = BigInteger.Zero;
+        }
+
         if (mantissa.IsZero)
         {
             exponent = 0;
@@ -51,20 +64,41 @@ internal readonly struct GoBigFloat
     public int Precision { get; }
 
     /// <summary>Gets a value indicating whether the value is zero.</summary>
-    public bool IsZero => this.Mantissa.IsZero;
+    public bool IsZero => !this.isInf && this.Mantissa.IsZero;
+
+    /// <summary>Gets a value indicating whether the value overflowed Go's int32 exponent range to <c>±Inf</c>.</summary>
+    public bool IsInf => this.isInf;
+
+    /// <summary>Gets a value indicating whether OPA's <c>validateNumber</c> calls the value "number too big".</summary>
+    public bool IsTooBig => this.isInf || this.MantExp is > MaxNumberExp or < -MaxNumberExp;
 
     /// <summary>Gets a value indicating whether the value is an integer (Go's <c>IsInt</c>).</summary>
-    public bool IsInt => this.IsZero || this.Exponent >= 0;
+    public bool IsInt => this.IsZero || (!this.isInf && this.Exponent >= 0);
 
-    /// <summary>Gets Go's <c>MantExp</c> exponent: the value is in <c>[2^(e-1), 2^e)</c>; zero for zero.</summary>
-    public long MantExp => this.IsZero ? 0 : this.Exponent + (long)this.Mantissa.GetBitLength();
+    /// <summary>Gets Go's <c>MantExp</c> exponent: the value is in <c>[2^(e-1), 2^e)</c>; zero for zero and infinity.</summary>
+    public long MantExp => this.IsZero || this.isInf ? 0 : this.Exponent + (long)this.Mantissa.GetBitLength();
 
     /// <summary>Converts a number like <c>builtins.NumberToFloat</c>: Go's <c>SetString</c> on the number's JSON text.</summary>
+    /// <exception cref="BuiltinException">
+    /// The number is one OPA's parser and <c>NumberChecked</c> reject (<c>validateNumber</c>): an unparsable exponent, or an
+    /// exponent form beyond <see cref="MaxNumberExp"/> or Go's int32 exponent range. Such numbers never reach upstream
+    /// arithmetic, and computing with them would need unbounded memory.
+    /// </exception>
     public static GoBigFloat FromNumber(RegoNumber number)
     {
         if (number.RawText is { } text)
         {
-            return Parse(text);
+            GoBigFloat parsed;
+            try
+            {
+                parsed = Parse(text);
+            }
+            catch (Exception ex) when (ex is FormatException or OverflowException)
+            {
+                throw new BuiltinException("invalid float");
+            }
+
+            return parsed.isInf || (text.AsSpan().IndexOfAny('e', 'E') >= 0 && parsed.IsTooBig) ? throw new BuiltinException(TooBig) : parsed;
         }
 
         if (number.Small is { } small)
@@ -73,11 +107,13 @@ internal readonly struct GoBigFloat
         }
 
         var big = number.Big!.Value;
-        return FromDecimal(big.Sign < 0, BigInteger.Abs(big.Unscaled), -(long)big.Scale);
+        var value = FromDecimal(big.Sign < 0, BigInteger.Abs(big.Unscaled), -(long)big.Scale);
+        return value.isInf ? throw new BuiltinException(TooBig) : value;
     }
 
     /// <summary>Go's <c>new(big.Float).SetString(text)</c> for a JSON number literal.</summary>
-    /// <exception cref="FormatException">The text is not a decimal literal.</exception>
+    /// <exception cref="FormatException">The text is not a decimal literal, or its exponent overflows (Go's <c>!ok</c>).</exception>
+    /// <exception cref="OverflowException">The decimal exponent does not fit in an <see cref="long"/>.</exception>
     public static GoBigFloat Parse(string text)
     {
         var i = 0;
@@ -124,6 +160,11 @@ internal readonly struct GoBigFloat
     /// <summary>Go's <c>z.Add(x, y)</c>, rounding to <paramref name="precision"/> bits.</summary>
     public static GoBigFloat Add(GoBigFloat x, GoBigFloat y, int precision = DefaultPrecision)
     {
+        if (x.isInf || y.isInf)
+        {
+            return Infinity(x.isInf ? x.Negative : y.Negative, precision);
+        }
+
         if (x.IsZero && y.IsZero)
         {
             return new GoBigFloat(x.Negative && y.Negative, BigInteger.Zero, 0, precision);
@@ -136,11 +177,13 @@ internal readonly struct GoBigFloat
 
     /// <summary>Go's <c>z.Sub(x, y)</c>.</summary>
     public static GoBigFloat Subtract(GoBigFloat x, GoBigFloat y, int precision = DefaultPrecision) =>
-        Add(x, new GoBigFloat(!y.Negative, y.Mantissa, y.Exponent, y.Precision), precision);
+        Add(x, new GoBigFloat(!y.Negative, y.Mantissa, y.Exponent, y.Precision, y.isInf), precision);
 
     /// <summary>Go's <c>z.Mul(x, y)</c>.</summary>
     public static GoBigFloat Multiply(GoBigFloat x, GoBigFloat y, int precision = DefaultPrecision) =>
-        x.IsZero || y.IsZero
+        x.isInf || y.isInf
+            ? Infinity(x.Negative != y.Negative, precision)
+            : x.IsZero || y.IsZero
             ? new GoBigFloat(x.Negative != y.Negative, BigInteger.Zero, 0, precision)
             : Rounded(x.Negative != y.Negative, x.Mantissa * y.Mantissa, x.Exponent + y.Exponent, precision, false);
 
@@ -148,7 +191,12 @@ internal readonly struct GoBigFloat
     public static GoBigFloat Divide(GoBigFloat x, GoBigFloat y, int precision = DefaultPrecision)
     {
         var negative = x.Negative != y.Negative;
-        if (x.IsZero)
+        if (x.isInf)
+        {
+            return Infinity(negative, precision);
+        }
+
+        if (x.IsZero || y.isInf)
         {
             return new GoBigFloat(negative, BigInteger.Zero, 0, precision);
         }
@@ -160,17 +208,23 @@ internal readonly struct GoBigFloat
     }
 
     /// <summary>Go's <c>x.Int(nil)</c>: the value truncated toward zero and the sign of <c>result - x</c>.</summary>
+    /// <exception cref="BuiltinException">The value is infinite or too large to hold as an integer.</exception>
     public BigInteger Truncate(out int accuracy)
     {
         BigInteger magnitude;
         var exact = true;
+        if (this.isInf)
+        {
+            throw new BuiltinException(TooBig);
+        }
+
         if (this.Exponent >= 0)
         {
-            magnitude = this.Mantissa << (int)this.Exponent;
+            magnitude = this.Mantissa << Bits(this.Exponent);
         }
         else
         {
-            magnitude = this.Exponent < -(long)this.Mantissa.GetBitLength() ? BigInteger.Zero : this.Mantissa >> (int)-this.Exponent;
+            magnitude = this.Exponent < -(long)this.Mantissa.GetBitLength() ? BigInteger.Zero : this.Mantissa >> Bits(-this.Exponent);
             exact = this.IsZero;
         }
 
@@ -179,11 +233,17 @@ internal readonly struct GoBigFloat
     }
 
     /// <summary>The number OPA's <c>builtins.FloatToNumber</c> makes: <c>Text('f', -1)</c> for integers, else <c>Text('g', -1)</c>.</summary>
+    /// <exception cref="BuiltinException">The value is infinite (Go's <c>Text</c> would print <c>+Inf</c>, not a number).</exception>
     public RegoNumber ToNumber() => RegoNumber.Parse(this.ToText());
 
     /// <summary>Go's shortest <c>Text</c> in the format <see cref="ToNumber"/> picks.</summary>
     public string ToText()
     {
+        if (this.isInf)
+        {
+            throw new BuiltinException(TooBig);
+        }
+
         var builder = new StringBuilder(this.Negative ? "-" : string.Empty);
         var d = DecimalOf(this.Mantissa, this.Exponent);
         if (!this.IsZero)
@@ -220,6 +280,12 @@ internal readonly struct GoBigFloat
             return Rounded(negative, digits, 0, DefaultPrecision, false);
         }
 
+        // scan applies 2^exp2 first and reports "exponent overflow" (SetString's !ok) outside Go's int32 exponent range.
+        if (digits.GetBitLength() + exp5 is < int.MinValue or > int.MaxValue)
+        {
+            throw new FormatException("exponent overflow");
+        }
+
         var exact = new GoBigFloat(negative, digits, exp5, int.MaxValue);
         var power = Pow5((ulong)Math.Abs(exp5), DefaultPrecision + 64);
         return exp5 < 0 ? Divide(exact, power) : Multiply(exact, power);
@@ -251,11 +317,23 @@ internal readonly struct GoBigFloat
 
     private static BigInteger Signed(GoBigFloat value, long exponent)
     {
-        var aligned = value.Mantissa << (int)(value.Exponent - exponent);
+        if (value.IsZero)
+        {
+            return BigInteger.Zero;
+        }
+
+        var aligned = value.Mantissa << Bits(value.Exponent - exponent);
         return value.Negative ? -aligned : aligned;
     }
 
-    // ToNearestEven rounding of magnitude·2^exponent (plus a sticky fraction below it) to precision bits.
+    private static GoBigFloat Infinity(bool negative, int precision) => new(negative, BigInteger.Zero, 0, precision, isInf: true);
+
+    // A shift or power of a magnitude: one beyond int range cannot be materialized, so it is an explicit error rather
+    // than a silently truncated cast.
+    private static int Bits(long n) => n is >= 0 and <= int.MaxValue ? (int)n : throw new BuiltinException(TooBig);
+
+    // ToNearestEven rounding of magnitude·2^exponent (plus a sticky fraction below it) to precision bits; a result beyond
+    // Go's int32 exponent range overflows to ±Inf or underflows to ±0, as big.Float does.
     private static GoBigFloat Rounded(bool negative, BigInteger magnitude, long exponent, int precision, bool sticky)
     {
         if (magnitude.IsZero)
@@ -274,7 +352,12 @@ internal readonly struct GoBigFloat
             exponent += shift;
         }
 
-        return new GoBigFloat(negative, magnitude, exponent, precision);
+        return ((long)magnitude.GetBitLength() + exponent) switch
+        {
+            > int.MaxValue => Infinity(negative, precision),
+            < int.MinValue => new GoBigFloat(negative, BigInteger.Zero, 0, precision),
+            _ => new GoBigFloat(negative, magnitude, exponent, precision),
+        };
     }
 
     // decimal.go init: the digits of mantissa·2^exponent with trailing zeros trimmed; value = 0.digits × 10^Exp.
@@ -288,16 +371,16 @@ internal readonly struct GoBigFloat
         var scale = 0L;
         if (exponent >= 0)
         {
-            mantissa <<= (int)exponent;
+            mantissa <<= Bits(exponent);
         }
         else
         {
-            mantissa *= BigInteger.Pow(5, (int)-exponent);
+            mantissa *= BigInteger.Pow(5, Bits(-exponent));
             scale = -exponent;
         }
 
         var text = mantissa.ToString(CultureInfo.InvariantCulture);
-        var d = new Dec(text.TrimEnd('0').ToList(), (int)(text.Length - scale));
+        var d = new Dec(text.TrimEnd('0').ToList(), checked((int)(text.Length - scale)));
         return d;
     }
 
@@ -307,7 +390,7 @@ internal readonly struct GoBigFloat
         var mant = this.Mantissa;
         var exp = this.Exponent;
         var s = (long)mant.GetBitLength() - (this.Precision + 1L);
-        mant = s < 0 ? mant << (int)-s : mant >> (int)s;
+        mant = s < 0 ? mant << Bits(-s) : mant >> Bits(s);
         exp += s;
 
         var lower = DecimalOf(mant - 1, exp);

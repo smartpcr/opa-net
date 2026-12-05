@@ -310,7 +310,7 @@ internal sealed class GoJson
     // parses the text as Go's big.Float does (64-bit, ToNearestEven) and rejects a MantExp beyond +/-maxNumberExp.
     private static string CheckExponent(string s)
     {
-        const long MaxNumberExp = 100_000;
+        const long MaxNumberExp = GoBigFloat.MaxNumberExp;
         var e = s.IndexOfAny(['e', 'E']);
         if (e < 0)
         {
@@ -333,7 +333,7 @@ internal sealed class GoJson
             throw new BuiltinException("invalid number: invalid float");
         }
 
-        return value.MantExp is > MaxNumberExp or < -MaxNumberExp ? throw new BuiltinException("invalid number: number too big") : s;
+        return value.IsTooBig ? throw new BuiltinException("invalid number: number too big") : s;
     }
 
     private void Digits()

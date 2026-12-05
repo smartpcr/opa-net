@@ -109,6 +109,10 @@ internal static class Operands
             : throw Error(position, "must be integer number but got floating-point number");
     }
 
+    /// <summary>
+    /// OPA <c>builtins.NumberToInt</c>: <c>big.Int.SetString</c>, else an integral <c>big.Rat.SetString</c>, which refuses a
+    /// decimal exponent (exponent minus fraction digits) beyond <c>1e6</c>, so <c>1e700000000</c> is not an integer.
+    /// </summary>
     public static bool TryGetInteger(RegoNumber number, out BigInteger integer)
     {
         if (number.Small is { } small)
@@ -117,9 +121,36 @@ internal static class Operands
             return true;
         }
 
+        if (number.RawText is { } text && RatExponentTooLarge(text))
+        {
+            integer = BigInteger.Zero;
+            return false;
+        }
+
         var big = number.Big!.Value;
         integer = big.IsInteger ? big.Unscaled * BigInteger.Pow(10, -big.Scale) : BigInteger.Zero;
         return big.IsInteger;
+    }
+
+    // ratconv.go SetString: |exp5| > 1e6 is rejected ("avoid excessively large exponents").
+    private static bool RatExponentTooLarge(string text)
+    {
+        const long MaxExp5 = 1_000_000;
+        var e = text.AsSpan().IndexOfAny('e', 'E');
+        var mantissa = e < 0 ? text.AsSpan() : text.AsSpan(0, e);
+        var point = mantissa.IndexOf('.');
+        long exp5 = point < 0 ? 0 : -(mantissa.Length - point - 1);
+        if (e >= 0)
+        {
+            if (!long.TryParse(text.AsSpan(e + 1), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var exp))
+            {
+                return true;
+            }
+
+            exp5 = exp < long.MinValue / 2 ? exp : exp5 + exp;
+        }
+
+        return exp5 is > MaxExp5 or < -MaxExp5;
     }
 
     /// <summary>The elements of an array or set operand, or an operand type error naming <c>{set, array}</c>.</summary>
