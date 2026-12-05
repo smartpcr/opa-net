@@ -121,9 +121,11 @@ public static class ResultComparer
         return equal ? null : $"unexpected query result{(sortBindings ? " (sort_bindings)" : string.Empty)}:\nexp: {Show(want)}\ngot: {Show(got)}";
     }
 
+    // Upstream converts each binding with ast.JSON before comparing, so sets (at any depth) become arrays, as in the YAML.
     private static RegoObject Normalize(IReadOnlyDictionary<string, RegoValue> row, bool sortBindings, bool ignoreGeneratedVars) =>
         RegoObject.FromStringKeys(row
             .Where(b => !ignoreGeneratedVars || !b.Key.StartsWith(GeneratedVarPrefix, StringComparison.Ordinal))
+            .Select(b => KeyValuePair.Create(b.Key, RegoJson.Parse(RegoJson.ToJsonString(b.Value))))
             .Select(b => KeyValuePair.Create(
                 b.Key,
                 sortBindings && b.Value is RegoArray array ? new RegoArray(array.Order()) : b.Value)));

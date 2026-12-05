@@ -47,6 +47,17 @@ public sealed class ResultComparerTests
     }
 
     [TestMethod]
+    public void WantResult_SetValuedBindings_CompareAsJsonArrays()
+    {
+        var testCase = Case() with { WantResult = [Row("x", """[1, 2, 3]""")], SortBindings = true };
+        var set = new RegoSet([RegoJson.Parse("3"), RegoJson.Parse("1"), RegoJson.Parse("2")]);
+        var actual = ConformanceActual.Result([new Dictionary<string, RegoValue> { ["x"] = set }]);
+
+        ResultComparer.Compare(testCase, actual).Passed.Should().BeTrue("upstream converts bindings with ast.JSON, so sets become arrays");
+        ResultComparer.Compare(testCase with { WantResult = [Row("x", """[1, 2]""")] }, actual).Passed.Should().BeFalse();
+    }
+
+    [TestMethod]
     public void WantResult_IgnoreGeneratedVars_DropsLocalqBindings()
     {
         var testCase = Case() with { WantResult = [Row("x", "1")] };
