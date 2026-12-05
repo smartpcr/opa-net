@@ -18,8 +18,10 @@ using OpaNet.Rego.Runtime;
 /// library caller would. One <see cref="RegoEngine"/> is built per case at the <see cref="Baseline"/> V1 version (a
 /// module importing <c>rego.v2</c> is lifted to V2 by the parser, S8 step 2), with the case's modules (<c>test-&lt;i&gt;.rego</c>) and <c>data</c>; the case query
 /// is prepared and evaluated with <c>input</c> (or <c>input_term</c>). A case referencing a builtin outside
-/// <see cref="Capabilities.Supported"/> is reported <c>Inconclusive("unsupported_builtin: &lt;name&gt;")</c> without
-/// running (architecture.md 2.3.1).
+/// <see cref="Capabilities.Supported"/> is not run: the target returns
+/// <see cref="ConformanceActual.UnsupportedBuiltin(string)"/> (reason <c>unsupported_builtin: &lt;name&gt;</c>), which
+/// <see cref="ConformanceRunner"/> classifies as <see cref="ConformanceOutcomeKind.Unsupported"/>, not
+/// <see cref="ConformanceOutcomeKind.Inconclusive"/>, so it does not fail the gate (architecture.md 2.3.1).
 /// </summary>
 public sealed class FacadeConformanceTarget : IConformanceTarget
 {
