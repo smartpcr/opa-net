@@ -7,6 +7,8 @@ import type { EditorAppConfig } from 'monaco-languageclient/editorApp';
 import type { MonacoVscodeApiConfig } from 'monaco-languageclient/vscodeApiWrapper';
 import { configureDefaultWorkerFactory } from 'monaco-languageclient/workerFactory';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { Disposable } from '../lsp/jsonrpc';
+import type { EditorBridge } from './editorBridge';
 import { LanguageClientStatus } from './LanguageClientStatus';
 import { ModelTextSync, routeModelChanges } from './modelSync';
 import { documentUri, type EditorSession, REGO_LANGUAGE_ID } from './session';
@@ -48,15 +50,18 @@ export interface RegoEditorProps {
   /** Bumped by the workspace store whenever the host's text replaces the buffer. */
   revision: number;
   onChange: (path: string, text: string) => void;
+  /** Receives the code editor once it is up, for canvas selection sync. */
+  bridge?: EditorBridge;
 }
 
-export function RegoEditor({ session, path, text, revision, onChange }: RegoEditorProps) {
+export function RegoEditor({ session, path, text, revision, onChange, bridge }: RegoEditorProps) {
   const [reprocess, setReprocess] = useState(0);
   const pathRef = useRef(path);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
   const modelSync = useRef(new ModelTextSync());
   const [apiReady, setApiReady] = useState(false);
+  const [codeEditor, setCodeEditor] = useState<monaco.editor.ICodeEditor>();
 
   const editorAppConfig = useMemo<EditorAppConfig>(
     () => ({
@@ -101,6 +106,11 @@ export function RegoEditor({ session, path, text, revision, onChange }: RegoEdit
     return () => routing.dispose();
   }, [apiReady, session.workspaceId]);
 
+  useEffect(() => {
+    const attached: Disposable | undefined = codeEditor === undefined ? undefined : bridge?.attach(codeEditor);
+    return () => attached?.dispose();
+  }, [bridge, codeEditor]);
+
   return (
     <div className="rego-editor-host">
       <LanguageClientStatus session={session} />
@@ -116,6 +126,7 @@ export function RegoEditor({ session, path, text, revision, onChange }: RegoEdit
           // A failure is surfaced by LanguageClientStatus, which also offers the retry.
           session.startLanguageClient().catch(() => undefined);
         }}
+        onEditorStartDone={(editorApp) => setCodeEditor(editorApp?.getEditor())}
         onError={(error) => console.error('Monaco editor error', error)}
       />
     </div>

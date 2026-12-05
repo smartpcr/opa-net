@@ -129,3 +129,145 @@ body,
 .problem-warning {
   color: #9a6700;
 }
+
+.region-centre-text-only {
+  grid-template-columns: 1fr;
+}
+
+.region-centre-text-only .centre-editor {
+  border-left: 0;
+}
+
+.canvas {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.canvas-banner {
+  padding: 4px 8px;
+  border: 1px solid #d4a72c;
+  background: #fff8c5;
+  color: #6c5300;
+}
+
+.canvas-error {
+  border-color: #cf222e;
+  background: #ffebe9;
+  color: #82071e;
+}
+
+.block {
+  border: 1px solid #d0d7de;
+  border-radius: 4px;
+  padding: 2px 6px;
+  margin: 2px 0;
+  background: #fff;
+  cursor: default;
+}
+
+.block-selected {
+  outline: 2px solid #0969da;
+}
+
+.rule-header,
+.block-header {
+  display: flex;
+  gap: 4px;
+  align-items: baseline;
+}
+
+.block-kind {
+  font-size: 11px;
+  text-transform: uppercase;
+  color: #656d76;
+}
+
+.rule-name {
+  font-weight: 600;
+}
+
+.rule-stale {
+  opacity: 0.55;
+  background: #f6f8fa;
+}
+
+.stale-badge {
+  margin-left: auto;
+  padding: 0 4px;
+  border-radius: 8px;
+  font-size: 11px;
+  background: #eaeef2;
+  color: #57606a;
+}
+
+.drag-handle {
+  color: #8c959f;
+  cursor: grab;
+}
+
+.group-children {
+  list-style: none;
+  margin: 0;
+  padding-left: 12px;
+}
+
+.group-any {
+  border-color: #8250df;
+}
+
+.group-none {
+  border-color: #cf222e;
+}
+
+.operand {
+  padding: 0 3px;
+  border-radius: 3px;
+  background: #ddf4ff;
+  font-family: ui-monospace, monospace;
+}
+
+.operand-empty {
+  border: 1px dashed #9a6700;
+  background: #fff8c5;
+  font-family: inherit;
+  font-style: italic;
+}
+
+.code-card,
+.code-text {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.code-text {
+  margin: 2px 0;
+  padding: 4px;
+  white-space: pre-wrap;
+  background: #f6f8fa;
+}
+
+.schema-tree,
+.schema-tree ul {
+  list-style: none;
+  margin: 0;
+  padding-left: 10px;
+}
+
+.schema-type {
+  color: #656d76;
+  font-size: 11px;
+}
+
+.inspector-row {
+  display: flex;
+  gap: 6px;
+}
+
+.inspector-row dt {
+  min-width: 90px;
+  color: #656d76;
+}
+
+.inspector-row dd {
+  margin: 0;
+}

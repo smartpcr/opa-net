@@ -1,8 +1,15 @@
 import { lazy, Suspense, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { EditorSession } from './editor/session';
+import { BlockCanvas } from './canvas/BlockCanvas';
+import { indexBlocks } from './canvas/model';
+import { useBlockModel, useCanvasEnabled } from './canvas/useBlockModel';
+import { useCanvasSelection } from './canvas/useCanvasSelection';
+import { EditorBridge } from './editor/editorBridge';
+import { documentUri, EditorSession } from './editor/session';
+import { Inspector } from './inspector/Inspector';
 import { DesignerLayout, Panel } from './layout/DesignerLayout';
 import { ProblemsPanel } from './layout/ProblemsPanel';
 import { type ConnectionState, lspUrl } from './lsp/connection';
+import { SchemaTree, useSchemaTree } from './schema/SchemaTree';
 import { WorkspaceApi } from './workspace/api';
 import { FileList } from './workspace/FileList';
 import { WorkspaceStore } from './workspace/store';
@@ -73,6 +80,16 @@ export function App() {
   }, [store, activePath]);
 
   const active = activePath === undefined ? undefined : store.file(activePath);
+  const bridge = useMemo(() => new EditorBridge(), []);
+  useEffect(() => () => bridge.dispose(), [bridge]);
+  const connection = session?.connection;
+  const canvasEnabled = useCanvasEnabled(connection);
+  const schema = useSchemaTree(connection, session?.workspaceId);
+  const uri = session === undefined || activePath === undefined ? undefined : documentUri(session.workspaceId, activePath);
+  const blockModel = useBlockModel(canvasEnabled ? connection : undefined, uri);
+  const selection = useCanvasSelection(bridge, uri, blockModel.model);
+  const blockIndex = useMemo(() => indexBlocks(blockModel.model), [blockModel.model]);
+
   const editor =
     session === undefined || active === undefined || active.buffer === undefined ? (
       <p className="placeholder">Open a file from the file list.</p>
@@ -84,6 +101,7 @@ export function App() {
           text={active.buffer}
           revision={active.revision}
           onChange={(path, text) => store.edit(path, text)}
+          bridge={bridge}
         />
       </Suspense>
     );
@@ -93,15 +111,43 @@ export function App() {
       leftRail={
         <>
           <Panel title="Palette" />
-          <Panel title="Schema" />
+          <Panel title="Schema">
+            <SchemaTree roots={schema.roots} error={schema.error} />
+          </Panel>
           <Panel title="Files">
             <FileList store={store} />
           </Panel>
         </>
       }
-      canvas={<Panel title="Canvas" />}
+      canvas={
+        canvasEnabled ? (
+          <Panel title="Canvas">
+            {uri === undefined ? (
+              <p className="placeholder">Open a file to see its blocks.</p>
+            ) : (
+              <BlockCanvas
+                model={blockModel.model}
+                error={blockModel.error}
+                selectedId={selection.selectedId}
+                onSelect={selection.select}
+                onEditInText={selection.editInText}
+              />
+            )}
+          </Panel>
+        ) : undefined
+      }
       editor={editor}
-      inspector={<Panel title="Inspector" />}
+      inspector={
+        <Panel title="Inspector">
+          {canvasEnabled && (
+            <Inspector
+              model={blockModel.model}
+              entry={selection.selectedId === undefined ? undefined : blockIndex.get(selection.selectedId)}
+              onEditInText={selection.editInText}
+            />
+          )}
+        </Panel>
+      }
       bottom={
         <>
           <Panel title="Problems">
