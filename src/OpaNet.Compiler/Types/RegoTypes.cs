@@ -16,6 +16,9 @@ using OpaNet.Rego.Compiler.Pipeline;
 /// <summary>The operations of upstream's <c>types</c> package over <see cref="RegoType"/>.</summary>
 public static class RegoTypes
 {
+    [ThreadStatic]
+    private static RecursivePairs? comparing;
+
     /// <summary>types.A: the unconstrained <c>any</c>.</summary>
     public static AnyType A => AnyType.Instance;
 
@@ -50,7 +53,30 @@ public static class RegoTypes
     /// <summary>types.Compare: orders by kind, then structurally within a kind; null (unknown) sorts first.</summary>
     public static int Compare(RegoType? a, RegoType? b)
     {
-        (a, b) = (UnwrapRecursive(a), UnwrapRecursive(b));
+        if (a is not RecursiveType && b is not RecursiveType)
+        {
+            return CompareUnwrapped(a, b);
+        }
+
+        // A pair met again while it is still being compared closes a cycle: equal so far, so equal (coinduction).
+        comparing ??= new RecursivePairs();
+        if (!comparing.Enter(a, b))
+        {
+            return 0;
+        }
+
+        try
+        {
+            return CompareUnwrapped(UnwrapRecursive(a), UnwrapRecursive(b));
+        }
+        finally
+        {
+            comparing.Exit(a, b);
+        }
+    }
+
+    private static int CompareUnwrapped(RegoType? a, RegoType? b)
+    {
         var rank = Rank(a).CompareTo(Rank(b));
         if (rank != 0)
         {

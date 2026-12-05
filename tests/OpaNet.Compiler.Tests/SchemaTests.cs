@@ -44,6 +44,8 @@ public sealed class SchemaTests
         }
         """;
 
+    private const string MatchErrorDocs = "https://www.openpolicyagent.org/docs/errors/rego-type-error/match-error";
+
     private const string Draft04 = "http://json-schema.org/draft-04/schema#";
 
     private const string Draft06 = "http://json-schema.org/draft-06/schema#";
@@ -200,6 +202,73 @@ public sealed class SchemaTests
     }
 
     [TestMethod]
+    [DataRow("p if input.node = input.node\n")]
+    [DataRow("p if input.node.child = input.node\n")]
+    [DataRow("p if input.node = input.same\n")]
+    [DataRow("p if input.tree = input.tree\n")]
+    [DataRow("p if input.tree[0] = input.tree\n")]
+    public void RecursiveSchema_UnifiesCompatibleCyclesWithoutUnfoldingThem(string rules)
+    {
+        Pipeline.WithSchemas(CyclicSchemas()).Compile(Parse(rules)).Errors.Should().BeEmpty();
+    }
+
+    [TestMethod]
+    [DataRow("p if input.node = input.other\n", new[]
+    {
+        "left  : object<age: number, child: recursive(#/definitions/node)>", "right : object<age: string, child: recursive(#/definitions/other)>",
+        "hint  : both sides are objects but their types differ, so they can never be equal (see " + MatchErrorDocs + ")",
+    })]
+    [DataRow("p if input.node.child = input.other.child.child\n", new[] { "left  : recursive(#/definitions/node)", "right : recursive(#/definitions/other)" })]
+    [DataRow("p if input.tree = input.numbers\n", new[]
+    {
+        "left  : array[recursive(#/definitions/tree)]", "right : array[number]",
+        "hint  : both sides are arrays but their types differ, so they can never be equal (see " + MatchErrorDocs + ")",
+    })]
+    public void RecursiveSchema_KeepsMismatchesBetweenCycles(string rules, string[] details)
+    {
+        var error = Pipeline.WithSchemas(CyclicSchemas()).Compile(Parse(rules)).Errors.Should().ContainSingle().Subject;
+
+        (error.Code, error.Location!.Row, error.Message).Should().Be((DiagnosticCodes.TypeError, 3, "match error"));
+        error.Details.Should().Equal(details);
+    }
+
+    [TestMethod]
+    public void RecursiveTypes_LoadedSeparately_CompareStructurally()
+    {
+        var first = SchemaSet.LoadType(JsonNode.Parse(RecursiveSchema));
+        var second = SchemaSet.LoadType(JsonNode.Parse(RecursiveSchema));
+        var different = SchemaSet.LoadType(JsonNode.Parse(RecursiveSchema.Replace("integer", "string", StringComparison.Ordinal)));
+        var deeper = SchemaSet.LoadType(JsonNode.Parse(RecursiveSchema.Replace(
+            "\"age\": { \"type\": \"integer\" }", "\"age\": { \"type\": \"integer\" }, \"name\": { \"type\": \"string\" }", StringComparison.Ordinal)));
+
+        first.Should().NotBeSameAs(second);
+        RegoTypes.Compare(first, second).Should().Be(0);
+        RegoTypes.Compare(second, first).Should().Be(0);
+        TypeChecker.Unifies(first, second).Should().BeTrue();
+        TypeTreeNode.MergeTypes(first, second).Should().NotBeNull();
+
+        RegoTypes.Compare(first, different).Should().Be(-RegoTypes.Compare(different, first)).And.NotBe(0);
+        RegoTypes.Compare(first, deeper).Should().Be(-RegoTypes.Compare(deeper, first)).And.NotBe(0);
+        TypeChecker.Unifies(first, different).Should().BeFalse();
+        RegoTypes.Or(first, different).Should().BeOfType<AnyType>().Which.Of.Should().HaveCount(2);
+        RegoTypes.Or(first, second).Should().BeSameAs(first);
+    }
+
+    [TestMethod]
+    [DataRow("""{ "type": "object", "additionalProperties": { "$ref": "#/definitions/m" }, "definitions": { "m": { "type": "object", "additionalProperties": { "$ref": "#/definitions/m" } } } }""")]
+    [DataRow("""{ "type": "array", "items": { "$ref": "#/definitions/t" }, "definitions": { "t": { "type": "array", "items": { "$ref": "#/definitions/t" } } } }""")]
+    public void RecursiveTypes_ThroughDynamicMembers_Terminate(string schema)
+    {
+        var first = SchemaSet.LoadType(JsonNode.Parse(schema));
+        var second = SchemaSet.LoadType(JsonNode.Parse(schema));
+
+        RegoTypes.Compare(first, second).Should().Be(0);
+        TypeChecker.Unifies(first, second).Should().BeTrue();
+        TypeTreeNode.MergeTypes(first, second).Should().NotBeNull();
+        TypeChecker.Unifies(first, RegoTypes.N).Should().BeFalse();
+    }
+
+    [TestMethod]
     [DataRow(""" "prefixItems": [ { "type": "string" } ], "items": false """, "array<string>")]
     [DataRow(""" "prefixItems": [ { "type": "string" } ], "items": { "type": "number" } """, "array<string>[number]")]
     [DataRow(""" "prefixItems": [ { "type": "string" } ] """, "array<string>[any]")]
@@ -255,6 +324,29 @@ public sealed class SchemaTests
     {
         var set = new SchemaSet();
         set.Add(SchemaSet.RootRef, JsonNode.Parse(InputSchema)!);
+        return set;
+    }
+
+    // Several cycles side by side: node and same are structurally equal but separate definitions; other differs in age.
+    private static SchemaSet CyclicSchemas()
+    {
+        var set = new SchemaSet();
+        set.Add(SchemaSet.RootRef, JsonNode.Parse("""
+            {
+              "type": "object",
+              "properties": {
+                "node": { "$ref": "#/definitions/node" }, "same": { "$ref": "#/definitions/same" },
+                "other": { "$ref": "#/definitions/other" },
+                "tree": { "$ref": "#/definitions/tree" }, "numbers": { "type": "array", "items": { "type": "number" } }
+              },
+              "definitions": {
+                "node": { "type": "object", "properties": { "age": { "type": "integer" }, "child": { "$ref": "#/definitions/node" } } },
+                "same": { "type": "object", "properties": { "age": { "type": "integer" }, "child": { "$ref": "#/definitions/same" } } },
+                "other": { "type": "object", "properties": { "age": { "type": "string" }, "child": { "$ref": "#/definitions/other" } } },
+                "tree": { "type": "array", "items": { "$ref": "#/definitions/tree" } }
+              }
+            }
+            """)!);
         return set;
     }
 

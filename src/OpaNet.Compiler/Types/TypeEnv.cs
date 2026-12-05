@@ -208,6 +208,9 @@ public sealed class TypeEnv
 /// <summary>typeTreeNode: one node of a <see cref="TypeEnv"/> tree, keyed by ref term values.</summary>
 internal sealed class TypeTreeNode(AstValue? key)
 {
+    [ThreadStatic]
+    private static RecursivePairs? merging;
+
     private Dictionary<AstValue, TypeTreeNode>? children;
 
     public AstValue? Key { get; } = key;
@@ -292,7 +295,35 @@ internal sealed class TypeTreeNode(AstValue? key)
             return a;
         }
 
-        (a, b) = (RegoTypes.UnwrapRecursive(a)!, RegoTypes.UnwrapRecursive(b)!);
+        if (a is not RecursiveType && b is not RecursiveType)
+        {
+            return MergeUnwrapped(a, b);
+        }
+
+        // A pair met again while it is still being merged closes a cycle; join it by reference instead of unfolding it.
+        merging ??= new RecursivePairs();
+        if (!merging.Enter(a, b))
+        {
+            return RegoTypes.Or(a, b);
+        }
+
+        try
+        {
+            return MergeUnwrapped(RegoTypes.UnwrapRecursive(a), RegoTypes.UnwrapRecursive(b));
+        }
+        finally
+        {
+            merging.Exit(a, b);
+        }
+    }
+
+    private static RegoType? MergeUnwrapped(RegoType? a, RegoType? b)
+    {
+        if (a is null || b is null)
+        {
+            return a ?? b;
+        }
+
         switch (a)
         {
             case ObjectType objA when b is ObjectType objB && objA.Static.Count == 0 && objB.Static.Count == 0:

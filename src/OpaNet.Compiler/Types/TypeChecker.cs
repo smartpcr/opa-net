@@ -25,6 +25,9 @@ public sealed partial class TypeChecker
     private readonly Func<Ref, Ref> varRewriter;
     private static readonly DynamicProperty DynamicAnyAny = new(RegoTypes.A, RegoTypes.A);
 
+    [ThreadStatic]
+    private static RecursivePairs? unifying;
+
     private readonly SchemaSet? schemas;
     private readonly List<Diagnostic> errs = [];
     private readonly Dictionary<string, RegoType> schemaTypes = new(StringComparer.Ordinal);
@@ -113,7 +116,30 @@ public sealed partial class TypeChecker
             return false;
         }
 
-        (a, b) = (RegoTypes.UnwrapRecursive(a), RegoTypes.UnwrapRecursive(b));
+        if (a is not RecursiveType && b is not RecursiveType)
+        {
+            return UnifiesUnwrapped(a, b);
+        }
+
+        // A pair met again while it is still being unified closes a cycle: nothing conflicted so far (coinduction).
+        unifying ??= new RecursivePairs();
+        if (!unifying.Enter(a, b))
+        {
+            return true;
+        }
+
+        try
+        {
+            return UnifiesUnwrapped(RegoTypes.UnwrapRecursive(a), RegoTypes.UnwrapRecursive(b));
+        }
+        finally
+        {
+            unifying.Exit(a, b);
+        }
+    }
+
+    private static bool UnifiesUnwrapped(RegoType? a, RegoType? b)
+    {
         if (a is null || b is null)
         {
             return false;
