@@ -1,0 +1,58 @@
+# Phase 9 "Release Hardening" compose path for the A17 browser suite (e2e-scenarios.md, Phase 9 Setup and section 0.1).
+# CI-only and never a required check (D10). Run only through tests/e2e/run-compose.ps1 -Phase release-hardening: build,
+# then `volume-init` as a separate `run --rm`, then the monitored `up` of `designer-host` and `tests`, then `down -v`.
+# run-compose.ps1 exports PLAYWRIGHT_VERSION from the @playwright/test version locked in web/designer/package-lock.json.
+# The repo is mounted read-only; every restore/test write of the `tests` service lands in the uid-1000-owned /work tmpfs.
+name: opanet-e2e-release-hardening
+
+services:
+  # One-shot: hands the shared volumes to uid 1000. Never part of the monitored `up` (profile "init").
+  volume-init:
+    image: opanet-e2e-release-hardening-host:local
+    profiles: ["init"]
+    user: "0:0"
+    entrypoint: ["chown", "1000:1000", "/workspaces", "/run/opanet"]
+    volumes:
+      - workspaces:/workspaces
+      - hosturl:/run/opanet
+
+  # The same image and host-entry.sh as the Phase 7 path: 127.0.0.1:0, --Workspace:Root /workspaces, and the
+  # "Now listening on:" address written to /run/opanet/host-url.
+  designer-host:
+    image: opanet-e2e-release-hardening-host:local
+    build:
+      context: ../../..
+      dockerfile: tests/e2e/designer-host/Dockerfile.host
+    user: "1000:1000"
+    volumes:
+      - workspaces:/workspaces
+      - hosturl:/run/opanet
+
+  tests:
+    image: opanet-e2e-release-hardening-tests:local
+    build:
+      context: .
+      dockerfile: Dockerfile.tests
+      args:
+        PLAYWRIGHT_VERSION: ${PLAYWRIGHT_VERSION:?run through tests/e2e/run-compose.ps1, which sets PLAYWRIGHT_VERSION}
+    user: "1000:1000"
+    # 127.0.0.1 inside `tests` is the designer host's own loopback (D11 keeps the host on loopback).
+    network_mode: "service:designer-host"
+    working_dir: /work
+    entrypoint: ["bash", "/src/tests/e2e/release-hardening/run-playwright.sh"]
+    environment:
+      HOME: /work/home
+      npm_config_cache: /work/npm-cache
+      CI: "true"
+    volumes:
+      - type: bind
+        source: ../../..
+        target: /src
+        read_only: true
+      - hosturl:/run/opanet
+    tmpfs:
+      - /work:uid=1000,gid=1000,mode=0700,size=4g,exec
+
+volumes:
+  workspaces:
+  hosturl:

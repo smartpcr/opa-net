@@ -33,6 +33,17 @@ if (Select-String -Path $composeFile -Pattern '^\s{2}designer-host:' -Quiet) {
 }
 
 $hasVolumeInit = Select-String -Path $composeFile -Pattern '^\s{2}volume-init:' -Quiet
+
+# Phase 9's `tests` image is the Playwright image matching the @playwright/test version the designer locks.
+if (Select-String -Path $composeFile -Pattern 'PLAYWRIGHT_VERSION' -Quiet) {
+    $lockFile = Join-Path $PSScriptRoot '..' '..' 'web' 'designer' 'package-lock.json'
+    $lock = Get-Content $lockFile -Raw | ConvertFrom-Json -AsHashtable
+    $env:PLAYWRIGHT_VERSION = $lock['packages']['node_modules/@playwright/test']['version']
+    if (-not $env:PLAYWRIGHT_VERSION) {
+        Write-Error "@playwright/test is not locked in $lockFile"
+        exit 2
+    }
+}
 $exitCode = 1
 try {
     docker compose -f $composeFile build

@@ -1,0 +1,65 @@
+# Azure Pipelines twin of .github/workflows/e2e-release-hardening.yml.
+# Story harness:PORT-OPA-TO-.NET, Phase 9 "Release Hardening", Stage 9.1 "Playwright Browser Suite" (A17).
+# CI-only and never a required check (D10): both jobs set continueOnError. Microsoft-hosted agents only: no lab pool,
+# Key Vault or secrets are needed (e2e-scenarios.md section 0.1); nothing here publishes packages.
+trigger:
+  branches:
+    include: [ main ]
+
+pr:
+  branches:
+    include: [ '*' ]
+
+stages:
+  - stage: e2e
+    displayName: E2E - Release Hardening
+    jobs:
+      - job: browser
+        displayName: e2e browser path (OPANET_DESIGNER_HOST_URL unset, globalSetup spawns the host)
+        continueOnError: true
+        timeoutInMinutes: 45
+        pool:
+          vmImage: ubuntu-latest
+        variables:
+          OPANET_E2E_BROWSER_LANE: 'true'
+        steps:
+          - checkout: self
+            fetchDepth: 0
+
+          - task: UseDotNet@2
+            displayName: Setup .NET SDK
+            inputs:
+              packageType: sdk
+              useGlobalJson: true
+
+          - task: NodeTool@0
+            displayName: Setup Node.js
+            inputs:
+              versionSpec: '22.x'
+
+          - script: npm ci && npx playwright install --with-deps chromium
+            displayName: Restore designer and install Chromium
+            workingDirectory: web/designer
+
+          - script: dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj --configuration Release --filter "Category=e2e&TestCategory=phase-release-hardening" --logger trx --results-directory $(Agent.TempDirectory)/TestResults
+            displayName: Run e2e scenarios
+
+          - task: PublishTestResults@2
+            displayName: Publish test results
+            condition: always()
+            inputs:
+              testResultsFormat: VSTest
+              testResultsFiles: '$(Agent.TempDirectory)/TestResults/*.trx'
+
+      - job: compose
+        displayName: e2e compose path (OPANET_DESIGNER_HOST_URL from the designer-host container)
+        continueOnError: true
+        timeoutInMinutes: 45
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - checkout: self
+            fetchDepth: 0
+
+          - pwsh: ./tests/e2e/run-compose.ps1 -Phase release-hardening
+            displayName: Run compose path

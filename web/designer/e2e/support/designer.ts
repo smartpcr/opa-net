@@ -191,12 +191,43 @@ async function point(locator: Locator, at: 'top' | 'center' | 'bottom'): Promise
   return { x: box.x + box.width / 2, y };
 }
 
-/** `designer`: a fresh workspace holding `roles.rego`, `authz.rego` and the input schema, not yet opened. */
+/**
+ * Deletes every file of workspace `id` (the seeded ones and any the designer saved) and checks none is left, so a test
+ * never leaves state behind on a shared host. A file that is already gone (404) is fine.
+ */
+export async function cleanWorkspace(request: APIRequestContext, id: string, seeded: string[]): Promise<void> {
+  const base = `/api/v1/workspaces/${encodeURIComponent(id)}/files`;
+  const listed = await request.get(base);
+  const extra = listed.ok() ? ((await listed.json()) as { path: string }[]).map((f) => f.path) : [];
+  for (const file of new Set([...seeded, ...extra])) {
+    const response = await request.delete(`${base}/${file}`);
+    expect([200, 204, 404], `DELETE ${file}: ${await response.text()}`).toContain(response.status());
+  }
+
+  const after = await request.get(base);
+  if (after.ok()) {
+    expect((await after.json()) as unknown[], `workspace ${id} is empty after teardown`).toEqual([]);
+  } else {
+    expect(after.status(), `GET ${base} after teardown`).toBe(404);
+  }
+}
+
+/**
+ * `designer`: a fresh workspace holding `roles.rego`, `authz.rego` and the input schema, not yet opened. The teardown
+ * deletes every file through the workspace API, also when the test failed.
+ */
 export const test = base.extend<{ designer: Designer }>({
   designer: async ({ page, request }, use, testInfo) => {
     const id = `pw-${testInfo.workerIndex}-${randomUUID()}`;
-    await seedWorkspace(request, id, { 'roles.rego': ROLES, 'authz.rego': AUTHZ, [SCHEMA_PATH]: USER_SCHEMA });
-    await use(new Designer(page, id));
+    const files = { 'roles.rego': ROLES, 'authz.rego': AUTHZ, [SCHEMA_PATH]: USER_SCHEMA };
+    try {
+      await seedWorkspace(request, id, files);
+      await use(new Designer(page, id));
+    } finally {
+      // Leave the designer first so it cannot save into the workspace while it is being emptied.
+      await page.goto('about:blank').catch(() => undefined);
+      await cleanWorkspace(request, id, Object.keys(files));
+    }
   },
 });
 
