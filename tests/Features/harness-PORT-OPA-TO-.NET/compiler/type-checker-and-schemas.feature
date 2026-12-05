@@ -31,5 +31,5 @@ Feature: Type Checker and Schemas
         Given the embedded schema "user-ref.schema.json" whose "user" property is a $ref to "#/definitions/user"
         When it is added to a SchemaSet as the input schema
         Then the input schema type is "object<user: object<age: number, name: string>>"
-        And a module "authz.rego" with the rule "p := 1" compiled with that schema types "input.user.name" as string
+        And a module "authz.rego" with the rule "p := input.user.name" compiled with that schema types "data.authz.p" as string
         And a module "authz.rego" with the rule "p if input.user.name == 1" compiled with that schema raises a "match error"
