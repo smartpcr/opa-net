@@ -14,11 +14,19 @@ using OpaNet.Rego.Syntax;
 /// The checks of OPA strict mode for <c>opanet check --strict</c> (upstream compile.go): an import may not shadow an
 /// earlier one and must be used (<c>checkImports</c> / <c>checkDuplicateImports</c>), a variable assigned with
 /// <c>:=</c> must be used (<c>checkUnusedAssignedVars</c>) and a function argument must be used
-/// (<c>checkUnusedFunctionArgVars</c>).
+/// (<c>checkUnusedFunctionArgVars</c>). Variable use is resolved lexically: every body, comprehension, <c>every</c>,
+/// <c>not</c> and <c>or</c> branch is a scope, and a name resolves to its innermost declaration.
 /// </summary>
 internal static class StrictChecker
 {
     private const string UnusedArgument = "unused argument {0}. (hint: use _ (wildcard variable) instead)";
+
+    private enum DeclarationKind
+    {
+        Assigned,
+        Argument,
+        Other,
+    }
 
     /// <summary>Returns the strict-mode errors of one module.</summary>
     /// <param name="path">The module's file name.</param>
@@ -33,18 +41,10 @@ internal static class StrictChecker
             return [];
         }
 
-        var used = new Dictionary<string, int>(StringComparer.Ordinal);
-        var ruleErrors = new List<Diagnostic>();
+        var walker = new ScopeWalker();
         foreach (var rule in module.Rules)
         {
-            var counts = new Dictionary<string, int>(StringComparer.Ordinal);
-            VisitRule(rule, counts);
-            foreach (var (name, count) in counts)
-            {
-                used[name] = used.GetValueOrDefault(name) + count;
-            }
-
-            ruleErrors.AddRange(CheckRule(rule, counts));
+            walker.Rule(rule);
         }
 
         var errors = new List<Diagnostic>();
@@ -61,125 +61,14 @@ internal static class StrictChecker
             {
                 errors.Add(Diagnostic.Error(DiagnosticCodes.CompileError, $"import must not shadow import {name}", import.Location));
             }
-            else if (!used.ContainsKey(name))
+            else if (!walker.FreeNames.Contains(name))
             {
                 errors.Add(Diagnostic.Error(DiagnosticCodes.CompileError, $"import {Format(reference)} unused", import.Location));
             }
         }
 
-        errors.AddRange(ruleErrors);
+        errors.AddRange(walker.UnusedDeclarations());
         return errors;
-    }
-
-    // A variable is unused when every occurrence of its name in the rule (and its else chain) is a declaration.
-    private static IEnumerable<Diagnostic> CheckRule(Rule rule, Dictionary<string, int> counts)
-    {
-        var args = new List<Term>();
-        foreach (var arg in rule.Head.Args)
-        {
-            CollectPatternVars(arg, args);
-        }
-
-        foreach (var group in args.GroupBy(t => ((Var)t.Value).Name, StringComparer.Ordinal))
-        {
-            if (counts.GetValueOrDefault(group.Key) == group.Count())
-            {
-                yield return Diagnostic.Error(DiagnosticCodes.CompileError, string.Format(CultureInfo.InvariantCulture, UnusedArgument, group.Key), group.First().Location);
-            }
-        }
-
-        var assigned = new List<Term>();
-        for (var current = rule; current is not null; current = current.Else)
-        {
-            CollectAssigned(current.Body, assigned);
-        }
-
-        foreach (var group in assigned.GroupBy(t => ((Var)t.Value).Name, StringComparer.Ordinal))
-        {
-            if (counts.GetValueOrDefault(group.Key) == group.Count())
-            {
-                yield return Diagnostic.Error(DiagnosticCodes.CompileError, $"assigned var {group.Key} unused", group.First().Location);
-            }
-        }
-    }
-
-    private static void CollectPatternVars(Term? term, List<Term> vars)
-    {
-        switch (term?.Value)
-        {
-            case Var v when !v.IsWildcard && v.Name != "_":
-                vars.Add(term);
-                break;
-            case ArrayValue a:
-                a.Elements.ToList().ForEach(e => CollectPatternVars(e, vars));
-                break;
-            case ObjectValue o:
-                o.Items.ToList().ForEach(i => CollectPatternVars(i.Value, vars));
-                break;
-        }
-    }
-
-    private static void CollectAssigned(Body body, List<Term> assigned)
-    {
-        foreach (var expr in body.Exprs)
-        {
-            switch (expr.Terms)
-            {
-                case CallTerms { Terms: [{ Value: Ref { Terms: [{ Value: Var { Name: "assign" } }] } }, var lhs, var rhs] }:
-                    CollectPatternVars(lhs, assigned);
-                    CollectNested(rhs, assigned);
-                    break;
-                case CallTerms call:
-                    call.Terms.ToList().ForEach(t => CollectNested(t, assigned));
-                    break;
-                case Term term:
-                    CollectNested(term, assigned);
-                    break;
-                case Every every:
-                    CollectAssigned(every.Body, assigned);
-                    break;
-                case Not not:
-                    CollectAssigned(not.Body, assigned);
-                    break;
-                case LogicalAnd and:
-                    CollectAssigned(and.Lhs, assigned);
-                    CollectAssigned(and.Rhs, assigned);
-                    break;
-                case LogicalOr or:
-                    CollectAssigned(or.Lhs, assigned);
-                    CollectAssigned(or.Rhs, assigned);
-                    break;
-            }
-        }
-    }
-
-    // Assignments inside comprehension bodies.
-    private static void CollectNested(Term? term, List<Term> assigned)
-    {
-        switch (term?.Value)
-        {
-            case ArrayComprehension ac:
-                CollectAssigned(ac.Body, assigned);
-                break;
-            case SetComprehension sc:
-                CollectAssigned(sc.Body, assigned);
-                break;
-            case ObjectComprehension oc:
-                CollectAssigned(oc.Body, assigned);
-                break;
-            case Call c:
-                c.Terms.ToList().ForEach(t => CollectNested(t, assigned));
-                break;
-            case ArrayValue a:
-                a.Elements.ToList().ForEach(t => CollectNested(t, assigned));
-                break;
-            case SetValue s:
-                s.Elements.ToList().ForEach(t => CollectNested(t, assigned));
-                break;
-            case ObjectValue o:
-                o.Items.ToList().ForEach(i => CollectNested(i.Value, assigned));
-                break;
-        }
     }
 
     private static string? NameOf(Import import, Ref reference) =>
@@ -198,119 +87,239 @@ internal static class StrictChecker
             (_, var other) => "[" + other + "]",
         }));
 
-    private static void VisitRule(Rule rule, Dictionary<string, int> used)
-    {
-        VisitTerm(new Term(rule.Head.Reference), used);
-        VisitTerms(rule.Head.Args, used);
-        VisitTerms([rule.Head.Key, rule.Head.Value], used);
+    private static bool IsAssign(CallTerms call) =>
+        call.Terms is [{ Value: Ref { Terms: [{ Value: Var { Name: "assign" } }] } }, _, _];
 
-        VisitBody(rule.Body, used);
-        if (rule.Else is not null)
-        {
-            VisitRule(rule.Else, used);
-        }
+    private sealed class Declaration(Term term, DeclarationKind kind)
+    {
+        public Term Term { get; } = term;
+
+        public DeclarationKind Kind { get; } = kind;
+
+        public bool Used { get; set; }
     }
 
-    private static void VisitBody(Body body, Dictionary<string, int> used)
+    private sealed class ScopeWalker
     {
-        foreach (var expr in body.Exprs)
-        {
-            VisitExpr(expr, used);
-        }
-    }
+        private readonly List<Dictionary<string, Declaration>> scopes = [];
+        private readonly List<Declaration> declarations = [];
 
-    private static void VisitExpr(Expr expr, Dictionary<string, int> used)
-    {
-        switch (expr.Terms)
-        {
-            case Term term:
-                VisitTerm(term, used);
-                break;
-            case CallTerms call:
-                VisitTerms(call.Terms, used);
-                break;
-            case SomeDecl some:
-                VisitTerms(some.Symbols, used);
-                break;
-            case Every every:
-                VisitTerms([every.Key, every.Value, every.Domain], used);
-                VisitBody(every.Body, used);
-                break;
-            case Not not:
-                VisitBody(not.Body, used);
-                break;
-            case LogicalAnd and:
-                VisitBody(and.Lhs, used);
-                VisitBody(and.Rhs, used);
-                break;
-            case LogicalOr or:
-                VisitBody(or.Lhs, used);
-                VisitBody(or.Rhs, used);
-                break;
-        }
+        /// <summary>Gets the names used without a local declaration (rules, imports, builtins, unification vars).</summary>
+        public HashSet<string> FreeNames { get; } = new(StringComparer.Ordinal);
 
-        foreach (var with in expr.With)
-        {
-            VisitTerms([with.Target, with.Value], used);
-        }
-    }
-
-    private static void VisitTerms(IEnumerable<Term?> terms, Dictionary<string, int> used)
-    {
-        foreach (var term in terms)
-        {
-            VisitTerm(term, used);
-        }
-    }
-
-    private static void VisitTerm(Term? term, Dictionary<string, int> used)
-    {
-        switch (term?.Value)
-        {
-            case Var v:
-                used[v.Name] = used.GetValueOrDefault(v.Name) + 1;
-                break;
-            case Ref r:
-                VisitTerms(r.Terms, used);
-                break;
-            case Call c:
-                VisitTerms(c.Terms, used);
-                break;
-            case ArrayValue a:
-                VisitTerms(a.Elements, used);
-                break;
-            case SetValue s:
-                VisitTerms(s.Elements, used);
-                break;
-            case ObjectValue o:
-                VisitTerms(o.Items.SelectMany(i => new[] { i.Key, i.Value }), used);
-                break;
-            case ArrayComprehension ac:
-                VisitTerm(ac.Term, used);
-                VisitBody(ac.Body, used);
-                break;
-            case SetComprehension sc:
-                VisitTerm(sc.Term, used);
-                VisitBody(sc.Body, used);
-                break;
-            case ObjectComprehension oc:
-                VisitTerms([oc.Key, oc.Value], used);
-                VisitBody(oc.Body, used);
-                break;
-            case TemplateString ts:
-                foreach (var part in ts.Parts)
+        public IEnumerable<Diagnostic> UnusedDeclarations() =>
+            this.declarations
+                .Where(d => !d.Used && d.Kind != DeclarationKind.Other)
+                .OrderBy(d => d.Term.Location?.Row ?? 0)
+                .ThenBy(d => d.Term.Location?.Col ?? 0)
+                .Select(d =>
                 {
-                    if (part is Expr e)
-                    {
-                        VisitExpr(e, used);
-                    }
-                    else
-                    {
-                        VisitTerm(part as Term, used);
-                    }
-                }
+                    var name = ((Var)d.Term.Value).Name;
+                    var message = d.Kind == DeclarationKind.Argument
+                        ? string.Format(CultureInfo.InvariantCulture, UnusedArgument, name)
+                        : $"assigned var {name} unused";
+                    return Diagnostic.Error(DiagnosticCodes.CompileError, message, d.Term.Location);
+                });
 
-                break;
+        public void Rule(Rule rule)
+        {
+            this.scopes.Add(new(StringComparer.Ordinal));
+            foreach (var arg in rule.Head.Args)
+            {
+                this.DeclarePattern(arg, DeclarationKind.Argument);
+            }
+
+            for (var current = rule; current is not null; current = current.Else)
+            {
+                this.scopes.Add(new(StringComparer.Ordinal));
+                this.Exprs(current.Body.Exprs);
+
+                // The head sees the body's variables; its first reference term is the rule's name, not a variable.
+                this.Use(current.Head.Reference.Terms.Skip(1));
+                this.Use(current.Head.Key);
+                this.Use(current.Head.Value);
+                this.scopes.RemoveAt(this.scopes.Count - 1);
+            }
+
+            this.scopes.RemoveAt(this.scopes.Count - 1);
+        }
+
+        private void Scoped(IEnumerable<Expr> exprs, params Term?[] uses)
+        {
+            this.scopes.Add(new(StringComparer.Ordinal));
+            this.Exprs(exprs);
+            this.Use(uses);
+            this.scopes.RemoveAt(this.scopes.Count - 1);
+        }
+
+        // Declarations of a body are visible to all of its expressions (OPA reorders for safety).
+        private void Exprs(IEnumerable<Expr> exprs)
+        {
+            var list = exprs.ToList();
+            list.ForEach(this.Declare);
+            list.ForEach(this.UseExpr);
+        }
+
+        private void Declare(Expr expr)
+        {
+            switch (expr.Terms)
+            {
+                case CallTerms call when IsAssign(call):
+                    this.DeclarePattern(call.Terms[1], DeclarationKind.Assigned);
+                    break;
+                case SomeDecl some:
+                    foreach (var symbol in some.Symbols)
+                    {
+                        if (symbol.Value is Call { Terms: { Count: > 2 } members })
+                        {
+                            // internal.member_N(k?, v, domain): the operator and the domain are not declarations.
+                            for (var i = 1; i < members.Count - 1; i++)
+                            {
+                                this.DeclarePattern(members[i], DeclarationKind.Other);
+                            }
+                        }
+                        else
+                        {
+                            this.DeclarePattern(symbol, DeclarationKind.Other);
+                        }
+                    }
+
+                    break;
+            }
+        }
+
+        private void DeclarePattern(Term? term, DeclarationKind kind)
+        {
+            switch (term?.Value)
+            {
+                case Var v when !v.IsWildcard && v.Name != "_":
+                    var declaration = new Declaration(term, kind);
+                    if (this.scopes[^1].TryAdd(v.Name, declaration))
+                    {
+                        this.declarations.Add(declaration);
+                    }
+
+                    break;
+                case ArrayValue a:
+                    a.Elements.ToList().ForEach(e => this.DeclarePattern(e, kind));
+                    break;
+                case ObjectValue o:
+                    o.Items.ToList().ForEach(i => this.DeclarePattern(i.Value, kind));
+                    break;
+            }
+        }
+
+        private void UseExpr(Expr expr)
+        {
+            switch (expr.Terms)
+            {
+                case CallTerms call when IsAssign(call):
+                    this.Use(call.Terms[2]);
+                    break;
+                case CallTerms call:
+                    this.Use(call.Terms);
+                    break;
+                case Term term:
+                    this.Use(term);
+                    break;
+                case SomeDecl some:
+                    this.Use(some.Symbols.Select(s => s.Value is Call { Terms: [.., var domain] } ? domain : null));
+                    break;
+                case Every every:
+                    this.Use(every.Domain);
+                    this.scopes.Add(new(StringComparer.Ordinal));
+                    this.DeclarePattern(every.Key, DeclarationKind.Other);
+                    this.DeclarePattern(every.Value, DeclarationKind.Other);
+                    this.Scoped(every.Body.Exprs);
+                    this.scopes.RemoveAt(this.scopes.Count - 1);
+                    break;
+                case Not not:
+                    this.Scoped(not.Body.Exprs);
+                    break;
+                case LogicalAnd and:
+                    this.Scoped(and.Lhs.Exprs.Concat(and.Rhs.Exprs));
+                    break;
+                case LogicalOr or:
+                    this.Scoped(or.Lhs.Exprs);
+                    this.Scoped(or.Rhs.Exprs);
+                    break;
+            }
+
+            foreach (var with in expr.With)
+            {
+                this.Use(with.Target);
+                this.Use(with.Value);
+            }
+        }
+
+        private void Use(IEnumerable<Term?> terms)
+        {
+            foreach (var term in terms)
+            {
+                this.Use(term);
+            }
+        }
+
+        private void Use(Term? term)
+        {
+            switch (term?.Value)
+            {
+                case Var v:
+                    this.Resolve(v);
+                    break;
+                case Ref r:
+                    this.Use(r.Terms);
+                    break;
+                case Call c:
+                    this.Use(c.Terms);
+                    break;
+                case ArrayValue a:
+                    this.Use(a.Elements);
+                    break;
+                case SetValue s:
+                    this.Use(s.Elements);
+                    break;
+                case ObjectValue o:
+                    this.Use(o.Items.SelectMany(i => new[] { i.Key, i.Value }));
+                    break;
+                case ArrayComprehension ac:
+                    this.Scoped(ac.Body.Exprs, ac.Term);
+                    break;
+                case SetComprehension sc:
+                    this.Scoped(sc.Body.Exprs, sc.Term);
+                    break;
+                case ObjectComprehension oc:
+                    this.Scoped(oc.Body.Exprs, oc.Key, oc.Value);
+                    break;
+                case TemplateString ts:
+                    foreach (var part in ts.Parts)
+                    {
+                        if (part is Expr e)
+                        {
+                            this.UseExpr(e);
+                        }
+                        else
+                        {
+                            this.Use(part as Term);
+                        }
+                    }
+
+                    break;
+            }
+        }
+
+        private void Resolve(Var v)
+        {
+            for (var i = this.scopes.Count - 1; i >= 0; i--)
+            {
+                if (this.scopes[i].TryGetValue(v.Name, out var declaration))
+                {
+                    declaration.Used = true;
+                    return;
+                }
+            }
+
+            this.FreeNames.Add(v.Name);
         }
     }
 }

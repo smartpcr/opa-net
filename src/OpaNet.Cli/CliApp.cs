@@ -81,10 +81,14 @@ public static class CliApp
     // arguments, or followed by another flag) is a usage error.
     private static (string[] Remaining, ILookup<string, string> Repeated, string? Error) SplitRepeatable(string[] args)
     {
-        var names = new Dictionary<string, string>(StringComparer.Ordinal)
+        // Only the flags the verb declares are collected; any other flag (e.g. build --data) reaches the parser and is
+        // rejected as unknown.
+        var names = new Dictionary<string, string>(StringComparer.Ordinal) { ["-b"] = "bundle", ["--bundle"] = "bundle" };
+        if (args.Length > 0 && args[0] == "eval")
         {
-            ["-d"] = "data", ["--data"] = "data", ["-b"] = "bundle", ["--bundle"] = "bundle",
-        };
+            names["-d"] = names["--data"] = "data";
+        }
+
         var rest = new List<string>();
         var repeated = new List<(string Name, string Value)>();
         var applies = args.Length > 0 && args[0] is "eval" or "build";

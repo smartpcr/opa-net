@@ -212,6 +212,53 @@ public sealed class CliExitCodeTests
         files.FileExists("out.tar.gz").Should().BeFalse();
     }
 
+    [TestMethod]
+    [DataRow("package p\n\nallow if { x := 1; ys := [x | x := 2]; count(ys) > 0 }\n", "s.rego:3:")]
+    [DataRow("package p\n\nx if { x := 1; true }\n", "s.rego:3:")]
+    [DataRow("package p\n\nallow := [1 | x := 1]\n", "s.rego:3:")]
+    [DataRow("package p\n\nf(x) := [x | x := 1]\n", "unused argument x.")]
+    public void Check_Strict_ResolvesVariablesByScope(string policy, string expected)
+    {
+        var files = NewFiles();
+        files.WriteAllBytes("s.rego", System.Text.Encoding.UTF8.GetBytes(policy));
+        var lenient = CliApp.Run(["check", "s.rego"], new StringConsole(), files);
+        var console = new StringConsole();
+
+        var exit = CliApp.Run(["check", "--strict", "s.rego"], console, files);
+
+        lenient.Should().Be(ExitCodes.Ok);
+        exit.Should().Be(ExitCodes.Error);
+        console.StdErr.Should().StartWith("1 error occurred:").And.Contain(expected);
+    }
+
+    [TestMethod]
+    [DataRow("package p\n\nallow if { x := 1; ys := [y | some y in [x]]; count(ys) > 0 }\n")]
+    [DataRow("package p\n\nr := x if { x := 1 }\n")]
+    [DataRow("package p\n\nf(x) := y if { y := x }\n")]
+    [DataRow("package p\n\nallow if { x := 1; every v in [1] { v > x } }\n")]
+    public void Check_Strict_AcceptsVariablesUsedInNestedScopesAndHead(string policy)
+    {
+        var files = NewFiles();
+        files.WriteAllBytes("s.rego", System.Text.Encoding.UTF8.GetBytes(policy));
+        var console = new StringConsole();
+
+        CliApp.Run(["check", "--strict", "s.rego"], console, files).Should().Be(ExitCodes.Ok, console.StdErr);
+    }
+
+    [TestMethod]
+    [DataRow("--data")]
+    [DataRow("-d")]
+    public void Build_DataFlag_IsUnknownAndWritesNoArchive(string flag)
+    {
+        var files = NewFiles();
+        var console = new StringConsole();
+
+        var exit = CliApp.Run(["build", flag, "unsafe.rego", "p.rego", "-o", "ignored.tar.gz"], console, files);
+
+        exit.Should().Be(ExitCodes.Usage);
+        files.FileExists("ignored.tar.gz").Should().BeFalse();
+    }
+
     private static (int Exit, string StdOut, string StdErr) Run(string[] args)
     {
         var console = new StringConsole();
