@@ -7,7 +7,9 @@
 namespace OpaNet.Rego.LanguageServer.Features;
 
 using OpaNet.Rego.Ast;
+using OpaNet.Rego.Compiler;
 using OpaNet.Rego.Compiler.Types;
+using OpaNet.Rego.LanguageServer.Analysis;
 using OpaNet.Rego.LanguageServer.Protocol;
 using OpaNet.Rego.Syntax;
 
@@ -186,4 +188,168 @@ internal static class SchemaTypes
 
     /// <summary>Returns the display text of a type; an unknown type is <c>any</c>.</summary>
     public static string Describe(RegoType? type) => type?.ToString() ?? "any";
+
+    /// <summary>
+    /// Returns the <c>data</c> paths bound to a schema by a <c># METADATA</c> <c>schemas</c> entry in any module
+    /// (<c>- data.users: schema.users</c> or an inline definition), with the schema's type. The first binding of a
+    /// path wins; a reference to a missing or invalid schema is skipped (the compile reports it).
+    /// </summary>
+    public static IReadOnlyList<(IReadOnlyList<string> Path, RegoType Type)> DataBindings(SchemaSet? schemas, IReadOnlyList<Module> modules)
+    {
+        var result = new List<(IReadOnlyList<string>, RegoType)>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var binding in modules.SelectMany(m => m.Annotations).SelectMany(a => a.Schemas))
+        {
+            var terms = binding.Path.Terms;
+            if (terms[0].Value is not Var { Name: "data" } || terms.Skip(1).Any(t => t.Value is not StringValue))
+            {
+                continue;
+            }
+
+            IReadOnlyList<string> path = [.. terms.Skip(1).Select(t => ((StringValue)t.Value).Value)];
+            if (!seen.Add(string.Join('.', path)))
+            {
+                continue;
+            }
+
+            try
+            {
+                var schema = binding.Schema is { } reference ? schemas?.Get(reference) : binding.Definition;
+                if (schema is not null)
+                {
+                    result.Add((path, SchemaSet.LoadType(schema)));
+                }
+            }
+            catch (SchemaException)
+            {
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>Returns the kind of a type: <c>object</c>, <c>array</c>, <c>set</c>, a scalar name, <c>function</c> or <c>any</c>.</summary>
+    public static string Kind(RegoType? type)
+    {
+        switch (RegoTypes.UnwrapRecursive(type))
+        {
+            case NullType:
+                return "null";
+            case BooleanType:
+                return "boolean";
+            case NumberType:
+                return "number";
+            case StringType:
+                return "string";
+            case ArrayType:
+                return "array";
+            case SetType:
+                return "set";
+            case ObjectType:
+                return "object";
+            case FunctionType:
+                return "function";
+            case AnyType any:
+                var kinds = any.Of.Select(Kind).Distinct(StringComparer.Ordinal).ToList();
+                return kinds.Count == 1 ? kinds[0] : "any";
+            default:
+                return "any";
+        }
+    }
+
+    /// <summary>Returns <c>data.&lt;segments&gt;</c> as a ref.</summary>
+    public static Ref DataRef(IEnumerable<string> segments) =>
+        new([new Term(new Var("data")), .. segments.Select(s => new Term(new StringValue(s)))]);
+}
+
+/// <summary>Resolves names to builtins of the workspace profile and to rules of the workspace.</summary>
+internal static class Symbols
+{
+    /// <summary>Returns the builtin <paramref name="name"/> when the workspace profile has it (and it is no operator).</summary>
+    public static BuiltinDescriptor? Builtin(Workspace workspace, string name) =>
+        workspace.Capabilities.Builtins.FirstOrDefault(b => b.Name == name && b.Infix is null);
+
+    /// <summary>Returns <c>name(p1: T1, p2: T2) =&gt; R</c> with one parameter per declared argument.</summary>
+    public static SignatureInformation BuiltinSignature(BuiltinDescriptor builtin)
+    {
+        var decl = builtin.Decl;
+        var parameters = new List<ParameterInformation>();
+        for (var i = 0; i < decl.Args.Count; i++)
+        {
+            parameters.Add(Parameter(builtin.Parameters.ElementAtOrDefault(i), $"arg{i}", string.Empty, decl.Args[i]));
+        }
+
+        if (decl.Variadic is not null)
+        {
+            parameters.Add(Parameter(builtin.Parameters.ElementAtOrDefault(decl.Args.Count), "args", "...", decl.Variadic));
+        }
+
+        var label = $"{builtin.Name}({string.Join(", ", parameters.Select(p => p.Label))}) => {SchemaTypes.Describe(decl.Result)}";
+        return new SignatureInformation(label, builtin.Description is { Length: > 0 } d ? MarkupContent.Markdown(d) : null, parameters);
+
+        static ParameterInformation Parameter(BuiltinParameter? metadata, string fallback, string suffix, RegoType? type) =>
+            new(
+                $"{metadata?.Name ?? fallback}{suffix}: {SchemaTypes.Describe(type)}",
+                metadata?.Description is { Length: > 0 } d ? MarkupContent.Markdown(d) : null);
+    }
+
+    /// <summary>
+    /// Resolves a reference to a path under <c>data</c>: <c>data.a.b</c>; a rule name of the document's package
+    /// (from its tree or another module of the package); or the last segment of a <c>data</c> import.
+    /// </summary>
+    public static IReadOnlyList<string>? DataPath(SyntaxTree tree, IReadOnlyList<Module> modules, IReadOnlyList<string> segments)
+    {
+        if (segments[0] == "data")
+        {
+            return [.. segments.Skip(1)];
+        }
+
+        var package = SyntaxQueries.Package(tree)?.Path.Split('.');
+        if (package is not null
+            && (SyntaxQueries.Rules(tree).Any(r => r.FirstSegment == segments[0])
+                || RulesAt(modules, [.. package, segments[0]]).Any()))
+        {
+            return [.. package, .. segments];
+        }
+
+        var import = SyntaxQueries.Imports(tree).FirstOrDefault(i => i.Count > 1 && i[0] == "data" && i[^1] == segments[0]);
+        return import is null ? null : [.. import.Skip(1), .. segments.Skip(1)];
+    }
+
+    /// <summary>Returns the rules whose package and head path (up to its first non-string term) is <paramref name="path"/>.</summary>
+    public static IEnumerable<Rule> RulesAt(IReadOnlyList<Module> modules, IReadOnlyList<string> path)
+    {
+        foreach (var module in modules)
+        {
+            var package = module.Package.Path.Terms.Skip(1).Select(t => t.Value is StringValue s ? s.Value : null).ToList();
+            if (package.Count >= path.Count || !package.SequenceEqual(path.Take(package.Count)))
+            {
+                continue;
+            }
+
+            foreach (var rule in module.Rules)
+            {
+                var head = rule.Head.Reference.Terms
+                    .TakeWhile((t, i) => i == 0 ? t.Value is Var : t.Value is StringValue)
+                    .Select(t => t.Value is Var v ? v.Name : ((StringValue)t.Value).Value);
+                if (head.SequenceEqual(path.Skip(package.Count), StringComparer.Ordinal))
+                {
+                    yield return rule;
+                }
+            }
+        }
+    }
+
+    /// <summary>Returns the titles and descriptions of the rules' <c># METADATA</c> blocks as markdown, or <see langword="null"/>.</summary>
+    public static string? Documentation(IEnumerable<Rule> rules)
+    {
+        var parts = rules
+            .SelectMany(r => r.Annotations)
+            .Distinct()
+            .SelectMany(a => new[] { a.Title is { Length: > 0 } title ? $"**{title}**" : null, a.Description })
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        return parts.Count == 0 ? null : string.Join("\n\n", parts);
+    }
 }

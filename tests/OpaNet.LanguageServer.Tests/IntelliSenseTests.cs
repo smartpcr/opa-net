@@ -9,6 +9,7 @@ namespace OpaNet.LanguageServer.Tests;
 using FluentAssertions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using OpaNet.Rego.Compiler;
+using OpaNet.Rego.Compiler.Types;
 using OpaNet.Rego.LanguageServer.Analysis;
 using OpaNet.Rego.LanguageServer.Protocol;
 using OpaNet.Rego.Syntax;
@@ -191,15 +192,164 @@ public sealed class IntelliSenseTests
             ("p.q", SymbolKind.Variable, "p.q contains 1"));
     }
 
-    // Requests completion with the cursor right after the first occurrence of `marker`.
-    private static Task<CompletionList> CompleteAsync(LspTestHarness harness, string text, string marker)
+    [TestMethod]
+    public async Task Completion_AfterData_OffersPathsAndPropertiesOfSchemaBoundData()
+    {
+        var schemas = new SchemaSet();
+        schemas.Add("schema.users", """{"type": "object", "properties": {"admin": {"type": "boolean"}, "name": {"type": "string"}}}""");
+        await using var harness = LspTestHarness.Create(new InMemoryWorkspaceLoader() { Schemas = schemas });
+        await harness.InitializeAsync();
+        const string Text = "# METADATA\n# schemas:\n#   - data.users: schema.users\npackage p\n\na if data.us\n\nb if data.users.\n";
+        await harness.OpenAsync(Uri, Text);
+
+        var users = await CompleteAsync(harness, Text, "a if data.us");
+        var fields = await CompleteAsync(harness, Text, "b if data.users.");
+
+        users.Items.Should().ContainSingle(i => i.Label == "users").Which.Detail.Should().Be("object<admin: boolean, name: string>");
+        fields.Items.Where(i => i.Kind == CompletionItemKind.Field).Select(i => (i.Label, i.Detail)).Should().Equal(("admin", "boolean"), ("name", "string"));
+    }
+
+    [TestMethod]
+    public async Task Hover_OnASchemaPath_ShowsTheSchemaType()
+    {
+        await using var harness = LspTestHarness.Create();
+        await harness.InitializeAsync("intellisense");
+        const string Text = "package p\n\nallow if input.user.role == \"admin\"\n";
+        await harness.OpenAsync(Uri, Text);
+
+        var hover = await HoverAsync(harness, Text, "ro");
+
+        hover!.Contents.Value.Should().Be("```rego\ninput.user.role: string\n```");
+        hover.Range.Should().Be(new Rego.LanguageServer.Protocol.Range(new Position(2, 9), new Position(2, 24)));
+    }
+
+    [TestMethod]
+    public async Task Hover_OnARule_ShowsTheInferredTypeAndItsAnnotations()
+    {
+        await using var harness = LspTestHarness.Create();
+        await harness.InitializeAsync();
+        const string Text = "package p\n\n# METADATA\n# title: Admins\n# description: The admin names.\nadmins := {\"alice\"}\n\nallow if \"bob\" in admins\n";
+        await harness.OpenAsync(Uri, Text);
+
+        var hover = await HoverAsync(harness, Text, "in adm");
+
+        hover!.Contents.Value.Should().Be("```rego\nadmins: set[string]\n```\n\n**Admins**\n\nThe admin names.");
+    }
+
+    [TestMethod]
+    public async Task Hover_OnARuleInsideABrokenFile_StillShowsItsInferredType()
+    {
+        await using var harness = LspTestHarness.Create();
+        await harness.InitializeAsync();
+        const string Text = "package p\n\nbroken if {\n  x := \n}\n\nlimit := 3\n\nallow if count(input.x) > limit\n";
+        await harness.OpenAsync(Uri, Text);
+
+        var hover = await HoverAsync(harness, Text, "> lim");
+
+        hover!.Contents.Value.Should().Be("```rego\nlimit: number\n```");
+    }
+
+    [TestMethod]
+    public async Task Hover_OnABuiltin_ShowsItsSignatureAndDescription_AndOnALocal_ShowsNothing()
+    {
+        await using var harness = LspTestHarness.Create();
+        await harness.InitializeAsync();
+        const string Text = "package p\n\nallow if {\n  x := [1]\n  count(x) > 0\n}\n";
+        await harness.OpenAsync(Uri, Text);
+
+        var builtin = await HoverAsync(harness, Text, "cou");
+        var local = await HoverAsync(harness, Text, "count(x");
+
+        builtin!.Contents.Value.Should().StartWith("```rego\ncount(collection: any<");
+        builtin.Contents.Value.Should().Contain(") => number\n```\n\n").And.Contain("Count takes a collection");
+        local.Should().BeNull();
+    }
+
+    [TestMethod]
+    public async Task SignatureHelp_InABuiltinCall_ShowsItsDeclarationWithTheCurrentArgumentActive()
+    {
+        await using var harness = LspTestHarness.Create();
+        await harness.InitializeAsync();
+        const string Text = "package p\n\nx := sprintf(\n\ny := sprintf(\"%v\", [concat(\",\", [\"a\"]), 2\n";
+        await harness.OpenAsync(Uri, Text);
+
+        var first = await SignatureHelpAsync(harness, Text, "x := sprintf(");
+        var second = await SignatureHelpAsync(harness, Text, "]), 2");
+
+        var sprintf = first!.Signatures.Should().ContainSingle().Subject;
+        sprintf.Label.Should().Be("sprintf(format: string, values: array[any]) => string");
+        sprintf.Parameters.Select(p => p.Label).Should().Equal("format: string", "values: array[any]");
+        first.ActiveParameter.Should().Be(0);
+        second!.Signatures.Single().Label.Should().StartWith("sprintf(");
+        second.ActiveParameter.Should().Be(1, "the nested call and the array literal are inside the second argument");
+    }
+
+    [TestMethod]
+    public async Task SignatureHelp_InAUserFunctionCall_ShowsItsHead_AndOutsideACall_ShowsNothing()
+    {
+        await using var harness = LspTestHarness.Create();
+        await harness.InitializeAsync();
+        const string Text = "package p\n\ny := 1\n\n# METADATA\n# description: Adds.\nadd(a, b) := a + b\n\nx := add(1, \n";
+        await harness.OpenAsync(Uri, Text);
+
+        var help = await SignatureHelpAsync(harness, Text, "add(1, ");
+        var none = await SignatureHelpAsync(harness, Text, "y := 1");
+
+        var add = help!.Signatures.Should().ContainSingle().Subject;
+        add.Label.Should().Be("add(a, b) => number");
+        add.Documentation!.Value.Should().Be("Adds.");
+        add.Parameters.Select(p => p.Label).Should().Equal("a", "b");
+        help.ActiveParameter.Should().Be(1);
+        none.Should().BeNull();
+    }
+
+    [TestMethod]
+    public async Task SchemaTree_ListsInputFromTheSchemaAndDataFromTheWorkspace()
+    {
+        await using var harness = LspTestHarness.Create();
+        await harness.InitializeAsync("intellisense");
+        await harness.OpenAsync(Uri, "package app.authz\n\nallow if input.user.role == \"admin\"\n\nis_admin(u) := u.role == \"admin\"\n");
+
+        var roots = await harness.RequestAsync<IReadOnlyList<SchemaTreeNode>>("rego/schemaTree", new SchemaTreeParams("intellisense"));
+
+        roots.Select(r => (r.Path, r.Type)).Should().Equal(("input", "object"), ("data", "object"));
+        var all = Flatten(roots).ToDictionary(n => n.Path, n => n.Type);
+        all.Should().Contain("input.user.role", "string").And.Contain("input.user.teams", "array").And.Contain("input.action", "string");
+        all.Should().Contain("data.app", "package").And.Contain("data.app.authz", "package");
+        all.Should().Contain("data.app.authz.allow", "boolean").And.Contain("data.app.authz.is_admin", "function");
+    }
+
+    [TestMethod]
+    public async Task SchemaTree_ForAnotherWorkspace_IsInvalidParams()
+    {
+        await using var harness = LspTestHarness.Create();
+        await harness.InitializeAsync("intellisense");
+
+        var act = () => harness.RequestAsync<IReadOnlyList<SchemaTreeNode>>("rego/schemaTree", new SchemaTreeParams("other"));
+
+        (await act.Should().ThrowAsync<RemoteRpcException>()).Which.ErrorCode.Should().Be((JsonRpcErrorCode)LspErrorCodes.InvalidParams);
+    }
+
+    private static IEnumerable<SchemaTreeNode> Flatten(IEnumerable<SchemaTreeNode> nodes) => nodes.SelectMany(n => Flatten(n.Children).Prepend(n));
+
+    private static Task<Hover?> HoverAsync(LspTestHarness harness, string text, string marker) =>
+        harness.RequestAsync<Hover?>("textDocument/hover", At(text, marker));
+
+    private static Task<SignatureHelp?> SignatureHelpAsync(LspTestHarness harness, string text, string marker) =>
+        harness.RequestAsync<SignatureHelp?>("textDocument/signatureHelp", At(text, marker));
+
+    // The position right after the first occurrence of `marker`.
+    private static TextDocumentPositionParams At(string text, string marker)
     {
         var offset = text.IndexOf(marker, StringComparison.Ordinal);
         offset.Should().BeGreaterThanOrEqualTo(0);
         var end = offset + marker.Length;
         var line = text[..end].Count(c => c == '\n');
         var character = end - (text.LastIndexOf('\n', end - 1) + 1);
-        return harness.RequestAsync<CompletionList>(
-            "textDocument/completion", new TextDocumentPositionParams(new TextDocumentIdentifier(Uri), new Position(line, character)));
+        return new TextDocumentPositionParams(new TextDocumentIdentifier(Uri), new Position(line, character));
     }
+
+    // Requests completion with the cursor right after the first occurrence of `marker`.
+    private static Task<CompletionList> CompleteAsync(LspTestHarness harness, string text, string marker) =>
+        harness.RequestAsync<CompletionList>("textDocument/completion", At(text, marker));
 }

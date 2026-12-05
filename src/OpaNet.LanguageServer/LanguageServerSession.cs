@@ -455,6 +455,23 @@ public sealed class LanguageServerSession : IAsyncDisposable
         return (document, this.analyzer!);
     }
 
+    // rego/schemaTree names the workspace rather than a document; only the initialized workspace is known.
+    private WorkspaceAnalyzer RequireWorkspace(string? workspaceId)
+    {
+        if (this.shutdownRequested)
+        {
+            throw InvalidRequest("The server is shutting down.");
+        }
+
+        this.RequireDocuments();
+        if (!string.Equals(workspaceId, this.analyzer!.Workspace.WorkspaceId, StringComparison.Ordinal))
+        {
+            throw new LocalRpcException($"Workspace '{workspaceId}' is not open.") { ErrorCode = LspErrorCodes.InvalidParams };
+        }
+
+        return this.analyzer;
+    }
+
     /// <summary>
     /// Runs posted work one item at a time in post order on the thread pool, so notifications are handled in the order
     /// the transport delivered them.
@@ -658,5 +675,31 @@ public sealed class LanguageServerSession : IAsyncDisposable
         [JsonRpcMethod("textDocument/documentSymbol", UseSingleObjectParameterDeserialization = true)]
         public IReadOnlyList<DocumentSymbol> DocumentSymbol(DocumentSymbolParams request) => session.Measure("textDocument/documentSymbol", () =>
             DocumentSymbolProvider.Symbols(session.RequireDocument(request.TextDocument.Uri).Document.SyntaxTree));
+
+        [JsonRpcMethod("textDocument/hover", UseSingleObjectParameterDeserialization = true)]
+        public Hover? Hover(TextDocumentPositionParams request) => session.Measure("textDocument/hover", () =>
+        {
+            var (document, analyzer) = session.RequireDocument(request.TextDocument.Uri);
+            var offset = LspText.ToOffset(document.SourceText, request.Position);
+            var open = session.RequireDocuments().Snapshot();
+            return HoverProvider.Hover(document, offset, analyzer.Workspace, analyzer.CurrentModules(open), analyzer.CurrentTypes(open));
+        });
+
+        [JsonRpcMethod("textDocument/signatureHelp", UseSingleObjectParameterDeserialization = true)]
+        public SignatureHelp? SignatureHelp(TextDocumentPositionParams request) => session.Measure("textDocument/signatureHelp", () =>
+        {
+            var (document, analyzer) = session.RequireDocument(request.TextDocument.Uri);
+            var offset = LspText.ToOffset(document.SourceText, request.Position);
+            var open = session.RequireDocuments().Snapshot();
+            return SignatureHelpProvider.Help(document, offset, analyzer.Workspace, analyzer.CurrentModules(open), analyzer.CurrentTypes(open));
+        });
+
+        [JsonRpcMethod("rego/schemaTree", UseSingleObjectParameterDeserialization = true)]
+        public IReadOnlyList<SchemaTreeNode> SchemaTree(SchemaTreeParams request) => session.Measure("rego/schemaTree", () =>
+        {
+            var analyzer = session.RequireWorkspace(request.WorkspaceId);
+            var open = session.RequireDocuments().Snapshot();
+            return SchemaTreeProvider.Tree(analyzer.Workspace, analyzer.CurrentModules(open), analyzer.CurrentTypes(open));
+        });
     }
 }

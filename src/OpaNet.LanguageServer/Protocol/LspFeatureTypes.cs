@@ -71,6 +71,38 @@ public sealed record DocumentSymbolParams(TextDocumentIdentifier TextDocument);
 /// <param name="Children">The rules of a package, or <see langword="null"/>.</param>
 public sealed record DocumentSymbol(string Name, string? Detail, int Kind, Range Range, Range SelectionRange, IReadOnlyList<DocumentSymbol>? Children = null);
 
+/// <summary>A <c>textDocument/hover</c> result.</summary>
+/// <param name="Contents">Markdown: the code line (type or signature), then annotation or builtin documentation.</param>
+/// <param name="Range">The hovered reference.</param>
+public sealed record Hover(MarkupContent Contents, Range Range);
+
+/// <summary>A <c>textDocument/signatureHelp</c> result.</summary>
+/// <param name="Signatures">The signatures of the called function (one: Rego has no overloads).</param>
+/// <param name="ActiveSignature">The index of the active signature.</param>
+/// <param name="ActiveParameter">The index of the argument the cursor is in.</param>
+public sealed record SignatureHelp(IReadOnlyList<SignatureInformation> Signatures, int ActiveSignature, int ActiveParameter);
+
+/// <summary>One function signature.</summary>
+/// <param name="Label">E.g. <c>sprintf(format: string, values: any[]) =&gt; string</c>.</param>
+/// <param name="Documentation">The builtin description or rule annotation, or <see langword="null"/>.</param>
+/// <param name="Parameters">The parameters; each label is a substring of <paramref name="Label"/>.</param>
+public sealed record SignatureInformation(string Label, MarkupContent? Documentation, IReadOnlyList<ParameterInformation> Parameters);
+
+/// <summary>One parameter of a <see cref="SignatureInformation"/>.</summary>
+/// <param name="Label">E.g. <c>format: string</c>.</param>
+/// <param name="Documentation">The parameter description, or <see langword="null"/>.</param>
+public sealed record ParameterInformation(string Label, MarkupContent? Documentation);
+
+/// <summary><c>rego/schemaTree</c> parameters.</summary>
+/// <param name="WorkspaceId">The workspace id given at <c>initialize</c>; another id is <c>-32602</c>.</param>
+public sealed record SchemaTreeParams(string? WorkspaceId);
+
+/// <summary>A node of the <c>rego/schemaTree</c> result (architecture.md 4.4).</summary>
+/// <param name="Path">The full path, e.g. <c>input.user.role</c>.</param>
+/// <param name="Type">The type kind: <c>object</c>, <c>array</c>, <c>set</c>, <c>string</c>, <c>number</c>, <c>boolean</c>, <c>null</c>, <c>any</c>, <c>package</c> or <c>function</c>.</param>
+/// <param name="Children">The child nodes, ordered by key.</param>
+public sealed record SchemaTreeNode(string Path, string Type, IReadOnlyList<SchemaTreeNode> Children);
+
 /// <summary>The LSP <c>CompletionItemKind</c> values the server uses.</summary>
 public static class CompletionItemKind
 {

@@ -21,7 +21,8 @@ using OpaNet.Rego.Syntax;
 /// <item>builtins of the workspace capabilities profile (<c>Capabilities.Supported</c>), so a builtin the engine
 /// cannot execute is never offered (C-12); operators, <c>internal.*</c> and deprecated builtins are left out;</item>
 /// <item>rules of the document's package (read from the tree) and of other workspace modules in that package;</item>
-/// <item>after <c>data.</c>, the next segment of every workspace package and rule path;</item>
+/// <item>after <c>data.</c>, the next segment of every workspace package and rule path, and of every path a
+/// <c>schemas</c> annotation binds to a <c>SchemaSet</c> schema (then that schema's properties);</item>
 /// <item>after <c>input.</c>, the properties of the input schema type with their types as detail.</item>
 /// </list>
 /// Items are filtered by the typed prefix and ordered by label; each carries the edit replacing the typed word.
@@ -60,6 +61,7 @@ internal static class CompletionProvider
                     break;
                 case "data":
                     AddDataMembers(segment, WorkspacePaths(document, modules), path);
+                    AddDataSchemaMembers(segment, SchemaTypes.DataBindings(workspace.Schemas, modules), path);
                     break;
             }
 
@@ -144,6 +146,24 @@ internal static class CompletionProvider
             else
             {
                 items.Add(next, CompletionItemKind.Module, prefix.Length < candidate.PackageLength ? "package" : "rule");
+            }
+        }
+    }
+
+    // Paths bound to a schema by a `schemas` annotation: their segments down to the binding, then the schema's properties.
+    private static void AddDataSchemaMembers(Items items, IReadOnlyList<(IReadOnlyList<string> Path, RegoType Type)> bindings, string[] path)
+    {
+        var prefix = path.Skip(1).ToArray();
+        foreach (var (bound, type) in bindings)
+        {
+            if (bound.Count > prefix.Length && bound.Take(prefix.Length).SequenceEqual(prefix, StringComparer.Ordinal))
+            {
+                var leaf = bound.Count == prefix.Length + 1;
+                items.Add(bound[prefix.Length], leaf ? CompletionItemKind.Field : CompletionItemKind.Module, leaf ? SchemaTypes.Describe(type) : "object");
+            }
+            else if (bound.Count <= prefix.Length && prefix.Take(bound.Count).SequenceEqual(bound, StringComparer.Ordinal))
+            {
+                AddInputMembers(items, type, ["data", .. prefix.Skip(bound.Count)]);
             }
         }
     }

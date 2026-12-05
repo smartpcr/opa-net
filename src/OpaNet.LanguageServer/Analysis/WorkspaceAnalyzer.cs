@@ -8,6 +8,7 @@ namespace OpaNet.Rego.LanguageServer.Analysis;
 
 using OpaNet.Rego.Ast;
 using OpaNet.Rego.Compiler.Pipeline;
+using OpaNet.Rego.Compiler.Types;
 using OpaNet.Rego.LanguageServer.Documents;
 using OpaNet.Rego.Syntax;
 
@@ -26,6 +27,9 @@ public sealed class WorkspaceAnalyzer
 
     // The saved workspace baseline: loaded at initialize, then replaced by each didSave. Open documents overlay it.
     private readonly Dictionary<string, Module> savedModules;
+
+    // The last CurrentTypes result and the modules it was computed from.
+    private (IReadOnlyList<Module> Modules, TypeEnv? Types)? lastTypes;
 
     /// <summary>Initializes a new instance of the <see cref="WorkspaceAnalyzer"/> class.</summary>
     /// <param name="workspace">The workspace.</param>
@@ -89,7 +93,36 @@ public sealed class WorkspaceAnalyzer
     /// </summary>
     /// <param name="openDocuments">A snapshot of the open documents.</param>
     /// <returns>The modules.</returns>
-    public IReadOnlyList<Module> CurrentModules(IReadOnlyList<DocumentState> openDocuments)
+    public IReadOnlyList<Module> CurrentModules(IReadOnlyList<DocumentState> openDocuments) => [.. this.CurrentModuleMap(openDocuments).Values];
+
+    /// <summary>
+    /// Returns the type environment <c>CheckTypes</c> builds for the current modules (rule types under <c>data</c>),
+    /// or <see langword="null"/> when the compile stops before type checking. The result is cached until a module
+    /// changes; this does not count as a diagnostics compile (<see cref="CompileCount"/>).
+    /// </summary>
+    /// <param name="openDocuments">A snapshot of the open documents.</param>
+    /// <returns>The type environment.</returns>
+    public TypeEnv? CurrentTypes(IReadOnlyList<DocumentState> openDocuments)
+    {
+        var modules = this.CurrentModuleMap(openDocuments);
+        lock (this.gate)
+        {
+            if (this.lastTypes is { } last && last.Modules.SequenceEqual(modules.Values, ReferenceEqualityComparer.Instance))
+            {
+                return last.Types;
+            }
+        }
+
+        var types = modules.Count == 0 ? null : this.pipeline.Compile(modules).Context.TypeEnv;
+        lock (this.gate)
+        {
+            this.lastTypes = ([.. modules.Values], types);
+        }
+
+        return types;
+    }
+
+    private SortedDictionary<string, Module> CurrentModuleMap(IReadOnlyList<DocumentState> openDocuments)
     {
         ArgumentNullException.ThrowIfNull(openDocuments);
         SortedDictionary<string, Module> modules;
@@ -110,7 +143,7 @@ public sealed class WorkspaceAnalyzer
             }
         }
 
-        return [.. modules.Values];
+        return modules;
     }
 
     /// <summary>
