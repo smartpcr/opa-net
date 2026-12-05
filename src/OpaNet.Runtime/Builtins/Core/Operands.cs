@@ -8,6 +8,7 @@
 
 namespace OpaNet.Rego.Runtime;
 
+using System.Globalization;
 using System.Numerics;
 
 /// <summary>A builtin body over the operand values (the output operand is not included).</summary>
@@ -88,10 +89,21 @@ internal static class Operands
             : throw Error(position, "must be integer number but got floating-point number");
     }
 
-    /// <summary>OPA <c>IntOperand</c>: an integral number that fits in an int64.</summary>
+    /// <summary>
+    /// OPA <c>IntOperand</c>: <c>ast.Number.Int()</c>, i.e. <c>strconv.ParseInt</c> of the number text, so a literal
+    /// such as <c>1.0</c> or <c>1e0</c> is rejected. A computed number has no literal text and OPA prints an integral
+    /// result as integer text, so it is classed by its exact value.
+    /// </summary>
     public static long Int(RegoValue value, int position)
     {
         var number = Number(value, position);
+        if (number.RawText is { } text)
+        {
+            return long.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var parsed)
+                ? parsed
+                : throw Error(position, "must be integer number but got floating-point number");
+        }
+
         return TryGetInteger(number, out var integer) && integer >= long.MinValue && integer <= long.MaxValue
             ? (long)integer
             : throw Error(position, "must be integer number but got floating-point number");
