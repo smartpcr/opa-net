@@ -92,6 +92,8 @@ export class EditorSession implements Disposable {
   private modelSource: () => readonly TextModelLike[];
   private client: Disposable | undefined;
   private clientStarting = false;
+  private clientError: Error | undefined;
+  private readonly clientErrorListeners = new Set<() => void>();
   private disposed = false;
 
   constructor(options: EditorSessionOptions) {
@@ -117,20 +119,46 @@ export class EditorSession implements Disposable {
     return this.connection.start();
   }
 
-  /** Attaches the Monaco language client once the monaco-vscode API is initialised; idempotent. */
+  /** The last language-client startup failure; cleared when a retry succeeds. */
+  readonly getLanguageClientError = (): Error | undefined => this.clientError;
+
+  readonly onLanguageClientError = (listener: () => void): (() => void) => {
+    this.clientErrorListeners.add(listener);
+    return () => this.clientErrorListeners.delete(listener);
+  };
+
+  /**
+   * Attaches the Monaco language client once the monaco-vscode API is initialised. Idempotent while a client is
+   * running or starting. A failed start disposes its channel, records the error and rejects; calling again retries.
+   */
   async startLanguageClient(): Promise<void> {
-    await this.connection.start();
     const starter = this.options.languageClient ?? defaultLanguageClient;
-    if (starter === false || this.disposed || this.clientStarting) {
+    if (starter === false || this.disposed || this.client !== undefined || this.clientStarting) {
       return;
     }
 
     this.clientStarting = true;
-    const client = await starter(this.connection.createChannel());
-    if (this.disposed) {
-      client.dispose();
-    } else {
-      this.client = client;
+    let channel: ClientChannel | undefined;
+    try {
+      await this.connection.start();
+      channel = this.connection.createChannel();
+      const client = await starter(channel);
+      if (this.disposed) {
+        client.dispose();
+      } else {
+        this.client = client;
+        this.setClientError(undefined);
+      }
+    } catch (error) {
+      channel?.dispose();
+      const failure = error instanceof Error ? error : new Error(String(error));
+      if (!this.disposed) {
+        this.setClientError(failure);
+      }
+
+      throw failure;
+    } finally {
+      this.clientStarting = false;
     }
   }
 
@@ -139,6 +167,14 @@ export class EditorSession implements Disposable {
     this.client?.dispose();
     this.client = undefined;
     this.connection.dispose();
+    this.clientErrorListeners.clear();
+  }
+
+  private setClientError(error: Error | undefined): void {
+    if (this.clientError !== error) {
+      this.clientError = error;
+      this.clientErrorListeners.forEach((listener) => listener());
+    }
   }
 }
 

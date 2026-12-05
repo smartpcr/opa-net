@@ -71,7 +71,13 @@ export async function startMonacoLanguageClient(channel: ClientChannel): Promise
     },
     messageTransports: channelTransports(channel),
   });
-  await client.start();
+  try {
+    await client.start();
+  } catch (error) {
+    await client.dispose().catch(() => undefined);
+    throw error;
+  }
+
   return {
     dispose: () => {
       void client.dispose().finally(() => channel.dispose());

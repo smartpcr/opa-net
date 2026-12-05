@@ -7,6 +7,8 @@ import type { EditorAppConfig } from 'monaco-languageclient/editorApp';
 import type { MonacoVscodeApiConfig } from 'monaco-languageclient/vscodeApiWrapper';
 import { configureDefaultWorkerFactory } from 'monaco-languageclient/workerFactory';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { LanguageClientStatus } from './LanguageClientStatus';
+import { ModelTextSync } from './modelSync';
 import { documentUri, type EditorSession, REGO_LANGUAGE_ID } from './session';
 
 const vscodeApiConfig: MonacoVscodeApiConfig = {
@@ -41,16 +43,20 @@ const regoMonarch: monaco.languages.IMonarchLanguage = {
 export interface RegoEditorProps {
   session: EditorSession;
   path: string;
-  /** The buffer to show when the file is first opened; later edits live in the Monaco model. */
+  /** The store buffer; pushed into the Monaco model only when `revision` changes (host text replaced the buffer). */
   text: string;
+  /** Bumped by the workspace store whenever the host's text replaces the buffer. */
+  revision: number;
   onChange: (path: string, text: string) => void;
 }
 
-export function RegoEditor({ session, path, text, onChange }: RegoEditorProps) {
+export function RegoEditor({ session, path, text, revision, onChange }: RegoEditorProps) {
   const [reprocess, setReprocess] = useState(0);
   const pathRef = useRef(path);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  const modelSync = useRef(new ModelTextSync());
+  const [apiReady, setApiReady] = useState(false);
 
   const editorAppConfig = useMemo<EditorAppConfig>(
     () => ({
@@ -74,23 +80,35 @@ export function RegoEditor({ session, path, text, onChange }: RegoEditorProps) {
     }
   }, [path]);
 
+  useEffect(() => {
+    if (apiReady && pathRef.current === path) {
+      const model = monaco.editor.getModel(monaco.Uri.parse(documentUri(session.workspaceId, path)));
+      modelSync.current.sync(path, revision, text, model);
+    }
+  }, [apiReady, session.workspaceId, path, revision, text]);
+
   return (
-    <MonacoEditorReactComp
-      className="rego-editor"
-      style={{ height: '100%' }}
-      vscodeApiConfig={vscodeApiConfig}
-      editorAppConfig={editorAppConfig}
-      triggerReprocessConfig={reprocess}
-      onVscodeApiInitDone={() => {
-        session.setModelSource(() => monaco.editor.getModels());
-        void session.startLanguageClient();
-      }}
-      onTextChanged={(changes) => {
-        if (changes.modified !== undefined) {
-          onChangeRef.current(pathRef.current, changes.modified);
-        }
-      }}
-      onError={(error) => console.error('Monaco editor error', error)}
-    />
+    <div className="rego-editor-host">
+      <LanguageClientStatus session={session} />
+      <MonacoEditorReactComp
+        className="rego-editor"
+        style={{ flex: 1, minHeight: 0 }}
+        vscodeApiConfig={vscodeApiConfig}
+        editorAppConfig={editorAppConfig}
+        triggerReprocessConfig={reprocess}
+        onVscodeApiInitDone={() => {
+          session.setModelSource(() => monaco.editor.getModels());
+          setApiReady(true);
+          // A failure is surfaced by LanguageClientStatus, which also offers the retry.
+          session.startLanguageClient().catch(() => undefined);
+        }}
+        onTextChanged={(changes) => {
+          if (changes.modified !== undefined) {
+            onChangeRef.current(pathRef.current, changes.modified);
+          }
+        }}
+        onError={(error) => console.error('Monaco editor error', error)}
+      />
+    </div>
   );
 }

@@ -67,4 +67,53 @@ describe('FileList save', () => {
     expect(container.querySelector('[role="alert"]')).not.toBeNull();
     expect(store.file('policies/authz.rego')).toMatchObject({ buffer: edited, savedText: 'package authz\n', etag: '"v1"' });
   });
+
+  it('shows a failed load with its error and loads the file on retry', async () => {
+    let reads = 0;
+    const fetchFn = vi.fn(async (url: string) => {
+      if (url === '/api/v1/workspaces/w1/files') {
+        return respond(200, JSON.stringify([{ path: 'a.rego', etag: '"v1"' }]));
+      }
+
+      if (url === '/api/v1/workspaces/w1/files/a.rego') {
+        reads += 1;
+        return reads === 1
+          ? respond(503, JSON.stringify({ code: 'opanet_unavailable', message: 'host busy' }), {
+              'Content-Type': 'application/json',
+            })
+          : respond(200, 'package a\n', { ETag: '"v1"' });
+      }
+
+      return respond(404, '');
+    });
+    const store = new WorkspaceStore(new WorkspaceApi(fetchFn));
+    await act(async () => {
+      root.render(<FileList store={store} />);
+      await store.load('w1');
+      await store.open('a.rego');
+    });
+
+    const item = () => container.querySelector('[data-path="a.rego"]');
+    expect(item()?.getAttribute('data-status')).toBe('error');
+    const message = item()?.querySelector('.file-error-message')?.textContent ?? '';
+    expect(message).toContain('Could not load');
+    expect(message.length).toBeGreaterThan('Could not load: '.length);
+    expect(item()?.querySelector('.file-save')).toBeNull();
+
+    await act(async () => {
+      item()?.querySelector<HTMLButtonElement>('.file-retry')?.click();
+      await flush();
+    });
+
+    expect(reads).toBe(2);
+    expect(item()?.getAttribute('data-status')).toBe('clean');
+    expect(item()?.querySelector('[role="alert"]')).toBeNull();
+    expect(store.file('a.rego')).toMatchObject({ buffer: 'package a\n', etag: '"v1"', revision: 1 });
+
+    // Re-opening a loaded file does not fetch it again.
+    await act(async () => {
+      await store.open('a.rego');
+    });
+    expect(reads).toBe(2);
+  });
 });

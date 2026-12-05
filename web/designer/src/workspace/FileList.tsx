@@ -38,10 +38,26 @@ export function FileList({ store }: { store: WorkspaceStore }) {
               {file.path}
             </button>
             {STATUS_LABEL[file.status] !== '' && <span className="file-status">{STATUS_LABEL[file.status]}</span>}
-            {(file.status === 'dirty' || file.status === 'error') && (
+            {file.status === 'dirty' && (
               <button type="button" className="file-save" onClick={() => void store.save(file.path)}>
                 Save
               </button>
+            )}
+            {file.status === 'error' && (
+              <span className="file-error-detail" role="alert">
+                <span className="file-error-message">
+                  {file.buffer === undefined ? 'Could not load' : 'Could not save'}: {file.error}
+                </span>{' '}
+                {file.buffer === undefined ? (
+                  <button type="button" className="file-retry" onClick={() => void store.reload(file.path)}>
+                    Retry
+                  </button>
+                ) : (
+                  <button type="button" className="file-save" onClick={() => void store.save(file.path)}>
+                    Save
+                  </button>
+                )}
+              </span>
             )}
             {file.status === 'conflict' && (
               <span className="file-conflict-actions" role="alert" title={file.error}>

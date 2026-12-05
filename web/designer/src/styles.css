@@ -114,8 +114,16 @@ body,
 
 .file-conflict .file-status,
 .file-error .file-status,
+.file-error-message,
+.language-client-error,
 .problem-error {
   color: #cf222e;
+}
+
+.rego-editor-host {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
 }
 
 .problem-warning {

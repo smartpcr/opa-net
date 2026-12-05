@@ -14,6 +14,8 @@ export interface FileState {
   buffer: string | undefined;
   status: FileStatus;
   error?: string;
+  /** Incremented each time the host's text replaces the buffer, so the editor knows to replace its model text. */
+  revision: number;
 }
 
 export interface WorkspaceState {
@@ -54,6 +56,7 @@ export class WorkspaceStore {
           savedText: undefined,
           buffer: undefined,
           status: 'unloaded',
+          revision: 0,
         }))
         .sort((a, b) => a.path.localeCompare(b.path));
       this.set({ ...this.state, files });
@@ -62,10 +65,11 @@ export class WorkspaceStore {
     }
   }
 
+  /** Activates a file and fetches it unless its text is already loaded; a file whose load failed is fetched again. */
   async open(path: string): Promise<void> {
     this.set({ ...this.state, activePath: path });
     const file = this.file(path);
-    if (file === undefined || file.status !== 'unloaded') {
+    if (file === undefined || file.buffer !== undefined || file.status === 'loading') {
       return;
     }
 
@@ -126,7 +130,7 @@ export class WorkspaceStore {
     await this.save(path);
   }
 
-  /** Conflict resolution "take theirs": replace the buffer with the host's text. */
+  /** Conflict resolution "take theirs", or a retry after a failed load: replace the buffer with the host's text. */
   reload(path: string): Promise<void> {
     return this.fetch(path);
   }
@@ -140,7 +144,8 @@ export class WorkspaceStore {
     this.update(path, { status: 'loading', error: undefined });
     try {
       const content = await this.api.readFile(workspaceId, path);
-      this.update(path, { etag: content.etag, savedText: content.text, buffer: content.text, status: 'clean' });
+      const revision = (this.file(path)?.revision ?? 0) + 1;
+      this.update(path, { etag: content.etag, savedText: content.text, buffer: content.text, status: 'clean', revision });
     } catch (error) {
       this.update(path, { status: 'error', error: messageOf(error) });
     }

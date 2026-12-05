@@ -106,4 +106,49 @@ describe('EditorSession', () => {
     expect(session.connection.state).toBe('ready');
     await flush();
   });
+
+  it('surfaces a rejected language-client start, disposes its channel and lets a retry succeed', async () => {
+    const channels: { send(message: unknown): void; onClose(listener: () => void): unknown }[] = [];
+    const closed: number[] = [];
+    const starter = vi
+      .fn()
+      .mockImplementationOnce(async (channel: (typeof channels)[number]) => {
+        channels.push(channel);
+        channel.onClose(() => closed.push(0));
+        throw new Error('worker failed to load');
+      })
+      .mockImplementationOnce(async (channel: (typeof channels)[number]) => {
+        channels.push(channel);
+        channel.onClose(() => closed.push(1));
+        return { dispose: () => undefined };
+      });
+    session = new EditorSession({
+      workspaceId: 'w',
+      url: 'ws://localhost/lsp',
+      socketFactory: (url) => new MockSocket(url),
+      languageClient: starter,
+    });
+    const changes = vi.fn();
+    session.onLanguageClientError(changes);
+
+    const started = session.start();
+    await MockSocket.latest().acceptInitialize();
+    await started;
+
+    await expect(session.startLanguageClient()).rejects.toThrow('worker failed to load');
+    expect(session.getLanguageClientError()?.message).toBe('worker failed to load');
+    expect(closed).toEqual([0]);
+    expect(changes).toHaveBeenCalledTimes(1);
+
+    await expect(session.startLanguageClient()).resolves.toBeUndefined();
+    expect(starter).toHaveBeenCalledTimes(2);
+    expect(channels[1]).not.toBe(channels[0]);
+    expect(session.getLanguageClientError()).toBeUndefined();
+    expect(changes).toHaveBeenCalledTimes(2);
+
+    await session.startLanguageClient();
+    expect(starter).toHaveBeenCalledTimes(2);
+    expect(closed).toEqual([0]);
+    await flush();
+  });
 });

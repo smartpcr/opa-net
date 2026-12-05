@@ -78,7 +78,13 @@ export function App() {
       <p className="placeholder">Open a file from the file list.</p>
     ) : (
       <Suspense fallback={<p className="placeholder">Loading editor…</p>}>
-        <RegoEditor session={session} path={active.path} text={active.buffer} onChange={(path, text) => store.edit(path, text)} />
+        <RegoEditor
+          session={session}
+          path={active.path}
+          text={active.buffer}
+          revision={active.revision}
+          onChange={(path, text) => store.edit(path, text)}
+        />
       </Suspense>
     );
 
