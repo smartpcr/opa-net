@@ -336,6 +336,48 @@ public sealed class BundleTests
     }
 
     [TestMethod]
+    public void DirectoryBundleSource_RejectsLinkInsideBundle()
+    {
+        using var temp = new TempDirFixture();
+        var outside = Directory.CreateDirectory(temp.Combine("outside")).FullName;
+        File.WriteAllText(Path.Combine(outside, "leak.rego"), "package leak\n");
+        var bundleDir = Directory.CreateDirectory(temp.Combine("bundle")).FullName;
+        File.WriteAllText(Path.Combine(bundleDir, "p.rego"), "package authz\n");
+        var link = Path.Combine(bundleDir, "linked");
+        CreateDirectoryLink(link, outside);
+
+        try
+        {
+            ((Action)(() => BundleReader.Read(new DirectoryBundleSource(bundleDir)))).Should().Throw<RegoBundleException>()
+                .WithMessage("*'linked' is a link*");
+        }
+        finally
+        {
+            Directory.Delete(link);
+        }
+    }
+
+    [TestMethod]
+    public void DirectoryBundleSource_AllowsLinkedBundleRoot()
+    {
+        using var temp = new TempDirFixture();
+        var real = Directory.CreateDirectory(temp.Combine("real")).FullName;
+        Directory.CreateDirectory(Path.Combine(real, "authz"));
+        File.WriteAllText(Path.Combine(real, "authz", "p.rego"), "package authz\n");
+        var link = temp.Combine("bundle");
+        CreateDirectoryLink(link, real);
+
+        try
+        {
+            BundleReader.Read(new DirectoryBundleSource(link)).Modules.Should().ContainSingle();
+        }
+        finally
+        {
+            Directory.Delete(link);
+        }
+    }
+
+    [TestMethod]
     public void WriteDirectory_AllowsLinkedDestinationRoot()
     {
         using var temp = new TempDirFixture();

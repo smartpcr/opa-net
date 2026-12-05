@@ -25,11 +25,39 @@ public sealed class DirectoryBundleSource : IBundleSource
     }
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// Like <see cref="BundleWriter"/>, the reader refuses symlinks and junctions below the root so a bundle cannot pull
+    /// in content from outside it. The root itself may be a link; the caller chose it.
+    /// </remarks>
+    /// <exception cref="RegoBundleException">An entry below the root is a symlink, junction or other reparse point.</exception>
     public IEnumerable<BundleEntry> Enumerate()
     {
-        var files = Directory.EnumerateFiles(this.root, "*", SearchOption.AllDirectories)
-            .Select(f => (Full: f, Relative: Path.GetRelativePath(this.root, f).Replace('\\', '/')))
-            .OrderBy(f => f.Relative, StringComparer.Ordinal);
+        var options = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            AttributesToSkip = 0,
+            IgnoreInaccessible = false,
+            ReturnSpecialDirectories = false,
+        };
+
+        // Every entry is checked before any file is read; a link is reported, not silently skipped, so a bundle never
+        // loads with policy or data quietly missing.
+        var files = new List<(string Full, string Relative)>();
+        foreach (var entry in new DirectoryInfo(this.root).EnumerateFileSystemInfos("*", options))
+        {
+            var relative = Path.GetRelativePath(this.root, entry.FullName).Replace('\\', '/');
+            if ((entry.Attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                throw new RegoBundleException($"bundle file path '{relative}' is a link; bundle directories must not contain links");
+            }
+
+            if (entry is FileInfo)
+            {
+                files.Add((entry.FullName, relative));
+            }
+        }
+
+        files.Sort((a, b) => StringComparer.Ordinal.Compare(a.Relative, b.Relative));
         foreach (var (full, relative) in files)
         {
             yield return new BundleEntry(relative, File.ReadAllBytes(full));
