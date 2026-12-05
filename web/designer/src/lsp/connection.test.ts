@@ -53,6 +53,29 @@ describe('LspConnection', () => {
     expect(received.at(-1)).toEqual({ jsonrpc: '2.0', id: 1, result: { contents: 'x' } });
   });
 
+  it('rewrites a channel $/cancelRequest to the remapped id and drops it once the request is settled', async () => {
+    const started = connection.start();
+    const socket = MockSocket.latest();
+    await socket.acceptInitialize();
+    await started;
+
+    // Occupy low wire ids so the channel's client id differs from its wire id.
+    connection.sendRequest('rego/blockModel', {}).catch(() => undefined);
+    const channel = connection.createChannel();
+    channel.send({ jsonrpc: '2.0', id: 1, method: 'textDocument/completion', params: {} });
+    const completion = socket.request('textDocument/completion');
+    expect(completion.id).not.toBe(1);
+
+    const cancels = () => socket.sent.filter((m) => 'method' in m && m.method === '$/cancelRequest');
+    channel.send({ jsonrpc: '2.0', method: '$/cancelRequest', params: { id: 1 } });
+    expect(cancels()).toEqual([{ jsonrpc: '2.0', method: '$/cancelRequest', params: { id: completion.id } }]);
+
+    socket.receive({ jsonrpc: '2.0', id: completion.id, result: null });
+    channel.send({ jsonrpc: '2.0', method: '$/cancelRequest', params: { id: 1 } });
+    channel.send({ jsonrpc: '2.0', method: '$/cancelRequest', params: { id: 99 } });
+    expect(cancels()).toHaveLength(1);
+  });
+
   it('fails in-flight requests on a dropped session and does not reconnect after a normal close', async () => {
     const started = connection.start();
     await MockSocket.latest().acceptInitialize();

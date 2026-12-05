@@ -99,6 +99,8 @@ class Channel implements ClientChannel {
   readonly closes = new Listeners<void>();
   /** Server-to-client request ids forwarded to this channel and not yet answered. */
   readonly serverRequests = new Set<RequestId>();
+  /** In-flight client request ids mapped to the connection ids they were rewritten to on the wire. */
+  readonly requests = new Map<RequestId, number>();
   disposed = false;
 
   constructor(private readonly owner: LspConnection) {}
@@ -259,6 +261,18 @@ export class LspConnection implements Disposable {
         return; // Replayed from the Monaco models once the session is back.
       }
 
+      if (message.method === '$/cancelRequest') {
+        // The client cancels by its own id; the server only knows the remapped one. Unknown ids (already answered,
+        // answered locally, or failed) are dropped so they cannot cancel an unrelated request with the same number.
+        const clientId = (message.params as { id?: RequestId } | undefined)?.id;
+        const id = clientId === undefined ? undefined : channel.requests.get(clientId);
+        if (id !== undefined) {
+          this.post({ ...message, params: { ...(message.params as object), id } });
+        }
+
+        return;
+      }
+
       this.post(message);
     } else if (isResponse(message) && message.id !== null && channel.serverRequests.delete(message.id)) {
       this.post(message);
@@ -268,6 +282,7 @@ export class LspConnection implements Disposable {
   /** @internal */
   detach(channel: Channel): void {
     this.channels.delete(channel);
+    channel.requests.clear();
     for (const [id, entry] of this.pending) {
       if (entry.origin === 'channel' && entry.channel === channel) {
         this.pending.delete(id);
@@ -291,6 +306,7 @@ export class LspConnection implements Disposable {
 
     const id = this.nextId++;
     this.pending.set(id, { origin: 'channel', channel, id: message.id });
+    channel.requests.set(message.id, id);
     this.post({ ...message, id });
   }
 
@@ -400,6 +416,7 @@ export class LspConnection implements Disposable {
 
     this.pending.delete(message.id);
     if (entry.origin === 'channel') {
+      entry.channel.requests.delete(entry.id);
       entry.channel.deliver({ ...message, id: entry.id });
     } else if (message.error !== undefined) {
       entry.reject(new RpcError(message.error));
@@ -485,6 +502,7 @@ export class LspConnection implements Disposable {
       if (entry.origin === 'self') {
         entry.reject(new Error(reason));
       } else {
+        entry.channel.requests.delete(entry.id);
         entry.channel.deliver(errorResponse(entry.id, ErrorCodes.RequestFailed, reason));
       }
     }
