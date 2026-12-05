@@ -266,9 +266,10 @@ versions only (C-22), and follows .editorconfig (this. qualification, usings ins
 ## Stage 3.5: Rule Indexing
 
 ### Implementation Steps
-- [x] Port `index.go` as `RuleIndex` and the `BuildRuleIndices` stage (equality, `in` and ref-based indexing)
+- [x] Port the equality, `in` and ref-based parts of `index.go` as `RuleIndex` and the `BuildRuleIndices` stage (value trie, ref indices for locals and collection-key memberships); the glob/affix parts are the open step below
 - [x] Port the OPA 1.23.0 indexing of `and`/`or` operands
 - [x] Port `BuildComprehensionIndices`
+- [ ] Deferred (owned by this stage; Stage 3.5 stays open until done): port the rest of `index.go`. This covers ref indices for `glob.match`, `startswith`/`endswith` and `strings.any_prefix_match`/`strings.any_suffix_match`, the prefix/suffix tries, the glob value mappers, the `ending` alternation kind, `oneAffixEnd` and `trieNode.compact`. Then remove the "Not ported yet" notes from `RefIndices.cs` and `RuleTrie.cs`. Until this is done, rules guarded by these builtins remain unfiltered candidates. Results stay correct, but those rules are not narrowed by the index
 
 ### Dependencies
 - phase-compiler/stage-rego-v2-compiler-semantics
@@ -276,6 +277,7 @@ versions only (C-22), and follows .editorconfig (this. qualification, usings ins
 ### Test Scenarios
 - [ ] Scenario: equality indexing -- Given 100 rules `allow if input.method == "<M_i>"` with distinct methods, When the index is queried with `input.method = "GET"`, Then exactly the one matching rule is returned as a candidate [proof: in-process; deps: none]
 - [ ] Scenario: or-operand indexing -- Given `allow if input.method == "GET" or input.method == "HEAD"` at V2 plus a rule for `"POST"`, When queried with `"HEAD"`, Then only the first rule is a candidate [proof: in-process; deps: none]
+- [ ] Scenario: glob/affix indexing (proves the deferred step) -- Given rules `allow if startswith(input.path, "/api/")`, `allow if endswith(input.path, ".json")` and `allow if glob.match("/admin/*", ["/"], input.path)`, When the index is queried with `input.path = "/api/x"`, Then only the `startswith` rule is a candidate [proof: in-process; deps: none]
 
 # Phase 4: Runtime and Facade
 
