@@ -3,7 +3,7 @@
 // and never imports it (C-29). Positions on this side are LSP positions (0-based); Monaco's are 1-based.
 
 import type { Disposable } from '../lsp/jsonrpc';
-import type { Position, Range } from '../lsp/protocol';
+import type { Position, Range, TextEdit } from '../lsp/protocol';
 
 /** A 1-based Monaco position. */
 export interface MonacoPosition {
@@ -11,9 +11,22 @@ export interface MonacoPosition {
   column: number;
 }
 
+type MonacoRange = ReturnType<typeof toMonacoRange>;
+
+/** The part of `monaco.editor.ITextModel` canvas edits need (architecture.md 4.4.2). */
+export interface EditableModelLike {
+  getVersionId(): number;
+  pushStackElement(): void;
+  pushEditOperations(
+    beforeCursorState: null | unknown[],
+    operations: { range: MonacoRange; text: string }[],
+    cursorStateComputer: () => null,
+  ): unknown;
+}
+
 /** The part of `monaco.editor.ICodeEditor` the bridge needs. */
 export interface CodeEditorLike {
-  getModel(): { readonly uri: { toString(): string }; getVersionId?(): number } | null;
+  getModel(): ({ readonly uri: { toString(): string } } & Partial<EditableModelLike>) | null;
   getPosition(): MonacoPosition | null;
   onDidChangeCursorPosition(listener: (event: { position: MonacoPosition }) => void): Disposable;
   setSelection(selection: {
@@ -48,6 +61,27 @@ export function toMonacoRange(range: Range) {
     endLineNumber: range.end.line + 1,
     endColumn: range.end.character + 1,
   };
+}
+
+/**
+ * Applies one `rego/applyBlockEdit` reply as a single undo stop: the stack elements around one `pushEditOperations`
+ * close any open typing group before and after, so Ctrl+Z reverts the whole gesture and nothing else. All ranges refer
+ * to the pre-edit text, as LSP `TextEdit[]` do. Undo and redo stay Monaco's own.
+ */
+export function applyAsOneUndoStop(model: EditableModelLike, edits: readonly TextEdit[]): void {
+  model.pushStackElement();
+  model.pushEditOperations(
+    [],
+    edits.map((edit) => ({ range: toMonacoRange(edit.range), text: edit.newText })),
+    () => null,
+  );
+  model.pushStackElement();
+}
+
+/** The editor document the canvas edit client applies to. */
+export interface BridgeDocument {
+  version(): number | undefined;
+  apply(edits: readonly TextEdit[]): void;
 }
 
 export class EditorBridge implements Disposable {
@@ -116,6 +150,37 @@ export class EditorBridge implements Disposable {
     }
 
     return true;
+  }
+
+  /**
+   * The attached editor's model as an editable document when it shows `uri` and supports edits. Looked up on every
+   * call, so a model swap is seen by the version guard.
+   */
+  document(uri: string): BridgeDocument | undefined {
+    const editable = (): EditableModelLike | undefined => {
+      const model = this.editor?.getModel();
+      if (
+        model == null ||
+        model.uri.toString() !== uri ||
+        model.getVersionId === undefined ||
+        model.pushStackElement === undefined ||
+        model.pushEditOperations === undefined
+      ) {
+        return undefined;
+      }
+
+      return model as EditableModelLike;
+    };
+
+    const model = editable();
+    if (model === undefined) {
+      return undefined;
+    }
+
+    return {
+      version: () => (editable() === model ? model.getVersionId() : undefined),
+      apply: (edits) => applyAsOneUndoStop(model, edits),
+    };
   }
 
   dispose(): void {

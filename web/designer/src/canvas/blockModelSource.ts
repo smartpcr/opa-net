@@ -76,13 +76,7 @@ export class BlockModelSource implements Disposable {
     this.connection
       .sendRequest<ModuleModel>(BLOCK_MODEL_METHOD, { textDocument: { uri: this.uri } })
       .then(
-        (model) => {
-          const current = this.snapshot.model;
-          // Never step back to an older projection (responses can race a reconnect).
-          if (current === undefined || model.version >= current.version) {
-            this.set({ model, error: undefined });
-          }
-        },
+        (model) => this.accept(model),
         (error: unknown) => {
           if (this.sawDiagnostics) {
             this.set({ ...this.snapshot, error: error instanceof Error ? error.message : String(error) });
@@ -95,6 +89,29 @@ export class BlockModelSource implements Disposable {
           this.refresh();
         }
       });
+  }
+
+  /**
+   * Fetches the model now, outside the coalescing of `refresh`, and resolves with the projection the canvas then
+   * shows. The edit client uses it to re-resolve block ids before retrying a stale edit (architecture.md 4.4.2).
+   * A failed fetch is recorded on the snapshot's `error` and rejects, so no caller mistakes the old projection for
+   * a refreshed one.
+   */
+  async reload(): Promise<ModuleModel | undefined> {
+    if (this.disposed) {
+      throw new Error('The block model source is disposed.');
+    }
+
+    let model: ModuleModel;
+    try {
+      model = await this.connection.sendRequest<ModuleModel>(BLOCK_MODEL_METHOD, { textDocument: { uri: this.uri } });
+    } catch (error) {
+      this.set({ ...this.snapshot, error: error instanceof Error ? error.message : String(error) });
+      throw error;
+    }
+
+    this.accept(model);
+    return this.snapshot.model;
   }
 
   dispose(): void {
@@ -117,6 +134,14 @@ export class BlockModelSource implements Disposable {
     }
 
     this.refresh();
+  }
+
+  private accept(model: ModuleModel): void {
+    const current = this.snapshot.model;
+    // Never step back to an older projection (responses can race a reconnect).
+    if (current === undefined || model.version >= current.version) {
+      this.set({ model, error: undefined });
+    }
   }
 
   private set(snapshot: BlockModelSnapshot): void {

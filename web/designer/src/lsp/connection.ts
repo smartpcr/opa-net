@@ -158,6 +158,9 @@ export class LspConnection implements Disposable {
   private everReady = false;
   private attempts = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The latest document version written to the current socket per URI (`didOpen` / `didChange`). */
+  private readonly syncedVersions = new Map<string, number>();
+  private readonly syncWaiters = new Set<{ uri: string; version: number; resolve: (synced: boolean) => void }>();
 
   constructor(options: LspConnectionOptions) {
     this.options = {
@@ -218,6 +221,43 @@ export class LspConnection implements Disposable {
     return listeners.add(handler as (params: unknown) => void);
   }
 
+  /** The latest version of `uri` the server has been sent on the current socket, if any. */
+  syncedVersion(uri: string): number | undefined {
+    return this.syncedVersions.get(uri);
+  }
+
+  /**
+   * Flushes document sync for a canvas request (architecture.md 4.4.2 guard step 1): resolves `true` once a
+   * `didOpen`/`didChange` carrying `version` (or newer) of `uri` has been written to the socket, so a request sent
+   * afterwards is ordered behind it. The Monaco client sends `didChange` asynchronously after the model changes; this
+   * waits for it. Resolves `false` after `timeoutMs` or when the connection closes; the server's version check then
+   * decides (`-32801`).
+   */
+  whenDocumentSynced(uri: string, version: number, timeoutMs = 2000): Promise<boolean> {
+    const synced = this.syncedVersions.get(uri);
+    if (synced !== undefined && synced >= version) {
+      return Promise.resolve(true);
+    }
+
+    if (this.currentState === 'closed') {
+      return Promise.resolve(false);
+    }
+
+    return new Promise((resolve) => {
+      const waiter = {
+        uri,
+        version,
+        resolve: (value: boolean) => {
+          clearTimeout(timer);
+          this.syncWaiters.delete(waiter);
+          resolve(value);
+        },
+      };
+      const timer = setTimeout(() => waiter.resolve(false), timeoutMs);
+      this.syncWaiters.add(waiter);
+    });
+  }
+
   /** Handles a server-to-client request that no attached client channel answers. */
   onRequest(method: string, handler: (params: unknown) => unknown): Disposable {
     this.requestHandlers.set(method, handler);
@@ -247,6 +287,10 @@ export class LspConnection implements Disposable {
 
     this.failPending('The LSP connection was disposed.');
     this.failReadyWaiters(new Error('The LSP connection was disposed.'));
+    for (const waiter of [...this.syncWaiters]) {
+      waiter.resolve(false);
+    }
+
     for (const channel of [...this.channels]) {
       channel.dispose();
     }
@@ -465,6 +509,8 @@ export class LspConnection implements Disposable {
 
     this.detachSocket(socket);
     this.socket = undefined;
+    // The next session starts from the replayed `didOpen`s.
+    this.syncedVersions.clear();
     this.failPending(`The LSP connection closed (code ${code}).`);
     for (const channel of this.channels) {
       channel.serverRequests.clear();
@@ -497,6 +543,32 @@ export class LspConnection implements Disposable {
 
   private write(socket: SocketLike, message: Message): void {
     socket.send(JSON.stringify(message));
+    if (isNotification(message) && DOCUMENT_SYNC.has(message.method)) {
+      this.recordSync(message);
+    }
+  }
+
+  private recordSync(message: NotificationMessage): void {
+    const document = (message.params as { textDocument?: { uri?: unknown; version?: unknown } } | undefined)?.textDocument;
+    if (typeof document?.uri !== 'string') {
+      return;
+    }
+
+    if (message.method === 'textDocument/didClose') {
+      this.syncedVersions.delete(document.uri);
+      return;
+    }
+
+    if (typeof document.version !== 'number') {
+      return;
+    }
+
+    this.syncedVersions.set(document.uri, document.version);
+    for (const waiter of [...this.syncWaiters]) {
+      if (waiter.uri === document.uri && waiter.version <= document.version) {
+        waiter.resolve(true);
+      }
+    }
   }
 
   private failPending(reason: string): void {

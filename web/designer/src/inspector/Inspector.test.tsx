@@ -1,6 +1,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { findEmptySlot } from '../canvas/interactions';
 import { indexBlocks } from '../canvas/model';
 import { everyKindModel, LEGACY_TEXT } from '../test/moduleModels';
 import { Inspector } from './Inspector';
@@ -39,6 +40,56 @@ describe('Inspector', () => {
 
     act(() => root.render(<Inspector model={model} entry={indexBlocks(model).get('b2')} />));
     expect(rows()).toMatchObject({ Operator: '==', Left: 'input.user.role', 'Left type': 'string', 'Right type': 'string' });
+  });
+
+  it('edits operator and operands, and focuses the empty slot an "Empty slot" diagnostic points at', () => {
+    const model = everyKindModel();
+    const onEdit = vi.fn();
+    const slot = findEmptySlot(model, { line: 9, character: 12 });
+    expect(slot).toEqual({ blockId: 'b10', slot: 'right' });
+    document.body.append(container);
+    act(() =>
+      root.render(<Inspector model={model} entry={indexBlocks(model).get('b10')} onEdit={onEdit} focusSlot={{ ...slot!, nonce: 1 }} />),
+    );
+
+    const input = container.querySelector<HTMLInputElement>('[data-slot-input="right"]');
+    expect(document.activeElement).toBe(input);
+    input!.value = '"prod"';
+    act(() => container.querySelector<HTMLButtonElement>('[data-slot-apply="right"]')?.click());
+    expect(onEdit).toHaveBeenLastCalledWith(
+      { op: 'setOperand', target: 'b10', payload: { slot: 'right', operand: { kind: 'literal', text: '"prod"' } } },
+      'operand:b10:right',
+    );
+
+    const operator = container.querySelector<HTMLSelectElement>('[data-edit="operator"]');
+    act(() => {
+      operator!.value = '==';
+      operator!.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(onEdit).toHaveBeenLastCalledWith({ op: 'setOperator', target: 'b10', payload: { op: '==' } }, 'block:b10');
+    container.remove();
+  });
+
+  it('drops an unsubmitted operand draft when another block with an identical slot is selected', () => {
+    const model = everyKindModel();
+    const blocks = indexBlocks(model);
+    const b10 = blocks.get('b10')!.block as { right: unknown };
+    (blocks.get('b2')!.block as { right: unknown }).right = b10.right;
+    const onEdit = vi.fn();
+    const show = (id: string) => act(() => root.render(<Inspector model={model} entry={indexBlocks(model).get(id)} onEdit={onEdit} />));
+    const input = () => container.querySelector<HTMLInputElement>('[data-slot-input="right"]')!;
+
+    show('b2');
+    const pristine = input().value;
+    input().value = '"draft for b2"';
+    show('b10');
+
+    expect(input().value).toBe(pristine);
+    act(() => container.querySelector<HTMLButtonElement>('[data-slot-apply="right"]')?.click());
+    expect(onEdit).not.toHaveBeenCalledWith(
+      expect.objectContaining({ payload: expect.objectContaining({ operand: expect.objectContaining({ text: '"draft for b2"' }) }) }),
+      expect.anything(),
+    );
   });
 
   it('shows a code rule text with "Edit in text editor" as its only action', () => {

@@ -33,6 +33,8 @@ export type Message = RequestMessage | NotificationMessage | ResponseMessage;
 
 export const ErrorCodes = {
   MethodNotFound: -32601,
+  /** LSP `ContentModified`: the request named a document version the server no longer has (architecture.md 4.4.2). */
+  ContentModified: -32801,
   /** LSP `RequestFailed`: the request was in flight when the connection dropped. */
   RequestFailed: -32803,
 } as const;

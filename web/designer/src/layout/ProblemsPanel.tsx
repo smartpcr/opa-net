@@ -3,7 +3,7 @@ import type { LspConnection } from '../lsp/connection';
 import type { EvalDiagnostic } from '../run/api';
 import { DiagnosticLine } from '../run/RunPanel';
 
-interface Diagnostic {
+export interface Diagnostic {
   range: { start: { line: number; character: number } };
   severity?: number;
   code?: string | number;
@@ -21,10 +21,12 @@ export interface ProblemsPanelProps {
   connection: LspConnection | undefined;
   /** Compile errors of the last run (`422` from `/api/v1/eval`), listed after the language server's diagnostics. */
   runErrors?: readonly EvalDiagnostic[];
+  /** A problem was clicked (e.g. an "Empty slot" diagnostic focuses its slot in the inspector). */
+  onSelect?: (uri: string, diagnostic: Diagnostic) => void;
 }
 
 /** Lists `textDocument/publishDiagnostics` from the shared connection, newest per document, and the last run's compile errors. */
-export function ProblemsPanel({ connection, runErrors = [] }: ProblemsPanelProps) {
+export function ProblemsPanel({ connection, runErrors = [], onSelect }: ProblemsPanelProps) {
   const [byUri, setByUri] = useState<ReadonlyMap<string, Diagnostic[]>>(new Map());
 
   useEffect(() => {
@@ -48,7 +50,11 @@ export function ProblemsPanel({ connection, runErrors = [] }: ProblemsPanelProps
   return (
     <ul className="problems" aria-label="Problems">
       {problems.map(({ uri, diagnostic }, index) => (
-        <li key={`${uri}:${index}`} className={`problem problem-${SEVERITY[diagnostic.severity ?? 1] ?? 'error'}`}>
+        <li
+          key={`${uri}:${index}`}
+          className={`problem problem-${SEVERITY[diagnostic.severity ?? 1] ?? 'error'}`}
+          onClick={onSelect === undefined ? undefined : () => onSelect(uri, diagnostic)}
+        >
           <span className="problem-location">
             {uri.split('/').pop()}:{diagnostic.range.start.line + 1}:{diagnostic.range.start.character + 1}
           </span>{' '}
