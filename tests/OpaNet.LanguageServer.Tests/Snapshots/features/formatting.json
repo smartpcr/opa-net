@@ -1,0 +1,6 @@
+[
+{"file":"valid.rego","at":"document","result":[{"range":{"start":{"line":0,"character":0},"end":{"line":13,"character":0}},"newText":"package features\n\nimport data.features.lib.add as add_up\n\n# METADATA\n# title: Allow\n# description: Admins may act.\nallow if {\n\tinput.user.role == \"admin\"\n\tcount(input.user.teams) > add_up(1, 2)\n}\n\nteams := concat(\",\", input.user.teams)\n"}]},
+{"file":"broken.rego","at":"document","result":[]},
+{"file":"valid.rego","at":"line 12","result":[{"range":{"start":{"line":12,"character":0},"end":{"line":12,"character":40}},"newText":"teams := concat(\",\", input.user.teams)"}]},
+{"file":"broken.rego","at":"line 6","result":[]}
+]
