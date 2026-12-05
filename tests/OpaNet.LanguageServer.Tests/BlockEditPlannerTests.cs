@@ -210,12 +210,49 @@ public sealed class BlockEditPlannerTests
         var lines = Open("package p\n\nallow if {\n    (input.a == 1 and # why b\n        input.b == 2)\n    x := 1\n}\n");
         var body = Model(lines).Rules[0].Body!;
         var moved = Apply(lines, Plan(lines, BlockEditOp.Move, target: body.Children[2].Id, parent: body.Id, index: 0));
-        moved.Should().Be("package p\n\nallow if {\n    x := 1\n    input.a == 1 # why b\n        input.b == 2\n}\n");
+        moved.Should().Be("package p\n\nallow if {\n    x := 1\n    input.a == 1 and # why b\n        input.b == 2\n}\n");
 
         foreach (var (text, kinds) in new[] { (inserted, new[] { "compare", "assign", "compare" }), (moved, ["assign", "compare", "compare"]) })
         {
             Model(Open(text, 2)).Rules[0].Body!.Children.Select(c => c.GetConditionKind()).Should().Equal(kinds);
         }
+    }
+
+    [TestMethod]
+    public void PlacementsThatRewriteAnExpression_KeepTheCommentsBetweenItsConditions()
+    {
+        var negated = Open("package p\n\nallow if not (input.a == 1 and # keep this explanation\n    input.b == 2)\n");
+        var none = Model(negated).Rules[0].Body!.Children.Should().ContainSingle().Which.Should().BeOfType<GroupBlock>().Subject;
+        none.Kind.Should().Be(GroupKind.None);
+        Apply(negated, Plan(negated, BlockEditOp.Insert, parent: none.Id, index: 1, payload: Compare))
+            .Should().Be("package p\n\nallow if not (input.a == 1 and # keep this explanation\n    input.user.role == __slot_1__ and input.b == 2)\n");
+
+        var single = Open("package p\n\nallow if input.a == 1 and # keep this explanation\n    input.b == 2\n");
+        var braced = Apply(single, Plan(single, BlockEditOp.Insert, parent: Model(single).Rules[0].Body!.Id, index: 1,
+            payload: """{ "kind": "assign", "name": "x", "value": { "kind": "literal", "text": "1" } }"""));
+        braced.Should().Be("package p\n\nallow if {\n    input.a == 1 # keep this explanation\n    x := 1\n    input.b == 2\n}\n");
+        Model(Open(braced, 2)).Rules[0].Body!.Children.Select(c => c.GetConditionKind()).Should().Equal("compare", "assign", "compare");
+    }
+
+    [TestMethod]
+    public void MovingAnAnnotatedBinderOutOfANestedBody_WritesItsCommentOnce()
+    {
+        var document = Open("package p\n\nallow if {\n    input.c == 3 and {\n        x := 1 # keep this explanation\n        input.a == 1\n    } and input.b == 2\n}\n");
+        var body = Model(document).Rules[0].Body!;
+        var nested = body.Children[1].Should().BeOfType<GroupBlock>().Subject;
+
+        var moved = Apply(document, Plan(document, BlockEditOp.Move, target: nested.Children[0].Id, parent: body.Id, index: 2));
+        moved.Should().Be("package p\n\nallow if {\n    input.c == 3 and {\n        input.a == 1\n    }\n    x := 1 # keep this explanation\n    input.b == 2\n}\n");
+        moved.Split("# keep this explanation").Should().HaveCount(2, "the comment is written exactly once");
+        Model(Open(moved, 2)).Rules[0].Body!.Children.Select(c => c.GetConditionKind()).Should().Equal("compare", "all", "assign", "compare");
+
+        // `{ ... }` alone as a statement is a set literal, so [group, x, b] has no Rego text: rejected, nothing written.
+        var alone = Open("package p\n\nallow if {\n    {\n        x := 1 # keep this explanation\n        input.a == 1\n    } and input.b == 2\n}\n");
+        var aloneBody = Model(alone).Rules[0].Body!;
+        var rejected = Plan(alone, BlockEditOp.Move, target: ((GroupBlock)aloneBody.Children[0]).Children[0].Id, parent: aloneBody.Id, index: 1)
+            .Should().BeOfType<RejectedBlockEdit>().Which;
+        rejected.Code.Should().Be(BlockEditRejectionCodes.InvalidPayload);
+        rejected.Reason.Should().Contain("braced body");
     }
 
     [TestMethod]

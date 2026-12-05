@@ -139,35 +139,40 @@ public sealed partial class BlockEditPlanner
             return items.Count > 1 && !parenthesised && NeedsParens(kind, context) ? $"({joined})" : joined;
         }
 
-        // `items` joined by `separator`, keeping every comment of `whole` that lies outside the items (lossless trivia):
-        // a comment between two items ends the separator's line, one before the first or after the last keeps its side.
-        // An item without a span is new text and has no comments of its own.
-        private string JoinKeepingComments(TextSpan whole, IReadOnlyList<(TextSpan? Span, string Text)> items, string separator)
+        // `items` joined by `separator`, keeping every comment of `whole` that lies outside the items (lossless trivia).
+        // A comment between two existing items stays right after the earlier one, ending the separator's line, even when
+        // new items (those without a span) are written into that gap; one before the first or after the last keeps its side.
+        private string JoinKeepingComments(TextSpan whole, IReadOnlyList<(TextSpan? Span, string Text)> items, string separator, string? lineIndent = null)
         {
             var builder = new System.Text.StringBuilder();
             int? previousEnd = null;
-            foreach (var (span, itemText) in items)
+            var afterExisting = false;
+            for (var k = 0; k < items.Count; k++)
             {
-                var comments = span is { } s ? this.CommentsIn(previousEnd ?? whole.Start, s.Start) : [];
-                if (builder.Length > 0 || previousEnd is not null)
+                var next = items.Skip(k).Select(i => i.Span).FirstOrDefault(s => s is not null);
+                List<string> comments = k == 0 && next is { } first ? this.CommentsIn(whole.Start, first.Start)
+                    : afterExisting && next is { } following ? this.CommentsIn(previousEnd!.Value, following.Start)
+                    : [];
+                if (k > 0)
                 {
                     builder.Append(comments.Count == 0 ? separator : separator.TrimEnd());
                 }
 
                 if (comments.Count > 0)
                 {
-                    var indent = this.IndentAt(span!.Value.Start);
-                    builder.Append(builder.Length > 0 ? " " : string.Empty).AppendJoin("\n" + indent, comments).Append('\n').Append(indent);
+                    var indent = lineIndent ?? this.IndentAt(next!.Value.Start);
+                    builder.Append(k > 0 ? " " : string.Empty).AppendJoin("\n" + indent, comments).Append('\n').Append(indent);
                 }
 
-                builder.Append(itemText);
-                previousEnd = span?.End ?? previousEnd;
+                builder.Append(items[k].Text);
+                afterExisting = items[k].Span is not null;
+                previousEnd = items[k].Span?.End ?? previousEnd;
             }
 
             var trailing = this.CommentsIn(previousEnd ?? whole.Start, whole.End);
             if (trailing.Count > 0)
             {
-                var indent = this.IndentAt(whole.End);
+                var indent = lineIndent ?? this.IndentAt(whole.End);
                 builder.Append(' ').AppendJoin("\n" + indent, trailing).Append('\n').Append(indent);
             }
 

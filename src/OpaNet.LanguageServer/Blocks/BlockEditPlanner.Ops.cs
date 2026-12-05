@@ -19,6 +19,7 @@ public sealed partial class BlockEditPlanner
         private TextChange? pending;
         private bool pendingAbsorbed;
         private string? carried;
+        private string? carriedText;
         private TextChange? carriedRemoval;
 
         private IReadOnlyList<TextChange> Insert()
@@ -67,6 +68,7 @@ public sealed partial class BlockEditPlanner
                 // The removal takes the statement's line with its comment. Until a placement carries the comment
                 // along (Carry), the removal leaves it on a line of its own.
                 this.carried = comment.Text;
+                this.carriedText = comment.Text;
                 this.carriedRemoval = this.pending;
                 var line = this.text.GetLineIndex(comment.Span.Start);
                 this.pending = this.pending.Value with
@@ -76,7 +78,21 @@ public sealed partial class BlockEditPlanner
                 };
             }
 
-            var placed = this.PlaceIn(destination, destinationEntry, siblings, at, Binds(block), (context, _) => this.Adapt(block, moved, context));
+            List<TextChange> Place() =>
+                this.PlaceIn(destination, destinationEntry, siblings, at, Binds(block), (context, _) => this.Adapt(block, moved, context));
+
+            var placed = Place();
+            if (this.carriedRemoval is { } full && this.carried is null)
+            {
+                // The placement took the comment along, so the removal must take it too. Members reconstructed before
+                // that decision were sliced with the comment-keeping removal; plan again with the comment's owner
+                // fixed from the start so the comment is written exactly once.
+                this.pending = full;
+                this.pendingAbsorbed = false;
+                this.carried = this.carriedText;
+                placed = Place();
+            }
+
             return this.pendingAbsorbed ? placed : [.. placed, this.pending.Value];
         }
 

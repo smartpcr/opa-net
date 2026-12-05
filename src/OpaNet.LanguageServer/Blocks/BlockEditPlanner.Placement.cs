@@ -34,9 +34,9 @@ public sealed partial class BlockEditPlanner
             {
                 // `not x` / `not (a and b)`: the negated operand becomes `(a and b and new)`.
                 var operand = layout.Node.ChildNodes().First();
-                var texts = items.Select(i => this.Adapt(i.Block, this.Slice(i.Node.Span), Context.And)).ToList();
-                texts.Insert(at, print(Context.And, this.IndentAt(operand.Span.Start)));
-                return [this.Rewrite(operand.Span, $"({string.Join(" and ", texts)})")];
+                var members = items.Select(i => ((TextSpan?)i.Node.Span, this.Adapt(i.Block, this.Slice(i.Node.Span), Context.And))).ToList();
+                members.Insert(at, (null, print(Context.And, this.IndentAt(operand.Span.Start))));
+                return [this.Rewrite(operand.Span, $"({this.JoinKeepingComments(operand.Span, members, " and ")})")];
             }
 
             if (entry.IsRuleBody && (binds || children.Any(Binds)))
@@ -44,9 +44,10 @@ public sealed partial class BlockEditPlanner
                 // A binder needs statements: `name if a and b` becomes `name if {` one statement per line `}`.
                 var indent = this.IndentAt(this.RuleNode(entry.Rule).Span.Start);
                 var inner = indent + this.IndentUnit();
-                var texts = items.Select(i => this.Slice(i.Node.Span)).ToList();
-                texts.Insert(at, print(Context.Statement, inner));
-                return [this.Rewrite(layout.Node.Span, $"{{\n{string.Join("\n", texts.Select(t => inner + t))}\n{indent}}}")];
+                var members = items.Select(i => ((TextSpan?)i.Node.Span, this.Slice(i.Node.Span))).ToList();
+                members.Insert(at, (null, print(Context.Statement, inner)));
+                var lines = this.JoinKeepingComments(layout.Node.Span, members, "\n" + inner, inner).TrimEnd(' ', '\t');
+                return [this.Rewrite(layout.Node.Span, $"{{\n{inner}{lines}{(lines.EndsWith('\n') ? string.Empty : "\n")}{indent}}}")];
             }
 
             var operandContext = group.Kind == GroupKind.Any ? Context.Or : Context.And;
@@ -81,26 +82,31 @@ public sealed partial class BlockEditPlanner
                 if (literal.Span.Start != node.Span.Start)
                 {
                     // A binder cannot sit inside the `and` chain `a and b` or `(a and b)`; a body is a conjunction, so
-                    // the literal is rewritten as one statement per chain member (`a; x := 1; b`), keeping the requested
-                    // child order and every comment between the members.
+                    // the chain splits into statements around it (`a and b; x := 1; c`): each side stays one chain,
+                    // keeping the requested child order and every comment between the members.
                     var chainIndent = this.IndentAt(literal.Span.Start);
                     var lineBased = !this.SameLine(open, literal.Span.Start);
-                    List<(TextSpan? Span, string Text)> members = [];
-                    for (var i = 0; i < anchors.Count; i++)
+                    var members = Enumerable.Range(0, anchors.Count)
+                        .Select(i => (Index: i, Block: anchors[i], Node: this.Outer(anchors[i])))
+                        .Where(m => StatementOf(m.Node, body).Span == literal.Span)
+                        .ToList();
+                    var before = members.Where(m => m.Index < at).ToList();
+                    var after = members.Where(m => m.Index >= at).ToList();
+                    if (new[] { before, after }.Any(side => side is [{ Block: GroupBlock { ExplicitBody: true } }]))
                     {
-                        var member = this.Outer(anchors[i]);
-                        if (i == at)
-                        {
-                            members.Add((null, print(Context.Statement, chainIndent) + this.Carry(lineBased)));
-                        }
-
-                        if (StatementOf(member, body).Span == literal.Span)
-                        {
-                            members.Add((member.Span, this.Slice(member.Span)));
-                        }
+                        // `{ ... }` reads as a set literal when it is a statement of its own.
+                        throw Invalid($"A binding at index {at} would leave a braced body without an 'and' to belong to in '{this.Slice(literal.Span)}'.");
                     }
 
-                    return this.Rewrite(literal.Span, this.JoinKeepingComments(literal.Span, members, lineBased ? "\n" + chainIndent : "; "));
+                    string Side(List<(int Index, ConditionBlock Block, SyntaxNode Node)> side, int end) => this.JoinKeepingComments(
+                        TextSpan.FromBounds(side[0].Node.Span.Start, end), [.. side.Select(m => ((TextSpan?)m.Node.Span, this.Slice(m.Node.Span)))], " and ");
+
+                    var split = lineBased ? "\n" + chainIndent : "; ";
+                    var head = before.Count == 0 ? string.Empty : Side(before, after.Count > 0 ? after[0].Node.Span.Start : literal.Span.End).TrimEnd(' ', '\t');
+                    var binder = print(Context.Statement, chainIndent) + this.Carry(lineBased);
+                    var tail = after.Count > 0 ? split + Side(after, literal.Span.End) : string.Empty;
+                    var joint = head.Length == 0 ? string.Empty : head.EndsWith('\n') ? chainIndent : split;
+                    return this.Rewrite(literal.Span, head + joint + binder + tail);
                 }
 
                 var indent = this.IndentAt(literal.Span.Start);
