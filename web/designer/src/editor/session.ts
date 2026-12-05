@@ -30,6 +30,17 @@ export function documentUri(workspaceId: string, path: string): string {
   return `file:///workspaces/${segments.map(encodeURIComponent).join('/')}`;
 }
 
+/** The workspace path of a document URI from {@link documentUri}, or `undefined` for another workspace or scheme. */
+export function pathFromDocumentUri(workspaceId: string, uri: string): string | undefined {
+  const prefix = `${documentUri(workspaceId, '')}/`;
+  if (!uri.startsWith(prefix)) {
+    return undefined;
+  }
+
+  const path = uri.slice(prefix.length).split('/').map(decodeURIComponent).join('/');
+  return path.length > 0 ? path : undefined;
+}
+
 export function buildInitializationOptions(workspaceId: string): RegoInitializationOptions {
   return { workspaceId, defaultRegoVersion: DEFAULT_REGO_VERSION };
 }

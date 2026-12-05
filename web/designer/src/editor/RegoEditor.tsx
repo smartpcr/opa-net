@@ -8,7 +8,7 @@ import type { MonacoVscodeApiConfig } from 'monaco-languageclient/vscodeApiWrapp
 import { configureDefaultWorkerFactory } from 'monaco-languageclient/workerFactory';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { LanguageClientStatus } from './LanguageClientStatus';
-import { ModelTextSync } from './modelSync';
+import { ModelTextSync, routeModelChanges } from './modelSync';
 import { documentUri, type EditorSession, REGO_LANGUAGE_ID } from './session';
 
 const vscodeApiConfig: MonacoVscodeApiConfig = {
@@ -87,6 +87,20 @@ export function RegoEditor({ session, path, text, revision, onChange }: RegoEdit
     }
   }, [apiReady, session.workspaceId, path, revision, text]);
 
+  // Edits are attributed by the emitting model's URI, never by the selected path (see routeModelChanges).
+  useEffect(() => {
+    if (!apiReady) {
+      return undefined;
+    }
+
+    const routing = routeModelChanges(
+      session.workspaceId,
+      { existing: monaco.editor.getModels(), onDidCreate: (listener) => monaco.editor.onDidCreateModel(listener) },
+      (changedPath, changedText) => onChangeRef.current(changedPath, changedText),
+    );
+    return () => routing.dispose();
+  }, [apiReady, session.workspaceId]);
+
   return (
     <div className="rego-editor-host">
       <LanguageClientStatus session={session} />
@@ -101,11 +115,6 @@ export function RegoEditor({ session, path, text, revision, onChange }: RegoEdit
           setApiReady(true);
           // A failure is surfaced by LanguageClientStatus, which also offers the retry.
           session.startLanguageClient().catch(() => undefined);
-        }}
-        onTextChanged={(changes) => {
-          if (changes.modified !== undefined) {
-            onChangeRef.current(pathRef.current, changes.modified);
-          }
         }}
         onError={(error) => console.error('Monaco editor error', error)}
       />
