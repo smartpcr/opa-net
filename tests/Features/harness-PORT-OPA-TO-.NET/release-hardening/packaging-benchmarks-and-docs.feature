@@ -1,4 +1,4 @@
-@story-harness:PORT-OPA-TO-.NET @phase-release-hardening @stage-packaging-benchmarks-and-docs @setup-compose @e2e
+@story-harness:PORT-OPA-TO-.NET @phase-release-hardening @stage-packaging-benchmarks-and-docs @e2e
 Feature: Packaging, benchmarks and docs (A5, A19, M5)
     Stage 9.2 of Phase "Release Hardening". The benchmark, workflow-guard and exclusions scenarios run in-process
     against the compiled tests/OpaNet.Benchmarks bodies and the resources embedded in the test assembly (build.yml,
@@ -6,8 +6,8 @@ Feature: Packaging, benchmarks and docs (A5, A19, M5)
     committed build.yml pack step (the configuration this test assembly was built in, --no-build) into a fresh
     TempDirFixture `packages` directory, run scripts/verify-packages.ps1 over it, and install the packed OpaNet.Cli tool
     from that directory alone (`<clear />` plus one local source, and an empty NUGET_PACKAGES cache) before executing
-    `opanet eval`. On the gate OPANET_E2E_FS_ROOT is unset and the fixtures live under the OS temp dir; on the compose
-    path TMPDIR=OPANET_E2E_FS_ROOT and the fixtures must live under it. No package is ever pushed.
+    `opanet eval`. The fixtures live under the OS temp dir. These scenarios run only on the gate (dotnet test); the
+    release-hardening compose runner executes only the Playwright suite. No package is ever pushed.
 
     @E2E-P9-12 @A19 @in-process @gate
     Scenario: benchmark bodies are correct
