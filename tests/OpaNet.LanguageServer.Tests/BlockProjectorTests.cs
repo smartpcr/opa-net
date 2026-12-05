@@ -163,6 +163,27 @@ public sealed class BlockProjectorTests
     }
 
     [TestMethod]
+    public void EveryBinding_ShadowsAModuleFunctionOnlyInsideItsBody()
+    {
+        const string Source = "package p\n\ncount(x) := upper(x)\n\nallow if {\n\tevery count in [\"a\"] { count == \"a\" }\n\tcount(\"a\") == \"A\"\n}\n";
+        var valid = DocumentState.Create(Uri, 1, Source, Options);
+        var compiled = CompilerPipeline.CreateDefault(Capabilities.Opa_1_23_0)
+            .Compile(new Dictionary<string, Rego.Ast.Module> { [Uri] = valid.Module! });
+        compiled.Errors.Should().BeEmpty();
+        var projector = new BlockProjector(compiled.Context.TypeEnv, BuiltinCatalog.Opa_1_23_0);
+
+        var body = projector.Project(valid).Model.Rules.Single(r => r.Name == "allow").Body!.Children;
+        body[0].Should().BeOfType<IterateBlock>().Which.Body!.Children.Single().Should().BeOfType<CompareBlock>()
+            .Which.Left.Type.Should().BeNull("inside the every body `count` is the bound element, not the function");
+        body[1].Should().BeOfType<CompareBlock>().Which.Left.Type.Should().Be("string", "the every binding ends with its body");
+
+        var slotted = Source.Replace("count(\"a\") == \"A\"", "count(__slot_1__)", StringComparison.Ordinal);
+        var slot = projector.Project(DocumentState.Create(Uri, 1, slotted, Options)).Model.Rules.Single(r => r.Name == "allow").Body!
+            .Children[1].Should().BeOfType<CallBlock>().Which.Args.Single();
+        slot.ExpectedType.Should().Be("string");
+    }
+
+    [TestMethod]
     public void BrokenRule_ServesItsLastGoodProjectionReadOnly()
     {
         var v1 = DocumentState.Create(Uri, 1, "package p\n\nallow if input.a == 1\n\ndeny if { input.b == 2 }\n", Options);

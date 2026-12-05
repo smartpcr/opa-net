@@ -17,7 +17,7 @@ public sealed partial class BlockProjector
     private sealed class Context(BlockProjector owner, SourceText text, BlockIdAllocator ids, SyntaxNode root)
     {
         private readonly Lazy<ModuleScope> scope = new(() => ModuleScope.Of(root));
-        private HashSet<string> locals = new(StringComparer.Ordinal);
+        private List<Binding> locals = [];
 
         public BlockIdAllocator Ids => ids;
 
@@ -33,7 +33,7 @@ public sealed partial class BlockProjector
             }
 
             var id = ids.Allocate(BlockIdAllocator.RuleKindName, null, index, rule);
-            this.locals = LocalNames(rule);
+            this.locals = Bindings(rule);
             var bodyNode = rule.ChildNodes().FirstOrDefault(n => n.Kind == SyntaxKind.RuleBody)?.ChildNodes().FirstOrDefault();
             GroupBlock? body = null;
             if (bodyNode is not null)
@@ -322,34 +322,49 @@ public sealed partial class BlockProjector
             }
 
             var scope = this.scope.Value;
-            IReadOnlyList<Term>? prefix = this.locals.Contains(head.Name) ? null
+            IReadOnlyList<Term>? prefix = this.IsLocal(node, head.Name) ? null
                 : scope.Imports.TryGetValue(head.Name, out var imported) ? imported
                 : scope.Package is { } package && scope.Rules.Contains(head.Name) ? [.. package, new Term(new StringValue(head.Name))]
                 : null;
             return prefix is null ? null : [.. prefix, .. path.Skip(1)];
         }
 
-        // Variables a rule binds itself (function args, `:=`, `some`, `every`); they shadow rules and imports.
-        private static HashSet<string> LocalNames(SyntaxNode rule)
+        // Whether `name` at `occurrence` is a variable bound by an enclosing scope rather than a rule or import.
+        private bool IsLocal(SyntaxNode occurrence, string name) =>
+            this.locals.Any(b => b.Name == name && b.Scope.Contains(occurrence.Span));
+
+        // Variables a rule binds (function args, `:=`, `some`, `every`) with the span they are visible in: args the
+        // whole rule, `:=`/`some` their enclosing body or comprehension, `every` vars only the every body.
+        private static List<Binding> Bindings(SyntaxNode rule)
         {
-            var names = new HashSet<string>(StringComparer.Ordinal);
+            var bindings = new List<Binding>();
             foreach (var node in rule.DescendantNodesAndSelf())
             {
-                var bound = node.Kind switch
+                var (bound, scope) = node.Kind switch
                 {
-                    SyntaxKind.RuleArguments => node.DescendantNodesAndSelf().Where(n => n.Kind == SyntaxKind.Variable),
-                    SyntaxKind.BinaryExpression when node.ChildTokens().Any(t => t.Kind == SyntaxKind.ColonEqualsToken) =>
-                        node.ChildNodes().Take(1).SelectMany(n => n.DescendantNodesAndSelf()).Where(n => n.Kind == SyntaxKind.Variable),
-                    SyntaxKind.SomeDeclaration or SyntaxKind.EveryExpression =>
-                        node.ChildNodes().Where(n => n.Kind == SyntaxKind.TermList).Take(1).SelectMany(n => n.DescendantNodesAndSelf())
-                            .Where(n => n.Kind == SyntaxKind.Variable),
-                    _ => [],
+                    SyntaxKind.RuleArguments => (node, rule),
+                    SyntaxKind.BinaryExpression when node.ChildTokens().Any(t => t.Kind == SyntaxKind.ColonEqualsToken) &&
+                        !node.Ancestors().Any(a => a.Kind == SyntaxKind.RuleHead) => (node.ChildNodes().FirstOrDefault(), EnclosingBody(node, rule)),
+                    SyntaxKind.SomeDeclaration => (node.ChildNodes().FirstOrDefault(n => n.Kind == SyntaxKind.TermList), EnclosingBody(node, rule)),
+                    SyntaxKind.EveryExpression => (node.ChildNodes().FirstOrDefault(n => n.Kind == SyntaxKind.TermList),
+                        node.ChildNodes().LastOrDefault(n => n.Kind == SyntaxKind.BracedBody)),
+                    _ => default((SyntaxNode?, SyntaxNode?)),
                 };
-                names.UnionWith(bound.Select(n => n.ToString()));
+                if (bound is not null && scope is not null)
+                {
+                    bindings.AddRange(bound.DescendantNodesAndSelf().Where(n => n.Kind == SyntaxKind.Variable)
+                        .Select(v => new Binding(v.ToString(), scope.Span)));
+                }
             }
 
-            return names;
+            return bindings;
         }
+
+        private static SyntaxNode EnclosingBody(SyntaxNode node, SyntaxNode rule) =>
+            node.Ancestors().FirstOrDefault(a => a.Kind is SyntaxKind.BracedBody or SyntaxKind.RuleBody or SyntaxKind.Rule
+                or SyntaxKind.ArrayComprehension or SyntaxKind.SetComprehension or SyntaxKind.ObjectComprehension) ?? rule;
+
+        private sealed record Binding(string Name, TextSpan Scope);
 
         private Range RangeOf(SyntaxNode node)
         {
