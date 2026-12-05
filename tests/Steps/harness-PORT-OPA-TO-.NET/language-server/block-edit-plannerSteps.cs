@@ -36,8 +36,8 @@ using LspRange = OpaNet.Rego.LanguageServer.Protocol.Range;
 [Binding]
 public sealed class BlockEditPlannerSteps : IAsyncDisposable
 {
-    // The modules of BlockRoundTripProperties. Each has a target for setOperator, setOperand and insert; an op without a
-    // valid target in the drawn module (delete, move, setGroupKind) is redrawn.
+    // The modules of BlockRoundTripProperties. setOperator, setOperand and insert have a target in each of them; delete,
+    // move and setGroupKind are redrawn on a module without a suitable group or compare.
     private static readonly string[] SeedModules =
     [
         "package roles\n\nimport rego.v2\n\nallow if {\n    input.user.role == \"admin\"\n    input.method == \"GET\" or input.method == \"HEAD\"\n}\n\naudit if not { input.user.internal == true }\n",
@@ -73,7 +73,7 @@ public sealed class BlockEditPlannerSteps : IAsyncDisposable
     private readonly List<string> rejectedEdits = [];
     private readonly List<string> modelMismatches = [];
     private readonly List<string> byteMismatches = [];
-    private readonly HashSet<string> drawnKinds = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> drawnOps = new(StringComparer.Ordinal);
 
     public BlockEditPlannerSteps(IReqnrollOutputHelper output)
     {
@@ -167,8 +167,9 @@ public sealed class BlockEditPlannerSteps : IAsyncDisposable
                 var document = created with { IdMap = projection.IdMap, LastGoodRules = projection.LastGoodRules };
                 var model = projection.Model;
                 var (edit, expected, scope) = RandomEdit(random, model, n);
-                this.drawnKinds.Add(DrawnKind(model, edit));
                 var label = $"seed {seed} edit {n} (module {moduleIndex}): {edit.Op} {edit.Target ?? edit.Parent} {edit.Payload.GetRawText()}";
+                var drawn = edit.Op == BlockEditOp.Move ? (edit.Parent == ParentOf(model, edit.Target!) ? "move (within group)" : "move (across groups)") : edit.Op.ToString();
+                this.drawnOps[drawn] = this.drawnOps.GetValueOrDefault(drawn) + 1;
                 this.exercised++;
                 try
                 {
@@ -217,25 +218,19 @@ public sealed class BlockEditPlannerSteps : IAsyncDisposable
         }
 
         this.output.WriteLine($"{this.exercised} seeded edits over seeds [{string.Join(", ", this.seeds)}]: " +
-            $"{this.rejectedEdits.Count} rejected, {this.modelMismatches.Count} model mismatches, {this.byteMismatches.Count} byte mismatches");
+            $"{this.rejectedEdits.Count} rejected, {this.modelMismatches.Count} model mismatches, {this.byteMismatches.Count} byte mismatches; " +
+            $"drawn {string.Join(", ", this.drawnOps.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => $"{p.Key} x{p.Value}"))}");
     }
 
     [Then(@"^every random edit is applied$")]
     public void ThenEveryRandomApplied()
     {
         this.exercised.Should().Be(this.seeds.Length * this.editsPerSeed).And.BePositive();
+        this.drawnOps.Keys.Should().Contain(
+            ["SetOperator", "SetOperand", "Delete", "Insert", "move (within group)", "move (across groups)", "SetGroupKind"],
+            "the seeds draw every op the generator knows, so none of them is checked vacuously");
         this.rejectedEdits.Should().BeEmpty("every drawn edit is valid; a failing seed is printed so it can be replayed");
-        this.drawnKinds.Should().BeEquivalentTo(
-            ["SetOperator", "SetOperand", "Delete", "Insert", "Move within a group", "Move across groups", "SetGroupKind"],
-            "the committed seeds draw every op the generator knows, so none of them is checked vacuously");
     }
-
-    // The op of a drawn edit; a move is split by whether it stays in the child's own group.
-    private static string DrawnKind(ModuleModel model, BlockEdit edit) => edit.Op != BlockEditOp.Move
-        ? edit.Op.ToString()
-        : model.Rules.SelectMany(r => Descendants(r.Body)).OfType<GroupBlock>().Single(g => g.Children.Any(c => c.Id == edit.Target)).Id == edit.Parent
-            ? "Move within a group"
-            : "Move across groups";
 
     [Then(@"^every re-projected ModuleModel differs from the original by exactly that edit$")]
     public void ThenShapesMatch() => this.modelMismatches.Should().BeEmpty();
@@ -570,10 +565,13 @@ public sealed class BlockEditPlannerSteps : IAsyncDisposable
         var compares = blocks.Select(b => b.Block).OfType<CompareBlock>().ToList();
         var groups = blocks.Where(b => b.Block is GroupBlock).Select(b => (b.Rule, Group: (GroupBlock)b.Block)).ToList();
         var everyBodies = blocks.Select(b => b.Block).OfType<IterateBlock>().Where(i => i.Body is not null).Select(i => i.Body!.Id).ToHashSet(StringComparer.Ordinal);
+        LspRange ScopeOf(RuleBlock rule, GroupBlock group) => rule.Body == group ? rule.Range : group.Range;
 
-        // Compares over `input.` refs and literals only: moving one changes no variable scope and no operand type.
-        bool Movable(ConditionBlock block) => block is CompareBlock c && new[] { c.Left, c.Right }.All(o =>
-            o.Kind == OperandKind.Literal || (o.Kind == OperandKind.Ref && o.Text.StartsWith("input.", StringComparison.Ordinal)));
+        // Compares that only read `input`, so they stay valid (no unbound variable, no binder scope change) in any group.
+        var movable = groups
+            .SelectMany(g => g.Group.Children.Select((child, at) => (g.Rule, g.Group, Child: child, At: at)))
+            .Where(m => m.Child is CompareBlock c && Operands(c).All(o => o.Kind != OperandKind.Ref || o.Text.StartsWith("input.", StringComparison.Ordinal)))
+            .ToList();
         while (true)
         {
             switch (random.Next(6))
@@ -620,85 +618,6 @@ public sealed class BlockEditPlannerSteps : IAsyncDisposable
 
                 case 3:
                     {
-                        // move: the child leaves its old parent and enters the new one at `index` (counted without it),
-                        // keeping its id. Within one group it is a reorder; across groups the source must stay a group.
-                        var sameGroup = random.Next(2) == 0;
-                        var moves = (
-                            from s in groups
-                            from child in s.Group.Children.Select((c, i) => (Block: c, At: i))
-                            where Movable(child.Block)
-                            from d in groups
-                            where sameGroup
-                                ? d.Group == s.Group && s.Group.Children.Count >= 2
-                                : d.Group != s.Group && s.Group.Children.Count >= (s.Rule.Body == s.Group ? 2 : 3)
-                            select (Source: s, Child: child, Destination: d)).ToList();
-                        if (moves.Count == 0)
-                        {
-                            continue;
-                        }
-
-                        var (source, (block, oldAt), destination) = moves[random.Next(moves.Count)];
-                        var siblings = destination.Group.Children.Count(c => c.Id != block.Id);
-                        var at = sameGroup
-                            ? Enumerable.Range(0, siblings + 1).Where(i => i != oldAt).ElementAt(random.Next(siblings))
-                            : random.Next(siblings + 1);
-                        return (Edit(BlockEditOp.Move, target: block.Id, parent: destination.Group.Id, index: at),
-                            want =>
-                            {
-                                // Across groups the moved block has a new parent id, and a non-body group on either
-                                // side has new text and may have a new position, so 3.6.2 may give those new ids.
-                                var changed = sameGroup ? [] : new[] { TopOf(source), TopOf(destination) }
-                                    .OfType<string>().Distinct().Select(id => NodeById(want, id)).ToList();
-                                var children = NodeById(want, source.Group.Id)["children"]!.AsArray();
-                                var moved = children[oldAt]!;
-                                moved["id"]!.GetValue<string>().Should().Be(block.Id);
-                                children.RemoveAt(oldAt);
-                                var into = NodeById(want, destination.Group.Id)["children"]!.AsArray();
-                                into.Insert(at, moved);
-                                if (!sameGroup)
-                                {
-                                    // Rule (3): a child of the destination may take the id an old child had at its position.
-                                    var allowed = destination.Group.Children.Select(c => c.Id).Append(block.Id).ToList();
-                                    foreach (var child in into)
-                                    {
-                                        child!["id"] = MaybeNew(allowed.Prepend(child["id"]!.GetValue<string>()).Distinct());
-                                    }
-                                }
-
-                                changed.ForEach(MarkMaybeNew);
-                            },
-                            Cover(source.Rule.Range, destination.Rule.Range));
-                    }
-
-                case 4:
-                    {
-                        // setGroupKind between `or` and `not { }` on a group of compares. An `and` result is left out:
-                        // the projector flattens an `and` chain into its body, so the group would not survive as one.
-                        var regroupable = groups.Where(g => g.Rule.Body != g.Group && !everyBodies.Contains(g.Group.Id) &&
-                            g.Group.Kind is GroupKind.Any or GroupKind.None && g.Group.Children.Count >= 2 &&
-                            g.Group.Children.All(c => c is CompareBlock)).ToList();
-                        if (regroupable.Count == 0)
-                        {
-                            continue;
-                        }
-
-                        var (_, group) = regroupable[random.Next(regroupable.Count)];
-                        var (kind, explicitBody) = group.Kind == GroupKind.Any ? ("none", true) : ("any", false);
-                        return (Edit(BlockEditOp.SetGroupKind, target: group.Id, payload: $$"""{ "kind": "{{kind}}", "explicitBody": {{(explicitBody ? "true" : "false")}} }"""),
-                            want =>
-                            {
-                                // A new kind matches no 3.6.2 rule, so the group gets a new id and its children a new parent.
-                                var node = NodeById(want, group.Id);
-                                node["kind"] = kind;
-                                node["explicitBody"] = explicitBody;
-                                MarkMaybeNew(node["children"]);
-                                node["id"] = NewId;
-                            },
-                            group.Range);
-                    }
-
-                default:
-                    {
                         var (rule, group) = groups[random.Next(groups.Count)];
                         var at = random.Next(group.Children.Count + 1);
                         var leftType = InputRefType(model);
@@ -714,21 +633,94 @@ public sealed class BlockEditPlannerSteps : IAsyncDisposable
                             })),
                             rule.Range);
                     }
+
+                case 4:
+                    {
+                        // move, half the time within its group and half the time into another group: the block leaves
+                        // its old parent's children and enters the new parent's at the index. Within a group every id
+                        // is kept (same parent and text). Across groups architecture.md 3.6.2 matches ids by parent,
+                        // text and position, all of which the move changes inside both groups, so ids there are re-matched.
+                        var within = random.Next(2) == 0;
+                        var sources = movable.Where(m => within
+                            ? m.Group.Children.Count >= 2
+                            : m.Group.Children.Count >= (m.Rule.Body == m.Group ? 2 : 3) && groups.Any(g => g.Group != m.Group)).ToList();
+                        if (sources.Count == 0)
+                        {
+                            continue;
+                        }
+
+                        var (rule, source, child, from) = sources[random.Next(sources.Count)];
+                        if (within)
+                        {
+                            var to = random.Next(source.Children.Count - 1);
+                            to = to >= from ? to + 1 : to;
+                            return (Edit(BlockEditOp.Move, target: child.Id, parent: source.Id, index: to),
+                                want =>
+                                {
+                                    var children = NodeById(want, source.Id)["children"]!.AsArray();
+                                    var node = children[from]!;
+                                    node["id"]!.GetValue<string>().Should().Be(child.Id);
+                                    children.RemoveAt(from);
+                                    children.Insert(to, node);
+                                },
+                                ScopeOf(rule, source));
+                        }
+
+                        var destinations = groups.Where(g => g.Group != source).ToList();
+                        var (destinationRule, destination) = destinations[random.Next(destinations.Count)];
+                        var at = random.Next(destination.Children.Count + 1);
+                        return (Edit(BlockEditOp.Move, target: child.Id, parent: destination.Id, index: at),
+                            want =>
+                            {
+                                var children = NodeById(want, source.Id)["children"]!.AsArray();
+                                var node = children[from]!;
+                                node["id"]!.GetValue<string>().Should().Be(child.Id);
+                                children.RemoveAt(from);
+                                var receiving = NodeById(want, destination.Id);
+                                receiving["children"]!.AsArray().Insert(at, node);
+                                RenameDescendants(NodeById(want, source.Id));
+                                RenameDescendants(receiving);
+                            },
+                            Union(ScopeOf(rule, source), ScopeOf(destinationRule, destination)));
+                    }
+
+                default:
+                    {
+                        // setGroupKind between `or` and `not { ... }` on a group of two or more compares: the result
+                        // stays one group (an `and` chain in an `and` body would flatten into its parent instead).
+                        // Ids match by kind and parent (architecture.md 3.6.2), so the group and its children may be re-id'd.
+                        var flippable = groups.Where(g => g.Rule.Body != g.Group && !everyBodies.Contains(g.Group.Id) &&
+                            g.Group.Kind != GroupKind.All && g.Group.Children.Count >= 2 && g.Group.Children.All(c => c is CompareBlock)).ToList();
+                        if (flippable.Count == 0)
+                        {
+                            continue;
+                        }
+
+                        var (_, group) = flippable[random.Next(flippable.Count)];
+                        var kind = group.Kind == GroupKind.Any ? ConditionKinds.None : ConditionKinds.Any;
+                        return (Edit(BlockEditOp.SetGroupKind, target: group.Id, payload: $$"""{ "kind": "{{kind}}" }"""),
+                            want =>
+                            {
+                                var node = NodeById(want, group.Id);
+                                node["kind"] = kind;
+                                node["explicitBody"] = kind == ConditionKinds.None;
+                                RenameDescendants(node);
+                                node["id"] = Renamed(group.Id);
+                            },
+                            group.Range);
+                    }
             }
         }
     }
 
-    // The child of the rule body that holds `group`, or null when `group` is the rule body itself.
-    private static string? TopOf((RuleBlock Rule, GroupBlock Group) at) => at.Rule.Body == at.Group
-        ? null
-        : at.Rule.Body!.Children.First(c => Descendants(c).Any(d => d.Id == at.Group.Id)).Id;
-
-    // The smallest range covering both ranges.
-    private static LspRange Cover(LspRange a, LspRange b) =>
-        new(Before(a.Start, b.Start) ? a.Start : b.Start, Before(a.End, b.End) ? b.End : a.End);
+    private static LspRange Union(LspRange a, LspRange b) => new(
+        Before(a.Start, b.Start) ? a.Start : b.Start,
+        Before(a.End, b.End) ? b.End : a.End);
 
     private static bool Before(Position x, Position y) => x.Line < y.Line || (x.Line == y.Line && x.Character < y.Character);
 
+    private static string? ParentOf(ModuleModel model, string id) =>
+        model.Rules.SelectMany(r => Descendants(r.Body)).OfType<GroupBlock>().FirstOrDefault(g => g.Children.Any(c => c.Id == id))?.Id;
     private static IEnumerable<ConditionBlock> Descendants(ConditionBlock? block)
     {
         if (block is null)
@@ -777,39 +769,68 @@ public sealed class BlockEditPlannerSteps : IAsyncDisposable
     // The id a block created by the edit gets is not known up front; ResolveFreshIds checks and fills it in.
     private const string FreshId = "<fresh>";
 
-    // Placeholders for ids architecture.md 3.6.2 does not keep (matching needs the same kind and the same parent id):
-    // NewId is a block that cannot match (a group whose kind changed); MaybeNew(ids) is a block that keeps one of `ids`
-    // (its own, or by rule (3) an old sibling's at its position) or, when no matching rule applies (new parent, or text
-    // and position both changed), gets a new one.
-    private const string NewId = "<new>";
-    private const string MaybeNewPrefix = "<new?>";
+    // A block inside a group an edit rewrote (cross-group move, setGroupKind): architecture.md 3.6.2 may re-match its id,
+    // so the re-projection may give it its own id, another id of the rewritten region, or one never used before.
+    private const string RenamedPrefix = "<renamed>:";
 
-    private static string MaybeNew(IEnumerable<string> ids) => MaybeNewPrefix + string.Join('|', ids);
+    private static string Renamed(string id) => RenamedPrefix + id;
 
-    // Marks `node` and every block below it MaybeNew.
-    private static void MarkMaybeNew(JsonNode? node)
+    private static void RenameDescendants(JsonNode? node)
     {
-        switch (node)
+        foreach (var value in node switch { JsonObject o => o.Select(p => p.Value), JsonArray a => a, _ => [] })
         {
-            case JsonObject o:
-                if (o["id"] is JsonValue v && v.GetValue<string>() is var id && !id.StartsWith('<'))
+            if (value is JsonObject child && child["id"] is JsonValue v && v.GetValue<string>() is { } id && !id.StartsWith(RenamedPrefix, StringComparison.Ordinal))
+            {
+                child["id"] = Renamed(id);
+            }
+
+            RenameDescendants(value);
+        }
+    }
+
+    // Walks `want` and `got` together and replaces each Renamed placeholder with the id `got` has at the same place,
+    // which must not be an id of the original model outside the rewritten region (`kept`). Where the shapes differ it
+    // stops; DeepEquals then reports the mismatch, and the uniqueness check rules out two blocks sharing one id.
+    private static string? ResolveRenamed(JsonNode? want, JsonNode? got, HashSet<string> kept)
+    {
+        switch (want, got)
+        {
+            case (JsonObject w, JsonObject g):
+                if (w["id"] is JsonValue v && v.GetValue<string>() is { } id && id.StartsWith(RenamedPrefix, StringComparison.Ordinal))
                 {
-                    o["id"] = MaybeNew([id]);
+                    var was = id[RenamedPrefix.Length..];
+                    var now = g["id"]?.GetValue<string>();
+                    if (now is null || kept.Contains(now))
+                    {
+                        return $"block {was} of the rewritten region came back as {now ?? "<none>"}, the id of a block outside it";
+                    }
+
+                    w["id"] = now;
                 }
 
-                foreach (var (_, value) in o.ToList())
+                foreach (var (key, value) in w.ToList())
                 {
-                    MarkMaybeNew(value);
+                    if (ResolveRenamed(value, g[key], kept) is { } inner)
+                    {
+                        return inner;
+                    }
                 }
 
-                break;
-            case JsonArray a:
-                foreach (var e in a)
+                return null;
+
+            case (JsonArray w, JsonArray g) when w.Count == g.Count:
+                for (var i = 0; i < w.Count; i++)
                 {
-                    MarkMaybeNew(e);
+                    if (ResolveRenamed(w[i], g[i], kept) is { } inner)
+                    {
+                        return inner;
+                    }
                 }
 
-                break;
+                return null;
+
+            default:
+                return null;
         }
     }
 
@@ -875,11 +896,11 @@ public sealed class BlockEditPlannerSteps : IAsyncDisposable
     private static HashSet<string> AllIds(ModuleModel model) =>
         [.. model.Rules.Select(r => r.Id), .. model.Rules.SelectMany(r => Descendants(r.Body)).Select(b => b.Id)];
 
-    // Checks the block ids of the re-projection and fills the id placeholders of the expected model. Every id of `got`
-    // must be non-empty and unique. For an insert (FreshId): outside the insert's parent group ids must be unchanged
-    // (DeepEquals then checks them); inside it, architecture.md 3.6.2 rule (3) lets a new block take the id of the old
-    // sibling at the same position, so each child id must be one of that group's previous child ids or an id the
-    // original model never used. NewId and MaybeNew(id) (move, setGroupKind) are resolved position by position.
+    // Checks the block ids of the re-projection and fills the FreshId placeholder of an insert and the Renamed
+    // placeholders of a cross-group move or setGroupKind. Every id of `got` must be non-empty and unique. A Renamed
+    // block may take any id except one the original model gave a block outside the rewritten region. Outside the insert's parent group ids must be unchanged (DeepEquals then checks them).
+    // Inside it, architecture.md 3.6.2 rule (3) lets a new block take the id of the old sibling at the same position,
+    // so each child id must be one of that group's previous child ids or an id the original model never used.
     // Returns a mismatch description, or null.
     private static string? ResolveFreshIds(JsonObject want, JsonObject got, ModuleModel original)
     {
@@ -890,9 +911,15 @@ public sealed class BlockEditPlannerSteps : IAsyncDisposable
         }
 
         var oldIds = AllIds(original);
+        var rewritten = IdsOf(want).Where(i => i.StartsWith(RenamedPrefix, StringComparison.Ordinal)).Select(i => i[RenamedPrefix.Length..]);
+        if (ResolveRenamed(want, got, [.. oldIds.Except(rewritten, StringComparer.Ordinal)]) is { } renamed)
+        {
+            return renamed;
+        }
+
         if (FindParentOfFresh(want) is not { } parent)
         {
-            return ResolvePlaceholders(want, got, oldIds);
+            return null;
         }
 
         var parentId = parent["id"]!.GetValue<string>();
@@ -916,42 +943,6 @@ public sealed class BlockEditPlannerSteps : IAsyncDisposable
         }
 
         return null;
-    }
-
-    // Walks `want` and `got` in step and replaces every NewId / MaybeNew placeholder with the id at the same place in
-    // `got`: NewId must be an id the original model never used; MaybeNew(id) may also be that id. Where the shapes
-    // differ the walk stops and DeepEquals reports the mismatch.
-    private static string? ResolvePlaceholders(JsonNode? want, JsonNode? got, HashSet<string> oldIds)
-    {
-        switch (want, got)
-        {
-            case (JsonObject w, JsonObject g):
-                if (w["id"] is JsonValue wid && wid.GetValue<string>() is var placeholder && placeholder.StartsWith('<') &&
-                    g["id"] is JsonValue gid && gid.GetValue<string>() is var id)
-                {
-                    var kept = placeholder.StartsWith(MaybeNewPrefix, StringComparison.Ordinal) ? placeholder[MaybeNewPrefix.Length..].Split('|') : [];
-                    if (!kept.Contains(id) && oldIds.Contains(id))
-                    {
-                        return $"block {(kept.Length > 0 ? kept[0] : "(new)")} got the id {id} of a block it may not take ({string.Join(", ", kept)})";
-                    }
-
-                    w["id"] = id;
-                }
-
-                foreach (var (key, value) in w.ToList())
-                {
-                    if (ResolvePlaceholders(value, g[key], oldIds) is { } mismatch)
-                    {
-                        return mismatch;
-                    }
-                }
-
-                return null;
-            case (JsonArray w, JsonArray g) when w.Count == g.Count:
-                return w.Select((e, i) => ResolvePlaceholders(e, g[i], oldIds)).FirstOrDefault(m => m is not null);
-            default:
-                return null;
-        }
     }
 
     private static JsonObject? FindParentOfFresh(JsonNode? node) => node switch
