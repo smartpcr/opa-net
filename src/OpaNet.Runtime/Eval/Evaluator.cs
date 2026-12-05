@@ -138,6 +138,11 @@ public sealed class Evaluator
         try
         {
             var results = context.EvalQuery(query.Query!, query.RewrittenVars);
+            if (token.IsCancellationRequested)
+            {
+                throw Cancelled();
+            }
+
             stopwatch.Stop();
             var metrics = options.Metrics
                 ? new EvalMetrics(stopwatch.Elapsed, context.RuleEvaluations, context.BuiltinCalls, context.CacheHits)

@@ -84,6 +84,7 @@ internal sealed partial class EvalContext
 
         foreach (var (key, child) in Children(value))
         {
+            this.CheckCancelled();
             if (this.UnifyValue(frame, term, key, () => this.Walk(frame, child, terms, index + 1, k)))
             {
                 return true;
@@ -193,11 +194,7 @@ internal sealed partial class EvalContext
 
     private void EnterRule(Location? location)
     {
-        if (this.token.IsCancellationRequested)
-        {
-            throw Evaluator.Cancelled();
-        }
-
+        this.CheckCancelled();
         if (++this.depth > this.evaluator.MaxDepth)
         {
             throw Internal(location, $"max evaluation depth exceeded: {this.evaluator.MaxDepth}");
@@ -242,9 +239,18 @@ internal sealed partial class EvalContext
 
     private RegoValue? EvalComplete(List<Rule> rules)
     {
+        // OPA evalVirtualComplete early exit (index.go resultMayEarlyExit): when every rule and else branch has the same
+        // constant head value, the first rule that holds decides the document and the remaining rules are skipped.
+        // Rules with differing heads are all evaluated so conflicting outputs are still detected.
+        var rulesetEarlyExit = this.AgreeOnConstantHead(rules);
         RegoValue? value = null;
         foreach (var rule in rules)
         {
+            if (rulesetEarlyExit && value is not null)
+            {
+                break;
+            }
+
             for (var current = rule; current is not null; current = current.Else)
             {
                 this.RuleEvaluations++;
@@ -264,6 +270,26 @@ internal sealed partial class EvalContext
         }
 
         return value;
+    }
+
+    private bool AgreeOnConstantHead(List<Rule> rules)
+    {
+        RegoValue? agreed = null;
+        foreach (var rule in rules)
+        {
+            for (var current = rule; current is not null; current = current.Else)
+            {
+                var head = current.Head.Value ?? TrueTerm;
+                if (!IsConstant(head) || this.EvalFirst(new(StringComparer.Ordinal), head) is not { } v || (agreed is not null && agreed != v))
+                {
+                    return false;
+                }
+
+                agreed = v;
+            }
+        }
+
+        return true;
     }
 
     // Early exit: a rule whose head value is constant stops at its first solution.

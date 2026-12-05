@@ -8,6 +8,8 @@ namespace OpaNet.Runtime.Tests;
 
 using FluentAssertions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using NodaTime;
+using NodaTime.Testing;
 using OpaNet.Rego;
 using OpaNet.Rego.Ast;
 using OpaNet.Rego.Compiler;
@@ -19,6 +21,9 @@ using OpaNet.Rego.Syntax;
 [TestClass]
 public sealed class EvaluatorTests
 {
+    // C-43: no test reads the real clock or random source.
+    private static readonly BuiltinServices Services = new(new FakeClock(Instant.FromUtc(2026, 1, 1, 0, 0)), new SeededRandom(1));
+
     private static readonly BuiltinRegistry Builtins = BuiltinRegistry.Create(
     [
         new TestBuiltin("equal", (_, a) => RegoBoolean.Of(a[0] == a[1])),
@@ -184,7 +189,70 @@ public sealed class EvaluatorTests
         var act = () => Evaluate(Policy, "data.x.a", null, Builtins, null, maxDepth: 2);
 
         act.Should().Throw<RegoEvalException>().Which.Code.Should().Be("eval_internal_error");
-        new Evaluator(Compile(Policy), Builtins, new InMemoryStore()).MaxDepth.Should().Be(1_000);
+        new Evaluator(Compile(Policy), Builtins, new InMemoryStore(), Services).MaxDepth.Should().Be(1_000);
+    }
+
+    [TestMethod]
+    public void ObjectUnification_BindsVariablesOnBothSides()
+    {
+        var set = Evaluate("package x\n\np := 1", """{"a": x, "b": 1} = {"a": 2, "b": y}""", null, Builtins, null);
+
+        var bindings = set.Results.Should().ContainSingle().Which.Bindings;
+        (bindings["x"], bindings["y"]).Should().Be((RegoNumber.FromInt64(2), RegoNumber.FromInt64(1)));
+        Evaluate("package x\n\np := 1", """{"a": x} = input.o""", RegoJson.Parse("""{"o":{"b":2}}"""), Builtins, null).IsUndefined.Should().BeTrue();
+    }
+
+    [TestMethod]
+    public void WithRootData_OverridesThenRestores()
+    {
+        var set = Evaluate("package x\n\np := 1", """a := data.x.p with data as {"x": {"p": 2}}; b := data.x.p""", null, Builtins, null);
+
+        var bindings = set.Results.Should().ContainSingle().Which.Bindings;
+        (bindings["a"], bindings["b"]).Should().Be((RegoNumber.FromInt64(2), RegoNumber.FromInt64(1)));
+    }
+
+    [TestMethod]
+    public void WithFunctionMock_ReplacementCallingOriginal_DoesNotRecurse()
+    {
+        // withkeyword/test-with-function-mock.yaml "simple scope handling (no recursion here)".
+        var value = Eval("package x\n\nf(_) := 2\n\ng(x) := f(x)\n\np := y if { y := f(1) with f as g }", "data.x.p");
+
+        value.Should().Be(RegoNumber.FromInt64(2));
+    }
+
+    [TestMethod]
+    [DataRow("1")]
+    [DataRow("\"abc\"")]
+    [DataRow("true")]
+    [DataRow("null")]
+    public void Every_NonIterableDomain_Fails(string domain)
+    {
+        const string Policy = "package x\n\np if { every v in input.xs { true } }";
+
+        Eval(Policy, "data.x.p", $$"""{"xs":{{domain}}}""").Should().BeNull();
+        Eval(Policy, "data.x.p", """{"xs":[]}""").Should().Be(RegoBoolean.True);
+    }
+
+    [TestMethod]
+    public void CompleteRules_AgreeingConstantHeads_StopAtFirstRuleThatHolds()
+    {
+        // q is never evaluated: entering it would exceed MaxDepth = 1.
+        Evaluate("package x\n\np if true\n\np if q\n\nq if true", "data.x.p", null, Builtins, null, maxDepth: 1)
+            .Results.Single().Expressions.Single().Value.Should().Be(RegoBoolean.True);
+        var act = () => Evaluate("package x\n\np := 1 if true\n\np := 2 if q\n\nq if true", "data.x.p", null, Builtins, null, maxDepth: 2);
+        act.Should().Throw<RegoEvalException>().Which.Code.Should().Be("eval_conflict_error");
+    }
+
+    [TestMethod]
+    public void Timeout_WithoutBuiltins_RaisesCancelError()
+    {
+        var xs = new RegoArray(Enumerable.Range(0, 1_000_000).Select(i => (RegoValue)RegoNumber.FromInt64(i)));
+        var input = new RegoObject([new(new RegoString("xs"), xs)]);
+        var options = new EvalOptions { Timeout = TimeSpan.FromMilliseconds(10) };
+
+        var act = () => Evaluate("package x\n\np if { every v in input.xs { v = v } }", "data.x.p", input, BuiltinRegistry.Create([]), options);
+
+        act.Should().Throw<RegoEvalException>().Which.Code.Should().Be("eval_cancel_error");
     }
 
     private static RegoValue? Eval(string policy, string query, string? input = null, InMemoryStore? store = null)
@@ -203,7 +271,7 @@ public sealed class EvaluatorTests
         var compiledQuery = new QueryCompiler(compiled).Compile(wrapper!.Rules.Single().Body);
         compiledQuery.Errors.Should().BeEmpty();
 
-        var evaluator = new Evaluator(compiled, builtins, store ?? new InMemoryStore()) { MaxDepth = maxDepth };
+        var evaluator = new Evaluator(compiled, builtins, store ?? new InMemoryStore(), Services) { MaxDepth = maxDepth };
         return evaluator.Evaluate(compiledQuery, input, options, cancellationToken);
     }
 

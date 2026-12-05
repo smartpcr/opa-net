@@ -87,7 +87,18 @@ internal sealed partial class EvalContext
                 return mock.Value;
             }
 
-            name = mock.Function!;
+            // OPA evalCall: the replacement runs without the mock of the function it replaces, so a replacement
+            // calling the original (`f with f as g` where g calls f) reaches the original instead of recursing.
+            var outer = (this.mocks, this.cache);
+            (this.mocks, this.cache) = (outer.mocks.Remove(name), new EvalCache());
+            try
+            {
+                return this.Invoke(mock.Function!, args, location);
+            }
+            finally
+            {
+                (this.mocks, this.cache) = outer;
+            }
         }
 
         if (this.FunctionNode(name) is { } node)
@@ -159,14 +170,14 @@ internal sealed partial class EvalContext
 
                 newInput = Upsert(newInput, target.Split('.').AsSpan(1), value);
             }
-            else if (target.StartsWith("data.", StringComparison.Ordinal) && this.FunctionNode(target) is null)
+            else if ((target == "data" || target.StartsWith("data.", StringComparison.Ordinal)) && this.FunctionNode(target) is null)
             {
                 if (this.EvalFirst(frame, with.Value) is not { } value)
                 {
                     return false;
                 }
 
-                newOverrides = newOverrides.Add((DataPath(target), value));
+                newOverrides = AddOverride(newOverrides, DataPath(target), value);
             }
             else if (RefName(with.Value) is { } replacement
                      && (this.FunctionNode(replacement) is not null || this.evaluator.Builtins.Contains(replacement)))
@@ -206,6 +217,23 @@ internal sealed partial class EvalContext
         {
             (this.input, this.dataOverrides, this.mocks, this.cache) = outer;
         }
+    }
+
+    // An override below an existing one (e.g. `with data as {...} with data.x as 1`) is merged into it, since lookups
+    // stop at the shallowest overridden path.
+    private static ImmutableList<(ImmutableArray<string> Path, RegoValue Value)> AddOverride(
+        ImmutableList<(ImmutableArray<string> Path, RegoValue Value)> overrides, ImmutableArray<string> path, RegoValue value)
+    {
+        for (var i = overrides.Count - 1; i >= 0; i--)
+        {
+            var (prefix, existing) = overrides[i];
+            if (prefix.Length < path.Length && path.AsSpan()[..prefix.Length].SequenceEqual(prefix.AsSpan()))
+            {
+                return overrides.Add((prefix, Upsert(existing, path.AsSpan()[prefix.Length..], value)));
+            }
+        }
+
+        return overrides.Add((path, value));
     }
 
     private bool EvalComprehension(Dictionary<string, RegoValue> frame, Term term, Func<RegoValue, bool> k)
@@ -398,8 +426,15 @@ internal sealed partial class EvalContext
     private bool EvalEvery(Dictionary<string, RegoValue> frame, Every every, Func<bool> k) =>
         this.EvalTerm(frame, every.Domain, domain =>
         {
+            // OPA evalEvery: a domain that is not a collection fails rather than holding vacuously.
+            if (domain is not (RegoObject or RegoArray or RegoSet))
+            {
+                return false;
+            }
+
             foreach (var (key, value) in Children(domain))
             {
+                this.CheckCancelled();
                 var holds = false;
                 Func<bool> bindValue = () => this.UnifyValue(frame, every.Value, value, () =>
                 {

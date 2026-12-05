@@ -137,8 +137,20 @@ internal sealed partial class EvalContext
     private bool EvalBody(Dictionary<string, RegoValue> frame, IReadOnlyList<Expr> exprs, int index, Func<bool> k) =>
         index == exprs.Count ? k() : this.EvalExpr(frame, exprs[index], () => this.EvalBody(frame, exprs, index + 1, k));
 
-    private bool EvalExpr(Dictionary<string, RegoValue> frame, Expr expr, Func<bool> k) =>
-        expr.With.Count > 0 ? this.EvalWith(frame, expr, k) : this.EvalExprNoWith(frame, expr, k);
+    private bool EvalExpr(Dictionary<string, RegoValue> frame, Expr expr, Func<bool> k)
+    {
+        this.CheckCancelled();
+        return expr.With.Count > 0 ? this.EvalWith(frame, expr, k) : this.EvalExprNoWith(frame, expr, k);
+    }
+
+    // Observed at every expression, rule entry, enumeration step and builtin call, so builtin-free scans also stop.
+    private void CheckCancelled()
+    {
+        if (this.token.IsCancellationRequested)
+        {
+            throw Evaluator.Cancelled();
+        }
+    }
 
     private bool EvalExprNoWith(Dictionary<string, RegoValue> frame, Expr expr, Func<bool> k)
     {
@@ -288,7 +300,42 @@ internal sealed partial class EvalContext
             return aa.Elements.Count == ba.Elements.Count && this.UnifyPairs(frame, aa.Elements, ba.Elements, 0, k);
         }
 
+        if (a.Value is ObjectValue ao && b.Value is ObjectValue bo)
+        {
+            return ao.Items.Count == bo.Items.Count && this.UnifyObjects(frame, ao.Items, bo.Items, k);
+        }
+
         throw Internal(a.Location, $"cannot unify {a.Value.TypeName} with {b.Value.TypeName}: both sides are unbound");
+    }
+
+    // OPA biunifyObjects: object keys are ground, so pair the values of equal keys and unify them.
+    private bool UnifyObjects(Dictionary<string, RegoValue> frame, IReadOnlyList<ObjectItem> a, IReadOnlyList<ObjectItem> b, Func<bool> k)
+    {
+        var right = new Dictionary<RegoValue, Term>();
+        foreach (var item in b)
+        {
+            if (this.EvalFirst(frame, item.Key) is not { } key)
+            {
+                return false;
+            }
+
+            right[key] = item.Value;
+        }
+
+        var lhs = new List<Term>(a.Count);
+        var rhs = new List<Term>(a.Count);
+        foreach (var item in a)
+        {
+            if (this.EvalFirst(frame, item.Key) is not { } key || !right.TryGetValue(key, out var value))
+            {
+                return false;
+            }
+
+            lhs.Add(item.Value);
+            rhs.Add(value);
+        }
+
+        return this.UnifyPairs(frame, lhs, rhs, 0, k);
     }
 
     private bool UnifyPairs(Dictionary<string, RegoValue> frame, IReadOnlyList<Term> a, IReadOnlyList<Term> b, int index, Func<bool> k) =>
