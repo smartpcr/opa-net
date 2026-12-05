@@ -181,12 +181,14 @@ internal sealed partial class EvalContext
         }
         catch (BuiltinException ex)
         {
+            RuntimeInstruments.BuiltinFailed(name);
             result = this.BuiltinError(new RegoEvalException(ex.Code, $"{name}: {ex.Message}", location, ex));
         }
         // An OperationCanceledException not caused by the evaluation token (e.g. an HttpClient
         // timeout) is a builtin failure, not caller cancellation.
         catch (Exception ex) when (ex is not RegoEvalException)
         {
+            RuntimeInstruments.BuiltinFailed(name);
             result = this.BuiltinError(new RegoEvalException(RegoEvalException.BuiltinErrorCode, $"{name}: {ex.Message}", location, ex));
         }
 

@@ -14,6 +14,7 @@
     <ProjectReference Include="..\..\src\OpaNet.Builtins.JsonSchema\OpaNet.Builtins.JsonSchema.csproj" />
     <ProjectReference Include="..\..\src\OpaNet.Builtins.Net\OpaNet.Builtins.Net.csproj" />
     <ProjectReference Include="..\..\src\OpaNet.Runtime\OpaNet.Runtime.csproj" />
+    <ProjectReference Include="..\..\src\OpaNet\OpaNet.csproj" />
     <ProjectReference Include="..\OpaNet.TestFixtures\OpaNet.TestFixtures.csproj" />
   </ItemGroup>
 
