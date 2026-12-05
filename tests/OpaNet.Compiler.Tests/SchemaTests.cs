@@ -269,6 +269,60 @@ public sealed class SchemaTests
     }
 
     [TestMethod]
+    public void RecursiveAllOf_OfTheRoot_IsTheRootItself()
+    {
+        // The evaluator's reproduction: an accepted draft-04 schema intersecting itself.
+        var schemas = new SchemaSet();
+        schemas.Add(SchemaSet.RootRef, JsonNode.Parse($$"""{ "$schema": "{{Draft04}}", "type": "object", "allOf": [ { "$ref": "#" } ], "properties": { "age": { "type": "integer" } } }""")!);
+
+        SchemaSet.LoadType(schemas.Get(SchemaSet.RootRef)).ToString().Should().Be("object<age: number>");
+        var error = Pipeline.WithSchemas(schemas).Compile(Parse("p if input.age = \"x\"\n")).Errors.Should().ContainSingle().Subject;
+        (error.Code, error.Message).Should().Be((DiagnosticCodes.TypeError, "match error"));
+        error.Details.Should().Equal("left  : number", "right : string");
+    }
+
+    [TestMethod]
+    [DataRow(
+        """{ "type": "object", "properties": { "age": { "type": "integer" }, "child": { "allOf": [ { "$ref": "#" } ] } } }""",
+        "object<age: number, child: object<age: number, child: recursive(#)>>")]
+    [DataRow(
+        """{ "$ref": "#/definitions/a", "definitions": { "a": { "type": "object", "allOf": [ { "$ref": "#/definitions/b" } ], "properties": { "x": { "type": "string" } } }, "b": { "type": "object", "allOf": [ { "$ref": "#/definitions/a" } ], "properties": { "y": { "type": "number" } } } } }""",
+        "object<x: string, y: number>")]
+    public void RecursiveAllOf_Terminates(string schema, string type)
+    {
+        SchemaSet.LoadType(JsonNode.Parse(schema)).ToString().Should().Be(type);
+    }
+
+    [TestMethod]
+    [DataRow(
+        """{ "type": "object", "properties": { "p": { "$ref": "#/definitions/a" } }, "definitions": { "a": { "$ref": "#/definitions/b" }, "b": { "$ref": "#/definitions/a" } } }""",
+        "object<p: any>")]
+    [DataRow(
+        """{ "type": "object", "allOf": [ { "$ref": "#/definitions/a" } ], "properties": { "q": { "type": "boolean" } }, "definitions": { "a": { "$ref": "#/definitions/a" } } }""",
+        "object<q: boolean>")]
+    public void RefAliasCycles_AreRejectedAndStillParseToAny(string schema, string type)
+    {
+        // A $ref chain that never reaches a schema is a compile error; the parser alone still terminates on it.
+        var act = () => SchemaSet.LoadType(JsonNode.Parse(schema));
+
+        act.Should().Throw<SchemaException>().Which.Message.Should().StartWith("unable to compile the schema: ");
+        new SchemaParser(JsonNode.Parse(schema)!).Parse().ToString().Should().Be(type);
+    }
+
+    [TestMethod]
+    public void RecursiveAllOf_KeepsItsConstraintsAtEveryLevel()
+    {
+        var schemas = new SchemaSet();
+        schemas.Add(SchemaSet.RootRef, JsonNode.Parse("""{ "type": "object", "properties": { "age": { "type": "integer" }, "child": { "allOf": [ { "$ref": "#" } ] } } }""")!);
+
+        var error = Pipeline.WithSchemas(schemas).Compile(Parse("p if input.child.child.child.age = \"x\"\n")).Errors.Should().ContainSingle().Subject;
+
+        (error.Code, error.Location!.Row, error.Message).Should().Be((DiagnosticCodes.TypeError, 3, "match error"));
+        error.Details.Should().Equal("left  : number", "right : string");
+        Pipeline.WithSchemas(schemas).Compile(Parse("p if input.child.child.age = 1\n")).Errors.Should().BeEmpty();
+    }
+
+    [TestMethod]
     [DataRow(""" "prefixItems": [ { "type": "string" } ], "items": false """, "array<string>")]
     [DataRow(""" "prefixItems": [ { "type": "string" } ], "items": { "type": "number" } """, "array<string>[number]")]
     [DataRow(""" "prefixItems": [ { "type": "string" } ] """, "array<string>[any]")]

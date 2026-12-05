@@ -7,7 +7,9 @@
 // Ported from open-policy-agent/opa at commit 7c0ba9d (tag v1.23.0), Apache-2.0: v1/ast/compile.go (schemaParser,
 // mergeSchemas). Upstream walks gojsonschema's compiled SubSchema; this port walks the raw schema JSON and resolves
 // local `$ref`s itself. A `$ref` met again while its definition is still being parsed becomes a RecursiveType that
-// points back at the definition's type once it is complete, as upstream's cachedDef/types.Recursive does. Upstream
+// points back at the definition's type once it is complete, as upstream's cachedDef/types.Recursive does; an allOf
+// met again (as a copy) while it is still being parsed is typed the same way, and allOf parts are flattened with each
+// schema taken once, so `allOf: [{"$ref": "#"}]` terminates where upstream's expansion recurses forever. Upstream
 // reads tuples only from draft-04..07 `items` arrays (gojsonschema has no later drafts); for a draft 2020-12 schema
 // this port reads `prefixItems` as the tuple and `items` as the type of the remaining elements (`false`: none).
 namespace OpaNet.Rego.Compiler.Types;
@@ -67,12 +69,7 @@ internal sealed class SchemaParser(JsonNode root, bool prefixItems = false)
                 definition.Processing = false;
             }
 
-            if (definition.Recursive is not null)
-            {
-                definition.Recursive.Type = definition.Type;
-            }
-
-            return definition.Type;
+            return Patch(definition);
         }
 
         var types = TypesOf(schema);
@@ -97,46 +94,27 @@ internal sealed class SchemaParser(JsonNode root, bool prefixItems = false)
             return orType;
         }
 
-        if (schema["allOf"] is JsonArray allOf)
+        if (schema["allOf"] is JsonArray)
         {
-            var parts = new List<JsonObject>();
-            foreach (var part in allOf)
+            // An allOf node met again (as a copy) while it is still being parsed is a cycle: type it recursively.
+            var key = "allOf:" + schema.ToJsonString();
+            if (this.definitions.TryGetValue(key, out var existing))
             {
-                var s = part;
-                while (s is JsonObject o && o["$ref"] is JsonValue r && r.TryGetValue<string>(out var target))
-                {
-                    s = SchemaSet.Resolve(root, target);
-                }
-
-                if (s is JsonObject so && !(TypesOf(so).Count == 0 && so["anyOf"] is not null && Properties(so) is null && !this.HasItems(so)))
-                {
-                    parts.Add((JsonObject)so.DeepClone());
-                }
+                return existing.Processing ? existing.Recursive ??= new RecursiveType(AllOfName(schema), null) : existing.Type;
             }
 
-            if (parts.Count == 0)
+            var definition = new CachedDefinition();
+            this.definitions[key] = definition;
+            try
             {
-                return RegoTypes.A;
+                definition.Type = this.ParseAllOf(schema, types);
+            }
+            finally
+            {
+                definition.Processing = false;
             }
 
-            var merged = this.MergeSchemas(parts);
-            if (types.Count > 0)
-            {
-                var mergedTypes = TypesOf(merged);
-                if ((types.Contains("object") && mergedTypes.Contains("object")) || (types.Contains("array") && mergedTypes.Contains("array")))
-                {
-                    var self = (JsonObject)schema.DeepClone();
-                    self.Remove("allOf");
-                    return this.Parse(this.MergeSchemas([merged, self]));
-                }
-
-                if (TypesText(types) != TypesText(mergedTypes))
-                {
-                    throw new SchemaException("unable to merge these schemas");
-                }
-            }
-
-            return this.Parse(merged);
+            return Patch(definition);
         }
 
         if (types.Count > 0)
@@ -198,6 +176,118 @@ internal sealed class SchemaParser(JsonNode root, bool prefixItems = false)
         }
 
         return RegoTypes.A;
+    }
+
+    // Patches the RecursiveType handed out while the definition was processing. A definition that is nothing but a
+    // reference cycle (a: {$ref: b}, b: {$ref: a}) has no structure of its own and describes any document.
+    private static RegoType? Patch(CachedDefinition definition)
+    {
+        if (definition.Recursive is { } rec)
+        {
+            if (ReferenceEquals(definition.Type, rec))
+            {
+                definition.Type = RegoTypes.A;
+            }
+
+            rec.Type = definition.Type;
+        }
+
+        return definition.Type;
+    }
+
+    // The name a recursive allOf renders with: its first $ref part, as for a recursive $ref.
+    private static string AllOfName(JsonObject schema) =>
+        schema["allOf"]!.AsArray().OfType<JsonObject>().Select(p => p["$ref"]).OfType<JsonValue>()
+            .Select(r => r.TryGetValue<string>(out var s) ? s : null).FirstOrDefault(s => s is not null) ?? "allOf";
+
+    // The allOf part's schema: $ref chains are followed; a chain that loops back on itself describes nothing.
+    private JsonNode? ResolveChain(JsonNode? part, out bool loops)
+    {
+        loops = false;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        while (part is JsonObject o && o["$ref"] is JsonValue r && r.TryGetValue<string>(out var target))
+        {
+            if (!seen.Add(target))
+            {
+                loops = true;
+                return null;
+            }
+
+            part = SchemaSet.Resolve(root, target);
+        }
+
+        return part;
+    }
+
+    // Collects the allOf parts of schema, flattening parts that are themselves allOfs. Each schema node is taken at
+    // most once: an intersection that repeats a part (e.g. allOf: [{$ref: "#"}] in the root) adds nothing.
+    private void CollectAllOf(JsonObject schema, HashSet<JsonNode> visited, List<JsonObject> parts, ref bool cycle)
+    {
+        foreach (var part in schema["allOf"]!.AsArray())
+        {
+            if (this.ResolveChain(part, out var loops) is not JsonObject s)
+            {
+                cycle |= loops;
+                continue;
+            }
+
+            if (!visited.Add(s))
+            {
+                cycle = true;
+                continue;
+            }
+
+            if (s["allOf"] is not JsonArray)
+            {
+                if (!(TypesOf(s).Count == 0 && s["anyOf"] is not null && Properties(s) is null && !this.HasItems(s)))
+                {
+                    parts.Add((JsonObject)s.DeepClone());
+                }
+
+                continue;
+            }
+
+            var own = (JsonObject)s.DeepClone();
+            own.Remove("allOf");
+            if (TypesOf(own).Count > 0 || Properties(own) is not null || this.HasItems(own))
+            {
+                parts.Add(own);
+            }
+
+            this.CollectAllOf(s, visited, parts, ref cycle);
+        }
+    }
+
+    private RegoType? ParseAllOf(JsonObject schema, HashSet<string> types)
+    {
+        var parts = new List<JsonObject>();
+        var cycle = false;
+        this.CollectAllOf(schema, new HashSet<JsonNode>(ReferenceEqualityComparer.Instance) { schema }, parts, ref cycle);
+
+        var self = (JsonObject)schema.DeepClone();
+        self.Remove("allOf");
+        if (parts.Count == 0)
+        {
+            // Only parts that repeat this schema: it is the intersection of itself, i.e. its own keywords.
+            return cycle ? this.Parse(self) : RegoTypes.A;
+        }
+
+        var merged = this.MergeSchemas(parts);
+        if (types.Count > 0)
+        {
+            var mergedTypes = TypesOf(merged);
+            if ((types.Contains("object") && mergedTypes.Contains("object")) || (types.Contains("array") && mergedTypes.Contains("array")))
+            {
+                return this.Parse(this.MergeSchemas([merged, self]));
+            }
+
+            if (TypesText(types) != TypesText(mergedTypes))
+            {
+                throw new SchemaException("unable to merge these schemas");
+            }
+        }
+
+        return this.Parse(merged);
     }
 
     private static JsonObject WithType(JsonObject schema, string type)
