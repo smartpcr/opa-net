@@ -50,6 +50,27 @@ public sealed class CompilerPipeline
     /// </summary>
     public bool EnablePrintStatements { get; }
 
+    /// <summary>
+    /// Gets the upstream stages that are not ported yet and run as no-ops in the default pipeline, in upstream
+    /// order. A stage listed here does not do what OPA's stage does; remove it from this list when it is ported.
+    /// </summary>
+    /// <remarks>
+    /// TODO(PORT-OPA-TO-.NET, stage 3.3): port each stage below. <c>RewriteRegoMetadataCalls</c> is the most
+    /// visible gap: until it is ported, <c>rego.metadata.rule()</c> and <c>rego.metadata.chain()</c> calls are left
+    /// in rule bodies instead of being replaced by the annotation object, which OPA never does.
+    /// </remarks>
+    public static IReadOnlyList<string> PlaceholderStages { get; } =
+    [
+        Pipeline.StageNames.CheckUnusedImports,
+        Pipeline.StageNames.RewriteRegoMetadataCalls,
+        Pipeline.StageNames.RewriteTestRulesForTracing,
+        Pipeline.StageNames.CheckTypes,
+        Pipeline.StageNames.CheckUnsafeBuiltins,
+        Pipeline.StageNames.CheckDeprecatedBuiltins,
+        Pipeline.StageNames.BuildRuleIndices,
+        Pipeline.StageNames.BuildComprehensionIndices,
+    ];
+
     /// <summary>Gets the stage names, in execution order.</summary>
     public IReadOnlyList<string> StageNames => [.. this.stages.Select(s => s.Name)];
 
@@ -91,8 +112,8 @@ public sealed class CompilerPipeline
         return new CompileResult(context, context.SortedErrors());
     }
 
-    // compile.go NewCompiler. Stages not ported yet are named placeholders, so StopAfter and stage-order
-    // assertions already see the full upstream list.
+    // compile.go NewCompiler. Stages not ported yet are named no-op placeholders (see PlaceholderStages), so
+    // StopAfter and stage-order assertions already see the full upstream list.
     private static IEnumerable<ICompilerStage> DefaultStages()
     {
         var ported = new Dictionary<string, ICompilerStage>(StringComparer.Ordinal)
@@ -125,6 +146,17 @@ public sealed class CompilerPipeline
             [Pipeline.StageNames.RewriteEquals] = ExprTermsStages.RewriteEquals,
             [Pipeline.StageNames.RewriteDynamicTerms] = ExprTermsStages.RewriteDynamicTerms,
         };
+
+        // Every upstream stage must be either ported or an explicitly listed placeholder, never both or neither.
+        var placeholders = new HashSet<string>(PlaceholderStages, StringComparer.Ordinal);
+        var mismatched = Pipeline.StageNames.Upstream.Where(n => ported.ContainsKey(n) == placeholders.Contains(n))
+            .Concat(placeholders.Where(n => !Pipeline.StageNames.Upstream.Contains(n)))
+            .ToList();
+        if (mismatched.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"Compiler stages must be either ported or listed in PlaceholderStages: {string.Join(", ", mismatched)}.");
+        }
 
         return Pipeline.StageNames.Upstream.Select(name =>
             ported.TryGetValue(name, out var stage) ? stage : new CompilerStage(name, static _ => { }));
