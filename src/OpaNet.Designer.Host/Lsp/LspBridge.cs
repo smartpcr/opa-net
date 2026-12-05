@@ -6,7 +6,9 @@
 
 namespace OpaNet.Rego.Designer.Lsp;
 
+using System.Diagnostics.Metrics;
 using System.Net.WebSockets;
+using Microsoft.Extensions.Options;
 using OpaNet.Rego.Compiler;
 using OpaNet.Rego.LanguageServer;
 using OpaNet.Rego.LanguageServer.Analysis;
@@ -30,17 +32,25 @@ internal static class LspBridge
 
     private static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(5);
 
-    /// <summary>Registers the session limiter, the default workspace loader and the language server options.</summary>
+    private static readonly Lazy<Capabilities> SupportedCapabilities = new(RegoEngineBuilder.SupportedCapabilities);
+
+    /// <summary>Registers the session limiter, the default workspace loader and the per-session language server options.</summary>
     /// <param name="services">The service collection.</param>
     /// <returns>The <paramref name="services"/>, for chaining.</returns>
     public static IServiceCollection AddLspBridge(this IServiceCollection services)
     {
         services.AddSingleton<LspSessionLimiter>();
         services.AddSingleton<IWorkspaceLoader, EmptyWorkspaceLoader>();
-        services.AddSingleton(sp => new LanguageServerOptions
+
+        // Transient so each /lsp session reads the current Designer:CanvasEnabled kill switch (architecture.md 6.2).
+        // The meter comes from IMeterFactory, which caches it by name for the host's lifetime: every session records on
+        // one shared meter, so closing a session cannot complete (and drop from export) the instruments of open ones.
+        services.AddTransient(sp => new LanguageServerOptions
         {
-            Capabilities = RegoEngineBuilder.SupportedCapabilities(),
+            Capabilities = SupportedCapabilities.Value,
+            Meter = sp.GetRequiredService<IMeterFactory>().Create(LanguageServerMetrics.MeterName),
             AdditionalTargets = [.. sp.GetServices<LspExtensionTarget>().Select(t => t.Target)],
+            CanvasEnabled = sp.GetRequiredService<IOptionsMonitor<DesignerOptions>>().CurrentValue.CanvasEnabled,
         });
         return services;
     }
@@ -56,6 +66,7 @@ internal static class LspBridge
         LspSessionLimiter limiter,
         IWorkspaceLoader loader,
         LanguageServerOptions options,
+        HostTelemetry telemetry,
         ILoggerFactory loggerFactory)
     {
         if (!IsUpgradeAttempt(context))
@@ -84,7 +95,16 @@ internal static class LspBridge
             }
 
             using var socket = await context.WebSockets.AcceptWebSocketAsync();
-            await RunSessionAsync(socket, loader, options, loggerFactory.CreateLogger(typeof(LspBridge)), context.RequestAborted);
+            telemetry.SessionOpened();
+            try
+            {
+                // Runs under the upgrade request's activity, which the session adopts as the parent of its lsp.request spans.
+                await RunSessionAsync(socket, loader, options, loggerFactory.CreateLogger(typeof(LspBridge)), context.RequestAborted);
+            }
+            finally
+            {
+                telemetry.SessionClosed();
+            }
         }
         finally
         {

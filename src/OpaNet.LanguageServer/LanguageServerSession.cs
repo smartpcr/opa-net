@@ -42,6 +42,10 @@ public sealed class LanguageServerSession : IAsyncDisposable
     private readonly Dictionary<string, PublishedCompile> publishedCompile = new(StringComparer.Ordinal);
     private readonly Task sendLoop;
     private readonly TaskCompletionSource faultSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    // The span current when the session started (the host's WebSocket upgrade request). Every lsp.request span names it
+    // as parent explicitly, so the trace does not depend on which execution context StreamJsonRpc dispatches on.
+    private readonly ActivityContext traceParent = Activity.Current?.Context ?? default;
     private Task? completion;
     private WorkspaceAnalyzer? analyzer;
     private DocumentStore? documents;
@@ -146,14 +150,15 @@ public sealed class LanguageServerSession : IAsyncDisposable
         this.ownedMeter?.Dispose();
     }
 
-    private static ServerCapabilities Capabilities() => new(
+    private ServerCapabilities Capabilities() => new(
         new TextDocumentSyncOptions(OpenClose: true, Change: 2, new SaveOptions(IncludeText: true)),
         new CompletionOptions([".", "\"", " "]),
         HoverProvider: true,
         new SignatureHelpOptions(["(", ","]),
         DocumentFormattingProvider: true,
         DocumentRangeFormattingProvider: true,
-        DocumentSymbolProvider: true);
+        DocumentSymbolProvider: true,
+        new ExperimentalCapabilities(this.options.CanvasEnabled));
 
     private async Task<InitializeResult> InitializeAsync(InitializeParams? request, CancellationToken cancellationToken)
     {
@@ -217,7 +222,7 @@ public sealed class LanguageServerSession : IAsyncDisposable
 
         var serverVersion = typeof(LanguageServerSession).Assembly
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-        return new InitializeResult(Capabilities(), new ServerInfo("opanet", serverVersion));
+        return new InitializeResult(this.Capabilities(), new ServerInfo("opanet", serverVersion));
     }
 
     private void OnDocumentChanged(DocumentState state)
@@ -510,6 +515,7 @@ public sealed class LanguageServerSession : IAsyncDisposable
     // rego/blockModel: projects the server's current version and keeps its ids for the next projection (3.6.2).
     private ModuleModel ProjectBlocks(string? uri)
     {
+        this.RequireCanvas("rego/blockModel");
         var (document, analyzer) = this.RequireDocument(uri ?? string.Empty);
         var projection = new BlockProjector(analyzer.CurrentTypes(this.RequireDocuments().Snapshot()), analyzer.Workspace.Capabilities.Catalog).Project(document);
         this.RequireDocuments().SetProjection(document, projection);
@@ -519,6 +525,7 @@ public sealed class LanguageServerSession : IAsyncDisposable
     // rego/applyBlockEdit: pure; the client applies the returned edits and sends didChange (3.6.3).
     private BlockEditResult PlanBlockEdit(BlockEdit? request)
     {
+        this.RequireCanvas("rego/applyBlockEdit");
         if (request is null)
         {
             throw new LocalRpcException("rego/applyBlockEdit needs a BlockEdit.") { ErrorCode = LspErrorCodes.InvalidParams };
@@ -534,6 +541,18 @@ public sealed class LanguageServerSession : IAsyncDisposable
         }
 
         return result;
+    }
+
+    // The canvas kill switch also refuses the methods, so a client that ignores experimental.canvasEnabled cannot use them.
+    private void RequireCanvas(string method)
+    {
+        if (!this.options.CanvasEnabled)
+        {
+            throw new LocalRpcException($"{method} is unavailable: the block canvas is disabled on this server.")
+            {
+                ErrorCode = LspErrorCodes.RequestFailed,
+            };
+        }
     }
 
     /// <summary>
@@ -611,7 +630,35 @@ public sealed class LanguageServerSession : IAsyncDisposable
         protected override async ValueTask<JsonRpcMessage> DispatchRequestAsync(
             JsonRpcRequest request, TargetMethod targetMethod, CancellationToken cancellationToken)
         {
-            if (targetMethod.TargetObjectType == typeof(Target) || request.IsNotification)
+            if (request.IsNotification)
+            {
+                return await base.DispatchRequestAsync(request, targetMethod, cancellationToken).ConfigureAwait(false);
+            }
+
+            using var activity = LanguageServerMetrics.Source.StartActivity(
+                LanguageServerMetrics.RequestActivityName, ActivityKind.Server, session.traceParent);
+            activity?.SetTag("rpc.method", request.Method);
+            var failed = true;
+            try
+            {
+                var response = await this.DispatchMeasuredAsync(request, targetMethod, cancellationToken).ConfigureAwait(false);
+                failed = response is JsonRpcError;
+                return response;
+            }
+            finally
+            {
+                activity?.SetTag("outcome", failed ? LanguageServerMetrics.OutcomeError : LanguageServerMetrics.OutcomeOk);
+                if (failed)
+                {
+                    activity?.SetStatus(ActivityStatusCode.Error);
+                }
+            }
+        }
+
+        private async ValueTask<JsonRpcMessage> DispatchMeasuredAsync(
+            JsonRpcRequest request, TargetMethod targetMethod, CancellationToken cancellationToken)
+        {
+            if (targetMethod.TargetObjectType == typeof(Target))
             {
                 return await base.DispatchRequestAsync(request, targetMethod, cancellationToken).ConfigureAwait(false);
             }

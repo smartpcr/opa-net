@@ -100,6 +100,7 @@ public sealed record SignatureHelpOptions(IReadOnlyList<string> TriggerCharacter
 /// <param name="DocumentFormattingProvider">Formatting.</param>
 /// <param name="DocumentRangeFormattingProvider">Range formatting.</param>
 /// <param name="DocumentSymbolProvider">Document symbols.</param>
+/// <param name="Experimental">The server's non-standard capabilities (LSP <c>experimental</c>).</param>
 public sealed record ServerCapabilities(
     TextDocumentSyncOptions TextDocumentSync,
     CompletionOptions CompletionProvider,
@@ -107,7 +108,12 @@ public sealed record ServerCapabilities(
     SignatureHelpOptions SignatureHelpProvider,
     bool DocumentFormattingProvider,
     bool DocumentRangeFormattingProvider,
-    bool DocumentSymbolProvider);
+    bool DocumentSymbolProvider,
+    ExperimentalCapabilities? Experimental = null);
+
+/// <summary>The designer-specific capabilities advertised under <c>experimental</c>.</summary>
+/// <param name="CanvasEnabled">Whether the block canvas methods are served; when <see langword="false"/> the designer is text-only.</param>
+public sealed record ExperimentalCapabilities(bool CanvasEnabled);
 
 /// <summary>Server name and version.</summary>
 /// <param name="Name">The server name.</param>
@@ -153,6 +159,9 @@ public static class LspErrorCodes
 
     /// <summary>The request names a document version that is no longer current (LSP <c>ContentModified</c>).</summary>
     public const int ContentModified = -32801;
+
+    /// <summary>A syntactically valid request the server refuses to serve (LSP <c>RequestFailed</c>).</summary>
+    public const int RequestFailed = -32803;
 }
 
 /// <summary>The serializer options of the LSP wire format.</summary>

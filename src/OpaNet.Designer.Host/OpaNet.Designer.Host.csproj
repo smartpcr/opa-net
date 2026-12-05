@@ -18,6 +18,9 @@
 
   <ItemGroup>
     <PackageReference Include="StreamJsonRpc" />
+    <!-- Host only (architecture.md 6.2, C-26): the engine libraries emit through System.Diagnostics without OpenTelemetry. -->
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
     <!-- Not packable, so Directory.Build.props does not add it; /healthz reports the git-derived version. -->
     <PackageReference Include="Nerdbank.GitVersioning" PrivateAssets="all" />
   </ItemGroup>
