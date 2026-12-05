@@ -18,7 +18,7 @@ using OpaNet.Rego.Syntax;
 /// <summary>The result of projecting one document version.</summary>
 /// <param name="Model">The canvas model.</param>
 /// <param name="IdMap">The block ids to match the next projection against.</param>
-/// <param name="LastGoodRules">The last error-free projection per rule key, updated with this version's fresh rules.</param>
+/// <param name="LastGoodRules">The last error-free projection per rule key present in this version: fresh rules updated, broken rules carried over, absent keys dropped.</param>
 public sealed record BlockProjection(ModuleModel Model, BlockIdMap IdMap, ImmutableDictionary<string, RuleBlock> LastGoodRules);
 
 /// <summary>
@@ -79,13 +79,16 @@ public sealed partial class BlockProjector
 
         var projected = new List<RuleBlock>(rules.Count);
         var staleIds = new List<string>();
-        var lastGoodRules = document.LastGoodRules;
+        // Rebuilt from this version's keys so a deleted or renamed rule's last good view cannot outlive it, and a shifted
+        // ordinal cannot serve another rule's body.
+        var lastGoodRules = document.LastGoodRules.Clear().ToBuilder();
         for (var i = 0; i < rules.Count; i++)
         {
             if (cached[i] is { } stale)
             {
                 projected.Add(stale);
                 staleIds.Add(stale.Id);
+                lastGoodRules[keys[i]] = document.LastGoodRules[keys[i]];
             }
             else if (moduleStale || rules[i].ContainsErrors)
             {
@@ -102,7 +105,7 @@ public sealed partial class BlockProjector
                 projected.Add(fresh);
                 if (fresh.Kind != RuleKind.Code)
                 {
-                    lastGoodRules = lastGoodRules.SetItem(keys[i], fresh);
+                    lastGoodRules[keys[i]] = fresh;
                 }
             }
         }
@@ -116,7 +119,7 @@ public sealed partial class BlockProjector
             projected,
             scope,
             staleIds);
-        return new BlockProjection(model, context.Ids.ToMap(), lastGoodRules);
+        return new BlockProjection(model, context.Ids.ToMap(), lastGoodRules.ToImmutable());
     }
 
     // Package and import errors make every rule stale (3.6.3). Recovery can swallow a broken package line into the
