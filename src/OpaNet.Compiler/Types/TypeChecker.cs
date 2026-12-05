@@ -179,10 +179,8 @@ public sealed partial class TypeChecker
             case SetType setA:
                 return b is SetType setB && (setA.Of is null || setB.Of is null || Unifies(RegoTypes.Values(setA), RegoTypes.Values(setB)));
             case FunctionType fA:
-            {
-                var fB = (FunctionType)b;
-                return RegoTypes.Arity(fA) == RegoTypes.Arity(fB) && fA.Args.Select((t, i) => Unifies(t, fB.Args[i])).All(x => x);
-            }
+                return b is FunctionType fB && RegoTypes.Arity(fA) == RegoTypes.Arity(fB)
+                       && fA.Args.Select((t, i) => Unifies(t, fB.Args[i])).All(x => x);
 
             default:
                 throw new InvalidOperationException("unreachable");
