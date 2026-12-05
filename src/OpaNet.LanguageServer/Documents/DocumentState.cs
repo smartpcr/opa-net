@@ -8,6 +8,7 @@ namespace OpaNet.Rego.LanguageServer.Documents;
 
 using System.Collections.Immutable;
 using OpaNet.Rego.Ast;
+using OpaNet.Rego.LanguageServer.Blocks;
 using OpaNet.Rego.Syntax;
 
 /// <summary>
@@ -31,16 +32,15 @@ public sealed record DocumentState(
     /// <summary>Gets the compile and type diagnostics of the last debounced compile that ran at this version.</summary>
     public IReadOnlyList<Diagnostic> CompileDiagnostics { get; init; } = [];
 
-    /// <summary>Gets the block ids by green node (architecture.md 3.6.2); maintained by the block projector (stage 6.3).</summary>
-    public ImmutableDictionary<GreenNode, string> IdMap { get; init; } =
-        ImmutableDictionary.Create<GreenNode, string>(ReferenceEqualityComparer.Instance);
+    /// <summary>Gets the block ids of the last projection and the per-document id counter (architecture.md 3.6.2).</summary>
+    public BlockIdMap IdMap { get; init; } = BlockIdMap.Empty;
 
     /// <summary>
-    /// Gets the last error-free rule node per rule key (head name + ordinal, architecture.md 3.6.3); maintained by the
-    /// block projector (stage 6.3) and carried across versions unchanged until then.
+    /// Gets the last error-free projection per rule key (head name + ordinal, architecture.md 3.6.3), served for rules
+    /// whose current text has syntax errors. Maintained by <see cref="BlockProjector"/> and carried across versions.
     /// </summary>
-    public ImmutableDictionary<string, SyntaxNode> LastGoodRules { get; init; } =
-        ImmutableDictionary.Create<string, SyntaxNode>(StringComparer.Ordinal);
+    public ImmutableDictionary<string, RuleBlock> LastGoodRules { get; init; } =
+        ImmutableDictionary.Create<string, RuleBlock>(StringComparer.Ordinal);
 
     /// <summary>Parses and lowers <paramref name="text"/> into a fresh state.</summary>
     /// <param name="uri">The document URI.</param>
