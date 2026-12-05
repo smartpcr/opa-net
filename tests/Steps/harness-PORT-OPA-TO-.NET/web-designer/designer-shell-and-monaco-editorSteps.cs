@@ -14,6 +14,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using FluentAssertions;
 using Reqnroll;
+using Reqnroll.UnitTestProvider;
 
 /// <summary>
 /// Step definitions for <c>designer-shell-and-monaco-editor.feature</c> (Stage 8.1). The three in-process scenarios
@@ -38,6 +39,7 @@ public sealed class DesignerShellAndMonacoEditorSteps
     private static readonly Regex AssetReference = new(@"(?:src|href)=""/?(assets/[^""]+\.(?:js|css))""", RegexOptions.CultureInvariant);
 
     private readonly IReqnrollOutputHelper output;
+    private readonly IUnitTestRuntimeProvider runtime;
     private readonly List<(string Path, string Text)> models = [];
     private readonly List<(string Path, string Text)> edits = [];
 
@@ -58,9 +60,10 @@ public sealed class DesignerShellAndMonacoEditorSteps
     private string? indexHtml;
     private List<string> assetReferences = [];
 
-    public DesignerShellAndMonacoEditorSteps(IReqnrollOutputHelper output)
+    public DesignerShellAndMonacoEditorSteps(IReqnrollOutputHelper output, IUnitTestRuntimeProvider runtime)
     {
         this.output = output;
+        this.runtime = runtime;
     }
 
     private static string RepoRoot { get; } = FindRepoRoot();
@@ -341,6 +344,12 @@ public sealed class DesignerShellAndMonacoEditorSteps
         outIndex.Should().BeGreaterThan(0, "the command names its output directory");
         var outDir = Path.GetFullPath(Path.Combine(RepoRoot, parts[outIndex + 1]));
 
+        if (SkipPublishOnThisCiLeg(out var reason))
+        {
+            this.runtime.TestIgnore(reason);
+            return;
+        }
+
         // A stale tree from an earlier run must not satisfy the assertions.
         if (Directory.Exists(outDir))
         {
@@ -401,6 +410,31 @@ public sealed class DesignerShellAndMonacoEditorSteps
     }
 
     // ---------------- helpers ----------------
+
+    // build.yml's dotnet test runs on all four matrix legs, but only the Release-ubuntu leg publishes and asserts the
+    // designer host; the other legs would pay for a redundant 25-minute publish. Local runs (no GITHUB_ACTIONS) still run.
+    private static bool SkipPublishOnThisCiLeg(out string reason)
+    {
+        reason = string.Empty;
+        if (!string.Equals(Environment.GetEnvironmentVariable("GITHUB_ACTIONS"), "true", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var runnerOs = Environment.GetEnvironmentVariable("RUNNER_OS") ?? string.Empty;
+#if DEBUG
+        const string configuration = "Debug";
+#else
+        const string configuration = "Release";
+#endif
+        if (string.Equals(runnerOs, "Linux", StringComparison.OrdinalIgnoreCase) && configuration == "Release")
+        {
+            return false;
+        }
+
+        reason = $"E2E-P8-21 publishes only on the Release-ubuntu CI leg (this leg: RUNNER_OS={runnerOs}, {configuration}).";
+        return true;
+    }
     private string FileUrl => $"/api/v1/workspaces/{this.fetchWorkspace}/files/{this.fetchPath}";
 
     private JsonObject InitializationOptions()
