@@ -100,4 +100,27 @@ public sealed class RegoTypesTests
 
         RegoTypes.TypeOf(value)!.ToString().Should().Be("object<a: array<number>>");
     }
+
+    [TestMethod]
+    public void TypeOf_KeepsNonStringConstantKeys()
+    {
+        static ObjectItem Item(AstValue key, AstValue value) => new(new Term(key), new Term(value));
+        var value = new ObjectValue([Item(new NumberValue("1"), new StringValue("a")), Item(new NumberValue("2"), new NumberValue("3"))]);
+
+        var tpe = RegoTypes.TypeOf(value)!;
+
+        tpe.ToString().Should().Be("object<1: string, 2: number>");
+        RegoTypes.Select(tpe, new NumberValue("1")).Should().Be(RegoTypes.S);
+        RegoTypes.Select(tpe, new NumberValue("2")).Should().Be(RegoTypes.N);
+        RegoTypes.Select(tpe, new NumberValue("3")).Should().BeNull();
+        RegoTypes.Select(tpe, new StringValue("1")).Should().BeNull();
+        RegoTypes.Keys(tpe).Should().Be(RegoTypes.N);
+    }
+
+    [TestMethod]
+    public void SetOfUnknownElement_RendersAsSet()
+    {
+        new SetType(null).ToString().Should().Be("set");
+        new SetType(RegoTypes.S).ToString().Should().Be("set[string]");
+    }
 }

@@ -8,6 +8,8 @@
 // builtin declarations in capabilities.json, and their String() forms (the "type" text in builtin_metadata.json).
 namespace OpaNet.Rego.Compiler.Types;
 
+using OpaNet.Rego.Ast;
+
 /// <summary>
 /// A Rego static type (architecture.md 3.4), as declared for builtins in OPA's <c>capabilities.json</c>.
 /// Every type has structural equality, and <see cref="ToString"/> renders upstream's <c>types.Sprint</c> text.
@@ -159,13 +161,32 @@ public sealed record ArrayType(IReadOnlyList<RegoType?> Static, RegoType? Dynami
 public sealed record SetType(RegoType? Of) : RegoType
 {
     /// <inheritdoc/>
-    public override string ToString() => "set[" + Sprint(this.Of) + "]";
+    public override string ToString() => this.Of is null ? "set" : "set[" + Sprint(this.Of) + "]";
 }
 
 /// <summary>One statically known object property.</summary>
-/// <param name="Key">Property key.</param>
+/// <param name="Key">Property key: a constant scalar, as upstream keeps the JSON form of the key (string, number, ...).</param>
 /// <param name="Value">Property value type.</param>
-public sealed record StaticProperty(string Key, RegoType? Value);
+public sealed record StaticProperty(AstValue Key, RegoType? Value)
+{
+    /// <summary>Initializes a new instance of the <see cref="StaticProperty"/> class with a string key.</summary>
+    /// <param name="key">Property key.</param>
+    /// <param name="value">Property value type.</param>
+    public StaticProperty(string key, RegoType? value)
+        : this(new StringValue(key), value)
+    {
+    }
+
+    /// <summary>Gets the key as upstream prints it with <c>%v</c>: strings unquoted, other scalars as JSON.</summary>
+    public string KeyText => this.Key is StringValue s ? s.Value : this.Key.ToString() ?? string.Empty;
+
+    /// <inheritdoc/>
+    public bool Equals(StaticProperty? other) =>
+        other is not null && AstComparer.Compare(this.Key, other.Key) == 0 && Equals(this.Value, other.Value);
+
+    /// <inheritdoc/>
+    public override int GetHashCode() => HashCode.Combine(this.KeyText, this.Value);
+}
 
 /// <summary>The key and value types of an object's dynamic (not statically known) properties.</summary>
 /// <param name="Key">Key type.</param>
@@ -193,7 +214,7 @@ public sealed record ObjectType(IReadOnlyList<StaticProperty> Static, DynamicPro
         var repr = "object";
         if (this.Static.Count > 0)
         {
-            repr += "<" + string.Join(", ", this.Static.Select(p => p.Key + ": " + Sprint(p.Value))) + ">";
+            repr += "<" + string.Join(", ", this.Static.Select(p => p.KeyText + ": " + Sprint(p.Value))) + ">";
         }
 
         if (this.Dynamic is not null)

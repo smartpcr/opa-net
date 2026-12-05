@@ -77,6 +77,9 @@ public sealed class CompilerContext
     /// <summary>Gets or sets the annotation set built by <c>SetAnnotationSet</c> (upstream <c>annotationSet</c>).</summary>
     public AnnotationSet? AnnotationSet { get; set; }
 
+    /// <summary>Gets or sets the type environment <c>CheckTypes</c> built (upstream <c>TypeEnv</c>).</summary>
+    public Types.TypeEnv? TypeEnv { get; set; }
+
     /// <summary>Gets the generated vars <c>RewriteLocalVars</c> introduced, mapped to the vars they replace.</summary>
     public Dictionary<string, string> RewrittenVars { get; } = new(StringComparer.Ordinal);
 

@@ -91,8 +91,7 @@ public static class RegoTypeJson
         }
 
         // Upstream builds the object through NewObject, which sorts the static properties by key.
-        var sorted = properties.OrderBy(p => p.Key, Comparer<string>.Create(RegoTypes.CompareKeys)).ToList();
-        return new ObjectType(sorted, dynamic);
+        return RegoTypes.NewObject(properties, dynamic);
     }
 
     private static RegoType ReadRequired(JsonElement element, string name, string path) =>

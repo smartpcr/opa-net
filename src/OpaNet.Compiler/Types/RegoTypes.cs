@@ -11,6 +11,7 @@ namespace OpaNet.Rego.Compiler.Types;
 
 using System.Globalization;
 using OpaNet.Rego.Ast;
+using OpaNet.Rego.Compiler.Pipeline;
 
 /// <summary>The operations of upstream's <c>types</c> package over <see cref="RegoType"/>.</summary>
 public static class RegoTypes
@@ -42,7 +43,7 @@ public static class RegoTypes
     public static ObjectType NewObject(IEnumerable<StaticProperty>? statics, DynamicProperty? dynamic)
     {
         var list = statics?.ToList() ?? [];
-        list.Sort((x, y) => CompareKeys(x.Key, y.Key));
+        list.Sort((x, y) => ComparePropertyKeys(x.Key, y.Key));
         return new ObjectType(list, dynamic);
     }
 
@@ -100,7 +101,7 @@ public static class RegoTypes
                 var min = Math.Min(objectA.Static.Count, objectB.Static.Count);
                 for (var i = 0; i < min; i++)
                 {
-                    var cmp = CompareKeys(objectA.Static[i].Key, objectB.Static[i].Key);
+                    var cmp = ComparePropertyKeys(objectA.Static[i].Key, objectB.Static[i].Key);
                     if (cmp == 0)
                     {
                         cmp = Compare(objectA.Static[i].Value, objectB.Static[i].Value);
@@ -272,14 +273,11 @@ public static class RegoTypes
     /// <summary>Object.Select: a static property by (string) key, else the dynamic value when the key type fits.</summary>
     public static RegoType? SelectProperty(ObjectType obj, AstValue key)
     {
-        if (key is StringValue s)
+        foreach (var p in obj.Static)
         {
-            foreach (var p in obj.Static)
+            if (ComparePropertyKeys(p.Key, key) == 0)
             {
-                if (p.Key == s.Value)
-                {
-                    return p.Value;
-                }
+                return p.Value;
             }
         }
 
@@ -299,9 +297,9 @@ public static class RegoTypes
             case ObjectType obj:
             {
                 RegoType? tpe = null;
-                if (obj.Static.Count > 0)
+                foreach (var p in obj.Static)
                 {
-                    tpe = S;
+                    tpe = Or(tpe, TypeOf(p.Key));
                 }
 
                 if (obj.Dynamic is not null)
@@ -406,8 +404,8 @@ public static class RegoTypes
 
     /// <summary>
     /// types.TypeOf over the JSON form of a constant value: scalars map to their type, arrays and objects to
-    /// closed composites of their members' types. Non-string object keys are not representable as static
-    /// properties and become a dynamic property.
+    /// closed composites of their members' types. Scalar object keys are kept as static property keys; other
+    /// keys become the dynamic property.
     /// </summary>
     public static RegoType? TypeOf(AstValue value)
     {
@@ -435,13 +433,15 @@ public static class RegoTypes
                 DynamicProperty? dynamic = null;
                 foreach (var item in obj.Items)
                 {
-                    if (item.Key.Value is StringValue key)
+                    if (RegoText.IsScalar(item.Key.Value))
                     {
-                        statics.Add(new StaticProperty(key.Value, TypeOf(item.Value.Value)));
+                        statics.Add(new StaticProperty(item.Key.Value, TypeOf(item.Value.Value)));
                     }
                     else
                     {
-                        dynamic = new DynamicProperty(TypeOf(item.Key.Value), TypeOf(item.Value.Value));
+                        dynamic = new DynamicProperty(
+                            Or(dynamic?.Key, TypeOf(item.Key.Value)),
+                            Or(dynamic?.Value, TypeOf(item.Value.Value)));
                     }
                 }
 
@@ -453,6 +453,12 @@ public static class RegoTypes
         }
     }
 
+    /// <summary>
+    /// util.Compare over property keys: two strings compare in code-point order, other constants by upstream's
+    /// value order (null, boolean, number, string, ...).
+    /// </summary>
+    public static int ComparePropertyKeys(AstValue a, AstValue b) =>
+        a is StringValue sa && b is StringValue sb ? CompareKeys(sa.Value, sb.Value) : AstComparer.Compare(a, b);
     /// <summary>Go's string comparison: byte-wise over UTF-8, which is code-point order.</summary>
     public static int CompareKeys(string a, string b)
     {

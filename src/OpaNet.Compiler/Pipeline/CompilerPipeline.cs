@@ -64,7 +64,6 @@ public sealed class CompilerPipeline
         Pipeline.StageNames.CheckUnusedImports,
         Pipeline.StageNames.RewriteRegoMetadataCalls,
         Pipeline.StageNames.RewriteTestRulesForTracing,
-        Pipeline.StageNames.CheckTypes,
         Pipeline.StageNames.CheckUnsafeBuiltins,
         Pipeline.StageNames.CheckDeprecatedBuiltins,
         Pipeline.StageNames.BuildRuleIndices,
@@ -145,6 +144,7 @@ public sealed class CompilerPipeline
             [Pipeline.StageNames.RewriteWithValues] = ExprTermsStages.RewriteWithValues,
             [Pipeline.StageNames.RewriteEquals] = ExprTermsStages.RewriteEquals,
             [Pipeline.StageNames.RewriteDynamicTerms] = ExprTermsStages.RewriteDynamicTerms,
+            [Pipeline.StageNames.CheckTypes] = TypeCheckStage.Stage,
         };
 
         // Every upstream stage must be either ported or an explicitly listed placeholder, never both or neither.
