@@ -22,7 +22,12 @@ public sealed class ReadOnlyCanvasSteps
 {
     private const string Fixture = "roles-fixture.ts";
 
+    private const string Wiring = "designer-wiring.tsx";
+
     private readonly IReqnrollOutputHelper output;
+
+    // E2E-P8-08: the When steps queue the actions; the selection spec plays them all, in order, before the first Then.
+    private readonly JsonArray selectionActions = [];
 
     private string? staleScope;
     private List<string> staleRuleIds = [];
@@ -46,15 +51,25 @@ public sealed class ReadOnlyCanvasSteps
 
     // ---------------- E2E-P8-05 / -06 / -07 rendering ----------------
     [When(@"^the canvas is rendered in jsdom$")]
-    public async Task WhenRendered()
+    public Task WhenRendered() => this.RenderAsync(clickEditInText: false);
+
+    [When(@"^the canvas is rendered in jsdom and ""Edit in text editor"" is clicked on each code card in turn$")]
+    public Task WhenRenderedAndEditInTextClicked()
+    {
+        this.editorMocked.Should().BeTrue("the code cards reveal their text through the mocked Monaco editor");
+        return this.RenderAsync(clickEditInText: true);
+    }
+
+    private async Task RenderAsync(bool clickEditInText)
     {
         this.staleScope.Should().NotBeNull("a fixture staleness is set first");
         var input = new JsonObject
         {
             ["staleScope"] = this.staleScope,
             ["staleRuleIds"] = new JsonArray([.. this.staleRuleIds.Select(id => (JsonNode)id)]),
+            ["editInText"] = clickEditInText,
         };
-        this.observation = await DesignerVitest.RunSpecAsync("canvas-render.e2e.test.tsx", "canvas render", input, this.output, Fixture);
+        this.observation = await DesignerVitest.RunSpecAsync("canvas-render.e2e.test.tsx", "canvas render", input, this.output, Fixture, Wiring);
 
         var canvas = this.Observation["canvas"]!;
         ((bool)canvas["present"]!).Should().BeTrue("the canvas renders for a model");
@@ -127,6 +142,34 @@ public sealed class ReadOnlyCanvasSteps
         foreach (var block in codeBlocks)
         {
             Strings(block["codeCardActions"]).Should().Equal([action], "code block {0} offers only the text editor", (string?)block["id"]);
+        }
+    }
+
+    [Then(@"^each ""Edit in text editor"" click set Monaco's selection to exactly that card's range, revealed it once and focused Monaco$")]
+    public void ThenEditInTextReveals()
+    {
+        var clicks = this.EditInTextClicks();
+        var codeIds = this.Blocks().Where(b => (string?)b["kind"] == "code").Select(b => (string?)b["id"]).ToList();
+        clicks.Select(c => (string?)c["id"]).Should().BeEquivalentTo(codeIds, "every code card's button was clicked");
+        foreach (var click in clicks)
+        {
+            var id = (string?)click["id"];
+            ((string?)click["buttonText"]).Should().Be("Edit in text editor");
+            var expected = MonacoRange(click["range"]!);
+            var calls = click["editorCalls"]!;
+            Ranges(calls["setSelection"]).Should().Equal([expected], "code card {0} selects its whole range, once", id);
+            Ranges(calls["reveal"]).Should().Equal([expected], "code card {0} scrolls its range into view, once", id);
+            ((int)calls["focus"]!).Should().Be(1, "a fresh code card hands the keyboard to Monaco ({0})", id);
+        }
+    }
+
+    [Then(@"^no ""Edit in text editor"" click selected a canvas block$")]
+    public void ThenEditInTextSelectsNothing()
+    {
+        foreach (var click in this.EditInTextClicks())
+        {
+            click["selected"]!.AsArray().Should().BeEmpty("a code block is never a canvas selection ({0})", (string?)click["id"]);
+            click["selectedClass"]!.AsArray().Should().BeEmpty();
         }
     }
 
@@ -236,36 +279,51 @@ public sealed class ReadOnlyCanvasSteps
         rules.Should().OnlyContain(r => (string?)r["staleBadge"] == badge);
     }
 
-    // ---------------- E2E-P8-08 selection sync excludes code ----------------
+    // ---------------- E2E-P8-08 selection syncs both ways, but not through code or stale rules ----------------
     [Given(@"^the canvas is wired to a mocked Monaco editor over roles\.rego$")]
     public void GivenMockedEditor()
     {
-        this.staleScope.Should().Be("none", "selection sync is checked on a fresh module");
+        this.staleScope.Should().Be("none", "the canvas starts from a fresh module");
         this.editorMocked = true;
     }
 
     [When(@"^the Monaco cursor moves, in turn, into:$")]
-    public async Task WhenCursorMoves(DataTable table)
+    public void WhenCursorMoves(DataTable table)
     {
         this.editorMocked.Should().BeTrue("the canvas never reaches a real Monaco");
-        var moves = new JsonArray([.. table.Rows.Select(r => (JsonNode)new JsonObject { ["text"] = r["text"] })]);
-        moves.Should().NotBeEmpty();
-        this.observation = await DesignerVitest.RunSpecAsync(
-            "selection-sync.e2e.test.tsx",
-            "selection sync",
-            new JsonObject { ["moves"] = moves },
-            this.output,
-            Fixture);
-        this.Moves().Select(m => (string?)m["text"]).Should().Equal(table.Rows.Select(r => r["text"]));
+        table.Rows.Should().NotBeEmpty();
+        foreach (var row in table.Rows)
+        {
+            this.selectionActions.Add(new JsonObject { ["type"] = "move", ["text"] = row["text"] });
+        }
+    }
+
+    [When(@"^the canvas block ""([^""]+)"" is clicked$")]
+    public void WhenBlockClicked(string id)
+    {
+        this.editorMocked.Should().BeTrue("the click reveals through the mocked Monaco editor");
+        this.selectionActions.Add(new JsonObject { ["type"] = "click", ["id"] = id });
+    }
+
+    [When(@"^the model refreshes with staleScope ""(none|rules|module)"" and the stale rule ""([^""]+)""$")]
+    public void WhenModelRefreshes(string scope, string ruleId)
+    {
+        this.editorMocked.Should().BeTrue("the refresh re-renders the wired canvas");
+        this.selectionActions.Add(new JsonObject { ["type"] = "refresh", ["staleScope"] = scope, ["staleRuleIds"] = new JsonArray((JsonNode)ruleId) });
     }
 
     [Then(@"^no canvas block was selected before the first move$")]
-    public void ThenNothingInitiallySelected() => this.Observation["initiallySelected"]!.AsArray().Should().BeEmpty();
+    public async Task ThenNothingInitiallySelected()
+    {
+        await this.PlaySelectionAsync();
+        this.Observation["initiallySelected"]!.AsArray().Should().BeEmpty();
+    }
 
     [Then(@"^after each move the cursor lies in the rule and the canvas selection is:$")]
-    public void ThenSelectionTrace(DataTable table)
+    public async Task ThenSelectionTrace(DataTable table)
     {
-        var moves = this.Moves();
+        await this.PlaySelectionAsync();
+        var moves = this.Actions("move");
         moves.Should().HaveCount(table.RowCount);
         for (var i = 0; i < table.RowCount; i++)
         {
@@ -284,24 +342,122 @@ public sealed class ReadOnlyCanvasSteps
     }
 
     [Then(@"^neither the code rule ""([^""]+)"" nor the code condition ""([^""]+)"" was ever selected$")]
-    public void ThenCodeNeverSelected(string ruleId, string conditionId)
+    public async Task ThenCodeNeverSelected(string ruleId, string conditionId)
     {
-        foreach (var move in this.Moves())
+        await this.PlaySelectionAsync();
+        foreach (var action in this.Actions())
         {
-            Strings(move["selected"]).Should().NotContain([ruleId, conditionId]);
+            Strings(action["selected"]).Should().NotContain([ruleId, conditionId], "after the {0} action", (string?)action["type"]);
         }
     }
 
     [Then(@"^the cursor moves never made the canvas move or focus Monaco$")]
-    public void ThenNoReveal()
+    public async Task ThenNoReveal()
     {
-        var calls = this.Observation["editorCalls"]!;
-        ((int)calls["setSelection"]!).Should().Be(0);
-        ((int)calls["reveal"]!).Should().Be(0);
-        ((int)calls["focus"]!).Should().Be(0);
+        await this.PlaySelectionAsync();
+        foreach (var move in this.Actions("move"))
+        {
+            var calls = move["editorCalls"]!;
+            calls["setSelection"]!.AsArray().Should().BeEmpty("moving into {0} only selects on the canvas", (string?)move["text"]);
+            calls["reveal"]!.AsArray().Should().BeEmpty("moving into {0} never scrolls Monaco", (string?)move["text"]);
+            ((int)calls["focus"]!).Should().Be(0, "moving into {0} never focuses Monaco", (string?)move["text"]);
+        }
+    }
+
+    [Then(@"^the click selected only ""([^""]+)"" and set Monaco's selection to exactly its range, once$")]
+    public async Task ThenClickSelects(string id)
+    {
+        var click = await this.ClickAsync(id);
+        Strings(click["selected"]).Should().Equal([id], "the clicked block is the canvas selection");
+        Strings(click["selectedClass"]).Should().Equal([id]);
+        Ranges(click["editorCalls"]!["setSelection"]).Should().Equal([MonacoRange(click["blockRange"]!)], "the click selects the block's range in Monaco");
+    }
+
+    [Then(@"^the click revealed that range in Monaco once without focusing it$")]
+    public async Task ThenClickReveals()
+    {
+        await this.PlaySelectionAsync();
+        var click = this.Actions("click").Should().ContainSingle("the scenario clicks one block").Which;
+        Ranges(click["editorCalls"]!["reveal"]).Should().Equal([MonacoRange(click["blockRange"]!)], "the range is scrolled into view, once");
+        ((int)click["editorCalls"]!["focus"]!).Should().Be(0, "a canvas click keeps the keyboard on the canvas");
+    }
+
+    [Then(@"^the click left Monaco's cursor at the start of ""([^""]+)"", inside ""([^""]+)"" too, without selecting ""\2""$")]
+    public async Task ThenClickCursorNotEchoed(string id, string innerId)
+    {
+        var click = await this.ClickAsync(id);
+        var start = MonacoRange(click["blockRange"]!);
+        var cursor = click["cursorAfter"]!;
+        ((int)cursor["lineNumber"]!, (int)cursor["column"]!).Should().Be((start.StartLine, start.StartColumn), "Monaco's selection starts at the block");
+        Strings(click["blocksAtCursor"]).Should().Contain(innerId, "the cursor also lies in the inner block, so the check is not vacuous");
+        Strings(click["selected"]).Should().Equal([id], "the reveal's own cursor move must not re-select {0}", innerId);
+    }
+
+    [Then(@"^the refresh made only ""([^""]+)"" stale and kept the clicked ""([^""]+)"" selected without touching Monaco$")]
+    public async Task ThenRefresh(string ruleId, string id)
+    {
+        await this.PlaySelectionAsync();
+        var refresh = this.Actions("refresh").Should().ContainSingle("the scenario refreshes the model once").Which;
+        Strings(refresh["staleRules"]).Should().Equal([ruleId]);
+        Strings(refresh["selected"]).Should().Equal([id], "a click selection survives a refresh while its id does");
+        refresh["editorCalls"]!["setSelection"]!.AsArray().Should().BeEmpty();
+        refresh["editorCalls"]!["reveal"]!.AsArray().Should().BeEmpty();
+        ((int)refresh["editorCalls"]!["focus"]!).Should().Be(0);
+    }
+
+    [Then(@"^the move into the stale rule ""([^""]+)"" landed inside its block ""([^""]+)"" and cleared the selection$")]
+    public async Task ThenStaleMove(string ruleId, string blockId)
+    {
+        await this.PlaySelectionAsync();
+        var actions = this.Actions();
+        var refreshAt = actions.FindIndex(a => (string?)a["type"] == "refresh");
+        refreshAt.Should().BeGreaterThan(-1, "the rule is made stale first");
+        var staleMoves = actions.Skip(refreshAt + 1)
+            .Where(a => (string?)a["type"] == "move" && Strings(a["containingRules"]).SequenceEqual([ruleId]))
+            .ToList();
+        staleMoves.Should().NotBeEmpty("the cursor moves into {0} after it went stale", ruleId);
+        foreach (var move in staleMoves)
+        {
+            Strings(move["containingBlocks"]).Should().Contain(blockId, "the cursor lies on a block a fresh rule would select");
+            move["selected"]!.AsArray().Should().BeEmpty("a stale rule's cached ranges never drive the selection");
+            move["selectedClass"]!.AsArray().Should().BeEmpty();
+        }
     }
 
     // ---------------- helpers ----------------
+    private async Task PlaySelectionAsync()
+    {
+        if (this.observation is not null)
+        {
+            return;
+        }
+
+        this.selectionActions.Should().NotBeEmpty("the When steps queue the selection actions");
+        this.observation = await DesignerVitest.RunSpecAsync(
+            "selection-sync.e2e.test.tsx",
+            "selection sync",
+            new JsonObject { ["actions"] = this.selectionActions.DeepClone() },
+            this.output,
+            Fixture,
+            Wiring);
+        this.Actions().Select(a => (string?)a["type"]).Should().Equal(this.selectionActions.Select(a => (string?)a!["type"]), "the spec plays every action in order");
+    }
+
+    private async Task<JsonObject> ClickAsync(string id)
+    {
+        await this.PlaySelectionAsync();
+        return this.Actions("click").Should().ContainSingle(a => (string?)a["id"] == id, "the scenario clicks {0}", id).Which;
+    }
+
+    private List<JsonObject> Actions(string? type = null) =>
+        this.Observation["actions"]!.AsArray().Select(a => a!.AsObject()).Where(a => type is null || (string?)a["type"] == type).ToList();
+
+    private List<JsonObject> EditInTextClicks()
+    {
+        var clicks = this.Observation["editInText"] ?? throw new InvalidOperationException("The spec did not click the code cards.");
+        return clicks.AsArray().Select(c => c!.AsObject()).ToList();
+    }
+
     private List<JsonObject> Blocks() => this.Observation["blocks"]!.AsArray().Select(b => b!.AsObject()).ToList();
 
     private List<JsonObject> Rules() => this.Blocks().Where(b => b["isRule"]!.GetValue<bool>()).ToList();
@@ -311,9 +467,19 @@ public sealed class ReadOnlyCanvasSteps
     private JsonObject Block(string id) =>
         this.Blocks().SingleOrDefault(b => (string?)b["id"] == id) ?? throw new InvalidOperationException($"Block {id} is not in the fixture.");
 
-    private List<JsonObject> Moves() => this.Observation["moves"]!.AsArray().Select(m => m!.AsObject()).ToList();
-
     private static IEnumerable<string?> Strings(JsonNode? array) => array!.AsArray().Select(n => (string?)n);
 
     private static string[] List(string csv) => csv.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+
+    // The 1-based Monaco range of a 0-based LSP range, converted here independently of the designer's EditorBridge.
+    private static MonacoSelection MonacoRange(JsonNode lspRange) => new(
+        (int)lspRange["start"]!["line"]! + 1,
+        (int)lspRange["start"]!["character"]! + 1,
+        (int)lspRange["end"]!["line"]! + 1,
+        (int)lspRange["end"]!["character"]! + 1);
+
+    private static List<MonacoSelection> Ranges(JsonNode? array) =>
+        array!.AsArray().Select(r => new MonacoSelection((int)r!["startLineNumber"]!, (int)r["startColumn"]!, (int)r["endLineNumber"]!, (int)r["endColumn"]!)).ToList();
+
+    private sealed record MonacoSelection(int StartLine, int StartColumn, int EndLine, int EndColumn);
 }

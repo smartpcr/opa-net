@@ -3,8 +3,9 @@ Feature: Read-only canvas
     Stage 8.2 of Phase "Web Designer": the designer renders the `rego/blockModel` projection (a ModuleModel) as a
     read-only block canvas. Every rule and condition gets a DOM node carrying its data-block-id; fresh, modelled
     blocks carry the drag-handle and drop-target markers; stale rules, `code` rules and `code` conditions never do;
-    staleScope "module" locks the whole canvas behind a banner; and a Monaco cursor move selects the innermost fresh
-    block under it, never a `code` block.
+    staleScope "module" locks the whole canvas behind a banner; a Monaco cursor move selects the innermost fresh block
+    under it, never a `code` block or a block of a stale rule; clicking a fresh block selects its range in Monaco; and
+    "Edit in text editor" on a `code` card selects and focuses its range in Monaco.
     The scenarios run QA-owned Vitest + jsdom specs (web-designer/vitest/*.e2e.test.tsx) against the real
     web/designer modules. The fixture is the QA-owned roles.rego module (web-designer/vitest/roles-fixture.ts):
     every range is located in its source text by snippet. Its block ids are:
@@ -21,7 +22,8 @@ Feature: Read-only canvas
     Scenario: renders every kind
         Given the designer node_modules restored by npm ci
         And the roles.rego fixture model with staleScope "none" and no stale rules
-        When the canvas is rendered in jsdom
+        And the canvas is wired to a mocked Monaco editor over roles.rego
+        When the canvas is rendered in jsdom and "Edit in text editor" is clicked on each code card in turn
         Then the fixture holds the rule kinds "boolean, value, set, object, function, default, code"
         And the fixture holds the condition kinds "all, any, none, compare, call, iterate, assign, code"
         And the fixture holds the operand kinds "ref, literal, call, template, empty, code"
@@ -37,6 +39,8 @@ Feature: Read-only canvas
             """
         And the code condition "b-allow-with" card shows exactly the text "x = input.y with input as {"y": 1}"
         And every code card's only action is "Edit in text editor"
+        And each "Edit in text editor" click set Monaco's selection to exactly that card's range, revealed it once and focused Monaco
+        And no "Edit in text editor" click selected a canvas block
         And no read-only banner is shown
 
     @E2E-P8-06 @web-designer @in-process @gate
@@ -66,7 +70,7 @@ Feature: Read-only canvas
         And every block still has its DOM node
 
     @E2E-P8-08 @web-designer @in-process @gate
-    Scenario: selection sync excludes code
+    Scenario: selection syncs both ways, but not through code or stale rules
         Given the designer node_modules restored by npm ci
         And the roles.rego fixture model with staleScope "none" and no stale rules
         And the canvas is wired to a mocked Monaco editor over roles.rego
@@ -76,6 +80,11 @@ Feature: Read-only canvas
             | some k, v in input.labels |
             | t != __slot_1__           |
             | x = input.y with input as |
+        And the canvas block "b-allow-any" is clicked
+        And the model refreshes with staleScope "rules" and the stale rule "r-audit"
+        And the Monaco cursor moves, in turn, into:
+            | text           |
+            | msg := "audit" |
         Then no canvas block was selected before the first move
         And after each move the cursor lies in the rule and the canvas selection is:
             | text                      | rule     | selected     |
@@ -83,5 +92,11 @@ Feature: Read-only canvas
             | some k, v in input.labels | r-labels |              |
             | t != __slot_1__           | r-allow  | b-allow-tag  |
             | x = input.y with input as | r-allow  | b-allow-all  |
+            | msg := "audit"            | r-audit  |              |
         And neither the code rule "r-labels" nor the code condition "b-allow-with" was ever selected
         And the cursor moves never made the canvas move or focus Monaco
+        And the click selected only "b-allow-any" and set Monaco's selection to exactly its range, once
+        And the click revealed that range in Monaco once without focusing it
+        And the click left Monaco's cursor at the start of "b-allow-any", inside "b-allow-action" too, without selecting "b-allow-action"
+        And the refresh made only "r-audit" stale and kept the clicked "b-allow-any" selected without touching Monaco
+        And the move into the stale rule "r-audit" landed inside its block "b-audit-msg" and cleared the selection

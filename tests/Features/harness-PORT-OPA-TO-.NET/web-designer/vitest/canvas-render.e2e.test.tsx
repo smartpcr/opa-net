@@ -1,19 +1,51 @@
 // E2E-P8-05 / -06 / -07: renders the QA roles.rego `ModuleModel` with the real BlockCanvas in jsdom, at the staleness
 // the scenario sets, and records a DOM census of every block (its node, drag handles, drop targets, stale badge, code
-// card text) for the Reqnroll steps to assert.
+// card text) for the Reqnroll steps to assert. When the scenario wires the canvas to a mocked Monaco editor, it then
+// clicks "Edit in text editor" on each code card through the production wiring and records what reached Monaco.
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { it } from 'vitest';
 import { BlockCanvas } from '../../canvas/BlockCanvas';
-import type { BlockId, StaleScope } from '../../lsp/protocol';
+import { EditorBridge } from '../../editor/editorBridge';
+import type { BlockId, ModuleModel, StaleScope } from '../../lsp/protocol';
+import { Designer, MockCodeEditor, selectedIn } from './designer-wiring';
 import { input, record } from './harness';
-import { rolesModel, walk } from './roles-fixture';
+import { rolesModel, walk, type WalkedBlock } from './roles-fixture';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 interface Input {
   staleScope: StaleScope;
   staleRuleIds: BlockId[];
+  /** Click "Edit in text editor" on each code card of the canvas wired to a mocked Monaco editor. */
+  editInText?: boolean;
+}
+
+/** Clicks each code card's "Edit in text editor" in turn, in a freshly wired canvas, and records what reached Monaco. */
+function clickEditInText(model: ModuleModel, codeBlocks: WalkedBlock[]) {
+  const editor = new MockCodeEditor();
+  const bridge = new EditorBridge();
+  bridge.attach(editor);
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  try {
+    act(() => root.render(<Designer bridge={bridge} model={model} />));
+    editor.takeCalls();
+    return codeBlocks.map((block) => {
+      const button = container.querySelector<HTMLButtonElement>(`[data-block-id="${block.id}"] [data-code-card] button`);
+      if (button === null) {
+        throw new Error(`Code block ${block.id} has no "Edit in text editor" button.`);
+      }
+
+      act(() => button.click());
+      return { id: block.id, range: block.range, buttonText: button.textContent, ...selectedIn(container), editorCalls: editor.takeCalls() };
+    });
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+    bridge.dispose();
+  }
 }
 
 /** The nearest enclosing block node of `element` (itself included). */
@@ -81,6 +113,7 @@ it('canvas render', () => {
         draggables: container.querySelectorAll('[draggable="true"]').length,
       },
       blocks: census,
+      editInText: data.editInText === true ? clickEditInText(model, blocks.filter((block) => block.text !== null)) : null,
     });
   } finally {
     act(() => root.unmount());
