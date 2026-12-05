@@ -173,9 +173,11 @@ internal sealed partial class EvalContext
             return null;
         }
 
-        RegoValue? value = node.Values.Count > 0 ? this.EvalRules(node, path) : this.Document(null, path) as RegoObject ?? RegoObject.Empty;
-        if (value is RegoObject obj && node.Children.Count > 0)
+        var hasRules = node.Values.Count > 0;
+        RegoValue? value = hasRules ? this.EvalRules(node, path) : this.Document(null, path) as RegoObject ?? RegoObject.Empty;
+        if (value is not null && node.Children.Count > 0)
         {
+            var obj = value as RegoObject;
             foreach (var child in node.Children.Values)
             {
                 if (child.Hide || child.Key is not StringValue key || this.Document(child, path.Add(key.Value)) is not { } childDoc)
@@ -183,13 +185,48 @@ internal sealed partial class EvalContext
                     continue;
                 }
 
-                obj = obj.SetItem(new RegoString(key.Value), childDoc);
+                var childKey = new RegoString(key.Value);
+                if (!hasRules)
+                {
+                    obj = obj!.SetItem(childKey, childDoc);
+                    continue;
+                }
+
+                // OPA eval_conflict_error: the rules at this node and the ref-head rules below it must not produce
+                // different values for the same key.
+                var location = child.Values.FirstOrDefault()?.Location ?? node.Values[0].Location;
+                if (obj is null)
+                {
+                    throw Conflict(location, ObjectKeyConflictMessage);
+                }
+
+                obj = obj.SetItem(childKey, MergeRuleOutputs(obj.Get(childKey), childDoc, location));
             }
 
-            value = obj;
+            value = obj ?? value;
         }
 
-        return node.Values.Count > 0 ? value : this.ApplyOverridesBelow(path, value);
+        return hasRules ? value : this.ApplyOverridesBelow(path, value);
+    }
+
+    private static RegoValue MergeRuleOutputs(RegoValue? existing, RegoValue value, Location? location)
+    {
+        if (existing is null || existing == value)
+        {
+            return value;
+        }
+
+        if (existing is not RegoObject left || value is not RegoObject right)
+        {
+            throw Conflict(location, ObjectKeyConflictMessage);
+        }
+
+        foreach (var key in right.Keys)
+        {
+            left = left.SetItem(key, MergeRuleOutputs(left.Get(key), right[key], location));
+        }
+
+        return left;
     }
 
     private void EnterRule(Location? location)
