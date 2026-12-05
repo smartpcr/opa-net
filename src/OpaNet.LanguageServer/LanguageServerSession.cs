@@ -205,6 +205,17 @@ public sealed class LanguageServerSession : IAsyncDisposable
         }
         catch (Exception ex)
         {
+            lock (this.gate)
+            {
+                // Close the failed window so the next compile's lag starts from the next edit; a newer edit already
+                // owns the pending timer and lag start, so leave them alone.
+                if (scheduled == this.generation)
+                {
+                    this.firstPendingChange = null;
+                    this.pendingCompile = null;
+                }
+            }
+
             this.Enqueue("window/logMessage", new LogMessageParams(1, $"opanet: compile failed: {ex.Message}"));
             return;
         }
