@@ -17,6 +17,8 @@
     <PackageReference Include="NodaTime.Testing" />
     <!-- Stage 7.1: the designer host runs on TestServer (WebApplicationFactory, in-memory, no socket). -->
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <!-- Stage 7.2: the eval timeout scenario advances a FakeTimeProvider registered via ConfigureTestServices. -->
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
   </ItemGroup>
 
   <ItemGroup>
