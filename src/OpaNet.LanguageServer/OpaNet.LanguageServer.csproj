@@ -13,4 +13,12 @@
     <ProjectReference Include="..\OpaNet.Compiler\OpaNet.Compiler.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <PackageReference Include="StreamJsonRpc" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="OpaNet.LanguageServer.Tests" />
+  </ItemGroup>
+
 </Project>

@@ -1,0 +1,67 @@
+[
+  {
+    "uri": "file:///workspace/broken-and-valid/broken.rego",
+    "version": 1,
+    "diagnostics": [
+      {
+        "range": {
+          "start": {
+            "line": 3,
+            "character": 0
+          },
+          "end": {
+            "line": 3,
+            "character": 0
+          }
+        },
+        "severity": 1,
+        "code": "rego_parse_error",
+        "source": "opanet",
+        "message": "unexpected eof token"
+      }
+    ]
+  },
+  {
+    "uri": "file:///workspace/broken-and-valid/unsafe.rego",
+    "version": 1,
+    "diagnostics": [
+      {
+        "range": {
+          "start": {
+            "line": 2,
+            "character": 8
+          },
+          "end": {
+            "line": 2,
+            "character": 31
+          }
+        },
+        "severity": 1,
+        "code": "rego_unsafe_var_error",
+        "source": "opanet",
+        "message": "var role is unsafe"
+      },
+      {
+        "range": {
+          "start": {
+            "line": 4,
+            "character": 29
+          },
+          "end": {
+            "line": 4,
+            "character": 39
+          }
+        },
+        "severity": 1,
+        "code": "rego_unsafe_var_error",
+        "source": "opanet",
+        "message": "Empty slot: choose a value"
+      }
+    ]
+  },
+  {
+    "uri": "file:///workspace/broken-and-valid/valid.rego",
+    "version": 1,
+    "diagnostics": []
+  }
+]

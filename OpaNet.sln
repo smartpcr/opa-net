@@ -31,6 +31,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OpaNet.E2E.Tests", "tests\O
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OpaNet.Conformance", "tests\OpaNet.Conformance\OpaNet.Conformance.csproj", "{876E0B42-F190-4CC9-8AB1-3A01C65B9D12}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OpaNet.LanguageServer.Tests", "tests\OpaNet.LanguageServer.Tests\OpaNet.LanguageServer.Tests.csproj", "{F2F1E9CE-7C04-4509-82FA-C80E48299B16}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -185,6 +187,18 @@ Global
 		{876E0B42-F190-4CC9-8AB1-3A01C65B9D12}.Release|x64.Build.0 = Release|Any CPU
 		{876E0B42-F190-4CC9-8AB1-3A01C65B9D12}.Release|x86.ActiveCfg = Release|Any CPU
 		{876E0B42-F190-4CC9-8AB1-3A01C65B9D12}.Release|x86.Build.0 = Release|Any CPU
+		{F2F1E9CE-7C04-4509-82FA-C80E48299B16}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F2F1E9CE-7C04-4509-82FA-C80E48299B16}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F2F1E9CE-7C04-4509-82FA-C80E48299B16}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{F2F1E9CE-7C04-4509-82FA-C80E48299B16}.Debug|x64.Build.0 = Debug|Any CPU
+		{F2F1E9CE-7C04-4509-82FA-C80E48299B16}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{F2F1E9CE-7C04-4509-82FA-C80E48299B16}.Debug|x86.Build.0 = Debug|Any CPU
+		{F2F1E9CE-7C04-4509-82FA-C80E48299B16}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F2F1E9CE-7C04-4509-82FA-C80E48299B16}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F2F1E9CE-7C04-4509-82FA-C80E48299B16}.Release|x64.ActiveCfg = Release|Any CPU
+		{F2F1E9CE-7C04-4509-82FA-C80E48299B16}.Release|x64.Build.0 = Release|Any CPU
+		{F2F1E9CE-7C04-4509-82FA-C80E48299B16}.Release|x86.ActiveCfg = Release|Any CPU
+		{F2F1E9CE-7C04-4509-82FA-C80E48299B16}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -202,5 +216,6 @@ Global
 		{9F8B0D8E-D1D2-47D4-8ED3-989C23798F99} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{4F8D4CA6-82B6-46A0-A775-02E4DADEB5A0} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{876E0B42-F190-4CC9-8AB1-3A01C65B9D12} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
+		{F2F1E9CE-7C04-4509-82FA-C80E48299B16} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 	EndGlobalSection
 EndGlobal
