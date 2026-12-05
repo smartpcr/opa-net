@@ -21,7 +21,10 @@ using OpaNet.Rego.LanguageServer.Analysis;
 /// </remarks>
 internal sealed class StoreSchemaWorkspaceLoader(IWorkspaceStore store, ILogger<StoreSchemaWorkspaceLoader> logger) : IWorkspaceLoader
 {
-    /// <summary>The workspace-relative path of the input schema.</summary>
+    /// <summary>
+    /// The workspace-relative path of the input schema: the same layout the CLI checks with
+    /// <c>opanet check -s schema/</c> (e2e-scenarios.md E2E-P5-10), which maps <c>input.json</c> to <c>schema.input</c>.
+    /// </summary>
     public const string InputSchemaPath = "schema/input.json";
 
     /// <inheritdoc/>
