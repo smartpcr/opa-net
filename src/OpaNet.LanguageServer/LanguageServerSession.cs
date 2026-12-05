@@ -440,18 +440,45 @@ public sealed class LanguageServerSession : IAsyncDisposable
     private DocumentStore RequireDocuments() =>
         this.documents ?? throw new LocalRpcException("The server is not initialized.") { ErrorCode = LspErrorCodes.ServerNotInitialized };
 
-    // rego/blockModel: projects the server's current version and keeps its ids for the next projection (3.6.2).
-    private ModuleModel ProjectBlocks(string? uri)
+    // Feature requests read the current state of an open document; requests after shutdown are invalid (LSP 3.17).
+    private (DocumentState Document, WorkspaceAnalyzer Analyzer) RequireDocument(string uri)
     {
-        var store = this.RequireDocuments();
-        if (uri is null || !store.TryGet(uri, out var document))
+        if (this.shutdownRequested)
+        {
+            throw InvalidRequest("The server is shutting down.");
+        }
+
+        if (!this.RequireDocuments().TryGet(uri, out var document))
         {
             throw new LocalRpcException($"Document '{uri}' is not open.") { ErrorCode = LspErrorCodes.InvalidParams };
         }
 
-        var analyzer = this.analyzer;
-        var projection = new BlockProjector(analyzer?.LastTypeEnv, analyzer?.Workspace.Capabilities.Catalog).Project(document);
-        store.SetProjection(document, projection);
+        return (document, this.analyzer!);
+    }
+
+    // rego/schemaTree names the workspace rather than a document; only the initialized workspace is known.
+    private WorkspaceAnalyzer RequireWorkspace(string? workspaceId)
+    {
+        if (this.shutdownRequested)
+        {
+            throw InvalidRequest("The server is shutting down.");
+        }
+
+        this.RequireDocuments();
+        if (!string.Equals(workspaceId, this.analyzer!.Workspace.WorkspaceId, StringComparison.Ordinal))
+        {
+            throw new LocalRpcException($"Workspace '{workspaceId}' is not open.") { ErrorCode = LspErrorCodes.InvalidParams };
+        }
+
+        return this.analyzer;
+    }
+
+    // rego/blockModel: projects the server's current version and keeps its ids for the next projection (3.6.2).
+    private ModuleModel ProjectBlocks(string? uri)
+    {
+        var (document, analyzer) = this.RequireDocument(uri ?? string.Empty);
+        var projection = new BlockProjector(analyzer.LastTypeEnv, analyzer.Workspace.Capabilities.Catalog).Project(document);
+        this.RequireDocuments().SetProjection(document, projection);
         return projection.Model;
     }
 
