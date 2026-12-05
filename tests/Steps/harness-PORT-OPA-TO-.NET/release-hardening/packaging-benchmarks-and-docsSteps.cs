@@ -10,6 +10,7 @@ namespace Forge.Tests.Stories.harness_PORT_OPA_TO_NET.release_hardening;
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -406,11 +407,22 @@ public sealed class PackagingBenchmarksAndDocsSteps
     public void ThenToolInstalled()
     {
         this.installResult!.ExitCode.Should().Be(0, this.installResult.Combined);
-        var version = this.PackSet.Packages.Single(p => p.Id == ToolPackageId).Version;
-        Directory.Exists(Path.Combine(this.toolFixture!.Path, "tools", ".store", ToolPackageId.ToLowerInvariant(), version.ToLowerInvariant()))
-            .Should().BeTrue("the tool store holds the packed version {0}", version);
-        Directory.Exists(Path.Combine(this.toolFixture.Path, "nuget-packages", ToolPackageId.ToLowerInvariant(), version.ToLowerInvariant()))
-            .Should().BeFalse("the packed tool is restored from the local source, not a pre-filled cache");
+        var packed = this.PackSet.Packages.Single(p => p.Id == ToolPackageId);
+        var id = ToolPackageId.ToLowerInvariant();
+        var version = packed.Version.ToLowerInvariant();
+        var store = Path.Combine(this.toolFixture!.Path, "tools", ".store", id, version);
+        Directory.Exists(store).Should().BeTrue("the tool store holds the packed version {0}", packed.Version);
+
+        // With --tool-path, restore lands in <tool-path>/.store (not NUGET_PACKAGES) and keeps a copy of the
+        // installed .nupkg. Byte equality with the file in PackSet.Directory proves the install used the local
+        // source's package; any other feed or cache with the same id/version would produce different bytes.
+        var installed = Path.Combine(store, id, version, $"{id}.{version}.nupkg");
+        File.Exists(installed).Should().BeTrue("the tool store keeps the installed package at {0}", installed);
+        Convert.ToBase64String(SHA512.HashData(File.ReadAllBytes(installed)))
+            .Should().Be(
+                Convert.ToBase64String(SHA512.HashData(File.ReadAllBytes(packed.File))),
+                "the installed package must be the one packed into {0}",
+                this.PackSet.Directory);
     }
 
     [Then(@"^the opanet command exits 0$")]
