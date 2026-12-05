@@ -34,6 +34,8 @@ public sealed class Evaluator
     // StackWorker so each evaluation does not create and tear one down.
     private const int EvaluationStackBytes = 256 * 1024 * 1024;
 
+    private static readonly IReadOnlyDictionary<string, RegoValue> NoLocals = new Dictionary<string, RegoValue>();
+
     /// <summary>Initializes a new instance of the <see cref="Evaluator"/> class.</summary>
     /// <param name="policy">The compiled policy; must have compiled without errors.</param>
     /// <param name="builtins">The builtin implementations.</param>
@@ -126,7 +128,23 @@ public sealed class Evaluator
 
         var now = options.Now is { } fixedNow ? Instant.FromDateTimeOffset(fixedNow) : this.Services.Clock.GetCurrentInstant();
         IRandom random = options.Seed is { } seed ? new SeededRandom(seed) : this.Services.Random;
-        var builtinContext = new BuiltinContext(this.Services, token, now, random);
+
+        // trace(...) notes, capped at MaxTraceEvents; the full Stage 4.2 tracer adds its events to the same list.
+        List<TraceEvent>? trace = options.Trace == OpaNet.Rego.TraceLevel.Off ? null : [];
+        var traceTruncated = false;
+        var builtinContext = new BuiltinContext(this.Services, token, now, random)
+        {
+            NoteSink = trace is null ? null : (message, location) =>
+            {
+                if (trace.Count >= options.MaxTraceEvents)
+                {
+                    traceTruncated = true;
+                    return;
+                }
+
+                trace.Add(new TraceEvent(TraceOp.Note, 0, 0, string.Empty, location, NoLocals, message));
+            },
+        };
         using var transaction = this.Store.BeginRead();
         var context = new EvalContext(this, transaction, input, options, builtinContext);
         try
@@ -141,7 +159,7 @@ public sealed class Evaluator
             var metrics = options.Metrics
                 ? new EvalMetrics(stopwatch.Elapsed, context.RuleEvaluations, context.BuiltinCalls, context.CacheHits)
                 : null;
-            return new ResultSet(results, options.Trace == OpaNet.Rego.TraceLevel.Off ? null : [], metrics);
+            return new ResultSet(results, trace, metrics, traceTruncated);
         }
         catch (OperationCanceledException ex)
         {

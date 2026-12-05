@@ -56,6 +56,15 @@ public sealed class BuiltinContext
     /// <summary>Gets the DNS resolver, or <see langword="null"/> when DNS is disabled.</summary>
     public IDnsResolver? DnsResolver => this.Services.DnsResolver; // additive
 
+    /// <summary>Gets the receiver of <c>print</c> output, or <see langword="null"/> when output is discarded.</summary>
+    public IPrintSink? PrintSink => this.Services.PrintSink; // additive
+
+    /// <summary>Gets a value indicating whether <c>trace</c> notes are recorded (OPA <c>BuiltinContext.TraceEnabled</c>).</summary>
+    public bool TraceEnabled => this.NoteSink is not null; // additive
+
+    /// <summary>Gets the receiver of <c>trace</c> notes; <see langword="null"/> when tracing is off.</summary>
+    internal Action<string, Location?>? NoteSink { get; init; }
+
     /// <summary>Gets the per-query cache, shared by every builtin call in one evaluation.</summary>
     public IDictionary<object, object?> QueryCache { get; }
 
@@ -66,5 +75,8 @@ public sealed class BuiltinContext
     internal BuiltinContext WithCallSite(Location? callSite) =>
         ReferenceEquals(callSite, this.CallSite)
             ? this
-            : new BuiltinContext(this.Services, this.CancellationToken, this.Now, this.Random, this.QueryCache, callSite);
+            : new BuiltinContext(this.Services, this.CancellationToken, this.Now, this.Random, this.QueryCache, callSite)
+            {
+                NoteSink = this.NoteSink,
+            };
 }
