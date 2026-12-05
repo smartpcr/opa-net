@@ -358,7 +358,7 @@ internal sealed partial class EvalContext
             ObjectComprehension o => (o.Body, new[] { o.Key, o.Value }),
             _ => throw Internal(null, "not a comprehension"),
         };
-        this.EvalBody(frame, body.Exprs, 0, () => this.EvalTerms(frame, outputs, 0, new RegoValue[outputs.Length], values =>
+        this.EvalTracedQuery(frame, body, kk => this.EvalBody(frame, body.Exprs, 0, kk), () => this.EvalTerms(frame, outputs, 0, new RegoValue[outputs.Length], values =>
         {
             RegoValue group = keys is null ? RegoNull.Instance : new RegoArray(keys.Select(key => frame[key]));
             if (!groups.TryGetValue(group, out var items))
@@ -488,7 +488,7 @@ internal sealed partial class EvalContext
                 var holds = false;
                 Func<bool> bindValue = () => this.UnifyValue(frame, every.Value, value, () =>
                 {
-                    holds = Exists(kk => this.EvalBody(frame, every.Body.Exprs, 0, kk));
+                    holds = this.EvalLogicalOperand(frame, every.Body);
                     return true;
                 });
                 if (every.Key is { } keyTerm)

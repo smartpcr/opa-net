@@ -26,6 +26,8 @@ internal sealed partial class EvalContext
     private readonly EvalOptions options;
     private readonly BuiltinContext builtinContext;
     private readonly CancellationToken token;
+    private readonly ITracer tracer;
+    private readonly bool traceFull;
     private readonly List<(Dictionary<string, RegoValue> Frame, string Name)> trail = [];
     private RegoValue? input;
     private ImmutableList<(ImmutableArray<string> Path, RegoValue Value)> dataOverrides = [];
@@ -36,7 +38,7 @@ internal sealed partial class EvalContext
     private int depth;
 
     public EvalContext(Evaluator evaluator, IStoreTransaction transaction, RegoValue? input, EvalOptions options,
-                       BuiltinContext builtinContext)
+                       BuiltinContext builtinContext, ITracer? tracer = null)
     {
         this.evaluator = evaluator;
         this.transaction = transaction;
@@ -44,6 +46,8 @@ internal sealed partial class EvalContext
         this.options = options;
         this.builtinContext = builtinContext;
         this.token = builtinContext.CancellationToken;
+        this.tracer = tracer ?? NullTracer.Instance;
+        this.traceFull = options.Trace == OpaNet.Rego.TraceLevel.Full;
     }
 
     public long RuleEvaluations { get; private set; }
@@ -65,7 +69,7 @@ internal sealed partial class EvalContext
 
         this.captureMustBeTruthy = query.Exprs.Count > 1 || this.HasIteration(query);
 
-        this.EvalBody(frame, query.Exprs, 0, () =>
+        this.EvalTracedQuery(frame, query, kk => this.EvalBody(frame, query.Exprs, 0, kk), () =>
         {
             results.Add(this.CaptureResult(frame, query, rewrittenVars));
             return false;
@@ -80,13 +84,6 @@ internal sealed partial class EvalContext
         new(Evaluator.InternalErrorCode, message, location);
 
     private static bool IsFalse(RegoValue value) => value is RegoBoolean { Value: false };
-
-    private static bool Exists(Func<Func<bool>, bool> search)
-    {
-        var found = false;
-        search(() => found = true);
-        return found;
-    }
 
     private bool Capture(Expr expr, RegoValue value, Func<bool> k)
     {
@@ -198,6 +195,12 @@ internal sealed partial class EvalContext
     private bool EvalExpr(Dictionary<string, RegoValue> frame, Expr expr, Func<bool> k)
     {
         this.CheckCancelled();
+        if (this.Tracing)
+        {
+            return this.EvalExprTraced(frame, expr, k);
+        }
+
+        this.currentExpr = expr;
         return expr.With.Count > 0 ? this.EvalWith(frame, expr, k) : this.EvalExprNoWith(frame, expr, k);
     }
 
@@ -214,7 +217,7 @@ internal sealed partial class EvalContext
     {
         if (expr.Negated)
         {
-            return !Exists(kk => this.EvalExprPositive(frame, expr, kk)) && k();
+            return this.EvalNot(frame, this.Complement(expr), k);
         }
 
         return this.EvalExprPositive(frame, expr, k);
@@ -229,9 +232,9 @@ internal sealed partial class EvalContext
         CallTerms call => this.EvalCall(frame, call.Terms, expr.Location, k),
         SomeDecl some => this.EvalSome(frame, some.Symbols, 0, expr.Location, k),
         Every every => this.EvalEvery(frame, every, k),
-        Not not => !Exists(kk => this.EvalBody(frame, not.Body.Exprs, 0, kk)) && k(),
-        LogicalAnd and => this.EvalBody(frame, and.Lhs.Exprs, 0, () => this.EvalBody(frame, and.Rhs.Exprs, 0, k)),
-        LogicalOr or => this.EvalBody(frame, or.Lhs.Exprs, 0, k) || this.EvalBody(frame, or.Rhs.Exprs, 0, k),
+        Not not => this.EvalNot(frame, not.Body, k),
+        LogicalAnd and => this.EvalLogicalAnd(frame, and, k),
+        LogicalOr or => this.EvalLogicalOr(frame, or, k),
         _ => throw Internal(expr.Location, $"unsupported expression {expr.Terms.GetType().Name}"),
     };
 
@@ -338,8 +341,11 @@ internal sealed partial class EvalContext
     };
 
     /// <summary>OPA <c>biunify</c>: unifies two terms.</summary>
-    private bool Unify(Dictionary<string, RegoValue> frame, Term a, Term b, Func<bool> k) =>
-        this.UnifyPending(frame, ImmutableList.Create((a, b)), k);
+    private bool Unify(Dictionary<string, RegoValue> frame, Term a, Term b, Func<bool> k)
+    {
+        this.TraceUnify(frame, a, b);
+        return this.UnifyPending(frame, ImmutableList.Create((a, b)), k);
+    }
 
     // Structural pairs are flattened into pending (lhs, rhs) pairs. A pair whose sides are both unbound (an alias such
     // as `x = y` inside `[x, y] = [y, 1]`) is postponed until another pair binds one of its variables; bindings made
