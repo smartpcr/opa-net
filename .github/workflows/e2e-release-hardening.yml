@@ -80,3 +80,13 @@ jobs:
       - name: Run compose path
         shell: pwsh
         run: ./tests/e2e/run-compose.ps1 -Phase ${{ matrix.phase }}
+
+      # Playwright traces, screenshots, HTML report (bind-mounted /out) and compose.log, all written by run-compose.ps1
+      # to artifacts/e2e/<phase> before `down -v`.
+      - name: Upload compose evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-release-hardening-compose-${{ matrix.phase }}
+          path: artifacts/e2e/${{ matrix.phase }}
+          if-no-files-found: warn

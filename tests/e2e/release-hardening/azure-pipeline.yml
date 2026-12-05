@@ -63,3 +63,11 @@ stages:
 
           - pwsh: ./tests/e2e/run-compose.ps1 -Phase release-hardening
             displayName: Run compose path
+
+          # Playwright traces, screenshots, HTML report and compose.log (designer-host and tests container logs).
+          - task: PublishPipelineArtifact@1
+            displayName: Publish compose evidence
+            condition: always()
+            inputs:
+              targetPath: artifacts/e2e/release-hardening
+              artifact: e2e-release-hardening-compose-$(System.JobAttempt)

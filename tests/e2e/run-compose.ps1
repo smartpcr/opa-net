@@ -44,6 +44,21 @@ if (Select-String -Path $composeFile -Pattern 'PLAYWRIGHT_VERSION' -Quiet) {
         exit 2
     }
 }
+
+# Host-side evidence directory (artifacts/e2e/<phase>): compose.log is written here before `down -v`, and phases that
+# bind-mount OPANET_E2E_OUT (Phase 9: /out in `tests`) write their test output here. Uid 1000 in the containers
+# differs from the runner's uid, so the directory is opened up on Linux/macOS.
+$outDir = Join-Path $PSScriptRoot '..' '..' 'artifacts' 'e2e' $Phase
+if (Test-Path $outDir) {
+    Remove-Item -Recurse -Force $outDir
+}
+New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+$outDir = (Resolve-Path $outDir).Path
+if (-not $IsWindows) {
+    chmod 0777 $outDir
+}
+$env:OPANET_E2E_OUT = $outDir
+
 $exitCode = 1
 try {
     docker compose -f $composeFile build
@@ -64,6 +79,13 @@ try {
     $exitCode = $LASTEXITCODE
 }
 finally {
+    try {
+        docker compose -f $composeFile --profile init logs --no-color --timestamps 2>&1 |
+            Out-File -FilePath (Join-Path $outDir 'compose.log') -Encoding utf8
+    }
+    catch {
+        Write-Warning "Could not capture compose logs: $_"
+    }
     docker compose -f $composeFile --profile init down -v --remove-orphans
     exit $exitCode
 }

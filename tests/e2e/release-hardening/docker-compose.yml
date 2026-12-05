@@ -2,7 +2,9 @@
 # CI-only and never a required check (D10). Run only through tests/e2e/run-compose.ps1 -Phase release-hardening: build,
 # then `volume-init` as a separate `run --rm`, then the monitored `up` of `designer-host` and `tests`, then `down -v`.
 # run-compose.ps1 exports PLAYWRIGHT_VERSION from the @playwright/test version locked in web/designer/package-lock.json.
-# The repo is mounted read-only; every restore/test write of the `tests` service lands in the uid-1000-owned /work tmpfs.
+# The repo is mounted read-only; every restore/test write of the `tests` service lands in the uid-1000-owned /work tmpfs,
+# except the Playwright traces, screenshots and HTML report, which go to /out: a bind mount of OPANET_E2E_OUT
+# (artifacts/e2e/release-hardening, created by run-compose.ps1) so they survive `down -v` and CI can upload them.
 name: opanet-e2e-release-hardening
 
 services:
@@ -49,6 +51,9 @@ services:
         source: ../../..
         target: /src
         read_only: true
+      - type: bind
+        source: ${OPANET_E2E_OUT:?run through tests/e2e/run-compose.ps1, which sets OPANET_E2E_OUT}
+        target: /out
       - hosturl:/run/opanet
     tmpfs:
       - /work:uid=1000,gid=1000,mode=0700,size=4g,exec

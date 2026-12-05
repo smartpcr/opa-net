@@ -32,4 +32,8 @@ OPANET_DESIGNER_HOST_URL=$(cat "$url_file")
 export OPANET_DESIGNER_HOST_URL
 echo "OPANET_DESIGNER_HOST_URL=$OPANET_DESIGNER_HOST_URL"
 
-npx playwright test -c e2e
+# Traces, screenshots and the HTML report go to the bind-mounted /out (artifacts/e2e/release-hardening on the host),
+# not the /work tmpfs that `down -v` discards. umask 0 keeps them removable by the runner's (different) uid.
+umask 0000
+export PLAYWRIGHT_HTML_OUTPUT_DIR=/out/playwright-report
+npx playwright test -c e2e --output /out/test-results

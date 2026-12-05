@@ -1511,7 +1511,8 @@ Covers: the TypeScript single-page web editor (`web/designer`): Monaco text edit
         1. Clones `/src` to `/work/repo`.
         2. Runs `npm ci` in `/work/repo/web/designer`, so `node_modules` lands in `/work`.
         3. Waits for `/run/opanet/host-url` and exports it as `OPANET_DESIGNER_HOST_URL`.
-        4. Runs `npx playwright test -c e2e`.
+        4. Runs `npx playwright test -c e2e --output /out/test-results` with `PLAYWRIGHT_HTML_OUTPUT_DIR=/out/playwright-report`.
+      - Evidence: `/out` is a bind mount of `artifacts/e2e/release-hardening` (`OPANET_E2E_OUT`, created by `run-compose.ps1`), so traces, screenshots and the HTML report survive `down -v`. `run-compose.ps1` also writes `compose.log` (the `designer-host` and `tests` container logs) there before `down -v`. Both CI twins upload that directory even when the run fails.
   - **Browser workspace isolation (both paths):** each Playwright test seeds its own workspace id `pw-<workerIndex>-<guid>` through `PUT /api/v1/workspaces/{id}/files/...`. On the host this maps to `<Workspace:Root>/<id>` (section 0.1). In a fixture teardown it deletes every file it wrote via `DELETE`, so tests never share or clean up each other's workspaces on a shared host.
 - **Gate provisioning**:
   - Connection env-vars: `OPANET_DESIGNER_HOST_URL` (browser scenarios) and `OPANET_E2E_FS_ROOT` (packaging scenarios).
