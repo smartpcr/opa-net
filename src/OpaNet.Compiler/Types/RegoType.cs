@@ -124,10 +124,10 @@ public sealed record AnyType(IReadOnlyList<RegoType> Of) : RegoType
 /// </summary>
 /// <param name="Static">Positional element types.</param>
 /// <param name="Dynamic">Type of every element after the static prefix; <see langword="null"/> for a fixed-length array.</param>
-public sealed record ArrayType(IReadOnlyList<RegoType> Static, RegoType? Dynamic) : RegoType
+public sealed record ArrayType(IReadOnlyList<RegoType?> Static, RegoType? Dynamic) : RegoType
 {
     /// <summary>Gets the positional element types (an immutable snapshot).</summary>
-    public IReadOnlyList<RegoType> Static { get; init => field = Snapshot.Of(value); } = Snapshot.Of(Static, nameof(Static));
+    public IReadOnlyList<RegoType?> Static { get; init => field = Snapshot.OfNullable(value); } = Snapshot.OfNullable(Static, nameof(Static));
 
     /// <inheritdoc/>
     public bool Equals(ArrayType? other) =>
@@ -156,7 +156,7 @@ public sealed record ArrayType(IReadOnlyList<RegoType> Static, RegoType? Dynamic
 
 /// <summary>A set whose elements have type <paramref name="Of"/>.</summary>
 /// <param name="Of">Element type.</param>
-public sealed record SetType(RegoType Of) : RegoType
+public sealed record SetType(RegoType? Of) : RegoType
 {
     /// <inheritdoc/>
     public override string ToString() => "set[" + Sprint(this.Of) + "]";
@@ -165,12 +165,12 @@ public sealed record SetType(RegoType Of) : RegoType
 /// <summary>One statically known object property.</summary>
 /// <param name="Key">Property key.</param>
 /// <param name="Value">Property value type.</param>
-public sealed record StaticProperty(string Key, RegoType Value);
+public sealed record StaticProperty(string Key, RegoType? Value);
 
 /// <summary>The key and value types of an object's dynamic (not statically known) properties.</summary>
 /// <param name="Key">Key type.</param>
 /// <param name="Value">Value type.</param>
-public sealed record DynamicProperty(RegoType Key, RegoType Value);
+public sealed record DynamicProperty(RegoType? Key, RegoType? Value);
 
 /// <summary>An object with statically known properties and, optionally, dynamic properties.</summary>
 /// <param name="Static">Statically known properties, in declaration order.</param>
@@ -209,10 +209,10 @@ public sealed record ObjectType(IReadOnlyList<StaticProperty> Static, DynamicPro
 /// <param name="Args">Positional argument types.</param>
 /// <param name="Result">Result type; <see langword="null"/> for a void function (e.g. <c>internal.print</c>).</param>
 /// <param name="Variadic">Type of any further arguments; <see langword="null"/> when the arity is fixed.</param>
-public sealed record FunctionType(IReadOnlyList<RegoType> Args, RegoType? Result, RegoType? Variadic = null) : RegoType
+public sealed record FunctionType(IReadOnlyList<RegoType?> Args, RegoType? Result, RegoType? Variadic = null) : RegoType
 {
     /// <summary>Gets the positional argument types (an immutable snapshot).</summary>
-    public IReadOnlyList<RegoType> Args { get; init => field = Snapshot.Of(value); } = Snapshot.Of(Args, nameof(Args));
+    public IReadOnlyList<RegoType?> Args { get; init => field = Snapshot.OfNullable(value); } = Snapshot.OfNullable(Args, nameof(Args));
 
     /// <inheritdoc/>
     public bool Equals(FunctionType? other) =>
