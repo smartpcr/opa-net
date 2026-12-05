@@ -237,3 +237,6 @@ benchmark-log*.txt
 **/bin/
 **/obj/
 **/publish/
+
+# Designer bundle: built by `npm run build` in web/designer (or the BuildDesignerAssets target), never committed
+src/OpaNet.Designer.Host/wwwroot/

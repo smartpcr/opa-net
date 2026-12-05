@@ -31,6 +31,19 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/designer/package-lock.json
+
+      # Stage 8.1 (tech-spec S-12): test and compile the designer frontend into the host's wwwroot before dotnet build.
+      - name: Build designer frontend
+        working-directory: web/designer
+        shell: bash
+        run: npm ci && npm test && npm run build
+
       - name: Restore dependencies
         run: dotnet restore ${{ env.SOLUTION_FILE }}
 
@@ -76,6 +89,32 @@ jobs:
         with:
           name: nuget-packages
           path: packages/*.nupkg
+
+      - name: Publish designer host
+        if: matrix.configuration == 'Release' && matrix.os == 'ubuntu-latest'
+        run: dotnet publish src/OpaNet.Designer.Host -c Release -p:BuildDesigner=true -o artifacts/designer-host
+
+      - name: Assert designer host contains the designer
+        if: matrix.configuration == 'Release' && matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=artifacts/designer-host/wwwroot
+          test -f "$root/index.html" || { echo "::error::$root/index.html is missing"; exit 1; }
+          refs=$(grep -oE '(src|href)="/?assets/[^"]+\.(js|css)"' "$root/index.html" | sed -E 's/^(src|href)="\/?//; s/"$//' || true)
+          test -n "$refs" || { echo "::error::index.html references no assets/*.js or assets/*.css"; exit 1; }
+          missing=0
+          for ref in $refs; do
+            if [ -f "$root/$ref" ]; then echo "ok $ref"; else echo "::error::missing $root/$ref"; missing=1; fi
+          done
+          exit $missing
+
+      - name: Upload designer host artifact
+        if: matrix.configuration == 'Release' && matrix.os == 'ubuntu-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: designer-host
+          path: artifacts/designer-host
 
       - name: Publish NuGet package
         if: matrix.configuration == 'Release' && matrix.os == 'ubuntu-latest' && env.NUGET_API_KEY != '' && vars.OPANET_PUBLISH_ENABLED == 'true'

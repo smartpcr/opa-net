@@ -1,0 +1,131 @@
+:root {
+  font-family: system-ui, sans-serif;
+  font-size: 13px;
+  color: #1f2328;
+  background: #f6f8fa;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+.designer {
+  display: grid;
+  height: 100%;
+  grid-template-columns: 240px 1fr 260px;
+  grid-template-rows: 1fr 200px auto;
+  grid-template-areas:
+    'left centre right'
+    'bottom bottom bottom'
+    'status status status';
+}
+
+.region {
+  overflow: auto;
+  border: 1px solid #d0d7de;
+  background: #fff;
+}
+
+.region-left {
+  grid-area: left;
+}
+
+.region-centre {
+  grid-area: centre;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  min-width: 0;
+}
+
+.region-right {
+  grid-area: right;
+}
+
+.region-bottom {
+  grid-area: bottom;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.centre-pane {
+  min-width: 0;
+  overflow: auto;
+}
+
+.centre-editor {
+  border-left: 1px solid #d0d7de;
+}
+
+.status-bar {
+  grid-area: status;
+  padding: 2px 8px;
+  background: #24292f;
+  color: #fff;
+}
+
+.panel-title {
+  margin: 0;
+  padding: 4px 8px;
+  font-size: 11px;
+  text-transform: uppercase;
+  background: #eaeef2;
+}
+
+.panel-body {
+  padding: 4px 8px;
+}
+
+.placeholder,
+.problems-empty {
+  color: #656d76;
+}
+
+.file-list,
+.problems {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.file {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.file-name {
+  flex: 1;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.file-active .file-name {
+  font-weight: 600;
+}
+
+.file-dirty .file-status {
+  color: #9a6700;
+}
+
+.file-conflict .file-status,
+.file-error .file-status,
+.file-error-message,
+.language-client-error,
+.problem-error {
+  color: #cf222e;
+}
+
+.rego-editor-host {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.problem-warning {
+  color: #9a6700;
+}
