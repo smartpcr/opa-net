@@ -13,6 +13,8 @@
   <!-- Reqnroll bound to the repo's MSTest runner; feature tags become [TestCategory] (Category=e2e). -->
   <ItemGroup>
     <PackageReference Include="Reqnroll.MsTest" />
+    <!-- Stage 4.1: the evaluator scenarios inject a FakeClock (C-43: no real clock). -->
+    <PackageReference Include="NodaTime.Testing" />
   </ItemGroup>
 
   <!-- Story-scoped Gherkin and step definitions live in tests/Features and tests/Steps. -->
