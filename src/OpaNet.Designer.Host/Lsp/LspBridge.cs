@@ -40,7 +40,7 @@ internal static class LspBridge
     public static IServiceCollection AddLspBridge(this IServiceCollection services)
     {
         services.AddSingleton<LspSessionLimiter>();
-        services.AddSingleton<IWorkspaceLoader, EmptyWorkspaceLoader>();
+        services.AddSingleton<IWorkspaceLoader, StoreSchemaWorkspaceLoader>();
 
         // Transient so each /lsp session reads the current Designer:CanvasEnabled kill switch (architecture.md 6.2).
         // The meter comes from IMeterFactory, which caches it by name for the host's lifetime: every session records on
