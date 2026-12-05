@@ -21,6 +21,8 @@ using OpaNet.Rego.Syntax;
 /// <item>builtins of the workspace capabilities profile (<c>Capabilities.Supported</c>), so a builtin the engine
 /// cannot execute is never offered (C-12); operators, <c>internal.*</c> and deprecated builtins are left out;</item>
 /// <item>rules of the document's package (read from the tree) and of other workspace modules in that package;</item>
+/// <item>names bound by <c>data</c> and <c>input</c> imports; after such a name and a dot, the members of the
+/// imported path (<c>import data.lib</c> makes <c>lib.</c> complete like <c>data.lib.</c>);</item>
 /// <item>after <c>data.</c>, the next segment of every workspace package and rule path, and of every path a
 /// <c>schemas</c> annotation binds to a <c>SchemaSet</c> schema (then that schema's properties);</item>
 /// <item>after <c>input.</c>, the properties of the input schema type with their types as detail.</item>
@@ -52,7 +54,7 @@ internal static class CompletionProvider
         var lastDot = word.LastIndexOf('.');
         if (lastDot >= 0)
         {
-            var path = word[..lastDot].Split('.');
+            var path = ResolveImport(tree, word[..lastDot].Split('.'));
             var segment = new Items(word[(lastDot + 1)..], LspText.ToRange(tree.Source, TextSpan.FromBounds(start + lastDot + 1, offset)));
             switch (path[0])
             {
@@ -71,6 +73,7 @@ internal static class CompletionProvider
         {
             AddKeywords(items, tree);
             AddPackageRules(items, document, modules);
+            AddImportBindings(items, document, modules);
             items.Add("input", CompletionItemKind.Variable, "input document");
             items.Add("data", CompletionItemKind.Variable, "data document");
         }
@@ -112,6 +115,50 @@ internal static class CompletionProvider
             }
         }
     }
+
+    // Names bound by `data` and `input` imports (alias or last segment), typed by what the imported path names.
+    private static void AddImportBindings(Items items, DocumentState document, IReadOnlyList<Module> modules)
+    {
+        var bindings = DataInputImports(document.SyntaxTree).ToList();
+        if (bindings.Count == 0)
+        {
+            return;
+        }
+
+        var paths = WorkspacePaths(document, modules);
+        foreach (var (path, name) in bindings)
+        {
+            if (path[0] == "input")
+            {
+                items.Add(name, CompletionItemKind.Variable, "import " + string.Join('.', path));
+                continue;
+            }
+
+            var target = paths.FirstOrDefault(p => p.Segments.SequenceEqual(path.Skip(1), StringComparer.Ordinal));
+            var kind = target?.Kind switch
+            {
+                DataPathKind.Function => CompletionItemKind.Function,
+                DataPathKind.Rule => CompletionItemKind.Variable,
+                _ => CompletionItemKind.Module,
+            };
+            items.Add(name, kind, "import " + string.Join('.', path));
+        }
+    }
+
+    // Rewrites a dotted prefix whose root is an import binding (`lib` from `import data.lib`) to the imported path.
+    private static string[] ResolveImport(SyntaxTree tree, string[] path)
+    {
+        if (path[0] is "input" or "data")
+        {
+            return path;
+        }
+
+        var import = DataInputImports(tree).FirstOrDefault(i => i.Name == path[0]);
+        return import.Path is null ? path : [.. import.Path, .. path.Skip(1)];
+    }
+
+    private static IEnumerable<(IReadOnlyList<string> Path, string Name)> DataInputImports(SyntaxTree tree) =>
+        SyntaxQueries.ImportBindings(tree).Where(i => i.Path[0] is "data" or "input");
 
     private static void AddInputMembers(Items items, RegoType? input, string[] path)
     {
