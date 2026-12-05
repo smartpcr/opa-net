@@ -1,0 +1,55 @@
+# Azure Pipelines twin of .github/workflows/e2e-bundles-and-cli.yml.
+# Story harness:PORT-OPA-TO-.NET, Phase 5 "Bundles and CLI" (Stage 5.1 Bundle Reader and Writer).
+# Microsoft-hosted agents only: no lab pool, Key Vault or secrets are needed (e2e-scenarios.md section 0.1).
+trigger:
+  branches:
+    include: [ main ]
+
+pr:
+  branches:
+    include: [ '*' ]
+
+stages:
+  - stage: e2e
+    displayName: E2E - Bundles and CLI
+    jobs:
+      - job: gate
+        displayName: e2e gate path (OPANET_E2E_FS_ROOT unset)
+        strategy:
+          matrix:
+            linux_debug: { imageName: ubuntu-latest, configuration: Debug }
+            linux_release: { imageName: ubuntu-latest, configuration: Release }
+            windows_debug: { imageName: windows-latest, configuration: Debug }
+            windows_release: { imageName: windows-latest, configuration: Release }
+        pool:
+          vmImage: $(imageName)
+        steps:
+          - checkout: self
+            fetchDepth: 0
+
+          - task: UseDotNet@2
+            displayName: Setup .NET SDK
+            inputs:
+              packageType: sdk
+              useGlobalJson: true
+
+          - script: dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj --configuration $(configuration) --filter "Category=e2e&TestCategory=phase-bundles-and-cli" --logger trx --results-directory $(Agent.TempDirectory)/TestResults
+            displayName: Run e2e scenarios
+
+          - task: PublishTestResults@2
+            displayName: Publish test results
+            condition: always()
+            inputs:
+              testResultsFormat: VSTest
+              testResultsFiles: '$(Agent.TempDirectory)/TestResults/*.trx'
+
+      - job: compose
+        displayName: e2e compose path (OPANET_E2E_FS_ROOT=/e2e-fs)
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - checkout: self
+            fetchDepth: 0
+
+          - pwsh: ./tests/e2e/run-compose.ps1 -Phase bundles-and-cli
+            displayName: Run compose path

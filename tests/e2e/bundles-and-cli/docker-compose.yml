@@ -1,0 +1,29 @@
+# Phase 5 "Bundles and CLI" compose path (e2e-scenarios.md, Phase 5 Setup).
+# Run only through tests/e2e/run-compose.ps1 -Phase bundles-and-cli.
+# The repo is mounted read-only; every build/restore/test write lands in uid-1000-owned tmpfs.
+name: opanet-e2e-bundles-and-cli
+
+services:
+  tests:
+    image: mcr.microsoft.com/dotnet/sdk:10.0
+    user: "1000:1000"
+    working_dir: /work
+    entrypoint: ["bash", "/src/tests/e2e/bundles-and-cli/run-tests.sh"]
+    environment:
+      HOME: /work/home
+      DOTNET_CLI_HOME: /work/home
+      NUGET_PACKAGES: /work/nuget
+      DOTNET_NOLOGO: "1"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      OPANET_E2E_FS_ROOT: /e2e-fs
+      # Path.GetTempPath() honours TMPDIR on Linux, so TempDirFixture lands on the dedicated case-sensitive tmpfs;
+      # the A11b step asserts the fixture really lives under OPANET_E2E_FS_ROOT.
+      TMPDIR: /e2e-fs
+    volumes:
+      - type: bind
+        source: ../../..
+        target: /src
+        read_only: true
+    tmpfs:
+      - /work:uid=1000,gid=1000,mode=0700,size=6g,exec
+      - /e2e-fs:uid=1000,gid=1000,mode=0700,size=1g
