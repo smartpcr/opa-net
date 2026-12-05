@@ -146,6 +146,30 @@ public sealed class DocumentStore
         }
     }
 
+    /// <summary>
+    /// Records the ids and last good rules of a projection of <paramref name="projected"/>, so the next projection
+    /// keeps ids stable (architecture.md 3.6.2); dropped when the document closed or its text moved on.
+    /// </summary>
+    /// <param name="projected">The state that was projected.</param>
+    /// <param name="projection">The projection.</param>
+    /// <returns>Whether the projection was recorded.</returns>
+    public bool SetProjection(DocumentState projected, Blocks.BlockProjection projection)
+    {
+        ArgumentNullException.ThrowIfNull(projected);
+        ArgumentNullException.ThrowIfNull(projection);
+        lock (this.gate)
+        {
+            // didSave can replace the text without a version bump, so compare the tree, not the version.
+            if (!this.documents.TryGetValue(projected.Uri, out var current) || !ReferenceEquals(current.SyntaxTree, projected.SyntaxTree))
+            {
+                return false;
+            }
+
+            this.documents[projected.Uri] = current with { IdMap = projection.IdMap, LastGoodRules = projection.LastGoodRules };
+            return true;
+        }
+    }
+
     private DocumentState Get(string uri) =>
         this.documents.TryGetValue(uri, out var state) ? state : throw new KeyNotFoundException($"Document '{uri}' is not open.");
 }

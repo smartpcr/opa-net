@@ -11,6 +11,12 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\OpaNet.LanguageServer\OpaNet.LanguageServer.csproj" />
     <ProjectReference Include="..\OpaNet.TestFixtures\OpaNet.TestFixtures.csproj" />
+    <ProjectReference Include="..\..\tools\ProtocolGen\ProtocolGen.csproj" />
+  </ItemGroup>
+
+  <!-- The committed, generated wire types; ProtocolGenTests compares them with an in-memory run (C-55). -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\web\designer\src\lsp\protocol.ts" LogicalName="Generated/protocol.ts" />
   </ItemGroup>
 
   <!-- Fixture workspaces and committed LSP snapshots, embedded under '/'-separated logical names (architecture.md 9.3). -->
