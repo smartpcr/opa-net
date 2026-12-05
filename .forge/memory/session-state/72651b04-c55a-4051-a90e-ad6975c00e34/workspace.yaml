@@ -1,0 +1,14 @@
+id: 72651b04-c55a-4051-a90e-ad6975c00e34
+cwd: e:\work\github\opa-net\.worktree\stage-7.2-workspace-store-and-eval-api
+git_root: E:\work\github\opa-net\.worktree\stage-7.2-workspace-store-and-eval-api
+repository: smartpcr/opa-net
+host_type: github
+branch: ws/harness-PORT-OPA-TO-.NET/phase-designer-host-stage-workspace-store-and-eval-api
+client_name: sdk
+last_client_name: sdk
+name: "╔══════════════════════════════════════════════════════════╗\r\n║  STANDING RULES -- PRODUCT POLICIES, BINDING             ║\r\n╚══════════════════════════════════════════════════════════╝\r\n\r\nThe operator applied these rules to this work item, through its\r\npolicies or one by one. Follow each one on every iteration; it\r\noverrides the plan, the evaluator and your own habits.\r\n\r\n1. Go tests: iterate on the test cache, run lanes only for evidence  [policy Go test workflow (the whole product)]\r\nAdds to t..."
+user_named: false
+summary_count: 0
+fork_count: 0
+created_at: 2026-12-05T13:49:18.772Z
+updated_at: 2026-12-05T13:49:18.823Z

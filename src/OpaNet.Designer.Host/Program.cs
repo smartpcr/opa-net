@@ -12,7 +12,7 @@ using OpaNet.Rego.Designer.Lsp;
 
 /// <summary>
 /// The designer host (architecture.md 2.8): a local single-user tool bound to <c>127.0.0.1</c> with no authentication
-/// (D11). Serves the <c>/lsp</c> WebSocket bridge, <c>/api/v1/eval</c>, the <c>/api/v1/workspaces</c> endpoints,
+/// (D11), accepting only loopback <c>Host</c> headers and same-origin mutations (<see cref="LocalRequestGuard"/>). Serves the <c>/lsp</c> WebSocket bridge, <c>/api/v1/eval</c>, the <c>/api/v1/workspaces</c> endpoints,
 /// <c>/healthz</c> and the static designer bundle from <c>wwwroot</c>.
 /// Partial and public so <c>WebApplicationFactory&lt;Program&gt;</c> can host it in tests.
 /// </summary>
@@ -35,11 +35,13 @@ public partial class Program
     {
         var builder = WebApplication.CreateBuilder(args);
         BindLoopbackByDefault(builder);
+        LocalRequestGuard.RestrictHostsToLoopbackByDefault(builder);
         builder.Services.AddLspBridge();
         builder.Services.AddWorkspaceStore();
         builder.Services.AddEvalApi();
 
         var app = builder.Build();
+        app.UseSameOriginForMutations();
         app.UseWebSockets();
         app.UseDefaultFiles();
         app.UseStaticFiles();
