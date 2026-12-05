@@ -52,7 +52,7 @@ public sealed partial class BlockProjector
     {
         ArgumentNullException.ThrowIfNull(document);
         var root = document.SyntaxTree.Root;
-        var context = new Context(this, document.SourceText, new BlockIdAllocator(document.IdMap, root));
+        var context = new Context(this, document.SourceText, new BlockIdAllocator(document.IdMap, root), root);
         var packageNode = root.ChildNodes().FirstOrDefault(n => n.Kind == SyntaxKind.PackageDeclaration);
         var moduleStale = IsHeaderBroken(root, packageNode);
 

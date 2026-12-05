@@ -11,6 +11,7 @@ using FluentAssertions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using OpaNet.Rego;
 using OpaNet.Rego.Compiler;
+using OpaNet.Rego.Compiler.Pipeline;
 using OpaNet.Rego.LanguageServer;
 using OpaNet.Rego.LanguageServer.Blocks;
 using OpaNet.Rego.LanguageServer.Documents;
@@ -88,6 +89,55 @@ public sealed class BlockProjectorTests
         var slot = children[1].Should().BeOfType<CallBlock>().Which.Args[0];
         slot.Kind.Should().Be(OperandKind.Empty);
         slot.ExpectedType.Should().Be("string");
+    }
+
+    [TestMethod]
+    public void BracedOperands_ProjectAsExplicitBodiesThatAdmitBindings()
+    {
+        var model = Project("package p\n\nallow if { x := 1; x == 1 } or input.a == 2\n\ndeny if not ({ y := 2; y == 3 } or input.b == 1)\n").Model;
+
+        var any = model.Rules[0].Body!.Children.Should().ContainSingle().Which.Should().BeOfType<GroupBlock>().Which;
+        any.Kind.Should().Be(GroupKind.Any);
+        var braced = any.Children[0].Should().BeOfType<GroupBlock>().Which;
+        braced.Kind.Should().Be(GroupKind.All);
+        braced.ExplicitBody.Should().BeTrue();
+        braced.Children[0].Should().BeOfType<AssignBlock>().Which.Name.Should().Be("x");
+        braced.Children[1].Should().BeOfType<CompareBlock>();
+        any.Children[1].Should().BeOfType<CompareBlock>();
+
+        var none = model.Rules[1].Body!.Children.Should().ContainSingle().Which.Should().BeOfType<GroupBlock>().Which;
+        none.Kind.Should().Be(GroupKind.None);
+        none.ExplicitBody.Should().BeFalse();
+        var inner = none.Children.Should().ContainSingle().Which.Should().BeOfType<GroupBlock>().Which;
+        inner.Kind.Should().Be(GroupKind.Any);
+        var negated = inner.Children[0].Should().BeOfType<GroupBlock>().Which;
+        negated.ExplicitBody.Should().BeTrue();
+        negated.Children[0].Should().BeOfType<AssignBlock>().Which.Name.Should().Be("y");
+    }
+
+    [TestMethod]
+    public void Operands_TakeRuleAndUserFunctionTypesFromTheChecker()
+    {
+        var valid = DocumentState.Create(Uri, 1, "package p\n\nn := 1\n\nf(x) := x + 1\n\nallow if f(1) == n\n", Options);
+        var env = CompilerPipeline.CreateDefault(Capabilities.Opa_1_23_0)
+            .Compile(new Dictionary<string, Rego.Ast.Module> { [Uri] = valid.Module! }).Context.TypeEnv;
+        env.Should().NotBeNull();
+        var projector = new BlockProjector(env, BuiltinCatalog.Opa_1_23_0);
+        var text = "package p\n\nn := 1\n\nf(x) := x + 1\n\nallow if f(1) == n\n\ndeny if f(__slot_1__) == n\n\nlocal if { n := \"s\"; n == \"s\" }\n";
+        var rules = projector.Project(DocumentState.Create(Uri, 1, text, Options)).Model.Rules;
+
+        var allow = rules.Single(r => r.Name == "allow").Body!.Children.Single().Should().BeOfType<CompareBlock>().Which;
+        allow.Left.Kind.Should().Be(OperandKind.Call);
+        allow.Left.Type.Should().Be("number");
+        allow.Right.Type.Should().Be("number");
+        var call = rules.Single(r => r.Name == "deny").Body!.Children.Single().Should().BeOfType<CompareBlock>().Which.Left;
+        call.Type.Should().Be("number");
+        var slot = projector.Project(DocumentState.Create(Uri, 1, "package p\n\nn := 1\n\nf(x) := x + 1\n\nok if f(__slot_1__)\n", Options))
+            .Model.Rules.Single(r => r.Name == "ok").Body!.Children.Single().Should().BeOfType<CallBlock>().Which.Args.Single();
+        slot.Kind.Should().Be(OperandKind.Empty);
+        slot.ExpectedType.Should().Be("number");
+        var shadowed = rules.Single(r => r.Name == "local").Body!.Children[1].Should().BeOfType<CompareBlock>().Which.Left;
+        shadowed.Type.Should().BeNull("a rule-local `n` is not the rule data.p.n");
     }
 
     [TestMethod]

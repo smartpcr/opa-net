@@ -128,7 +128,7 @@ public sealed class WorkspaceAnalyzer
 
         var fallback = fallbackUri is not null && byUri.ContainsKey(fallbackUri) ? fallbackUri : openDocuments.FirstOrDefault()?.Uri;
         var result = this.pipeline.Compile(modules);
-        this.LastTypeEnv = result.Context.TypeEnv;
+        this.LastTypeEnv = result.Context.TypeEnv ?? this.LastTypeEnv;
         foreach (var error in result.Errors)
         {
             var file = error.Location?.File;

@@ -7,14 +7,18 @@
 namespace OpaNet.Rego.LanguageServer.Blocks;
 
 using OpaNet.Rego.Ast;
+using OpaNet.Rego.Compiler.Types;
 using OpaNet.Rego.LanguageServer.Protocol;
 using OpaNet.Rego.Syntax;
 
 /// <content>The projection rules of architecture.md 3.6.1, applied to one document.</content>
 public sealed partial class BlockProjector
 {
-    private sealed class Context(BlockProjector owner, SourceText text, BlockIdAllocator ids)
+    private sealed class Context(BlockProjector owner, SourceText text, BlockIdAllocator ids, SyntaxNode root)
     {
+        private readonly Lazy<ModuleScope> scope = new(() => ModuleScope.Of(root));
+        private HashSet<string> locals = new(StringComparer.Ordinal);
+
         public BlockIdAllocator Ids => ids;
 
         public RuleBlock CodeRule(SyntaxNode rule, string? name, int index) =>
@@ -29,6 +33,7 @@ public sealed partial class BlockProjector
             }
 
             var id = ids.Allocate(BlockIdAllocator.RuleKindName, null, index, rule);
+            this.locals = LocalNames(rule);
             var bodyNode = rule.ChildNodes().FirstOrDefault(n => n.Kind == SyntaxKind.RuleBody)?.ChildNodes().FirstOrDefault();
             GroupBlock? body = null;
             if (bodyNode is not null)
@@ -154,6 +159,13 @@ public sealed partial class BlockProjector
 
                     sink.Add(new GroupBlock(noneId, GroupKind.None, explicitBody, negatedChildren, this.RangeOf(node)));
                     return;
+                case SyntaxKind.BracedBody:
+                    // An explicit `{ ... }` operand is its own body: never flattened, and it re-admits iterate/assign (C-54).
+                    var bodyId = ids.Allocate(ConditionKinds.All, parentId, sink.Count, node);
+                    var statements = new List<ConditionBlock>();
+                    this.AddStatements(node, bodyId, BlockContainer.ExplicitBody, statements);
+                    sink.Add(new GroupBlock(bodyId, GroupKind.All, ExplicitBody: true, statements, this.RangeOf(node)));
+                    return;
                 default:
                     sink.Add(this.Leaf(node, parentId, container, sink.Count));
                     return;
@@ -185,7 +197,7 @@ public sealed partial class BlockProjector
                 case SyntaxKind.Call when this.CallParts(node) is ({ } callee, { } args):
                 {
                     var id = ids.Allocate(ConditionKinds.Call, parentId, index, node);
-                    return new CallBlock(id, callee, this.Arguments(callee, args), this.RangeOf(node));
+                    return new CallBlock(id, callee.ToString(), this.Arguments(callee, args), this.RangeOf(node));
                 }
 
                 case SyntaxKind.SomeDeclaration or SyntaxKind.EveryExpression when
@@ -236,7 +248,7 @@ public sealed partial class BlockProjector
         private static Operand WithExpected(Operand operand, string? expected) =>
             operand.Kind == OperandKind.Empty && expected is not null ? operand with { ExpectedType = expected } : operand;
 
-        private (string Callee, IReadOnlyList<SyntaxNode> Args)? CallParts(SyntaxNode call)
+        private (SyntaxNode Callee, IReadOnlyList<SyntaxNode> Args)? CallParts(SyntaxNode call)
         {
             var nodes = call.ChildNodes().ToList();
             if (nodes is not [{ Kind: SyntaxKind.Variable or SyntaxKind.Ref } callee, { Kind: SyntaxKind.ArgumentList } list])
@@ -245,14 +257,20 @@ public sealed partial class BlockProjector
             }
 
             var args = list.ChildNodes().FirstOrDefault(n => n.Kind == SyntaxKind.TermList)?.ChildNodes().ToList() ?? [];
-            return (callee.ToString(), args);
+            return (callee, args);
         }
 
-        private List<Operand> Arguments(string callee, IReadOnlyList<SyntaxNode> args)
+        private List<Operand> Arguments(SyntaxNode callee, IReadOnlyList<SyntaxNode> args)
         {
-            var declared = owner.builtins is not null && owner.builtins.TryGet(callee, out var builtin) ? builtin.Decl.Args : [];
+            var declared = this.Signature(callee)?.Args ?? [];
             return [.. args.Select((arg, i) => WithExpected(this.Operand(arg), i < declared.Count ? declared[i]?.ToString() : null))];
         }
+
+        // A builtin's declaration, else the checker's type of a user function (`f`, `lib.f`, `data.p.f`).
+        private FunctionType? Signature(SyntaxNode callee) =>
+            owner.builtins is not null && owner.builtins.TryGet(callee.ToString(), out var builtin) ? builtin.Decl
+                : this.Resolve(callee) is { } path ? owner.types?.GetByRef(new Ref(path)) as FunctionType
+                : null;
 
         private Operand Operand(SyntaxNode node)
         {
@@ -276,7 +294,7 @@ public sealed partial class BlockProjector
                     };
                     return new Operand(OperandKind.Literal, source, scalar, null, range);
                 case SyntaxKind.Call when this.CallParts(node) is ({ } callee, _):
-                    var result = owner.builtins is not null && owner.builtins.TryGet(callee, out var builtin) ? builtin.Decl.Result?.ToString() : null;
+                    var result = this.Signature(callee)?.Result?.ToString();
                     return new Operand(OperandKind.Call, source, result, null, range);
                 case SyntaxKind.TemplateString:
                     return new Operand(OperandKind.Template, source, "string", null, range);
@@ -285,41 +303,51 @@ public sealed partial class BlockProjector
             }
         }
 
-        // The checker's type of an input/data ref with static segments (`input.a.b`, `data.p["q"]`), else null.
-        private string? RefType(SyntaxNode node)
+        // The checker's type of a ref with static segments: input/data paths, the module's rules and imports.
+        private string? RefType(SyntaxNode node) =>
+            owner.types is not null && this.Resolve(node) is { } path ? owner.types.GetByRef(new Ref(path))?.ToString() : null;
+
+        // The absolute path of a ref or variable, or null for rule-local variables and dynamic segments.
+        private List<Term>? Resolve(SyntaxNode node)
         {
-            if (owner.types is null)
+            if (StaticPath(node) is not [{ Value: Var head }, ..] path)
             {
                 return null;
             }
 
-            var parts = node.Kind == SyntaxKind.Variable ? [node] : node.ChildNodes().ToList();
-            var head = parts[0].ToString();
-            if (head is not ("input" or "data"))
+            if (head.Name is "input" or "data")
             {
-                return null;
+                return path;
             }
 
-            var terms = new List<Term> { new(new Var(head)) };
-            foreach (var segment in parts.Skip(1))
+            var scope = this.scope.Value;
+            IReadOnlyList<Term>? prefix = this.locals.Contains(head.Name) ? null
+                : scope.Imports.TryGetValue(head.Name, out var imported) ? imported
+                : scope.Package is { } package && scope.Rules.Contains(head.Name) ? [.. package, new Term(new StringValue(head.Name))]
+                : null;
+            return prefix is null ? null : [.. prefix, .. path.Skip(1)];
+        }
+
+        // Variables a rule binds itself (function args, `:=`, `some`, `every`); they shadow rules and imports.
+        private static HashSet<string> LocalNames(SyntaxNode rule)
+        {
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var node in rule.DescendantNodesAndSelf())
             {
-                var key = segment.Kind switch
+                var bound = node.Kind switch
                 {
-                    SyntaxKind.DotRefSegment => segment.ChildTokens().LastOrDefault(t => t.Kind == SyntaxKind.IdentifierToken)?.Text,
-                    SyntaxKind.BracketRefSegment when segment.ChildNodes().FirstOrDefault() is { Kind: SyntaxKind.ScalarLiteral } literal &&
-                        literal.ChildTokens().FirstOrDefault() is { Kind: SyntaxKind.StringToken, Text: var quoted } && !quoted.Contains('\\') =>
-                        quoted[1..^1],
-                    _ => null,
+                    SyntaxKind.RuleArguments => node.DescendantNodesAndSelf().Where(n => n.Kind == SyntaxKind.Variable),
+                    SyntaxKind.BinaryExpression when node.ChildTokens().Any(t => t.Kind == SyntaxKind.ColonEqualsToken) =>
+                        node.ChildNodes().Take(1).SelectMany(n => n.DescendantNodesAndSelf()).Where(n => n.Kind == SyntaxKind.Variable),
+                    SyntaxKind.SomeDeclaration or SyntaxKind.EveryExpression =>
+                        node.ChildNodes().Where(n => n.Kind == SyntaxKind.TermList).Take(1).SelectMany(n => n.DescendantNodesAndSelf())
+                            .Where(n => n.Kind == SyntaxKind.Variable),
+                    _ => [],
                 };
-                if (key is null)
-                {
-                    return null;
-                }
-
-                terms.Add(new Term(new StringValue(key)));
+                names.UnionWith(bound.Select(n => n.ToString()));
             }
 
-            return owner.types.GetByRef(new Ref(terms))?.ToString();
+            return names;
         }
 
         private Range RangeOf(SyntaxNode node)
