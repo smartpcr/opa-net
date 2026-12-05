@@ -1,0 +1,420 @@
+// -----------------------------------------------------------------------
+// <copyright file="LanguageServerSession.cs" company="Microsoft Corp.">
+//     Copyright (c) Microsoft Corp. All rights reserved.
+// </copyright>
+// -----------------------------------------------------------------------
+
+namespace OpaNet.Rego.LanguageServer;
+
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
+using System.Reflection;
+using System.Threading.Channels;
+using OpaNet.Rego.LanguageServer.Analysis;
+using OpaNet.Rego.LanguageServer.Documents;
+using OpaNet.Rego.LanguageServer.Protocol;
+using OpaNet.Rego.Syntax;
+using StreamJsonRpc;
+
+/// <summary>
+/// One LSP session over any JSON-RPC transport (architecture.md 2.7, 4.4): the host supplies the message handler
+/// (a WebSocket in the designer, an in-memory pipe in tests). Notifications are handled one at a time in arrival
+/// order; syntax diagnostics are published right after each reparse and compile diagnostics after the debounce.
+/// </summary>
+public sealed class LanguageServerSession : IAsyncDisposable
+{
+    private readonly JsonRpc rpc;
+    private readonly IWorkspaceLoader loader;
+    private readonly LanguageServerOptions options;
+    private readonly IDebounceScheduler scheduler;
+    private readonly Meter? ownedMeter;
+    private readonly LanguageServerMetrics metrics;
+    private readonly Channel<(string Method, object Argument)> outbound =
+        Channel.CreateUnbounded<(string, object)>(new UnboundedChannelOptions { SingleReader = true });
+
+    private readonly object gate = new();
+    private readonly Task sendLoop;
+    private WorkspaceAnalyzer? analyzer;
+    private DocumentStore? documents;
+    private IDisposable? pendingCompile;
+    private long generation;
+    private DateTimeOffset? firstPendingChange;
+    private string? lastChangedUri;
+    private bool shutdownRequested;
+
+    private LanguageServerSession(IJsonRpcMessageHandler transport, IWorkspaceLoader loader, LanguageServerOptions options)
+    {
+        this.loader = loader;
+        this.options = options;
+        this.scheduler = options.Scheduler ?? new TimeProviderDebounceScheduler();
+        if (options.Meter is null)
+        {
+            this.ownedMeter = new Meter(LanguageServerMetrics.MeterName);
+        }
+
+        this.metrics = new LanguageServerMetrics(options.Meter ?? this.ownedMeter!);
+        this.rpc = new JsonRpc(transport) { SynchronizationContext = new SerialSynchronizationContext() };
+        this.rpc.AddLocalRpcTarget(new Target(this), new JsonRpcTargetOptions { AllowNonPublicInvocation = true });
+        this.sendLoop = Task.Run(this.SendLoopAsync);
+    }
+
+    /// <summary>Gets a task that completes when the connection closes.</summary>
+    public Task Completion => this.rpc.Completion;
+
+    /// <summary>Gets the analyzer, once <c>initialize</c> has loaded the workspace.</summary>
+    internal WorkspaceAnalyzer? Analyzer => this.analyzer;
+
+    /// <summary>Gets the open documents, once initialized.</summary>
+    internal DocumentStore? Documents => this.documents;
+
+    /// <summary>
+    /// Creates the message formatter the transport must use: System.Text.Json with LSP naming (camelCase, nulls
+    /// omitted).
+    /// </summary>
+    /// <returns>A new formatter.</returns>
+    public static SystemTextJsonFormatter CreateMessageFormatter() => new() { JsonSerializerOptions = LspJson.Create(writeIndented: false) };
+
+    /// <summary>Starts a session on <paramref name="transport"/> and begins listening.</summary>
+    /// <param name="transport">The message handler; use <see cref="CreateMessageFormatter"/> for its formatter.</param>
+    /// <param name="loader">Resolves the workspace named in <c>initialize</c>.</param>
+    /// <param name="options">Host settings; defaults when <see langword="null"/>.</param>
+    /// <returns>The listening session.</returns>
+    public static LanguageServerSession Start(IJsonRpcMessageHandler transport, IWorkspaceLoader loader, LanguageServerOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(transport);
+        ArgumentNullException.ThrowIfNull(loader);
+        var session = new LanguageServerSession(transport, loader, options ?? new LanguageServerOptions());
+        session.rpc.StartListening();
+        return session;
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask DisposeAsync()
+    {
+        lock (this.gate)
+        {
+            this.pendingCompile?.Dispose();
+            this.pendingCompile = null;
+            this.generation++;
+        }
+
+        this.outbound.Writer.TryComplete();
+        this.rpc.Dispose();
+        try
+        {
+            await this.sendLoop.ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is ConnectionLostException or ObjectDisposedException or OperationCanceledException)
+        {
+        }
+
+        this.ownedMeter?.Dispose();
+    }
+
+    private static ServerCapabilities Capabilities() => new(
+        new TextDocumentSyncOptions(OpenClose: true, Change: 2, new SaveOptions(IncludeText: true)),
+        new CompletionOptions([".", "\"", " "]),
+        HoverProvider: true,
+        new SignatureHelpOptions(["(", ","]),
+        DocumentFormattingProvider: true,
+        DocumentRangeFormattingProvider: true,
+        DocumentSymbolProvider: true);
+
+    private async Task<InitializeResult> InitializeAsync(InitializeParams? request, CancellationToken cancellationToken)
+    {
+        var initOptions = request?.InitializationOptions;
+        var version = initOptions?.DefaultRegoVersion switch
+        {
+            null or 2 => RegoVersion.V2,
+            1 => RegoVersion.V1,
+            var other => throw new LocalRpcException($"defaultRegoVersion {other} is not supported; use 1 or 2.")
+            {
+                ErrorCode = LspErrorCodes.InvalidParams,
+            },
+        };
+
+        var content = await this.loader.LoadAsync(initOptions?.WorkspaceId, cancellationToken).ConfigureAwait(true);
+        var workspace = new Workspace(initOptions?.WorkspaceId, content, this.options.Capabilities, version);
+        var analyzer = new WorkspaceAnalyzer(workspace);
+        lock (this.gate)
+        {
+            this.analyzer = analyzer;
+            this.documents = new DocumentStore(analyzer.ParserOptions);
+        }
+
+        var serverVersion = typeof(LanguageServerSession).Assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        return new InitializeResult(Capabilities(), new ServerInfo("opanet", serverVersion));
+    }
+
+    private void OnDocumentChanged(DocumentState state)
+    {
+        lock (this.gate)
+        {
+            // Schedule before publishing so a client that reacts to the publish already sees the pending compile.
+            this.lastChangedUri = state.Uri;
+            this.ScheduleCompileLocked();
+            this.Publish(state.Uri, state.Version, state.SyntaxDiagnostics, state.SourceText);
+        }
+    }
+
+    private void OnDocumentClosed(string uri)
+    {
+        lock (this.gate)
+        {
+            this.ScheduleCompileLocked();
+            this.Enqueue("textDocument/publishDiagnostics", new PublishDiagnosticsParams(uri, null, []));
+        }
+    }
+
+    // Callers hold the gate.
+    private void ScheduleCompileLocked()
+    {
+        this.pendingCompile?.Dispose();
+        this.firstPendingChange ??= this.scheduler.UtcNow;
+        var scheduled = ++this.generation;
+        this.pendingCompile = this.scheduler.Schedule(this.options.CompileDebounce, () => this.RunCompile(scheduled));
+    }
+
+    private void RunCompile(long scheduled)
+    {
+        WorkspaceAnalyzer analyzer;
+        DocumentStore store;
+        IReadOnlyList<DocumentState> snapshot;
+        string? fallback;
+        lock (this.gate)
+        {
+            if (scheduled != this.generation || this.analyzer is null || this.documents is null)
+            {
+                return;
+            }
+
+            (analyzer, store, snapshot, fallback) = (this.analyzer, this.documents, this.documents.Snapshot(), this.lastChangedUri);
+        }
+
+        IReadOnlyDictionary<string, IReadOnlyList<Diagnostic>> results;
+        try
+        {
+            // The analyzer is not thread-safe; compiles are serialized by the single pending timer and this lock.
+            lock (analyzer)
+            {
+                results = analyzer.Analyze(snapshot, fallback);
+            }
+        }
+        catch (Exception ex)
+        {
+            this.Enqueue("window/logMessage", new LogMessageParams(1, $"opanet: compile failed: {ex.Message}"));
+            return;
+        }
+
+        lock (this.gate)
+        {
+            // A newer edit rescheduled the compile; its run publishes instead.
+            if (scheduled != this.generation)
+            {
+                return;
+            }
+
+            foreach (var document in snapshot)
+            {
+                if (store.SetCompileDiagnostics(document.Uri, document.Version, results[document.Uri]) is { } updated)
+                {
+                    this.Publish(updated.Uri, updated.Version, [.. updated.SyntaxDiagnostics, .. updated.CompileDiagnostics], updated.SourceText);
+                }
+            }
+
+            if (this.firstPendingChange is { } first)
+            {
+                this.metrics.RecordDiagnosticsLag(this.scheduler.UtcNow - first);
+                this.firstPendingChange = null;
+            }
+
+            this.pendingCompile = null;
+        }
+    }
+
+    private void Publish(string uri, int version, IReadOnlyList<Diagnostic> diagnostics, SourceText text) =>
+        this.Enqueue(
+            "textDocument/publishDiagnostics",
+            new PublishDiagnosticsParams(uri, version, [.. diagnostics.Select(d => DiagnosticMapper.ToLsp(d, text))]));
+
+    private void Enqueue(string method, object argument) => this.outbound.Writer.TryWrite((method, argument));
+
+    private async Task SendLoopAsync()
+    {
+        await foreach (var (method, argument) in this.outbound.Reader.ReadAllAsync().ConfigureAwait(false))
+        {
+            try
+            {
+                await this.rpc.NotifyWithParameterObjectAsync(method, argument).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is ConnectionLostException or ObjectDisposedException)
+            {
+                return;
+            }
+        }
+    }
+
+    private T Measure<T>(string method, Func<T> handler)
+    {
+        var started = Stopwatch.GetTimestamp();
+        try
+        {
+            return handler();
+        }
+        finally
+        {
+            this.metrics.RecordRequest(method, Stopwatch.GetElapsedTime(started));
+        }
+    }
+
+    private void Measure(string method, Action handler) => this.Measure<object?>(method, () =>
+    {
+        handler();
+        return null;
+    });
+
+    private DocumentStore RequireDocuments() =>
+        this.documents ?? throw new LocalRpcException("The server is not initialized.") { ErrorCode = LspErrorCodes.ServerNotInitialized };
+
+    /// <summary>
+    /// Runs posted work one item at a time in post order on the thread pool, so notifications are handled in the order
+    /// the transport delivered them.
+    /// </summary>
+    internal sealed class SerialSynchronizationContext : SynchronizationContext
+    {
+        private readonly object queueGate = new();
+        private readonly Queue<(SendOrPostCallback Callback, object? State)> queue = new();
+        private bool running;
+
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            lock (this.queueGate)
+            {
+                this.queue.Enqueue((d, state));
+                if (this.running)
+                {
+                    return;
+                }
+
+                this.running = true;
+            }
+
+            ThreadPool.UnsafeQueueUserWorkItem(_ => this.Drain(), null);
+        }
+
+        public override void Send(SendOrPostCallback d, object? state) => d(state);
+
+        public override SynchronizationContext CreateCopy() => this;
+
+        private void Drain()
+        {
+            var previous = Current;
+            SetSynchronizationContext(this);
+            try
+            {
+                while (true)
+                {
+                    (SendOrPostCallback Callback, object? State) item;
+                    lock (this.queueGate)
+                    {
+                        if (!this.queue.TryDequeue(out item))
+                        {
+                            this.running = false;
+                            return;
+                        }
+                    }
+
+                    try
+                    {
+                        item.Callback(item.State);
+                    }
+                    catch (Exception ex)
+                    {
+                        Trace.TraceError("opanet language server: unhandled exception in handler: {0}", ex);
+                    }
+                }
+            }
+            finally
+            {
+                SetSynchronizationContext(previous);
+            }
+        }
+    }
+
+    /// <summary>The JSON-RPC methods; each delegates to the session.</summary>
+    private sealed class Target(LanguageServerSession session)
+    {
+        [JsonRpcMethod("initialize", UseSingleObjectParameterDeserialization = true)]
+        public async Task<InitializeResult> InitializeAsync(InitializeParams? request, CancellationToken cancellationToken)
+        {
+            var started = Stopwatch.GetTimestamp();
+            try
+            {
+                return await session.InitializeAsync(request, cancellationToken).ConfigureAwait(true);
+            }
+            finally
+            {
+                session.metrics.RecordRequest("initialize", Stopwatch.GetElapsedTime(started));
+            }
+        }
+
+        [JsonRpcMethod("initialized", UseSingleObjectParameterDeserialization = true)]
+        public void Initialized(object? request)
+        {
+        }
+
+        [JsonRpcMethod("shutdown")]
+        public object? Shutdown() => session.Measure<object?>("shutdown", () =>
+        {
+            lock (session.gate)
+            {
+                session.shutdownRequested = true;
+                session.pendingCompile?.Dispose();
+                session.pendingCompile = null;
+                session.generation++;
+            }
+
+            return null;
+        });
+
+        [JsonRpcMethod("exit")]
+        public void Exit() => _ = Task.Run(async () => await session.DisposeAsync().ConfigureAwait(false));
+
+        [JsonRpcMethod("textDocument/didOpen", UseSingleObjectParameterDeserialization = true)]
+        public void DidOpen(DidOpenTextDocumentParams request) => session.Measure("textDocument/didOpen", () =>
+        {
+            if (!session.shutdownRequested)
+            {
+                session.OnDocumentChanged(session.RequireDocuments().Open(request.TextDocument));
+            }
+        });
+
+        [JsonRpcMethod("textDocument/didChange", UseSingleObjectParameterDeserialization = true)]
+        public void DidChange(DidChangeTextDocumentParams request) => session.Measure("textDocument/didChange", () =>
+        {
+            if (!session.shutdownRequested)
+            {
+                session.OnDocumentChanged(session.RequireDocuments().Change(request.TextDocument, request.ContentChanges));
+            }
+        });
+
+        [JsonRpcMethod("textDocument/didSave", UseSingleObjectParameterDeserialization = true)]
+        public void DidSave(DidSaveTextDocumentParams request) => session.Measure("textDocument/didSave", () =>
+        {
+            if (!session.shutdownRequested)
+            {
+                session.OnDocumentChanged(session.RequireDocuments().Save(request.TextDocument.Uri, request.Text));
+            }
+        });
+
+        [JsonRpcMethod("textDocument/didClose", UseSingleObjectParameterDeserialization = true)]
+        public void DidClose(DidCloseTextDocumentParams request) => session.Measure("textDocument/didClose", () =>
+        {
+            if (!session.shutdownRequested && session.RequireDocuments().Close(request.TextDocument.Uri))
+            {
+                session.OnDocumentClosed(request.TextDocument.Uri);
+            }
+        });
+    }
+}
