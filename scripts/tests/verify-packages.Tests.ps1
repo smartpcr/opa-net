@@ -6,6 +6,7 @@
 
 # Regression tests for scripts/verify-packages.ps1 (Pester 5). Builds fake .nupkg archives in a temp dir; no network.
 #   pwsh -c "Invoke-Pester scripts/tests/verify-packages.Tests.ps1 -Output Detailed"
+# CI runs this file on the Release/ubuntu leg of build.yml, before the 'Verify packages' step.
 
 BeforeAll {
     $script:VerifyScript = Join-Path $PSScriptRoot '..' 'verify-packages.ps1'

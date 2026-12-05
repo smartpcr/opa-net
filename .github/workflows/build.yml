@@ -100,6 +100,15 @@ jobs:
         if: matrix.configuration == 'Release' && matrix.os == 'ubuntu-latest'
         run: find ./packages -maxdepth 1 -name '*.nupkg' -print
 
+      # Regression tests for the verify-packages.ps1 gate, so a broken check cannot pass silently (Pester 5 ships on
+      # ubuntu-latest; -CI fails the step on any test failure).
+      - name: Test verify-packages script
+        if: matrix.configuration == 'Release' && matrix.os == 'ubuntu-latest'
+        shell: pwsh
+        run: |
+          Import-Module Pester -MinimumVersion 5.0
+          Invoke-Pester scripts/tests/verify-packages.Tests.ps1 -CI
+
       # E2E-P9-09: exactly one .nupkg per packable project, each carrying its assembly (tool: DotnetToolSettings.xml).
       - name: Verify packages
         if: matrix.configuration == 'Release' && matrix.os == 'ubuntu-latest'
