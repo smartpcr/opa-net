@@ -6,6 +6,7 @@
 
 namespace OpaNet.Rego.Designer.Lsp;
 
+using System.Diagnostics.Metrics;
 using System.Net.WebSockets;
 using Microsoft.Extensions.Options;
 using OpaNet.Rego.Compiler;
@@ -42,9 +43,12 @@ internal static class LspBridge
         services.AddSingleton<IWorkspaceLoader, EmptyWorkspaceLoader>();
 
         // Transient so each /lsp session reads the current Designer:CanvasEnabled kill switch (architecture.md 6.2).
+        // The meter comes from IMeterFactory, which caches it by name for the host's lifetime: every session records on
+        // one shared meter, so closing a session cannot complete (and drop from export) the instruments of open ones.
         services.AddTransient(sp => new LanguageServerOptions
         {
             Capabilities = SupportedCapabilities.Value,
+            Meter = sp.GetRequiredService<IMeterFactory>().Create(LanguageServerMetrics.MeterName),
             AdditionalTargets = [.. sp.GetServices<LspExtensionTarget>().Select(t => t.Target)],
             CanvasEnabled = sp.GetRequiredService<IOptionsMonitor<DesignerOptions>>().CurrentValue.CanvasEnabled,
         });

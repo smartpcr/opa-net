@@ -14,6 +14,7 @@ using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using OpaNet.Rego;
+using OpaNet.Rego.Designer.Lsp;
 using OpaNet.Rego.LanguageServer;
 using OpenTelemetry;
 using OpenTelemetry.Metrics;
@@ -103,6 +104,42 @@ public sealed class HostTelemetryExportTests
             [RegoTelemetry.CompileDurationInstrument, RegoTelemetry.EvalDurationInstrument, LanguageServerMetrics.RequestDuration, "opanet.lsp.sessions.active"]);
     }
 
+    [TestMethod]
+    public async Task MeterProvider_KeepsExportingLanguageServerMetrics_AfterAnotherSessionCloses()
+    {
+        const string Uri = "file:///workspace/authz.rego";
+        var exporter = new CollectingMetricExporter();
+        await using var factory = new DesignerHostFactory(
+            configureTestServices: services => services.ConfigureOpenTelemetryMeterProvider(b => b.AddReader(new BaseExportingMetricReader(exporter))));
+        var limiter = factory.Services.GetRequiredService<LspSessionLimiter>();
+        var meterProvider = factory.Services.GetRequiredService<MeterProvider>();
+
+        await using var open = await LspSocketClient.ConnectAsync(factory);
+        await open.InitializeAsync();
+        await using (var closing = await LspSocketClient.ConnectAsync(factory))
+        {
+            await closing.InitializeAsync();
+        }
+
+        // The bridge releases the slot only after the closed session is disposed.
+        using (var cts = new CancellationTokenSource(LspSocketClient.Timeout))
+        {
+            while (limiter.Active != 1)
+            {
+                await Task.Delay(10, cts.Token);
+            }
+        }
+
+        meterProvider.ForceFlush(10_000).Should().BeTrue();
+
+        await open.OpenAsync(Uri, AuthzPolicy, 1);
+        await open.RequestAsync("textDocument/documentSymbol", new { textDocument = new { uri = Uri } });
+        meterProvider.ForceFlush(10_000).Should().BeTrue();
+
+        exporter.RequestMethods.Should().Contain(
+            "textDocument/documentSymbol", "a closed session must not stop the request-duration metric of a session that is still open");
+    }
+
     private static string Traceparent(ActivityTraceId traceId) => $"00-{traceId}-{ActivitySpanId.CreateRandom()}-01";
 
     /// <summary>Records every span the host's tracer provider ends.</summary>
@@ -124,18 +161,39 @@ public sealed class HostTelemetryExportTests
         }
     }
 
-    /// <summary>Records the names of the metrics the host's meter provider exports.</summary>
+    /// <summary>
+    /// Records the names of the metrics the host's meter provider exports, and the <c>method</c> tags of the exported
+    /// <see cref="LanguageServerMetrics.RequestDuration"/> points.
+    /// </summary>
     private sealed class CollectingMetricExporter : BaseExporter<Metric>
     {
         private readonly ConcurrentDictionary<string, bool> names = new(StringComparer.Ordinal);
+        private readonly ConcurrentDictionary<string, bool> requestMethods = new(StringComparer.Ordinal);
 
         public IReadOnlyCollection<string> Names => [.. this.names.Keys];
+
+        public IReadOnlyCollection<string> RequestMethods => [.. this.requestMethods.Keys];
 
         public override ExportResult Export(in Batch<Metric> batch)
         {
             foreach (var metric in batch)
             {
                 this.names[metric.Name] = true;
+                if (metric.Name != LanguageServerMetrics.RequestDuration)
+                {
+                    continue;
+                }
+
+                foreach (ref readonly var point in metric.GetMetricPoints())
+                {
+                    foreach (var tag in point.Tags)
+                    {
+                        if (tag.Key == "method" && tag.Value is string method)
+                        {
+                            this.requestMethods[method] = true;
+                        }
+                    }
+                }
             }
 
             return ExportResult.Success;
