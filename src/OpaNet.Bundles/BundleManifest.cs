@@ -107,12 +107,16 @@ public sealed class BundleManifest
     }
 
     /// <summary>Parses a <c>.manifest</c> file and validates its roots and versions.</summary>
-    /// <exception cref="RegoBundleException">The manifest is not valid JSON, has a wrong field type, an unsupported version or overlapping roots.</exception>
+    /// <exception cref="RegoBundleException">
+    /// The manifest is not valid JSON, repeats a property name in any object, has a wrong field type, an unsupported
+    /// version or overlapping roots.
+    /// </exception>
     internal static BundleManifest Parse(ReadOnlyMemory<byte> utf8)
     {
         try
         {
-            using var document = JsonDocument.Parse(utf8);
+            // Duplicate keys (e.g. one glob mapped to two versions) are ambiguous, so reject them as invalid JSON.
+            using var document = JsonDocument.Parse(utf8, new JsonDocumentOptions { AllowDuplicateProperties = false });
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object)
             {

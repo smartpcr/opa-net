@@ -32,7 +32,7 @@ internal static partial class YamlData
             return stream.Documents.Count switch
             {
                 0 => RegoNull.Instance,
-                1 => ToValue(stream.Documents[0].RootNode),
+                1 => ToValue(stream.Documents[0].RootNode, new HashSet<YamlNode>(ReferenceEqualityComparer.Instance)),
                 _ => throw new InvalidDataException("expected a single YAML document"),
             };
         }
@@ -42,15 +42,40 @@ internal static partial class YamlData
         }
     }
 
-    private static RegoValue ToValue(YamlNode node) => node switch
+    // `active` holds the collections on the current traversal path (by reference): an alias back to one of them is a
+    // cycle JSON cannot represent, while an alias to a sibling or earlier node is an ordinary shared value.
+    private static RegoValue ToValue(YamlNode node, HashSet<YamlNode> active)
     {
-        YamlMappingNode mapping => new RegoObject(mapping.Children.Select(e => KeyValuePair.Create<RegoValue, RegoValue>(
-            new RegoString(e.Key is YamlScalarNode { Value: { } key } ? key : throw new InvalidDataException($"non-scalar key at {e.Key.Start}")),
-            ToValue(e.Value)))),
-        YamlSequenceNode sequence => new RegoArray(sequence.Children.Select(ToValue)),
-        YamlScalarNode scalar => ToScalar(scalar),
-        _ => throw new InvalidDataException($"unsupported YAML node {node.NodeType} at {node.Start}"),
-    };
+        if (node is YamlScalarNode scalar)
+        {
+            return ToScalar(scalar);
+        }
+
+        if (node is not (YamlMappingNode or YamlSequenceNode))
+        {
+            throw new InvalidDataException($"unsupported YAML node {node.NodeType} at {node.Start}");
+        }
+
+        if (!active.Add(node))
+        {
+            throw new InvalidDataException($"recursive YAML alias at {node.Start}");
+        }
+
+        try
+        {
+            return node switch
+            {
+                YamlMappingNode mapping => new RegoObject(mapping.Children.Select(e => KeyValuePair.Create<RegoValue, RegoValue>(
+                    new RegoString(e.Key is YamlScalarNode { Value: { } key } ? key : throw new InvalidDataException($"non-scalar key at {e.Key.Start}")),
+                    ToValue(e.Value, active))).ToArray()),
+                _ => new RegoArray(((YamlSequenceNode)node).Children.Select(c => ToValue(c, active)).ToArray()),
+            };
+        }
+        finally
+        {
+            active.Remove(node);
+        }
+    }
 
     private static RegoValue ToScalar(YamlScalarNode scalar)
     {

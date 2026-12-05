@@ -260,6 +260,59 @@ public sealed class BundleTests
         act.Should().Throw<RegoBundleException>().WithMessage("*data.yaml*");
     }
 
+    [TestMethod]
+    [DataRow("""{"file_rego_versions":{"a.rego":1,"a.rego":2}}""")]
+    [DataRow("""{"metadata":{"k":1,"k":2}}""")]
+    [DataRow("""{"revision":"a","revision":"b"}""")]
+    public void Read_ManifestDuplicateKeys_AreRejected(string manifest)
+    {
+        var act = () => BundleReader.Read(Files((".manifest", manifest), ("a.rego", "package a\n")));
+
+        act.Should().Throw<RegoBundleException>().WithMessage("*.manifest is invalid*");
+    }
+
+    [TestMethod]
+    [DataRow("a: &a [*a]\n")]
+    [DataRow("a: &a {b: *a}\n")]
+    [DataRow("a: &a [1, {b: [*a]}]\n")]
+    public void Read_DataYamlRecursiveAlias_IsRejected(string yaml)
+    {
+        var act = () => BundleReader.Read(Files(("data.yaml", yaml)));
+
+        act.Should().Throw<RegoBundleException>().WithMessage("*data.yaml*recursive YAML alias*");
+    }
+
+    [TestMethod]
+    public void Read_DataYamlSharedAlias_IsCopiedNotRejected()
+    {
+        var source = Files(("data.yaml", "base: &b {x: [1, 2]}\nc1: *b\nc2: {inner: *b}\n"));
+
+        RegoJson.ToJsonString(BundleReader.Read(source).Data)
+            .Should().Be("""{"base":{"x":[1,2]},"c1":{"x":[1,2]},"c2":{"inner":{"x":[1,2]}}}""");
+    }
+
+    [TestMethod]
+    public void ResolveInside_AcceptsDescendantsOfVolumeAndDirectoryRoots()
+    {
+        var sep = Path.DirectorySeparatorChar;
+        var volume = Path.GetPathRoot(Path.GetFullPath(Path.GetTempPath()))!; // "C:\" on Windows, "/" elsewhere.
+        var directory = Path.Combine(volume, "out");
+
+        BundleWriter.ResolveInside(volume, ".manifest").Should().Be(volume + ".manifest");
+        BundleWriter.ResolveInside(volume, "authz/p.rego").Should().Be($"{volume}authz{sep}p.rego");
+        BundleWriter.ResolveInside(directory, ".manifest").Should().Be($"{directory}{sep}.manifest");
+        BundleWriter.ResolveInside(directory + sep, ".manifest").Should().Be($"{directory}{sep}.manifest");
+    }
+
+    [TestMethod]
+    public void ResolveInside_RejectsSiblingAndEscapingPaths()
+    {
+        var root = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "out"));
+
+        ((Action)(() => BundleWriter.ResolveInside(root, "../out2/x"))).Should().Throw<RegoBundleException>();
+        ((Action)(() => BundleWriter.ResolveInside(root, @"C:\x"))).Should().Throw<RegoBundleException>();
+    }
+
     private static InMemoryBundleSource Files(params (string Path, string Text)[] files) =>
         new(files.Select(f => KeyValuePair.Create(f.Path, f.Text)));
 }

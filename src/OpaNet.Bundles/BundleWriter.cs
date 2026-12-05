@@ -80,19 +80,30 @@ public static class BundleWriter
     public static void WriteDirectory(Bundle bundle, string directory)
     {
         ArgumentException.ThrowIfNullOrEmpty(directory);
-        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
-        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var root = Path.GetFullPath(directory);
         foreach (var (path, content) in ToEntries(bundle))
         {
-            // Defense in depth: Normalize already rejects '..' and drive segments; re-check the resolved path.
-            var full = Path.GetFullPath(Path.Combine(root, BundlePaths.Normalize(path).Replace('/', Path.DirectorySeparatorChar)));
-            if (!full.StartsWith(root + Path.DirectorySeparatorChar, comparison))
-            {
-                throw new RegoBundleException($"bundle file path '{path}' resolves outside the output directory");
-            }
-
+            var full = ResolveInside(root, path);
             Directory.CreateDirectory(Path.GetDirectoryName(full)!);
             File.WriteAllBytes(full, content.ToArray());
         }
+    }
+
+    /// <summary>
+    /// Resolves a bundle path under the absolute directory <paramref name="root"/>, which may be a volume root such as
+    /// <c>E:\</c> or <c>/</c>. Defense in depth: <see cref="BundlePaths.Normalize"/> already rejects <c>..</c> and drive
+    /// segments, and the resolved path is checked against <paramref name="root"/> with exactly one trailing separator.
+    /// </summary>
+    /// <exception cref="RegoBundleException">The path resolves outside <paramref name="root"/>.</exception>
+    internal static string ResolveInside(string root, string path)
+    {
+        // TrimEndingDirectorySeparator keeps a volume root's separator ("E:\", "/"), so append one only when missing.
+        var trimmed = Path.TrimEndingDirectorySeparator(root);
+        var prefix = Path.EndsInDirectorySeparator(trimmed) ? trimmed : trimmed + Path.DirectorySeparatorChar;
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var full = Path.GetFullPath(Path.Combine(prefix, BundlePaths.Normalize(path).Replace('/', Path.DirectorySeparatorChar)));
+        return full.StartsWith(prefix, comparison) && full.Length > prefix.Length
+            ? full
+            : throw new RegoBundleException($"bundle file path '{path}' resolves outside the output directory");
     }
 }
