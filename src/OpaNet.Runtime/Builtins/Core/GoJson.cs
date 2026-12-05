@@ -300,7 +300,39 @@ internal sealed class GoJson
             this.Digits();
         }
 
-        return RegoNumber.Parse(Encoding.ASCII.GetString(this.data, start, this.pos - start));
+        return RegoNumber.Parse(CheckExponent(Encoding.ASCII.GetString(this.data, start, this.pos - start)));
+    }
+
+    // ast.InterfaceToValue -> NumberChecked: a number whose big.Float binary exponent exceeds maxNumberExp (1e5) in
+    // magnitude is rejected. The exponent is taken from the decimal position of the leading significant digit.
+    private static string CheckExponent(string s)
+    {
+        const int MaxNumberExp = 100_000;
+        var e = s.IndexOfAny(['e', 'E']);
+        if (e < 0)
+        {
+            return s;
+        }
+
+        var mantissa = s[..e].TrimStart('-');
+        var point = mantissa.IndexOf('.');
+        var digits = point < 0 ? mantissa : mantissa.Remove(point, 1);
+        var first = digits.AsSpan().IndexOfAnyExcept('0');
+        if (first < 0)
+        {
+            return s;
+        }
+
+        var tooBig = !long.TryParse(s.AsSpan(e + 1), System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var exp10);
+        if (!tooBig)
+        {
+            // |x| = 0.d... * 10^(intDigits - first + exp10), so the binary exponent is about that times log2(10).
+            var decimalExp = (point < 0 ? mantissa.Length : point) - first + (double)exp10;
+            var binaryExp = Math.Floor(((decimalExp - 1) * Math.Log2(10)) + Math.Log2(digits[first] - '0')) + 1;
+            tooBig = binaryExp > MaxNumberExp || binaryExp < -MaxNumberExp;
+        }
+
+        return tooBig ? throw new BuiltinException("invalid number: number too big") : s;
     }
 
     private void Digits()

@@ -54,7 +54,7 @@ public sealed class EvaluatorTests
         var act = () => Eval("package x\n\np := 1 if true\np := 2 if true", "data.x.p");
 
         var error = act.Should().Throw<RegoEvalException>().Which;
-        (error.Code, error.Message).Should().Be(("eval_conflict_error", "complete rules must not produce multiple outputs"));
+        (error.Code, error.Message).Should().Be(("eval_conflict_error", "rule data.x.p produced conflicting values"));
     }
 
     [TestMethod]

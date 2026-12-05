@@ -15,9 +15,7 @@ using OpaNet.Rego.Compiler.Pipeline;
 /// <content>Reference evaluation over base and virtual documents, and rule evaluation.</content>
 internal sealed partial class EvalContext
 {
-    private const string CompleteConflictMessage = "complete rules must not produce multiple outputs";
     private const string ObjectKeyConflictMessage = "object keys must be unique";
-    private const string FunctionConflictMessage = "functions must not produce multiple outputs for same inputs";
 
     private RuleTreeNode? DataRoot => this.evaluator.Policy.RuleTree?.Child(new Var("data"));
 
@@ -274,6 +272,13 @@ internal sealed partial class EvalContext
     private IReadOnlyList<Term> ExtraTerms(Rule rule, int nodeDepth) =>
         this.evaluator.Policy.Context.RuleRef(rule).Terms.Skip(nodeDepth).ToList();
 
+    // errors.go completeDocConflictErr / functionConflictErr: the message names the rule's document ref (rulePath).
+    private string CompleteConflictMessage(Rule rule) => $"rule {this.RulePath(rule)} produced conflicting values";
+
+    private string FunctionConflictMessage(Rule rule) => $"function {this.RulePath(rule)} produced conflicting values for the same inputs";
+
+    private string RulePath(Rule rule) => RegoText.Format(this.evaluator.Policy.Context.RuleRef(rule));
+
     // OPA evalVirtualComplete.evalValue / evalFunc.evalValue: the default rule runs as a traced rule query (Enter/Exit
     // on `default ...`) like any other rule. Its arguments are wildcards, so they are not unified.
     private RegoValue? EvalDefaultRule(Rule rule)
@@ -314,7 +319,7 @@ internal sealed partial class EvalContext
 
                 if (value is not null && value != v)
                 {
-                    throw Conflict(current.Location, CompleteConflictMessage);
+                    throw Conflict(current.Location, this.CompleteConflictMessage(current));
                 }
 
                 value = v;
@@ -356,7 +361,7 @@ internal sealed partial class EvalContext
         {
             if (value is not null && value != v)
             {
-                throw Conflict(rule.Location, CompleteConflictMessage);
+                throw Conflict(rule.Location, this.CompleteConflictMessage(rule));
             }
 
             value = v;
@@ -437,7 +442,7 @@ internal sealed partial class EvalContext
                         {
                             if (value is not null && value != v)
                             {
-                                throw Conflict(rule1.Location, FunctionConflictMessage);
+                                throw Conflict(rule1.Location, this.FunctionConflictMessage(rule1));
                             }
 
                             value = v;
@@ -450,7 +455,7 @@ internal sealed partial class EvalContext
 
                     if (result is not null && result != value)
                     {
-                        throw Conflict(current.Location, FunctionConflictMessage);
+                        throw Conflict(current.Location, this.FunctionConflictMessage(current));
                     }
 
                     result = value;

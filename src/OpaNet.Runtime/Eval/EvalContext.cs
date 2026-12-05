@@ -262,6 +262,15 @@ internal sealed partial class EvalContext
         return first;
     }
 
+    // parser.go parseNumber keeps a leading-dot literal such as `.5` or `-.5` verbatim (big.Float accepts it); JSON
+    // numbers need the zero.
+    private static string JsonNumberLiteral(string text) => text switch
+    {
+        ['.', ..] => "0" + text,
+        ['-', '.', ..] => "-0" + text[1..],
+        _ => text,
+    };
+
     /// <summary>Enumerates the values of <paramref name="term"/>, binding the unbound variables of its refs.</summary>
     private bool EvalTerm(Dictionary<string, RegoValue> frame, Term term, Func<RegoValue, bool> k)
     {
@@ -272,7 +281,7 @@ internal sealed partial class EvalContext
             case BooleanValue b:
                 return k(RegoBoolean.Of(b.Value));
             case NumberValue n:
-                return k(RegoNumber.Parse(n.Text));
+                return k(RegoNumber.Parse(JsonNumberLiteral(n.Text)));
             case StringValue s:
                 return k(new RegoString(s.Value));
             case Var v:

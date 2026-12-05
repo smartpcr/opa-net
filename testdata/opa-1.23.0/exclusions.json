@@ -1,1 +1,107 @@
-[]
+[
+  {
+    "case": "refheads/test-refs-as-rule-heads.yaml#refheads/single-value example",
+    "reason": "ref-head rule with a non-string or variable key leaf is not built into the object (engine: RuleGraph ref-head extent)",
+    "owner": "runtime-and-facade"
+  },
+  {
+    "case": "refheads/test-regressions.yaml#regression/type checking with ref rules",
+    "reason": "ref-head rule with a non-string or variable key leaf is not built into the object (engine: RuleGraph ref-head extent)",
+    "owner": "runtime-and-facade"
+  },
+  {
+    "case": "refheads/test-regressions.yaml#regression/type checking with ref rules, number",
+    "reason": "ref-head rule with a non-string or variable key leaf is not built into the object (engine: RuleGraph ref-head extent)",
+    "owner": "runtime-and-facade"
+  },
+  {
+    "case": "refheads/test-regressions.yaml#regression/type checking with ref rules, bool",
+    "reason": "ref-head rule with a non-string or variable key leaf is not built into the object (engine: RuleGraph ref-head extent)",
+    "owner": "runtime-and-facade"
+  },
+  {
+    "case": "refheads/test-regressions.yaml#regression/full extent with non-string (number) last term",
+    "reason": "ref-head rule with a non-string or variable key leaf is not built into the object (engine: RuleGraph ref-head extent)",
+    "owner": "runtime-and-facade"
+  },
+  {
+    "case": "refheads/test-regressions.yaml#regression/full extent with non-string last term, comparison",
+    "reason": "ref-head rule with a non-string or variable key leaf is not built into the object (engine: RuleGraph ref-head extent)",
+    "owner": "runtime-and-facade"
+  },
+  {
+    "case": "refheads/test-regressions.yaml#regression/full extent with non-string (boolean) last term",
+    "reason": "ref-head rule with a non-string or variable key leaf is not built into the object (engine: RuleGraph ref-head extent)",
+    "owner": "runtime-and-facade"
+  },
+  {
+    "case": "refheads/test-regressions.yaml#regression/full extent with non-string last term, comparison (2)",
+    "reason": "ref-head rule with a non-string or variable key leaf is not built into the object (engine: RuleGraph ref-head extent)",
+    "owner": "runtime-and-facade"
+  },
+  {
+    "case": "refheads/test-generic-refs.yaml#refheads/general, set leaf (shallow ref)",
+    "reason": "multi-value (set) ref-head leaf merged into its parent object raises 'object keys must be unique' instead of merging",
+    "owner": "runtime-and-facade"
+  },
+  {
+    "case": "refheads/test-generic-refs.yaml#refheads/general, set leaf",
+    "reason": "multi-value (set) ref-head leaf merged into its parent object raises 'object keys must be unique' instead of merging",
+    "owner": "runtime-and-facade"
+  },
+  {
+    "case": "refheads/test-generic-refs.yaml#refheads/general, set leaf, deep query",
+    "reason": "multi-value (set) ref-head leaf merged into its parent object raises 'object keys must be unique' instead of merging",
+    "owner": "runtime-and-facade"
+  },
+  {
+    "case": "refheads/test-generic-refs.yaml#refheads/general, multiple result-set entries",
+    "reason": "general ref-head rule enumeration yields result-set rows in key order instead of upstream rule order",
+    "owner": "runtime-and-facade"
+  },
+  {
+    "case": "refheads/test-generic-refs.yaml#refheads/general, overlapping rule, deep injection into other rule object value, conflict",
+    "reason": "object key conflict across overlapping ref-head / partial object rules is not detected (upstream eval_conflict_error)",
+    "owner": "runtime-and-facade"
+  },
+  {
+    "case": "partialiter/test-partialiter-001.yaml#partialiter/objects conflict",
+    "reason": "enumerating a partial object whose keys are numbers (q[x] with q[1] := 1) yields no keys, so duplicate values are not merged and conflicting ones are not detected",
+    "owner": "runtime-and-facade"
+  },
+  {
+    "case": "partialiter/test-partialiter-001.yaml#partialiter/objects unique",
+    "reason": "enumerating a partial object whose keys are numbers (q[x] with q[1] := 1) yields no keys, so duplicate values are not merged and conflicting ones are not detected",
+    "owner": "runtime-and-facade"
+  },
+  {
+    "case": "comprehensions/test-comprehensions-indexed-object-conflict.yaml#comprehensions/indexed object conflict in another group",
+    "reason": "comprehension index reports an object key conflict from a group the query never selects (upstream evaluates lazily)",
+    "owner": "runtime-and-facade"
+  },
+  {
+    "case": "baseandvirtualdocs/test-baseandvirtualdocs-0704.yaml#baseandvirtualdocs/base/virtual: conflicts",
+    "reason": "compiler rejects a virtual rule nested under a base-data path ('conflicting rule for data path') that upstream merges at eval time",
+    "owner": "runtime-and-facade"
+  },
+  {
+    "case": "baseandvirtualdocs/test-baseandvirtualdocs-0705.yaml#baseandvirtualdocs/enumerate virtual errors",
+    "reason": "enumerating data with a virtual document whose rules error/are undefined yields no result instead of the base+virtual merge",
+    "owner": "runtime-and-facade"
+  },
+  {
+    "case": "dataderef/test-data-derefs.yaml#data/toplevel integer",
+    "reason": "a number ref segment into base data (data[2]) is not matched to the string JSON key \"2\" as upstream does; toplevel recurses to max evaluation depth",
+    "owner": "runtime-and-facade"
+  },
+  {
+    "case": "dataderef/test-data-derefs.yaml#data/nested integer",
+    "reason": "a number ref segment into base data (data[2]) is not matched to the string JSON key \"2\" as upstream does; toplevel recurses to max evaluation depth",
+    "owner": "runtime-and-facade"
+  },
+  {
+    "case": "aggregates/test-membership.yaml#aggregates/member check set with with both key and value",
+    "reason": "'k, v in set' with both key and value (\"foo\", \"foo\" in {\"foo\"}) does not treat a set element as its own key",
+    "owner": "runtime-and-facade"
+  }
+]

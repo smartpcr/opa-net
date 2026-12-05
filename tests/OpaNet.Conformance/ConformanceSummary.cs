@@ -73,12 +73,32 @@ public sealed partial class ConformanceSummary
         return new(cases, cases.Select(c => ConformanceRunner.Run(c, target, exclusions)).ToArray());
     }
 
+    /// <summary>Tallies outcomes already computed for <paramref name="cases"/> (same order, one per case).</summary>
+    public static ConformanceSummary FromOutcomes(IReadOnlyList<ConformanceCase> cases, IReadOnlyList<ConformanceOutcome> outcomes)
+    {
+        ArgumentNullException.ThrowIfNull(cases);
+        ArgumentNullException.ThrowIfNull(outcomes);
+        if (cases.Count != outcomes.Count)
+        {
+            throw new ArgumentException($"Expected {cases.Count} outcomes, got {outcomes.Count}.", nameof(outcomes));
+        }
+
+        return new(cases, outcomes);
+    }
+
+    /// <summary>Gets a value indicating whether <paramref name="module"/> has an <c>import rego.v2</c> line (A3).</summary>
+    public static bool ImportsRegoV2(string module)
+    {
+        ArgumentNullException.ThrowIfNull(module);
+        return RegoV2Import().IsMatch(module);
+    }
+
     /// <summary>Discovers the files with a module that imports <c>rego.v2</c> (A3).</summary>
     public static IReadOnlyList<string> DiscoverV2Files(IEnumerable<ConformanceCase> cases)
     {
         ArgumentNullException.ThrowIfNull(cases);
         return cases
-            .Where(c => c.Modules.Any(m => RegoV2Import().IsMatch(m)))
+            .Where(c => c.Modules.Any(ImportsRegoV2))
             .Select(c => c.File)
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
