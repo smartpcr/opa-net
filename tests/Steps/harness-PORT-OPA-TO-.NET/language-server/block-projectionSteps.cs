@@ -226,8 +226,12 @@ public sealed class BlockProjectionSteps : IAsyncDisposable
         this.focus = children[1];
     }
 
-    [Then(@"^that ""(all|any|none)"" group has exactly one child, an? ""(\w+)""(?: with op ""([^""]+)"")?$")]
-    public void ThenSingleChild(string kind, string leafKind, string op)
+    // Reqnroll drops an unmatched optional group from the arguments, so the with-op form is its own binding.
+    [Then(@"^that ""(all|any|none)"" group has exactly one child, an? ""(\w+)""$")]
+    public void ThenSingleChild(string kind, string leafKind) => this.ThenSingleChild(kind, leafKind, op: null);
+
+    [Then(@"^that ""(all|any|none)"" group has exactly one child, an? ""(\w+)"" with op ""([^""]+)""$")]
+    public void ThenSingleChild(string kind, string leafKind, string? op)
     {
         this.focus.GetProperty("kind").GetString().Should().Be(kind);
         var children = this.focus.GetProperty("children");
