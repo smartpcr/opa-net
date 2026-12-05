@@ -76,13 +76,7 @@ export class BlockModelSource implements Disposable {
     this.connection
       .sendRequest<ModuleModel>(BLOCK_MODEL_METHOD, { textDocument: { uri: this.uri } })
       .then(
-        (model) => {
-          const current = this.snapshot.model;
-          // Never step back to an older projection (responses can race a reconnect).
-          if (current === undefined || model.version >= current.version) {
-            this.set({ model, error: undefined });
-          }
-        },
+        (model) => this.accept(model),
         (error: unknown) => {
           if (this.sawDiagnostics) {
             this.set({ ...this.snapshot, error: error instanceof Error ? error.message : String(error) });
@@ -95,6 +89,24 @@ export class BlockModelSource implements Disposable {
           this.refresh();
         }
       });
+  }
+
+  /**
+   * Fetches the model now, outside the coalescing of `refresh`, and resolves with the projection the canvas then
+   * shows. The edit client uses it to re-resolve block ids before retrying a stale edit (architecture.md 4.4.2).
+   */
+  async reload(): Promise<ModuleModel | undefined> {
+    if (this.disposed) {
+      return undefined;
+    }
+
+    try {
+      this.accept(await this.connection.sendRequest<ModuleModel>(BLOCK_MODEL_METHOD, { textDocument: { uri: this.uri } }));
+    } catch {
+      // Keep the current projection; the caller re-resolves against it.
+    }
+
+    return this.snapshot.model;
   }
 
   dispose(): void {
@@ -117,6 +129,14 @@ export class BlockModelSource implements Disposable {
     }
 
     this.refresh();
+  }
+
+  private accept(model: ModuleModel): void {
+    const current = this.snapshot.model;
+    // Never step back to an older projection (responses can race a reconnect).
+    if (current === undefined || model.version >= current.version) {
+      this.set({ model, error: undefined });
+    }
   }
 
   private set(snapshot: BlockModelSnapshot): void {

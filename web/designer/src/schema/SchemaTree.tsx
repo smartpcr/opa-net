@@ -1,7 +1,8 @@
-// The `input` / `data` schema tree from `rego/schemaTree` (architecture.md 4.4). Read-only in Stage 8.2; the fields
-// become drag sources for the canvas in Stage 8.3.
+// The `input` / `data` schema tree from `rego/schemaTree` (architecture.md 4.4). Each field is a canvas drag source
+// (Stage 8.3): dropped on an operand slot it becomes a `ref` operand, dropped in a group a `<field> == <empty>` compare.
 
 import { useEffect, useState } from 'react';
+import { DndIds, useCanvasDraggable } from '../canvas/dnd/CanvasDnd';
 import type { Disposable } from '../lsp/jsonrpc';
 
 /** A node of the `rego/schemaTree` result (`SchemaTreeNode` in OpaNet.LanguageServer). */
@@ -76,9 +77,12 @@ export function SchemaTree({ roots, error }: { roots: SchemaTreeNode[] | undefin
 
 function SchemaNode({ node }: { node: SchemaTreeNode }) {
   const name = node.path.slice(node.path.lastIndexOf('.') + 1);
+  // Packages and functions are not values an operand can reference.
+  const draggable = node.type !== 'package' && node.type !== 'function';
+  const { ref } = useCanvasDraggable(DndIds.schema(node.path), { kind: 'schemaField', path: node.path }, !draggable);
   return (
     <li className="schema-node" role="treeitem" aria-expanded={node.children.length > 0 ? true : undefined} data-path={node.path}>
-      <span className="schema-name" title={node.path}>
+      <span ref={ref} className="schema-name" title={node.path} data-schema-field={draggable ? node.path : undefined}>
         {name}
       </span>{' '}
       <span className="schema-type">{node.type}</span>

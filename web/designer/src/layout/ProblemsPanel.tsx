@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { LspConnection } from '../lsp/connection';
 
-interface Diagnostic {
+export interface Diagnostic {
   range: { start: { line: number; character: number } };
   severity?: number;
   code?: string | number;
@@ -16,7 +16,14 @@ interface PublishDiagnosticsParams {
 const SEVERITY = ['', 'error', 'warning', 'info', 'hint'];
 
 /** Lists `textDocument/publishDiagnostics` from the shared connection, newest per document. */
-export function ProblemsPanel({ connection }: { connection: LspConnection | undefined }) {
+export function ProblemsPanel({
+  connection,
+  onSelect,
+}: {
+  connection: LspConnection | undefined;
+  /** A problem was clicked (e.g. an "Empty slot" diagnostic focuses its slot in the inspector). */
+  onSelect?: (uri: string, diagnostic: Diagnostic) => void;
+}) {
   const [byUri, setByUri] = useState<ReadonlyMap<string, Diagnostic[]>>(new Map());
 
   useEffect(() => {
@@ -40,7 +47,11 @@ export function ProblemsPanel({ connection }: { connection: LspConnection | unde
   return (
     <ul className="problems" aria-label="Problems">
       {problems.map(({ uri, diagnostic }, index) => (
-        <li key={`${uri}:${index}`} className={`problem problem-${SEVERITY[diagnostic.severity ?? 1] ?? 'error'}`}>
+        <li
+          key={`${uri}:${index}`}
+          className={`problem problem-${SEVERITY[diagnostic.severity ?? 1] ?? 'error'}`}
+          onClick={onSelect === undefined ? undefined : () => onSelect(uri, diagnostic)}
+        >
           <span className="problem-location">
             {uri.split('/').pop()}:{diagnostic.range.start.line + 1}:{diagnostic.range.start.character + 1}
           </span>{' '}

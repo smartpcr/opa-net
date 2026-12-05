@@ -1,12 +1,18 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { Disposable } from '../lsp/jsonrpc';
+import type { ModuleModel } from '../lsp/protocol';
 import { type BlockModelConnection, type BlockModelSnapshot, BlockModelSource } from './blockModelSource';
 
 const EMPTY: BlockModelSnapshot = { model: undefined, error: undefined };
 const noSubscription = () => () => undefined;
 
+export interface BlockModelState extends BlockModelSnapshot {
+  /** Refetches the model now (the edit client's re-resolution before a retry). */
+  reload(): Promise<ModuleModel | undefined>;
+}
+
 /** The live `ModuleModel` of `uri`, refreshed after each diagnostics publish (S3). Inactive without a connection. */
-export function useBlockModel(connection: BlockModelConnection | undefined, uri: string | undefined): BlockModelSnapshot {
+export function useBlockModel(connection: BlockModelConnection | undefined, uri: string | undefined): BlockModelState {
   const [source, setSource] = useState<BlockModelSource>();
 
   useEffect(() => {
@@ -20,7 +26,11 @@ export function useBlockModel(connection: BlockModelConnection | undefined, uri:
     return () => next.dispose();
   }, [connection, uri]);
 
-  return useSyncExternalStore(source?.subscribe ?? noSubscription, source?.getSnapshot ?? (() => EMPTY));
+  const snapshot = useSyncExternalStore(source?.subscribe ?? noSubscription, source?.getSnapshot ?? (() => EMPTY));
+  return useMemo(
+    () => ({ ...snapshot, reload: () => source?.reload() ?? Promise.resolve(snapshot.model) }),
+    [snapshot, source],
+  );
 }
 
 /**

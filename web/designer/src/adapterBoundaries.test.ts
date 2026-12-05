@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 // C-29: monaco-languageclient (and the Monaco packages it is built on) are wrapped by exactly one adapter module,
-// `editor/`; dnd-kit will likewise be confined to `canvas/`.
+// `editor/`; dnd-kit is likewise confined to the `canvas/dnd/` adapter.
 const RESTRICTED = [
   { pattern: /from\s+['"](monaco-languageclient|@typefox\/monaco-editor-react|@codingame\/monaco-vscode-[^'"]*|vscode)(\/[^'"]*)?['"]/, home: './editor/' },
-  { pattern: /from\s+['"]@dnd-kit\//, home: './canvas/' },
+  { pattern: /from\s+['"]@dnd-kit\//, home: './canvas/dnd/' },
 ];
 
 const sources = import.meta.glob<string>(['./**/*.ts', './**/*.tsx', '!./**/*.test.ts', '!./**/*.test.tsx'], {

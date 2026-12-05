@@ -1,13 +1,18 @@
-import { lazy, Suspense, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { BlockCanvas } from './canvas/BlockCanvas';
-import { indexBlocks } from './canvas/model';
+import { CanvasDndProvider } from './canvas/dnd/CanvasDnd';
+import { EMPTY_SLOT_MESSAGE, findEmptySlot, insertRuleEdit, type OperandSlot, RULE_LIST_ANCHOR } from './canvas/interactions';
+import { indexBlocks, isModuleStale } from './canvas/model';
+import { Palette } from './canvas/Palette';
+import { useBlockEdits } from './canvas/useBlockEdits';
 import { useBlockModel, useCanvasEnabled } from './canvas/useBlockModel';
 import { useCanvasSelection } from './canvas/useCanvasSelection';
 import { EditorBridge } from './editor/editorBridge';
 import { documentUri, EditorSession } from './editor/session';
 import { Inspector } from './inspector/Inspector';
 import { DesignerLayout, Panel } from './layout/DesignerLayout';
-import { ProblemsPanel } from './layout/ProblemsPanel';
+import { type Diagnostic, ProblemsPanel } from './layout/ProblemsPanel';
+import type { BlockId } from './lsp/protocol';
 import { type ConnectionState, lspUrl } from './lsp/connection';
 import { SchemaTree, useSchemaTree } from './schema/SchemaTree';
 import { WorkspaceApi } from './workspace/api';
@@ -89,6 +94,24 @@ export function App() {
   const blockModel = useBlockModel(canvasEnabled ? connection : undefined, uri);
   const selection = useCanvasSelection(bridge, uri, blockModel.model);
   const blockIndex = useMemo(() => indexBlocks(blockModel.model), [blockModel.model]);
+  const editorDocument = useCallback((target: string) => bridge.document(target), [bridge]);
+  const edits = useBlockEdits(canvasEnabled ? connection : undefined, uri, editorDocument, blockModel.model, blockModel.reload);
+  const editable = blockModel.model !== undefined && !isModuleStale(blockModel.model);
+  const [focusSlot, setFocusSlot] = useState<{ blockId: BlockId; slot: OperandSlot; nonce: number }>();
+  const onProblem = useCallback(
+    (problemUri: string, diagnostic: Diagnostic) => {
+      if (problemUri !== uri || diagnostic.message !== EMPTY_SLOT_MESSAGE) {
+        return;
+      }
+
+      const slot = findEmptySlot(blockModel.model, diagnostic.range.start);
+      if (slot !== undefined) {
+        selection.select(slot.blockId);
+        setFocusSlot((current) => ({ ...slot, nonce: (current?.nonce ?? 0) + 1 }));
+      }
+    },
+    [uri, blockModel.model, selection],
+  );
 
   const editor =
     session === undefined || active === undefined || active.buffer === undefined ? (
@@ -106,11 +129,18 @@ export function App() {
       </Suspense>
     );
 
-  return (
+  const layout = (
     <DesignerLayout
       leftRail={
         <>
-          <Panel title="Palette" />
+          <Panel title="Palette">
+            {canvasEnabled && (
+              <Palette
+                enabled={editable}
+                onInsertRule={(rule) => edits.submit(insertRuleEdit(rule, blockModel.model), RULE_LIST_ANCHOR)}
+              />
+            )}
+          </Panel>
           <Panel title="Schema">
             <SchemaTree roots={schema.roots} error={schema.error} />
           </Panel>
@@ -131,6 +161,8 @@ export function App() {
                 selectedId={selection.selectedId}
                 onSelect={selection.select}
                 onEditInText={selection.editInText}
+                busy={edits.state.busy}
+                feedback={edits.state.feedback}
               />
             )}
           </Panel>
@@ -144,6 +176,10 @@ export function App() {
               model={blockModel.model}
               entry={selection.selectedId === undefined ? undefined : blockIndex.get(selection.selectedId)}
               onEditInText={selection.editInText}
+              onEdit={edits.submit}
+              busy={edits.state.busy}
+              feedback={edits.state.feedback}
+              focusSlot={focusSlot}
             />
           )}
         </Panel>
@@ -151,7 +187,7 @@ export function App() {
       bottom={
         <>
           <Panel title="Problems">
-            <ProblemsPanel connection={session?.connection} />
+            <ProblemsPanel connection={session?.connection} onSelect={onProblem} />
           </Panel>
           <Panel title="Run" />
         </>
@@ -162,5 +198,11 @@ export function App() {
         </span>
       }
     />
+  );
+
+  return (
+    <CanvasDndProvider onDrop={edits.drop} check={edits.check}>
+      {layout}
+    </CanvasDndProvider>
   );
 }

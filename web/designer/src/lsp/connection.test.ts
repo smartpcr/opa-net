@@ -76,6 +76,27 @@ describe('LspConnection', () => {
     expect(cancels()).toHaveLength(1);
   });
 
+  it('resolves whenDocumentSynced once the didChange carrying that version is on the wire', async () => {
+    const started = connection.start();
+    await MockSocket.latest().acceptInitialize();
+    await started;
+
+    const channel = connection.createChannel();
+    const change = (version: number) =>
+      channel.send({ jsonrpc: '2.0', method: 'textDocument/didChange', params: { textDocument: { uri: 'file:///a.rego', version }, contentChanges: [] } });
+    change(5);
+    await expect(connection.whenDocumentSynced('file:///a.rego', 5)).resolves.toBe(true);
+
+    let synced: boolean | undefined;
+    void connection.whenDocumentSynced('file:///a.rego', 6).then((value) => (synced = value));
+    await flush();
+    expect(synced).toBeUndefined();
+    change(6);
+    await flush();
+    expect(synced).toBe(true);
+    await expect(connection.whenDocumentSynced('file:///b.rego', 1, 0)).resolves.toBe(false);
+  });
+
   it('fails in-flight requests on a dropped session and does not reconnect after a normal close', async () => {
     const started = connection.start();
     await MockSocket.latest().acceptInitialize();
