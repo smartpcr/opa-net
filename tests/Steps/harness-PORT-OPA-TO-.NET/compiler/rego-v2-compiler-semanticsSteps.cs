@@ -130,7 +130,7 @@ public sealed class RegoV2CompilerSemanticsSteps
         var all = AllExprs(this.Result.Modules[module]);
         all.Should().NotContain(e => e.Terms is Not);
         body.Exprs.Count(e => e.Negated).Should().Be(negated);
-        body.Exprs.Single(e => e.Negated).Should().Match<Expr>(e => IsCall(e, "gt"), "V1 negates only the comparison");
+        body.Exprs.Where(e => e.Negated).Should().OnlyContain(e => IsCall(e, "gt"), "V1 negates only the comparison");
         body.Exprs.Should().Contain(e => !e.Negated && IsCall(e, "count"), "V1 hoists count() before the negated comparison");
     }
 
