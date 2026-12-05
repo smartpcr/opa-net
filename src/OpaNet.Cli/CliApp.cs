@@ -48,7 +48,13 @@ public static class CliApp
             settings.AutoVersion = false;
         });
 
-        var (rest, repeated) = SplitRepeatable(args);
+        var (rest, repeated, splitError) = SplitRepeatable(args);
+        if (splitError is not null)
+        {
+            console.Error.WriteLine(splitError);
+            return ExitCodes.Usage;
+        }
+
         var parsed = parser.ParseArguments<EvalVerb, FmtVerb, CheckVerb, ParseVerb, BuildVerb>(rest);
         return parsed.MapResult(
             (EvalVerb v) => Execute(console, () =>
@@ -70,8 +76,10 @@ public static class CliApp
     }
 
     // CommandLineParser 2.9.1 binds only one instance of a sequence option limited to one value per flag, so the
-    // repeatable -d/--data and -b/--bundle flags of eval and build are collected here, in command-line order.
-    private static (string[] Remaining, ILookup<string, string> Repeated) SplitRepeatable(string[] args)
+    // repeatable -d/--data and -b/--bundle flags of eval and build are collected here, in command-line order, in
+    // every form pflag accepts: `-d x`, `-dx`, `-d=x`, `--data x` and `--data=x`. A flag without a value (end of the
+    // arguments, or followed by another flag) is a usage error.
+    private static (string[] Remaining, ILookup<string, string> Repeated, string? Error) SplitRepeatable(string[] args)
     {
         var names = new Dictionary<string, string>(StringComparer.Ordinal)
         {
@@ -94,9 +102,18 @@ public static class CliApp
             {
                 repeated.Add((inline, arg[(eq + 1)..]));
             }
-            else if (names.TryGetValue(arg, out var name) && i + 1 < args.Length)
+            else if (names.TryGetValue(arg, out var name))
             {
+                if (i + 1 >= args.Length || (args[i + 1].StartsWith('-') && args[i + 1] != "-"))
+                {
+                    return ([], EmptyLookup(), $"flag needs an argument: {arg}");
+                }
+
                 repeated.Add((name, args[++i]));
+            }
+            else if (arg.Length > 2 && !arg.StartsWith("--", StringComparison.Ordinal) && names.TryGetValue(arg[..2], out var compact))
+            {
+                repeated.Add((compact, arg[2] == '=' ? arg[3..] : arg[2..]));
             }
             else
             {
@@ -104,8 +121,15 @@ public static class CliApp
             }
         }
 
-        return ([.. rest], repeated.ToLookup(r => r.Name, r => r.Value, StringComparer.Ordinal));
+        if (repeated.FirstOrDefault(r => r.Value.Length == 0) is { Name: not null } empty)
+        {
+            return ([], EmptyLookup(), $"flag needs an argument: --{empty.Name}");
+        }
+
+        return ([.. rest], repeated.ToLookup(r => r.Name, r => r.Value, StringComparer.Ordinal), null);
     }
+
+    private static ILookup<string, string> EmptyLookup() => Array.Empty<string>().ToLookup(s => s, StringComparer.Ordinal);
 
     private static int Execute(IConsole console, Func<int> command)
     {
@@ -122,6 +146,11 @@ public static class CliApp
         {
             console.Error.WriteLine($"{ex.Code}: {ex.Message}");
             return ExitCodes.Usage;
+        }
+        catch (RegoCompileException ex)
+        {
+            console.Error.WriteLine(OutputWriter.ErrorText(ex.Errors, ex.Errors.All(e => e.Code == DiagnosticCodes.ParseError)));
+            return ExitCodes.Error;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException
                                        or RegoBundleException or ArgumentException)

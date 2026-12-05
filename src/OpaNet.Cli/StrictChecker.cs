@@ -6,15 +6,20 @@
 
 namespace OpaNet.Rego.Cli;
 
+using System.Globalization;
 using OpaNet.Rego.Ast;
 using OpaNet.Rego.Syntax;
 
 /// <summary>
-/// The import checks of OPA strict mode for <c>opanet check --strict</c> (upstream compile.go
-/// <c>checkImports</c> / <c>checkDuplicateImports</c>): an import may not shadow an earlier one and must be used.
+/// The checks of OPA strict mode for <c>opanet check --strict</c> (upstream compile.go): an import may not shadow an
+/// earlier one and must be used (<c>checkImports</c> / <c>checkDuplicateImports</c>), a variable assigned with
+/// <c>:=</c> must be used (<c>checkUnusedAssignedVars</c>) and a function argument must be used
+/// (<c>checkUnusedFunctionArgVars</c>).
 /// </summary>
 internal static class StrictChecker
 {
+    private const string UnusedArgument = "unused argument {0}. (hint: use _ (wildcard variable) instead)";
+
     /// <summary>Returns the strict-mode errors of one module.</summary>
     /// <param name="path">The module's file name.</param>
     /// <param name="text">The module source.</param>
@@ -28,10 +33,18 @@ internal static class StrictChecker
             return [];
         }
 
-        var used = new HashSet<string>(StringComparer.Ordinal);
+        var used = new Dictionary<string, int>(StringComparer.Ordinal);
+        var ruleErrors = new List<Diagnostic>();
         foreach (var rule in module.Rules)
         {
-            VisitRule(rule, used);
+            var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+            VisitRule(rule, counts);
+            foreach (var (name, count) in counts)
+            {
+                used[name] = used.GetValueOrDefault(name) + count;
+            }
+
+            ruleErrors.AddRange(CheckRule(rule, counts));
         }
 
         var errors = new List<Diagnostic>();
@@ -48,13 +61,125 @@ internal static class StrictChecker
             {
                 errors.Add(Diagnostic.Error(DiagnosticCodes.CompileError, $"import must not shadow import {name}", import.Location));
             }
-            else if (!used.Contains(name))
+            else if (!used.ContainsKey(name))
             {
                 errors.Add(Diagnostic.Error(DiagnosticCodes.CompileError, $"import {Format(reference)} unused", import.Location));
             }
         }
 
+        errors.AddRange(ruleErrors);
         return errors;
+    }
+
+    // A variable is unused when every occurrence of its name in the rule (and its else chain) is a declaration.
+    private static IEnumerable<Diagnostic> CheckRule(Rule rule, Dictionary<string, int> counts)
+    {
+        var args = new List<Term>();
+        foreach (var arg in rule.Head.Args)
+        {
+            CollectPatternVars(arg, args);
+        }
+
+        foreach (var group in args.GroupBy(t => ((Var)t.Value).Name, StringComparer.Ordinal))
+        {
+            if (counts.GetValueOrDefault(group.Key) == group.Count())
+            {
+                yield return Diagnostic.Error(DiagnosticCodes.CompileError, string.Format(CultureInfo.InvariantCulture, UnusedArgument, group.Key), group.First().Location);
+            }
+        }
+
+        var assigned = new List<Term>();
+        for (var current = rule; current is not null; current = current.Else)
+        {
+            CollectAssigned(current.Body, assigned);
+        }
+
+        foreach (var group in assigned.GroupBy(t => ((Var)t.Value).Name, StringComparer.Ordinal))
+        {
+            if (counts.GetValueOrDefault(group.Key) == group.Count())
+            {
+                yield return Diagnostic.Error(DiagnosticCodes.CompileError, $"assigned var {group.Key} unused", group.First().Location);
+            }
+        }
+    }
+
+    private static void CollectPatternVars(Term? term, List<Term> vars)
+    {
+        switch (term?.Value)
+        {
+            case Var v when !v.IsWildcard && v.Name != "_":
+                vars.Add(term);
+                break;
+            case ArrayValue a:
+                a.Elements.ToList().ForEach(e => CollectPatternVars(e, vars));
+                break;
+            case ObjectValue o:
+                o.Items.ToList().ForEach(i => CollectPatternVars(i.Value, vars));
+                break;
+        }
+    }
+
+    private static void CollectAssigned(Body body, List<Term> assigned)
+    {
+        foreach (var expr in body.Exprs)
+        {
+            switch (expr.Terms)
+            {
+                case CallTerms { Terms: [{ Value: Ref { Terms: [{ Value: Var { Name: "assign" } }] } }, var lhs, var rhs] }:
+                    CollectPatternVars(lhs, assigned);
+                    CollectNested(rhs, assigned);
+                    break;
+                case CallTerms call:
+                    call.Terms.ToList().ForEach(t => CollectNested(t, assigned));
+                    break;
+                case Term term:
+                    CollectNested(term, assigned);
+                    break;
+                case Every every:
+                    CollectAssigned(every.Body, assigned);
+                    break;
+                case Not not:
+                    CollectAssigned(not.Body, assigned);
+                    break;
+                case LogicalAnd and:
+                    CollectAssigned(and.Lhs, assigned);
+                    CollectAssigned(and.Rhs, assigned);
+                    break;
+                case LogicalOr or:
+                    CollectAssigned(or.Lhs, assigned);
+                    CollectAssigned(or.Rhs, assigned);
+                    break;
+            }
+        }
+    }
+
+    // Assignments inside comprehension bodies.
+    private static void CollectNested(Term? term, List<Term> assigned)
+    {
+        switch (term?.Value)
+        {
+            case ArrayComprehension ac:
+                CollectAssigned(ac.Body, assigned);
+                break;
+            case SetComprehension sc:
+                CollectAssigned(sc.Body, assigned);
+                break;
+            case ObjectComprehension oc:
+                CollectAssigned(oc.Body, assigned);
+                break;
+            case Call c:
+                c.Terms.ToList().ForEach(t => CollectNested(t, assigned));
+                break;
+            case ArrayValue a:
+                a.Elements.ToList().ForEach(t => CollectNested(t, assigned));
+                break;
+            case SetValue s:
+                s.Elements.ToList().ForEach(t => CollectNested(t, assigned));
+                break;
+            case ObjectValue o:
+                o.Items.ToList().ForEach(i => CollectNested(i.Value, assigned));
+                break;
+        }
     }
 
     private static string? NameOf(Import import, Ref reference) =>
@@ -73,7 +198,7 @@ internal static class StrictChecker
             (_, var other) => "[" + other + "]",
         }));
 
-    private static void VisitRule(Rule rule, HashSet<string> used)
+    private static void VisitRule(Rule rule, Dictionary<string, int> used)
     {
         VisitTerm(new Term(rule.Head.Reference), used);
         VisitTerms(rule.Head.Args, used);
@@ -86,7 +211,7 @@ internal static class StrictChecker
         }
     }
 
-    private static void VisitBody(Body body, HashSet<string> used)
+    private static void VisitBody(Body body, Dictionary<string, int> used)
     {
         foreach (var expr in body.Exprs)
         {
@@ -94,7 +219,7 @@ internal static class StrictChecker
         }
     }
 
-    private static void VisitExpr(Expr expr, HashSet<string> used)
+    private static void VisitExpr(Expr expr, Dictionary<string, int> used)
     {
         switch (expr.Terms)
         {
@@ -130,7 +255,7 @@ internal static class StrictChecker
         }
     }
 
-    private static void VisitTerms(IEnumerable<Term?> terms, HashSet<string> used)
+    private static void VisitTerms(IEnumerable<Term?> terms, Dictionary<string, int> used)
     {
         foreach (var term in terms)
         {
@@ -138,12 +263,12 @@ internal static class StrictChecker
         }
     }
 
-    private static void VisitTerm(Term? term, HashSet<string> used)
+    private static void VisitTerm(Term? term, Dictionary<string, int> used)
     {
         switch (term?.Value)
         {
             case Var v:
-                used.Add(v.Name);
+                used[v.Name] = used.GetValueOrDefault(v.Name) + 1;
                 break;
             case Ref r:
                 VisitTerms(r.Terms, used);

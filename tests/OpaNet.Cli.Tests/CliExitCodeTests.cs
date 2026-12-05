@@ -135,9 +135,92 @@ public sealed class CliExitCodeTests
         stdout.Should().Be("messy.rego\n");
     }
 
+    [TestMethod]
+    [DataRow("eval", "-d", "--format", "json", "true")]
+    [DataRow("eval", "true", "-d")]
+    [DataRow("eval", "-b", "--fail", "true")]
+    [DataRow("eval", "true", "--bundle")]
+    [DataRow("eval", "--data=", "true")]
+    [DataRow("build", "-b", "-o", "x.tar.gz")]
+    public void RepeatableFlagWithoutValue_ExitsTwo(params string[] args)
+    {
+        var (exit, _, stderr) = Run(args);
+
+        exit.Should().Be(ExitCodes.Usage);
+        stderr.Should().Contain("flag needs an argument");
+    }
+
+    [TestMethod]
+    public void Eval_CompactAndRepeatedDataFlags_LoadEveryPath()
+    {
+        var compact = Run(["eval", "data.authz.allow", "-dp.rego", "-i", "in.json", "--format", "pretty"]);
+        var mixed = Run(["eval", "-dp.rego", "--data=d.json", "-d", "in.json", "-d=messy.rego", "data.cfg.level", "--format", "pretty"]);
+
+        compact.Exit.Should().Be(ExitCodes.Ok, compact.StdErr);
+        compact.StdOut.Should().Be("true\n");
+        mixed.Exit.Should().Be(ExitCodes.Ok, mixed.StdOut + mixed.StdErr);
+        mixed.StdOut.Should().Be("3\n");
+    }
+
+    [TestMethod]
+    [DataRow("eval", "-d", "p.rego", "true", "false")]
+    [DataRow("parse", "p.rego", "messy.rego")]
+    public void SurplusPositionalArguments_ExitTwo(params string[] args)
+    {
+        var (exit, stdout, stderr) = Run(args);
+
+        exit.Should().Be(ExitCodes.Usage);
+        stdout.Should().BeEmpty();
+        stderr.Should().Contain("expected exactly one");
+    }
+
+    [TestMethod]
+    public void Check_Strict_ReportsUnusedAssignmentAndArgument()
+    {
+        var (lenient, _, _) = Run(["check", "unused.rego"]);
+        var (exit, _, stderr) = Run(["check", "--strict", "unused.rego"]);
+
+        lenient.Should().Be(ExitCodes.Ok);
+        exit.Should().Be(ExitCodes.Error);
+        stderr.Should().StartWith("2 errors occurred:")
+            .And.Contain("unused.rego:3: rego_compile_error: assigned var x unused")
+            .And.Contain("unused.rego:5: rego_compile_error: unused argument a. (hint: use _ (wildcard variable) instead)")
+            .And.NotContain("var y").And.NotContain("argument b").And.NotContain("argument _");
+    }
+
+    [TestMethod]
+    public void Eval_MalformedBundle_ReportsParseErrorAndExitsOne()
+    {
+        var (exit, stdout, _) = Run(["eval", "-b", "badbundle/", "data.b.p"]);
+
+        exit.Should().Be(ExitCodes.Error);
+        stdout.Should().Contain("\"errors\"").And.Contain("rego_parse_error");
+    }
+
+    [TestMethod]
+    [DataRow("badbundle/", "rego_parse_error")]
+    [DataRow("unsafebundle/", "rego_unsafe_var_error")]
+    public void Build_PolicyThatDoesNotCompile_ExitsOneAndWritesNoArchive(string bundle, string code)
+    {
+        var files = NewFiles();
+        var console = new StringConsole();
+
+        var exit = CliApp.Run(["build", "-b", bundle, "-o", "out.tar.gz"], console, files);
+
+        exit.Should().Be(ExitCodes.Error);
+        console.StdErr.Should().Contain(code);
+        files.FileExists("out.tar.gz").Should().BeFalse();
+    }
+
     private static (int Exit, string StdOut, string StdErr) Run(string[] args)
     {
-        var files = new InMemoryFileSystemView(new Dictionary<string, string>
+        var console = new StringConsole();
+        var exit = CliApp.Run(args, console, NewFiles());
+        return (exit, console.StdOut, console.StdErr);
+    }
+
+    private static InMemoryFileSystemView NewFiles() =>
+        new(new Dictionary<string, string>
         {
             ["p.rego"] = Policy,
             ["messy.rego"] = "package m\nx := 1\n",
@@ -145,11 +228,11 @@ public sealed class CliExitCodeTests
             ["d.json"] = "{\"cfg\": {\"level\": 3}}",
             ["unsafe.rego"] = "package u\n\np if x > 1\n",
             ["imports.rego"] = "package i\n\nimport data.used\nimport data.unused\n\np if used.x\n",
+            ["unused.rego"] =
+                "package s\n\nallow if { x := 1; y := 2; y > 1 }\n\nf(a, b, _) := b\n",
+            ["badbundle/b.rego"] = "package b\n\np if {\n",
+            ["unsafebundle/u.rego"] = "package u\n\np if x > 1\n",
             ["caps.json"] =
                 "{\"builtins\": [{\"name\": \"opanet_test_no_such_builtin\", \"decl\": {\"type\": \"function\", \"args\": [], \"result\": {\"type\": \"any\"}}}]}",
         });
-        var console = new StringConsole();
-        var exit = CliApp.Run(args, console, files);
-        return (exit, console.StdOut, console.StdErr);
-    }
 }

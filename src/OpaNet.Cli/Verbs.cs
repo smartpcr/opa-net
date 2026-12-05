@@ -42,6 +42,10 @@ internal sealed class EvalVerb : RegoVerb
 
     [Value(0, MetaName = "query", Required = true, HelpText = "The query, e.g. data.authz.allow.")]
     public string Query { get; set; } = string.Empty;
+
+    // Captures surplus positional arguments so that Commands can reject them (opa eval takes exactly one query).
+    [Value(1, MetaName = "extra", Hidden = true)]
+    public IEnumerable<string> Extra { get; set; } = [];
 }
 
 [Verb("fmt", HelpText = "Format Rego files as opa fmt does.")]
@@ -87,6 +91,9 @@ internal sealed class ParseVerb : RegoVerb
 
     [Value(0, MetaName = "file", Required = true, HelpText = "The Rego file.")]
     public string File { get; set; } = string.Empty;
+
+    [Value(1, MetaName = "extra", Hidden = true)]
+    public IEnumerable<string> Extra { get; set; } = [];
 }
 
 [Verb("build", HelpText = "Build a .tar.gz bundle.")]

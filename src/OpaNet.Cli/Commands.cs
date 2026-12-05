@@ -24,6 +24,7 @@ internal sealed class Commands(IConsole console, IFileSystemView files)
     public int Eval(EvalVerb verb)
     {
         var version = ToRegoVersion(verb.RegoVersion);
+        RejectExtra("eval", "query", verb.Extra);
         var pretty = ParseFormat(verb.Format, "json", "pretty") == "pretty";
         var builder = new RegoEngineBuilder().WithRegoVersion(version);
         if (verb.Capabilities is not null)
@@ -31,20 +32,20 @@ internal sealed class Commands(IConsole console, IFileSystemView files)
             builder.WithCapabilities(this.LoadCapabilities(verb.Capabilities));
         }
 
-        foreach (var path in verb.Data)
-        {
-            this.AddPolicyPath(builder, path, includeData: true);
-        }
-
-        foreach (var path in verb.Bundles)
-        {
-            builder.AddBundle(BundleReader.Read(this.OpenBundle(path), version));
-        }
-
         var input = verb.Input is null ? null : RegoJson.Parse(files.ReadAllBytes(verb.Input));
         ResultSet results;
         try
         {
+            foreach (var path in verb.Data)
+            {
+                this.AddPolicyPath(builder, path, includeData: true);
+            }
+
+            foreach (var path in verb.Bundles)
+            {
+                builder.AddBundle(BundleReader.Read(this.OpenBundle(path), version));
+            }
+
             var query = builder.Build().Prepare(verb.Query);
             results = query.EvaluateAsync(input).GetAwaiter().GetResult();
         }
@@ -161,6 +162,7 @@ internal sealed class Commands(IConsole console, IFileSystemView files)
     public int Parse(ParseVerb verb)
     {
         var version = ToRegoVersion(verb.RegoVersion);
+        RejectExtra("parse", "file", verb.Extra);
         ParseFormat(verb.Format, "json");
         var source = Utf8.GetString(files.ReadAllBytes(verb.File));
         var tree = Parser.Instance.Parse(SourceText.From(source, verb.File), new ParserOptions(version));
@@ -199,19 +201,33 @@ internal sealed class Commands(IConsole console, IFileSystemView files)
             }
         }
 
-        var read = BundleReader.Read(new InMemoryBundleSource(entries), version);
-        var manifest = read.Manifest;
-        var bundle = new Bundle(
-            new BundleManifest
-            {
-                Revision = manifest.Revision,
-                Roots = manifest.Roots,
-                RegoVersion = manifest.RegoVersion ?? version,
-                FileRegoVersions = manifest.FileRegoVersions,
-                Metadata = manifest.Metadata,
-            },
-            read.Modules,
-            read.Data);
+        Bundle bundle;
+        try
+        {
+            var read = BundleReader.Read(new InMemoryBundleSource(entries), version);
+            var manifest = read.Manifest;
+            bundle = new Bundle(
+                new BundleManifest
+                {
+                    Revision = manifest.Revision,
+                    Roots = manifest.Roots,
+                    RegoVersion = manifest.RegoVersion ?? version,
+                    FileRegoVersions = manifest.FileRegoVersions,
+                    Metadata = manifest.Metadata,
+                },
+                read.Modules,
+                read.Data);
+
+            // opa build compiles the bundle and writes nothing when it does not compile; the bundle carries each
+            // module's effective Rego version (manifest and per-file overrides) into the compile.
+            new RegoEngineBuilder().WithRegoVersion(version).AddBundle(bundle).Build();
+        }
+        catch (RegoCompileException ex)
+        {
+            this.WriteCompileErrors(ex.Errors, entries);
+            return ExitCodes.Error;
+        }
+
         using var archive = new MemoryStream();
         BundleWriter.Write(bundle, archive);
         files.WriteAllBytes(verb.Output, archive.ToArray());
@@ -225,6 +241,16 @@ internal sealed class Commands(IConsole console, IFileSystemView files)
         _ => throw new CliUsageException(
             $"{CliUsageException.InvalidRegoVersionCode}: --rego-version {value.ToString(CultureInfo.InvariantCulture)} is not supported; use 1 or 2"),
     };
+
+    private static void RejectExtra(string command, string expected, IEnumerable<string> extra)
+    {
+        var surplus = extra.ToList();
+        if (surplus.Count > 0)
+        {
+            throw new CliUsageException(
+                $"{command}: expected exactly one {expected} argument, got {(surplus.Count + 1).ToString(CultureInfo.InvariantCulture)}");
+        }
+    }
 
     private static string ParseFormat(string format, params string[] allowed) =>
         allowed.Contains(format, StringComparer.Ordinal)
@@ -324,6 +350,15 @@ internal sealed class Commands(IConsole console, IFileSystemView files)
                 yield return path;
             }
         }
+    }
+
+    private void WriteCompileErrors(IReadOnlyList<Diagnostic> errors, IReadOnlyList<BundleEntry> entries)
+    {
+        var loading = errors.All(e => e.Code == DiagnosticCodes.ParseError);
+        var detailed = OutputWriter.WithParseDetails(
+            errors,
+            file => entries.Where(e => file.TrimStart('/') == e.Path.TrimStart('/')).Select(e => Utf8.GetString(e.Content.Span)).FirstOrDefault());
+        console.Error.WriteLine(OutputWriter.ErrorText(detailed, loading));
     }
 
     private void WriteEvalErrors(IReadOnlyList<Diagnostic> errors, bool pretty, string text)
