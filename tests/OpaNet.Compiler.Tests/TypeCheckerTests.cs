@@ -123,5 +123,50 @@ public sealed class TypeCheckerTests
         }
     }
 
+    [TestMethod]
+    [DataRow("p if {\n\tnot count(1) > 0\n}\n", 4, "count: invalid argument(s)", new[] { "have: (number, ???)", "want: (collection: any<...>, n: number)" })]
+    [DataRow("p if {\n\tx := 1\n\tnot x = \"a\"\n}\n", 5, "match error", new[] { "left  : number", "right : string" })]
+    [DataRow(
+        "f(x) := x + 1\ng(x) := concat(\"\", x)\np if {\n\tf([\"a\"]) with f as g\n}\n",
+        6,
+        "data.x.f: arity mismatch",
+        new[] { "have: (any<array[string], set[string]>)", "want: (number)" })]
+    [DataRow("f(x) := x\nh(x, y) := x\np if {\n\tf(1) with f as h\n}\n", 6, "data.x.f: arity mismatch", new[] { "have: (any, any)", "want: (any)" })]
+    [DataRow(
+        "p if {\n\tcount([1]) with count as concat\n}\n",
+        4,
+        "count: arity mismatch",
+        new[] { "have: (string, any<array[string], set[string]>)", "want: (collection: any<string, array[any], object[any: any], set[any]>)" })]
+    [DataRow("q := 1\np if {\n\tx := q with data.x.q as \"a\"\n\tx = true\n}\n", 6, "match error", new[] { "left  : any<number, string>", "right : boolean" })]
+    [DataRow("p if {\n\tcount(1) with input as {}\n}\n", 4, "count: invalid argument(s)", new[] { "have: (number)", "want: (collection: any<...>, n: number)" })]
+    public void NestedBodiesAndWithModifiers_RaiseUpstreamTypeErrors(string rules, int row, string message, string[] details) =>
+        this.IllTypedModules_RaiseUpstreamTypeErrors(rules, row, message, details);
+
+    [TestMethod]
+    [DataRow("p if {\n\tevery x in [1] {\n\t\tcount(1) > 0\n\t}\n}\n")]
+    [DataRow("q := 1\nr := q + 1\np if {\n\tx := r with data.x.q as \"a\"\n\tx = \"z\"\n}\n")]
+    [DataRow("q := 1\np if {\n\tx := q with data.x.q as \"a\"\n\tx = \"a\"\n}\n")]
+    [DataRow("f(x) := x\np if {\n\tf(1) with f as 7\n}\n")]
+    public void UpstreamAcceptedBodies_Compile(string rules)
+    {
+        // As `opa check`: every bodies are not type-checked, and with relaxes replaced documents and their dependents.
+        Compile(rules).Errors.Should().BeEmpty();
+    }
+
+    [TestMethod]
+    public void Query_IsTypeCheckedAgainstTheCompiledPolicy()
+    {
+        var policy = Compile("q := 1\n");
+        var body = PipelineTestModules.Parse("package q\n\nr if { x := data.x.q; x = \"a\" }\n")["m0.rego"].Rules.Single().Body;
+
+        var result = new QueryCompiler(policy).Compile(body);
+
+        var error = result.Errors.Should().ContainSingle().Subject;
+        (error.Code, error.Message).Should().Be((DiagnosticCodes.TypeError, "match error"));
+        error.Details.Should().Equal("left  : number", "right : string");
+        new QueryCompiler(policy).Compile(PipelineTestModules.Parse("package q\n\nr if count(1)\n")["m0.rego"].Rules.Single().Body)
+            .Errors.Select(e => e.Message).Should().Equal("count: invalid argument(s)");
+    }
+
     private static CompileResult Compile(string rules) => Pipeline.Compile(PipelineTestModules.Parse("package x\n\n" + rules));
 }

@@ -185,7 +185,7 @@ public sealed record StaticProperty(AstValue Key, RegoType? Value)
         other is not null && AstComparer.Compare(this.Key, other.Key) == 0 && Equals(this.Value, other.Value);
 
     /// <inheritdoc/>
-    public override int GetHashCode() => HashCode.Combine(this.KeyText, this.Value);
+    public override int GetHashCode() => HashCode.Combine(AstValueKeyComparer.Instance.GetHashCode(this.Key), this.Value);
 }
 
 /// <summary>The key and value types of an object's dynamic (not statically known) properties.</summary>

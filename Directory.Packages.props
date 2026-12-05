@@ -29,6 +29,7 @@
     <!-- JSON Serialization -->
     <PackageVersion Include="Newtonsoft.Json" Version="13.0.3" />
     <PackageVersion Include="System.Text.Json" Version="9.0.7" />
+    <PackageVersion Include="JsonSchema.Net" Version="9.7.1" />
     <!-- CSV Processing -->
     <PackageVersion Include="CsvHelper" Version="31.0.0" />
     <!-- YAML (conformance corpus, bundle data.yaml; tech-spec 7.3.1) -->

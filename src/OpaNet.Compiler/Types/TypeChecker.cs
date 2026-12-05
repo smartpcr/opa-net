@@ -6,8 +6,9 @@
 
 // Ported from open-policy-agent/opa v1/ast/check.go at commit 7c0ba9d (tag v1.23.0), Apache-2.0: CheckTypes,
 // CheckBody, checkClosures, checkRule, nestedObject, checkExpr(Member|Builtin|Eq), unify1/unify2, unifies, the
-// refChecker and the error details (detail elision is in TypeChecker.Elide.cs). Not ported yet: schema annotations
-// (getSchemaType/override) and with modifiers (withEnv/checkExprWith/relaxedDependents).
+// refChecker, the error details (detail elision is in TypeChecker.Elide.cs), schema annotations (getSchemaType,
+// processAnnotation, getPrefix, override, getObjectType) and with modifiers (withEnv, relaxedDependents,
+// checkExprWith). Not ported: relaxEmptyCollections for rules replaced by `with` (isReplaced) and recursive types.
 namespace OpaNet.Rego.Compiler.Types;
 
 using OpaNet.Rego.Ast;
@@ -22,16 +23,32 @@ public sealed partial class TypeChecker
 
     private readonly BuiltinCatalog builtins;
     private readonly Func<Ref, Ref> varRewriter;
+    private static readonly DynamicProperty DynamicAnyAny = new(RegoTypes.A, RegoTypes.A);
+
+    private readonly SchemaSet? schemas;
     private readonly List<Diagnostic> errs = [];
+    private readonly Dictionary<string, RegoType> schemaTypes = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, TypeTreeNode?> withTrees = new(StringComparer.Ordinal);
 
     /// <summary>Initializes a new instance of the <see cref="TypeChecker"/> class.</summary>
     /// <param name="builtins">The builtins of the active capabilities.</param>
     /// <param name="varRewriter">Maps generated vars in refs back to source vars, for error messages.</param>
-    public TypeChecker(BuiltinCatalog builtins, Func<Ref, Ref>? varRewriter = null)
+    /// <param name="schemas">The schemas <c># METADATA</c> <c>schemas:</c> annotations refer to.</param>
+    public TypeChecker(BuiltinCatalog builtins, Func<Ref, Ref>? varRewriter = null, SchemaSet? schemas = null)
     {
         this.builtins = builtins ?? throw new ArgumentNullException(nameof(builtins));
         this.varRewriter = varRewriter ?? (r => r);
+        this.schemas = schemas;
     }
+
+    /// <summary>Gets the type of <c>input</c> (from the input schema), or <see langword="null"/> when unknown.</summary>
+    public RegoType? InputType { get; init; }
+
+    /// <summary>Gets getRuleAnnotation: the schema annotations that apply to a rule, outermost scope first.</summary>
+    public Func<Rule, IEnumerable<SchemaAnnotation>>? RuleSchemas { get; init; }
+
+    /// <summary>Gets the dependentsResolver: the ground refs of the rules that depend on a <c>with</c> target.</summary>
+    public Func<Ref, IEnumerable<Ref>>? DependentsResolver { get; init; }
 
     /// <summary>Env: a type environment holding the declarations of the builtins.</summary>
     public TypeEnv Env()
@@ -47,6 +64,11 @@ public sealed partial class TypeChecker
             }
 
             node.Value = builtin.Decl;
+        }
+
+        if (this.InputType is not null)
+        {
+            env.Tree.Put([new Term(new Var("input"))], this.InputType);
         }
 
         return env;
@@ -69,25 +91,7 @@ public sealed partial class TypeChecker
     {
         var errors = new List<Diagnostic>();
         env = env.Wrap();
-        var refs = new RefChecker(env, this.varRewriter);
-        foreach (var expr in body.Exprs)
-        {
-            var closureErrs = this.CheckClosures(env, expr);
-            errors.AddRange(closureErrs);
-            refs.Errors.Clear();
-            refs.Walk(expr);
-            errors.AddRange(refs.Errors);
-            if (this.CheckExpr(env, expr) is { } err)
-            {
-                // A nil-typed error is likely the result of a more specific error in a ref or closure.
-                var skip = (closureErrs.Count > 0 || refs.Errors.Count > 0) && err.NilType;
-                if (!skip)
-                {
-                    errors.Add(err.Diagnostic);
-                }
-            }
-        }
-
+        this.CheckExprs(env, body, errors);
         this.errs.AddRange(errors);
         return (env, errors);
     }
@@ -153,7 +157,55 @@ public sealed partial class TypeChecker
         }
     }
 
-    private TypeChecker Copy() => new(this.builtins, this.varRewriter);
+    // Ref.IsGround: the head is not part of a ref's groundness (data.x.q is ground).
+    private static bool IsGroundRef(Ref reference) => RegoText.GroundPrefix(reference).Terms.Count == reference.Terms.Count;
+
+    private TypeChecker Copy() => new(this.builtins, this.varRewriter, this.schemas)
+    {
+        InputType = this.InputType,
+        RuleSchemas = this.RuleSchemas,
+        DependentsResolver = this.DependentsResolver,
+    };
+
+    // CheckBody's WalkExprs loop. Upstream has no not/and/or bodies: their expressions are checked like top-level ones,
+    // `not` and `and` in the enclosing scope and each `or` branch in its own (bindings of one branch are not visible to
+    // the other or afterwards). `every` bodies are skipped exactly like upstream, whose WalkExprs callback returns true.
+    private void CheckExprs(TypeEnv env, Body body, List<Diagnostic> errors)
+    {
+        foreach (var expr in body.Exprs)
+        {
+            switch (expr.Terms)
+            {
+                case Not n:
+                    this.CheckExprs(env, n.Body, errors);
+                    continue;
+                case LogicalAnd and:
+                    this.CheckExprs(env, and.Lhs, errors);
+                    this.CheckExprs(env, and.Rhs, errors);
+                    continue;
+                case LogicalOr or:
+                    this.CheckExprs(env.Wrap(), or.Lhs, errors);
+                    this.CheckExprs(env.Wrap(), or.Rhs, errors);
+                    continue;
+            }
+
+            var exprEnv = this.WithEnv(env, expr);
+            var closureErrs = this.CheckClosures(exprEnv, expr);
+            errors.AddRange(closureErrs);
+            var refs = new RefChecker(exprEnv, this.varRewriter);
+            refs.Walk(expr);
+            errors.AddRange(refs.Errors);
+            if (this.CheckExpr(exprEnv, expr) is { } err)
+            {
+                // A nil-typed error is likely the result of a more specific error in a ref or closure.
+                var skip = (closureErrs.Count > 0 || refs.Errors.Count > 0) && err.NilType;
+                if (!skip)
+                {
+                    errors.Add(err.Diagnostic);
+                }
+            }
+        }
+    }
 
     private List<Diagnostic> CheckClosures(TypeEnv env, Expr expr)
     {
@@ -187,6 +239,14 @@ public sealed partial class TypeChecker
     private void CheckRule(TypeEnv env, Rule rule, Ref path)
     {
         env = env.Wrap();
+        foreach (var annot in this.RuleSchemas?.Invoke(rule) ?? [])
+        {
+            if (this.ApplySchemaAnnotation(env, annot, rule) is { } annotErr)
+            {
+                this.errs.Add(annotErr);
+            }
+        }
+
         var (cpy, err) = this.CheckBody(env, rule.Body);
         env = env.Next!;
         if (err.Count > 0)
@@ -217,7 +277,7 @@ public sealed partial class TypeChecker
         else if (head.Kind == RuleKind.SingleValue)
         {
             var typeV = head.Value is null ? null : cpy.GetByValue(head.Value.Value);
-            if (!RegoText.IsGround(path))
+            if (!IsGroundRef(path))
             {
                 // e.g. store object[string: whatever] at data.p.q.r, not data.p.q.r[x].
                 var ground = RegoText.GroundPrefix(path);
@@ -232,7 +292,7 @@ public sealed partial class TypeChecker
         else if (head.Key is not null && cpy.GetByValue(head.Key.Value) is { } typeK)
         {
             tpe = new SetType(typeK);
-            if (!RegoText.IsGround(path))
+            if (!IsGroundRef(path))
             {
                 var ground = RegoText.GroundPrefix(path);
                 tpe = NestedObject(cpy, path.Terms.Skip(ground.Terms.Count).ToList(), tpe);

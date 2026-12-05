@@ -12,6 +12,7 @@ namespace OpaNet.Rego.Compiler.Pipeline;
 
 using OpaNet.Rego.Ast;
 using OpaNet.Rego.Compiler.Pipeline.Stages;
+using OpaNet.Rego.Compiler.Types;
 
 /// <summary>
 /// compile.go <c>queryCompiler</c>: compiles an ad-hoc query body against an already compiled policy (the
@@ -20,7 +21,7 @@ using OpaNet.Rego.Compiler.Pipeline.Stages;
 /// </summary>
 public sealed class QueryCompiler
 {
-    /// <summary>The upstream query stage names, in order; stages owned by later work (types, builtin checks, comprehension indices) are not run yet.</summary>
+    /// <summary>The upstream query stage names, in order; stages owned by later work (builtin checks, comprehension indices) are not run yet.</summary>
     public static readonly IReadOnlyList<string> UpstreamStageNames =
     [
         "CheckKeywordOverrides", "ResolveRefs", "RewriteLocalVars", "RewriteTemplateStrings", "CheckVoidCalls",
@@ -102,6 +103,7 @@ public sealed class QueryCompiler
                 return (errs.Count > 0 ? b : reordered, errs);
             }),
             ("RewriteDynamicTerms", b => (new ExprTermsStages.DynamicsRewriter(Gen(b)).Body(b), [])),
+            ("CheckTypes", b => (b, this.CheckTypes(b, rewritten))),
         };
 
         var current = query;
@@ -117,6 +119,23 @@ public sealed class QueryCompiler
         }
 
         return new QueryCompileResult(current, [], rewritten);
+    }
+
+    // queryCompiler.checkTypes: the query is checked in the compiled policy's type environment.
+    private List<Diagnostic> CheckTypes(Body body, Dictionary<string, string> rewritten)
+    {
+        var vars = new Dictionary<string, string>(this.compiler.RewrittenVars, StringComparer.Ordinal);
+        foreach (var (k, v) in rewritten)
+        {
+            vars[k] = v;
+        }
+
+        var checker = new TypeChecker(this.compiler.Capabilities.Catalog, r => TypeCheckStage.RewriteVars(r, vars), this.compiler.Schemas)
+        {
+            DependentsResolver = r => TypeCheckStage.DependentRuleRefs(this.compiler, r),
+        };
+        var (_, errs) = checker.CheckBody(this.compiler.TypeEnv ?? checker.Env(), body);
+        return [.. errs];
     }
 
     // newLocalVarGenerator("q", body): a fresh generator per stage, avoiding the vars already in the body.

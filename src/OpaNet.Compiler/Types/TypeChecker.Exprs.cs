@@ -16,6 +16,11 @@ public sealed partial class TypeChecker
 {
     private TypeCheckError? CheckExpr(TypeEnv env, Expr expr)
     {
+        if (this.CheckExprWith(env, expr) is { } withErr)
+        {
+            return withErr;
+        }
+
         if (expr.Terms is not CallTerms call || call.Terms[0].Value is not Ref op)
         {
             return null;

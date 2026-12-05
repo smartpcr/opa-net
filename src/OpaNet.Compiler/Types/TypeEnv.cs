@@ -24,12 +24,12 @@ public sealed class TypeEnv
         this.Vars = this.Tree;
     }
 
-    private TypeEnv(TypeEnv env)
+    private TypeEnv(TypeEnv env, TypeTreeNode? tree = null, TypeTreeNode? vars = null)
     {
         this.newChecker = env.newChecker;
         this.Next = env;
-        this.Tree = new TypeTreeNode(null);
-        this.Vars = this.Tree;
+        this.Tree = tree ?? new TypeTreeNode(null);
+        this.Vars = vars ?? this.Tree;
     }
 
     internal TypeTreeNode Tree { get; }
@@ -143,6 +143,10 @@ public sealed class TypeEnv
     }
 
     internal TypeEnv Wrap() => new(this);
+
+    // wrapWith: a layer for one expression with `with` modifiers; the vars it infers outlive the expression, so they
+    // are kept in the enclosing environment. The layer's tree may be shared by every expression replacing a target.
+    internal TypeEnv WrapWith(TypeTreeNode? tree = null) => new(this, tree, this.Vars);
 
     private RegoType? GetRefFallback(Ref reference) =>
         this.Next is not null ? this.Next.GetByRef(reference)

@@ -10,8 +10,6 @@
 // parameter name) is modelled as a (name, type) pair.
 namespace OpaNet.Rego.Compiler.Types;
 
-using System.Globalization;
-
 /// <content>Type error detail elision.</content>
 public sealed partial class TypeChecker
 {
@@ -20,8 +18,10 @@ public sealed partial class TypeChecker
     private const int MaxElidedTypeWidth = 32;
     private const int MaxTypeDiffDepth = 8;
 
-    private static bool TooWideForTypeErr(params string[] lines) =>
-        lines.Any(l => new StringInfo(l).LengthInTextElements > MaxTypeErrLineWidth);
+    internal static bool TooWideForTypeErr(params string[] lines) => lines.Any(l => RuneCount(l) > MaxTypeErrLineWidth);
+
+    // utf8.RuneCountInString: widths are in code points, not UTF-16 units or grapheme clusters.
+    internal static int RuneCount(string s) => s.EnumerateRunes().Count();
 
     private static string Named(string? name, string text) => string.IsNullOrEmpty(name) ? text : name + ": " + text;
 
@@ -94,16 +94,16 @@ public sealed partial class TypeChecker
     }
 
     // elideType over a NamedType: the name is part of the width but not a level of nesting.
-    private static string ElideNamedType(string? name, RegoType? t) =>
-        string.IsNullOrEmpty(name) || Named(name, RegoType.Sprint(t)).Length <= MaxElidedTypeWidth
+    internal static string ElideNamedType(string? name, RegoType? t) =>
+        string.IsNullOrEmpty(name) || RuneCount(Named(name, RegoType.Sprint(t))) <= MaxElidedTypeWidth
             ? RegoType.Sprint(t)
             : SprintElided(t, 0);
 
     // elideType: collapses t to its outermost type constructor unless it is short.
-    private static string ElideType(RegoType? t)
+    internal static string ElideType(RegoType? t)
     {
         var full = RegoType.Sprint(t);
-        return new StringInfo(full).LengthInTextElements <= MaxElidedTypeWidth ? full : SprintElided(t, 0);
+        return RuneCount(full) <= MaxElidedTypeWidth ? full : SprintElided(t, 0);
     }
 
     private static string SprintElided(RegoType? t, int depth)

@@ -89,6 +89,12 @@ public sealed class CompilerContext
     /// <summary>Gets a value indicating whether <c>print</c> calls are rewritten rather than erased.</summary>
     public bool EnablePrintStatements { get; init; }
 
+    /// <summary>Gets the schemas <c>CheckTypes</c> types <c>input</c> and annotated paths with (upstream <c>schemaSet</c>).</summary>
+    public Types.SchemaSet? Schemas { get; init; }
+
+    /// <summary>Gets a value indicating whether <c>CheckTypes</c> applies <c>schemas:</c> annotations.</summary>
+    public bool UseTypeCheckAnnotations { get; init; }
+
     /// <summary>Gets the builtins stages require beyond the calls left in the modules (e.g. an erased <c>print</c>).</summary>
     internal HashSet<string> RequiredBuiltins { get; } = new(StringComparer.Ordinal);
 

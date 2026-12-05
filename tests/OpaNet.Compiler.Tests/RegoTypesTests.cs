@@ -123,4 +123,31 @@ public sealed class RegoTypesTests
         new SetType(null).ToString().Should().Be("set");
         new SetType(RegoTypes.S).ToString().Should().Be("set[string]");
     }
+
+    [TestMethod]
+    public void EquivalentNumericKeys_HashEqually()
+    {
+        var one = RegoTypes.NewObject([new StaticProperty(new NumberValue("1"), RegoTypes.S)], null);
+        var oneDotZero = RegoTypes.NewObject([new StaticProperty(new NumberValue("1.0"), RegoTypes.S)], null);
+
+        one.Should().Be(oneDotZero);
+        new HashSet<RegoType> { one, oneDotZero }.Should().ContainSingle();
+    }
+
+    [TestMethod]
+    [DataRow(80, "", false)]
+    [DataRow(79, "\U0001F600", false)] // 80 code points, 81 UTF-16 units
+    [DataRow(79, "e\u0301", true)] // 81 code points, 80 text elements
+    public void TypeErrorWidth_CountsCodePoints(int prefix, string suffix, bool tooWide) =>
+        TypeChecker.TooWideForTypeErr(new string('a', prefix) + suffix).Should().Be(tooWide);
+
+    [TestMethod]
+    [DataRow("\U0001F600", false)] // object<KEY: string> is 32 code points, 33 UTF-16 units
+    [DataRow("e\u0301", true)] // 33 code points, 32 text elements
+    public void ElidedTypeWidth_CountsCodePoints(string suffix, bool elided)
+    {
+        var tpe = RegoTypes.NewObject([new StaticProperty(new string('a', 15) + suffix, RegoTypes.S)], null);
+
+        (TypeChecker.ElideType(tpe) != tpe.ToString()).Should().Be(elided);
+    }
 }
