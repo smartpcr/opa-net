@@ -21,6 +21,9 @@ using StreamJsonRpc.Protocol;
 /// One LSP session over any JSON-RPC transport (architecture.md 2.7, 4.4): the host supplies the message handler
 /// (a WebSocket in the designer, an in-memory pipe in tests). Notifications are handled one at a time in arrival
 /// order; syntax diagnostics are published right after each reparse and compile diagnostics after the debounce.
+/// Between a reparse and the next compile, the last compile diagnostics whose ranges lie wholly in unchanged text are
+/// republished alongside the syntax diagnostics (shifted to their new position), so type errors do not flicker away
+/// while the user types; diagnostics that touch an edit are dropped until the compile reports them again.
 /// </summary>
 public sealed class LanguageServerSession : IAsyncDisposable
 {
@@ -34,6 +37,7 @@ public sealed class LanguageServerSession : IAsyncDisposable
         Channel.CreateUnbounded<(string, object)>(new UnboundedChannelOptions { SingleReader = true });
 
     private readonly object gate = new();
+    private readonly Dictionary<string, PublishedCompile> publishedCompile = new(StringComparer.Ordinal);
     private readonly Task sendLoop;
     private WorkspaceAnalyzer? analyzer;
     private DocumentStore? documents;
@@ -196,7 +200,14 @@ public sealed class LanguageServerSession : IAsyncDisposable
             // Schedule before publishing so a client that reacts to the publish already sees the pending compile.
             this.lastChangedUri = state.Uri;
             this.ScheduleCompileLocked();
-            this.Publish(state.Uri, state.Version, state.SyntaxDiagnostics, state.SourceText);
+            IReadOnlyList<Diagnostic> carried = [];
+            if (this.publishedCompile.TryGetValue(state.Uri, out var last))
+            {
+                carried = CarryOver(last.Diagnostics, last.Text, state.SourceText);
+            }
+
+            this.publishedCompile[state.Uri] = new PublishedCompile(state.SourceText, carried);
+            this.Publish(state.Uri, state.Version, [.. state.SyntaxDiagnostics, .. carried], state.SourceText);
         }
     }
 
@@ -204,6 +215,7 @@ public sealed class LanguageServerSession : IAsyncDisposable
     {
         lock (this.gate)
         {
+            this.publishedCompile.Remove(uri);
             this.ScheduleCompileLocked();
             this.Enqueue("textDocument/publishDiagnostics", new PublishDiagnosticsParams(uri, null, []));
         }
@@ -292,6 +304,7 @@ public sealed class LanguageServerSession : IAsyncDisposable
             {
                 if (store.SetCompileDiagnostics(document.Uri, document.Version, results[document.Uri]) is { } updated)
                 {
+                                    this.publishedCompile[updated.Uri] = new PublishedCompile(updated.SourceText, updated.CompileDiagnostics);
                     this.Publish(updated.Uri, updated.Version, [.. updated.SyntaxDiagnostics, .. updated.CompileDiagnostics], updated.SourceText);
                 }
             }
@@ -304,6 +317,78 @@ public sealed class LanguageServerSession : IAsyncDisposable
 
             this.pendingCompile = null;
         }
+    }
+
+    /// <summary>
+    /// Maps compile diagnostics reported on <paramref name="before"/> onto <paramref name="after"/>. The edit is the
+    /// region between the longest common prefix and suffix of the two texts; a diagnostic is kept unchanged when it
+    /// ends before that region, shifted when it starts after it, and dropped when it touches it (it may be stale) or
+    /// cannot be located. Identical texts (a save that changed nothing) keep every diagnostic.
+    /// </summary>
+    internal static IReadOnlyList<Diagnostic> CarryOver(IReadOnlyList<Diagnostic> diagnostics, SourceText before, SourceText after)
+    {
+        var old = before.Text;
+        var now = after.Text;
+        if (diagnostics.Count == 0 || string.Equals(old, now, StringComparison.Ordinal))
+        {
+            return diagnostics;
+        }
+
+        var shortest = Math.Min(old.Length, now.Length);
+        var prefix = 0;
+        while (prefix < shortest && old[prefix] == now[prefix])
+        {
+            prefix++;
+        }
+
+        var suffix = 0;
+        while (suffix < shortest - prefix && old[old.Length - 1 - suffix] == now[now.Length - 1 - suffix])
+        {
+            suffix++;
+        }
+
+        var editEnd = old.Length - suffix;
+        var delta = now.Length - old.Length;
+        var kept = new List<Diagnostic>();
+        foreach (var diagnostic in diagnostics)
+        {
+            if (SpanIn(diagnostic, before) is not { } span)
+            {
+                continue;
+            }
+
+            if (span.End < prefix)
+            {
+                kept.Add(diagnostic with { Span = span });
+            }
+            else if (span.Start > editEnd)
+            {
+                var shifted = new TextSpan(span.Start + delta, span.Length);
+                var location = diagnostic.Location is { } original
+                    ? after.GetLocation(shifted) with { File = original.File, Text = original.Text }
+                    : null;
+                kept.Add(diagnostic with { Span = shifted, Location = location });
+            }
+        }
+
+        return kept;
+    }
+
+    // Mirrors DiagnosticMapper: the UTF-16 span when it fits the text, else the OPA location.
+    private static TextSpan? SpanIn(Diagnostic diagnostic, SourceText text)
+    {
+        if (diagnostic.Span is { } span && span.Start >= 0 && span.End <= text.Length)
+        {
+            return span;
+        }
+
+        if (diagnostic.Location is { Row: >= 1, Col: >= 1 } location && location.Row <= text.LineCount)
+        {
+            var start = text.GetOffset(location);
+            return TextSpan.FromBounds(start, Math.Min(text.Length, start + (location.Text?.Length ?? 0)));
+        }
+
+        return null;
     }
 
     private void Publish(string uri, int version, IReadOnlyList<Diagnostic> diagnostics, SourceText text) =>
@@ -417,6 +502,9 @@ public sealed class LanguageServerSession : IAsyncDisposable
             }
         }
     }
+
+    /// <summary>The compile diagnostics last published for a document and the text they are positioned against.</summary>
+    private sealed record PublishedCompile(SourceText Text, IReadOnlyList<Diagnostic> Diagnostics);
 
     /// <summary>The JSON-RPC methods; each delegates to the session.</summary>
     private sealed class Target(LanguageServerSession session)
