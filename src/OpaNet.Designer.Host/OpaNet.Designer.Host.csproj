@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <!-- Explicit override: Directory.Build.props would otherwise give Windows legs net462;net10.0 (C-20). -->
+    <TargetFrameworks>net10.0</TargetFrameworks>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>OpaNet.Rego.Designer</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <Description>Local designer host (D11): the /lsp WebSocket bridge, health and the static web policy designer.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\OpaNet\OpaNet.csproj" />
+    <ProjectReference Include="..\OpaNet.LanguageServer\OpaNet.LanguageServer.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="StreamJsonRpc" />
+    <!-- Not packable, so Directory.Build.props does not add it; /healthz reports the git-derived version. -->
+    <PackageReference Include="Nerdbank.GitVersioning" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="OpaNet.Designer.Host.Tests" />
+  </ItemGroup>
+
+</Project>

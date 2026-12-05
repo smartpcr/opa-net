@@ -31,4 +31,11 @@ public sealed class LanguageServerOptions
 
     /// <summary>Gets the meter the session records on; a session-owned <c>OpaNet.Rego.LanguageServer</c> meter when <see langword="null"/>.</summary>
     public Meter? Meter { get; init; }
+
+    /// <summary>
+    /// Gets extra JSON-RPC targets the session registers next to its own methods, before it starts listening. A host
+    /// uses them for host-specific methods; their exceptions become JSON-RPC errors for that request only
+    /// (architecture.md 1.1.1).
+    /// </summary>
+    public IReadOnlyList<object> AdditionalTargets { get; init; } = [];
 }

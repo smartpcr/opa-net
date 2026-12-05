@@ -63,6 +63,11 @@ public sealed class LanguageServerSession : IAsyncDisposable
         this.metrics = new LanguageServerMetrics(options.Meter ?? this.ownedMeter!);
         this.rpc = new JsonRpc(transport) { SynchronizationContext = new SerialSynchronizationContext() };
         this.rpc.AddLocalRpcTarget(new Target(this), new JsonRpcTargetOptions { AllowNonPublicInvocation = true });
+        foreach (var target in options.AdditionalTargets ?? [])
+        {
+            this.rpc.AddLocalRpcTarget(target);
+        }
+
         this.sendLoop = Task.Run(this.SendLoopAsync);
     }
 
