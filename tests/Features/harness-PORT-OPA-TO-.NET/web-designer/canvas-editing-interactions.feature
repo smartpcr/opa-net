@@ -4,7 +4,8 @@ Feature: Canvas editing interactions
     block move, rule drop onto a slot, inspector group-kind change) becomes exactly one `rego/applyBlockEdit` request
     addressed as tech-spec 7.2.1 lists; only one edit is in flight at a time and the canvas shows a busy state while it
     waits; an `applied` reply lands as one Monaco undo stop; a reply for a version the editor has moved past is never
-    applied, the client refetches `rego/blockModel` and retries once, and a second stale reply drops the gesture with
+    applied, the client refetches `rego/blockModel` and retries once (as it does for a JSON-RPC `-32801`
+    ContentModified error), and a second stale reply drops the gesture with
     "Document changed -- drop again"; a `rejected` reply is shown on the drop target and never retried.
     The scenarios run the QA-owned Vitest + jsdom spec web-designer/vitest/canvas-editing.e2e.test.tsx against the
     real web/designer modules: LspConnection, useBlockModel, useBlockEdits, EditorBridge, CanvasDndProvider (its
@@ -57,6 +58,20 @@ Feature: Canvas editing interactions
         Then the editor is at version 9 and the reply edits were not applied
         And exactly two "rego/applyBlockEdit" requests are sent
         And the block "b-allow-all" shows the feedback "Document changed -- drop again"
+        And the canvas is not busy
+
+    @E2E-P8-12 @web-designer @in-process @gate
+    Scenario: ContentModified -- -32801 refetches and retries once, then drops the gesture
+        Given the roles.rego model rendered on the canvas over a mocked LSP connection with the editor at version 7
+        When the user drops the palette "compare" block before the block "b-allow-any"
+        And the server answers request 1 with JSON-RPC error -32801 "content modified"
+        Then "rego/blockModel" was refetched once, between request 1 and request 2
+        And request 2 repeats request 1 at version 7
+        And the canvas shows the busy state
+        When the server answers request 2 with JSON-RPC error -32801 "content modified"
+        Then exactly two "rego/applyBlockEdit" requests are sent
+        And the block "b-allow-all" shows the feedback "Document changed -- drop again"
+        And the editor text and version are unchanged
         And the canvas is not busy
 
     @E2E-P8-13 @web-designer @in-process @gate

@@ -1427,6 +1427,7 @@ Covers: the TypeScript single-page web editor (`web/designer`): Monaco text edit
   - **Given** a pending edit
   - **When** the server answers with JSON-RPC error `-32801`
   - **Then** the client refetches `rego/blockModel` and retries exactly once
+  - **Status:** gate: `canvas-editing-interactions.feature`, "ContentModified". A `-32801` error on request 1 is followed by one `rego/blockModel` fetch between request 1 and request 2, which repeats request 1 at version 7 while the canvas stays busy; a second `-32801` drops the gesture with "Document changed -- drop again" on the target group, no third request, text and version unchanged, busy cleared.
 
 - **Scenario:** E2E-P8-13 Only one edit in flight  `@A16 @in-process @gate`
   - **Given** an edit awaiting its reply

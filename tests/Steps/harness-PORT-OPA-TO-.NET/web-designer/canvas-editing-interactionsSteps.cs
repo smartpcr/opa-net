@@ -117,6 +117,10 @@ public sealed class CanvasEditingInteractionsSteps
         });
     }
 
+    [When(@"^the server answers request (\d+) with JSON-RPC error (-?\d+) ""([^""]+)""$")]
+    public void WhenRpcError(int request, int code, string message) =>
+        this.Queue(new JsonObject { ["do"] = "replyError", ["request"] = request, ["code"] = code, ["message"] = message });
+
     // ---------------- requests ----------------
     [Then(@"^exactly (one|two) ""rego/applyBlockEdit"" requests? (?:is|are) sent$")]
     public void ThenRequestCount(string count)
