@@ -21,6 +21,11 @@ public sealed record Position(int Line, int Character);
 /// <param name="End">The end.</param>
 public sealed record Range(Position Start, Position End);
 
+/// <summary>An LSP text edit: replace <paramref name="Range"/> with <paramref name="NewText"/>.</summary>
+/// <param name="Range">The replaced range.</param>
+/// <param name="NewText">The replacement text.</param>
+public sealed record TextEdit(Range Range, string NewText);
+
 /// <summary>Identifies a document.</summary>
 /// <param name="Uri">The document URI.</param>
 public sealed record TextDocumentIdentifier(string Uri);

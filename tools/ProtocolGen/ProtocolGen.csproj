@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Explicit override: Directory.Build.props would otherwise multi-target net462;net10.0 (C-20). -->
+    <TargetFrameworks>net10.0</TargetFrameworks>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>OpaNet.Tools.ProtocolGen</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <Description>Generates web/designer/src/lsp/protocol.ts from the language server's C# wire records (C-55).</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\OpaNet.LanguageServer\OpaNet.LanguageServer.csproj" />
+  </ItemGroup>
+
+</Project>
