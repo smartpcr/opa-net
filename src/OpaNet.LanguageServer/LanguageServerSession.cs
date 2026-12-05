@@ -11,6 +11,7 @@ using System.Diagnostics.Metrics;
 using System.Reflection;
 using System.Threading.Channels;
 using OpaNet.Rego.LanguageServer.Analysis;
+using OpaNet.Rego.LanguageServer.Blocks;
 using OpaNet.Rego.LanguageServer.Documents;
 using OpaNet.Rego.LanguageServer.Protocol;
 using OpaNet.Rego.Syntax;
@@ -438,6 +439,21 @@ public sealed class LanguageServerSession : IAsyncDisposable
     private DocumentStore RequireDocuments() =>
         this.documents ?? throw new LocalRpcException("The server is not initialized.") { ErrorCode = LspErrorCodes.ServerNotInitialized };
 
+    // rego/blockModel: projects the server's current version and keeps its ids for the next projection (3.6.2).
+    private ModuleModel ProjectBlocks(string? uri)
+    {
+        var store = this.RequireDocuments();
+        if (uri is null || !store.TryGet(uri, out var document))
+        {
+            throw new LocalRpcException($"Document '{uri}' is not open.") { ErrorCode = LspErrorCodes.InvalidParams };
+        }
+
+        var analyzer = this.analyzer;
+        var projection = new BlockProjector(analyzer?.LastTypeEnv, analyzer?.Workspace.Capabilities.Catalog).Project(document);
+        store.SetProjection(document, projection);
+        return projection.Model;
+    }
+
     /// <summary>
     /// Runs posted work one item at a time in post order on the thread pool, so notifications are handled in the order
     /// the transport delivered them.
@@ -617,6 +633,10 @@ public sealed class LanguageServerSession : IAsyncDisposable
                 session.OnDocumentClosed(request.TextDocument.Uri);
             }
         });
+
+        [JsonRpcMethod("rego/blockModel", UseSingleObjectParameterDeserialization = true)]
+        public ModuleModel BlockModel(BlockModelParams? request) =>
+            session.Measure("rego/blockModel", () => session.ProjectBlocks(request?.TextDocument?.Uri));
 
         // An unknown URI or an edit that does not fit the server's text means the server's copy no longer matches the
         // editor's.

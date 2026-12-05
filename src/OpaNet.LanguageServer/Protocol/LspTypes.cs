@@ -143,6 +143,10 @@ public sealed record PublishDiagnosticsParams(string Uri, int? Version, IReadOnl
 /// <param name="Message">The message.</param>
 public sealed record LogMessageParams(int Type, string Message);
 
+/// <summary><c>rego/blockModel</c> parameters (architecture.md 4.4.2).</summary>
+/// <param name="TextDocument">The document to project.</param>
+public sealed record BlockModelParams(TextDocumentIdentifier TextDocument);
+
 /// <summary>JSON-RPC and LSP error codes the server returns.</summary>
 public static class LspErrorCodes
 {

@@ -63,6 +63,12 @@ public sealed class WorkspaceAnalyzer
     public IReadOnlyDictionary<string, int> LastCompiledVersions { get; private set; } = new Dictionary<string, int>();
 
     /// <summary>
+    /// Gets the type environment of the last compile that reached the type checker, for block operand types
+    /// (architecture.md 3.6); <see langword="null"/> before then.
+    /// </summary>
+    public Compiler.Types.TypeEnv? LastTypeEnv { get; private set; }
+
+    /// <summary>
     /// Records <paramref name="document"/> as the saved content of its URI, so it stays in the workspace after the
     /// document closes. A saved document without a valid package removes the URI from the baseline.
     /// </summary>
@@ -121,7 +127,9 @@ public sealed class WorkspaceAnalyzer
         }
 
         var fallback = fallbackUri is not null && byUri.ContainsKey(fallbackUri) ? fallbackUri : openDocuments.FirstOrDefault()?.Uri;
-        foreach (var error in this.pipeline.Compile(modules).Errors)
+        var result = this.pipeline.Compile(modules);
+        this.LastTypeEnv = result.Context.TypeEnv;
+        foreach (var error in result.Errors)
         {
             var file = error.Location?.File;
             if (file is not null && byUri.TryGetValue(file, out var list))
