@@ -256,6 +256,31 @@ public sealed class BlockEditPlannerTests
     }
 
     [TestMethod]
+    public void ABinderIntoAnInlineBodyWithABracedOperand_KeepsTheOperandAGroupOrIsRejected()
+    {
+        var document = Open("package p\n\nallow if { input.a == 1 } and input.b == 2 and input.c == 3\n\ndeny if {\n\ty := 2\n\tinput.d == 4\n}\n");
+        var allow = Model(document).Rules[0].Body!;
+        allow.Children.Select(c => c.GetConditionKind()).Should().Equal("all", "compare", "compare");
+        const string Assign = """{ "kind": "assign", "name": "x", "value": { "kind": "literal", "text": "1" } }""";
+
+        var inserted = Apply(document, Plan(document, BlockEditOp.Insert, parent: allow.Id, index: 0, payload: Assign));
+        inserted.Should().StartWith("package p\n\nallow if {\n\tx := 1\n\t{ input.a == 1 } and input.b == 2 and input.c == 3\n}\n");
+        Model(Open(inserted, 2)).Rules[0].Body!.Children.Select(c => c.GetConditionKind()).Should().Equal("assign", "all", "compare", "compare");
+
+        var deny = Model(document).Rules[1].Body!;
+        var moved = Apply(document, Plan(document, BlockEditOp.Move, target: deny.Children[0].Id, parent: allow.Id, index: 2));
+        moved.Should().Be("package p\n\nallow if {\n\t{ input.a == 1 } and input.b == 2\n\ty := 2\n\tinput.c == 3\n}\n\ndeny if {\n\tinput.d == 4\n}\n");
+        Model(Open(moved, 2)).Rules[0].Body!.Children.Select(c => c.GetConditionKind()).Should().Equal("all", "compare", "assign", "compare");
+
+        // [group, x, b, c]: the braced operand would stand alone as a statement, where it reads as a set literal.
+        var rejected = Plan(document, BlockEditOp.Insert, parent: allow.Id, index: 1, payload: Assign).Should().BeOfType<RejectedBlockEdit>().Which;
+        rejected.Code.Should().Be(BlockEditRejectionCodes.InvalidPayload);
+        rejected.Reason.Should().Contain("braced body");
+        Plan(document, BlockEditOp.Move, target: deny.Children[0].Id, parent: allow.Id, index: 1)
+            .Should().BeOfType<RejectedBlockEdit>().Which.Code.Should().Be(BlockEditRejectionCodes.InvalidPayload);
+    }
+
+    [TestMethod]
     public void MovingAStatement_KeepsItsTrailingComment()
     {
         var document = Open("package p\n\nallow if {\n    input.a == 1 # keep this explanation\n    input.b == 2 or input.c == 3\n}\n");

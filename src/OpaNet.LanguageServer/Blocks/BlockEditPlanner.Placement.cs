@@ -41,12 +41,24 @@ public sealed partial class BlockEditPlanner
 
             if (entry.IsRuleBody && (binds || children.Any(Binds)))
             {
-                // A binder needs statements: `name if a and b` becomes `name if {` one statement per line `}`.
+                // A binder needs statements: `name if a and b` becomes a braced body. Bindings stand alone; the other
+                // conditions stay `and` chains around them, so `{ ... } and b` keeps its braced operand (C-54).
                 var indent = this.IndentAt(this.RuleNode(entry.Rule).Span.Start);
                 var inner = indent + this.IndentUnit();
-                var members = items.Select(i => ((TextSpan?)i.Node.Span, this.Slice(i.Node.Span))).ToList();
-                members.Insert(at, (null, print(Context.Statement, inner)));
-                var lines = this.JoinKeepingComments(layout.Node.Span, members, "\n" + inner, inner).TrimEnd(' ', '\t');
+                var seq = items.Select(i => (Span: (TextSpan?)i.Node.Span, Block: (ConditionBlock?)i.Block, Binder: Binds(i.Block))).ToList();
+                seq.Insert(at, (null, null, binds));
+                bool Joined(int k) => k > 0 && k < seq.Count && !seq[k - 1].Binder && !seq[k].Binder;
+                var chained = Enumerable.Range(0, seq.Count).Select(k => Joined(k) || Joined(k + 1)).ToList();
+                if (Enumerable.Range(0, seq.Count).Any(k => !chained[k] && seq[k].Block is GroupBlock { ExplicitBody: true }))
+                {
+                    // `{ ... }` reads as a set literal when it is a statement of its own.
+                    throw Invalid($"A binding at index {at} would leave a braced body without an 'and' to belong to in '{this.Slice(layout.Node.Span)}'.");
+                }
+
+                var members = Enumerable.Range(0, seq.Count).Select(k => seq[k].Block is { } block
+                    ? (seq[k].Span, chained[k] ? this.Adapt(block, this.Slice(seq[k].Span!.Value), Context.And) : this.Slice(seq[k].Span!.Value))
+                    : (null, print(chained[k] ? Context.And : Context.Statement, inner))).ToList();
+                var lines = this.JoinKeepingComments(layout.Node.Span, members, k => Joined(k) ? " and " : "\n" + inner, inner).TrimEnd(' ', '\t');
                 return [this.Rewrite(layout.Node.Span, $"{{\n{inner}{lines}{(lines.EndsWith('\n') ? string.Empty : "\n")}{indent}}}")];
             }
 

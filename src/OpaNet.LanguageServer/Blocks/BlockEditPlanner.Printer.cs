@@ -142,7 +142,11 @@ public sealed partial class BlockEditPlanner
         // `items` joined by `separator`, keeping every comment of `whole` that lies outside the items (lossless trivia).
         // A comment between two existing items stays right after the earlier one, ending the separator's line, even when
         // new items (those without a span) are written into that gap; one before the first or after the last keeps its side.
-        private string JoinKeepingComments(TextSpan whole, IReadOnlyList<(TextSpan? Span, string Text)> items, string separator, string? lineIndent = null)
+        private string JoinKeepingComments(TextSpan whole, IReadOnlyList<(TextSpan? Span, string Text)> items, string separator, string? lineIndent = null) =>
+            this.JoinKeepingComments(whole, items, _ => separator, lineIndent);
+
+        // As above, with `separator(k)` written before item k.
+        private string JoinKeepingComments(TextSpan whole, IReadOnlyList<(TextSpan? Span, string Text)> items, Func<int, string> separatorBefore, string? lineIndent = null)
         {
             var builder = new System.Text.StringBuilder();
             int? previousEnd = null;
@@ -155,6 +159,7 @@ public sealed partial class BlockEditPlanner
                     : [];
                 if (k > 0)
                 {
+                    var separator = separatorBefore(k);
                     builder.Append(comments.Count == 0 ? separator : separator.TrimEnd());
                 }
 
