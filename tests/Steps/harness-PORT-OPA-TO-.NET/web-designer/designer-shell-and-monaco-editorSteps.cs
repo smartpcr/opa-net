@@ -33,8 +33,9 @@ public sealed class DesignerShellAndMonacoEditorSteps
     private static readonly TimeSpan VitestTimeout = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan PublishTimeout = TimeSpan.FromMinutes(25);
 
-    // npm ci (directly or inside BuildDesignerAssets) replaces node_modules, so no Vitest run may overlap it.
-    private static readonly SemaphoreSlim NodeGate = new(1, 1);
+    // npm ci (directly or inside BuildDesignerAssets) replaces node_modules, so no Vitest run may overlap it. The gate
+    // is shared with every other web-designer binding class that stages specs (DesignerVitest).
+    private static readonly SemaphoreSlim NodeGate = DesignerVitest.NodeGate;
 
     private static readonly Regex AssetReference = new(@"(?:src|href)=""/?(assets/[^""]+\.(?:js|css))""", RegexOptions.CultureInvariant);
 
