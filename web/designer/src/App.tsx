@@ -174,6 +174,7 @@ export function App() {
                 onEditInText={selection.editInText}
                 busy={edits.state.busy}
                 feedback={edits.state.feedback}
+                overlay={overlay}
               />
             )}
           </Panel>
@@ -198,7 +199,14 @@ export function App() {
       bottom={
         <>
           <Panel title="Problems">
-            <ProblemsPanel connection={session?.connection} onSelect={onProblem} />
+            <ProblemsPanel connection={session?.connection} runErrors={runErrors} onSelect={onProblem} />
+          </Panel>
+          <Panel title="Run">
+            <RunPanel
+              controller={runController}
+              onRun={() => void runController.run(runTargetOf(store.getSnapshot(), versionOf))}
+              overlayNotice={overlayNotice}
+            />
           </Panel>
         </>
       }

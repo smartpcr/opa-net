@@ -6,6 +6,7 @@
 
 import type { MouseEvent, ReactNode } from 'react';
 import type { BlockId, ConditionBlock, ModuleModel, Operand, RuleBlock } from '../lsp/protocol';
+import type { TraceState } from '../run/traceOverlay';
 import type { BlockEditFeedback } from './blockEditClient';
 import {
   DndIds,
@@ -39,6 +40,11 @@ export interface BlockCanvasProps {
   busy?: boolean;
   /** The last edit's rejection or drop message, shown on the drop target it names (S5). */
   feedback?: BlockEditFeedback;
+  /**
+   * The run panel's trace overlay (S6 step 8). Applied only to fresh, modelled blocks: stale rules and `code` rules and
+   * conditions never show a trace state, even if the map names them.
+   */
+  overlay?: ReadonlyMap<BlockId, TraceState>;
 }
 
 interface Context {
@@ -48,13 +54,14 @@ interface Context {
   onSelect: (id: BlockId) => void;
   onEditInText: (id: BlockId) => void;
   feedback: BlockEditFeedback | undefined;
+  overlay: ReadonlyMap<BlockId, TraceState> | undefined;
   /** Nesting depth of drop targets; deeper ones win collisions. */
   depth: number;
 }
 
 const GROUP_LABEL = { all: 'All of', any: 'Any of', none: 'None of' } as const;
 
-export function BlockCanvas({ model, error, selectedId, onSelect, onEditInText, busy = false, feedback }: BlockCanvasProps) {
+export function BlockCanvas({ model, error, selectedId, onSelect, onEditInText, busy = false, feedback, overlay }: BlockCanvasProps) {
   if (model === undefined) {
     return (
       <p className="placeholder canvas-empty">
@@ -99,6 +106,7 @@ export function BlockCanvas({ model, error, selectedId, onSelect, onEditInText, 
           onSelect={onSelect ?? noop}
           onEditInText={onEditInText ?? noop}
           feedback={feedback}
+          overlay={overlay}
         />
       ))}
       {!moduleStale && <RulesEnd feedback={feedback} />}
@@ -125,6 +133,7 @@ function RuleCard({
   onSelect,
   onEditInText,
   feedback,
+  overlay,
 }: {
   model: ModuleModel;
   rule: RuleBlock;
@@ -133,10 +142,11 @@ function RuleCard({
   onSelect: (id: BlockId) => void;
   onEditInText: (id: BlockId) => void;
   feedback: BlockEditFeedback | undefined;
+  overlay: ReadonlyMap<BlockId, TraceState> | undefined;
 }) {
   const stale = isRuleStale(model, rule);
   const interactive = isRuleInteractive(model, rule);
-  const context: Context = { interactive, selectedId, onSelect, onEditInText, feedback, depth: 1 };
+  const context: Context = { interactive, selectedId, onSelect, onEditInText, feedback, overlay, depth: 1 };
   const classes = ['block', 'rule', `rule-${rule.kind}`];
   if (stale) {
     classes.push('rule-stale');

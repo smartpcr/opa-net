@@ -17,15 +17,16 @@ interface PublishDiagnosticsParams {
 
 const SEVERITY = ['', 'error', 'warning', 'info', 'hint'];
 
-/** Lists `textDocument/publishDiagnostics` from the shared connection, newest per document. */
-export function ProblemsPanel({
-  connection,
-  onSelect,
-}: {
+export interface ProblemsPanelProps {
   connection: LspConnection | undefined;
+  /** Compile errors of the last run (`422` from `/api/v1/eval`), listed after the language server's diagnostics. */
+  runErrors?: readonly EvalDiagnostic[];
   /** A problem was clicked (e.g. an "Empty slot" diagnostic focuses its slot in the inspector). */
   onSelect?: (uri: string, diagnostic: Diagnostic) => void;
-}) {
+}
+
+/** Lists `textDocument/publishDiagnostics` from the shared connection, newest per document, and the last run's compile errors. */
+export function ProblemsPanel({ connection, runErrors = [], onSelect }: ProblemsPanelProps) {
   const [byUri, setByUri] = useState<ReadonlyMap<string, Diagnostic[]>>(new Map());
 
   useEffect(() => {
