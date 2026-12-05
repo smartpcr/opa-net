@@ -32,6 +32,15 @@
   </ItemGroup>
 
   <!--
+    Stage 6.1: the language-server fixture workspaces and committed diagnostics snapshots, linked from
+    OpaNet.LanguageServer.Tests (single source of truth, reviewed there) under the distinct "lsp/" logical-name prefix.
+  -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\OpaNet.LanguageServer.Tests\Fixtures\**\*" LogicalName="lsp/Fixtures/$([System.String]::Copy('%(RecursiveDir)%(Filename)%(Extension)').Replace('\', '/'))" Link="LanguageServer\Fixtures\%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\OpaNet.LanguageServer.Tests\Snapshots\**\*" LogicalName="lsp/Snapshots/$([System.String]::Copy('%(RecursiveDir)%(Filename)%(Extension)').Replace('\', '/'))" Link="LanguageServer\Snapshots\%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <!--
     MSTest only recognizes "TestCategory" as a built-in filter property; any other name ("Category") is matched
     against [TestProperty] traits. Mirror the @e2e tag as [TestProperty("Category", "e2e")] in the generated
     code-behind so both the Category=e2e and TestCategory=e2e filters select the scenarios.
