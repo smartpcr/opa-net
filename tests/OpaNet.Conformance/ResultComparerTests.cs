@@ -57,6 +57,21 @@ public sealed class ResultComparerTests
     }
 
     [TestMethod]
+    public void WantResult_ComparesANonStringObjectKeyAsItsJsonText()
+    {
+        // Upstream ast.JSON json.Marshal-s a non-string key: 1 -> "1", {"3": 4} -> "{\"3\":4}", ["a", 0] -> "[\"a\",0]".
+        var testCase = Case() with { WantResult = [Row("x", """{"1": 2, "{\"3\":4}": 5, "[\"a\",0]": 6}""")] };
+        var actual = RegoObject.Empty
+            .SetItem(RegoJson.Parse("1"), RegoJson.Parse("2"))
+            .SetItem(RegoJson.Parse("""{"3": 4}"""), RegoJson.Parse("5"))
+            .SetItem(RegoJson.Parse("""["a", 0]"""), RegoJson.Parse("6"));
+
+        var result = ResultComparer.Compare(testCase, ConformanceActual.Result([new Dictionary<string, RegoValue> { ["x"] = actual }]));
+
+        result.Passed.Should().BeTrue(result.Failure);
+    }
+
+    [TestMethod]
     public void WantResult_ComparesASetBindingAsItsSortedArray()
     {
         // Upstream compares ast.JSON(value): a set becomes the array of its sorted elements, also inside containers.

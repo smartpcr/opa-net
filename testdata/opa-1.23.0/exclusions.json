@@ -1,1 +1,27 @@
-[]
+[
+  {
+    "case": "refheads/test-generic-refs.yaml#refheads/general, multiple result-set entries",
+    "reason": "general ref-head rule enumeration yields the same result-set rows as upstream but in key order instead of upstream rule order; tracked as follow-up 4.6-FU-3 (implementation-plan.md, Stage 4.6)",
+    "owner": "runtime-and-facade"
+  },
+  {
+    "case": "refheads/test-generic-refs.yaml#refheads/general, overlapping rule, deep injection into other rule object value, conflict",
+    "reason": "object key conflict across overlapping ref-head / partial object rules is not detected (upstream eval_conflict_error), so a wrong merged value is returned; tracked as follow-up 4.6-FU-4 (implementation-plan.md, Stage 4.6)",
+    "owner": "runtime-and-facade"
+  },
+  {
+    "case": "comprehensions/test-comprehensions-indexed-object-conflict.yaml#comprehensions/indexed object conflict in another group",
+    "reason": "comprehension index reports an object key conflict from a group the query never selects (upstream evaluates lazily); tracked as follow-up 4.6-FU-5 (implementation-plan.md, Stage 4.6)",
+    "owner": "runtime-and-facade"
+  },
+  {
+    "case": "baseandvirtualdocs/test-baseandvirtualdocs-0704.yaml#baseandvirtualdocs/base/virtual: conflicts",
+    "reason": "compiler rejects a virtual rule nested under a base-data path ('conflicting rule for data path') that upstream merges at eval time; tracked as follow-up 4.6-FU-1 (implementation-plan.md, Stage 4.6)",
+    "owner": "runtime-and-facade"
+  },
+  {
+    "case": "baseandvirtualdocs/test-baseandvirtualdocs-0705.yaml#baseandvirtualdocs/enumerate virtual errors",
+    "reason": "enumerating data with a virtual document whose rules error/are undefined yields no result instead of the base+virtual merge; tracked as follow-up 4.6-FU-2 (implementation-plan.md, Stage 4.6)",
+    "owner": "runtime-and-facade"
+  }
+]

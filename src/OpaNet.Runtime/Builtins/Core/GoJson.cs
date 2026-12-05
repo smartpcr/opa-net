@@ -8,7 +8,9 @@
 
 namespace OpaNet.Rego.Runtime;
 
+using System.Globalization;
 using System.Text;
+using OpaNet.Rego.Runtime.Numerics;
 
 /// <summary>
 /// OPA's <c>util.UnmarshalJSON</c>: a <c>json.Decoder</c> (with <c>UseNumber</c>) decodes the first value, then one
@@ -300,7 +302,38 @@ internal sealed class GoJson
             this.Digits();
         }
 
-        return RegoNumber.Parse(Encoding.ASCII.GetString(this.data, start, this.pos - start));
+        return RegoNumber.Parse(CheckExponent(Encoding.ASCII.GetString(this.data, start, this.pos - start)));
+    }
+
+    // term.go NumberChecked: only the exponent forms are checked (a plain literal is accepted at any length, as upstream).
+    // smallExponent accepts digits-before-the-marker + |exponent| <= maxNumberExp/4 outright; otherwise validateNumber
+    // parses the text as Go's big.Float does (64-bit, ToNearestEven) and rejects a MantExp beyond +/-maxNumberExp.
+    private static string CheckExponent(string s)
+    {
+        const long MaxNumberExp = GoBigFloat.MaxNumberExp;
+        var e = s.IndexOfAny(['e', 'E']);
+        if (e < 0)
+        {
+            return s;
+        }
+
+        if (long.TryParse(s.AsSpan(e + 1), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var exp)
+            && exp > long.MinValue && e + Math.Abs(exp) <= MaxNumberExp / 4)
+        {
+            return s;
+        }
+
+        GoBigFloat value;
+        try
+        {
+            value = GoBigFloat.Parse(s);
+        }
+        catch (Exception ex) when (ex is FormatException or OverflowException)
+        {
+            throw new BuiltinException("invalid number: invalid float");
+        }
+
+        return value.IsTooBig ? throw new BuiltinException("invalid number: number too big") : s;
     }
 
     private void Digits()

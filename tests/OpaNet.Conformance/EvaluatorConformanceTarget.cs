@@ -18,8 +18,8 @@ using OpaNet.Rego.Syntax;
 
 /// <summary>
 /// Runs corpus cases straight through the compiler and <see cref="Evaluator"/> with the skeleton builtins
-/// (<see cref="DefaultBuiltins.Registry"/>). Used by the Stage 4.2 v2 gate until the facade-backed target replaces
-/// <see cref="NotReadyTarget"/> as <see cref="ConformanceCorpus.Target"/> (Stage 4.4).
+/// (<see cref="DefaultBuiltins.Registry"/>). Used by the Stage 4.2 v2 gate; <see cref="ConformanceCorpus.Target"/> is the
+/// facade-backed <see cref="FacadeConformanceTarget"/> (Stage 4.6).
 /// </summary>
 public sealed class EvaluatorConformanceTarget : IConformanceTarget
 {

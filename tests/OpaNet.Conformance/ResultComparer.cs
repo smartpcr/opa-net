@@ -128,14 +128,17 @@ public static class ResultComparer
                 b.Key,
                 sortBindings && b.Value is RegoArray array ? new RegoArray(array.Order()) : b.Value)));
 
-    // Upstream compares ast.JSON(value): a set becomes the array of its elements in sorted order, at any depth.
+    // Upstream compares ast.JSON(value): a set becomes the array of its elements in sorted order, and a non-string
+    // object key becomes its json.Marshal text, at any depth.
     private static RegoValue Json(RegoValue value) => value switch
     {
         RegoSet set => new RegoArray(set.Items.Select(Json)),
         RegoArray array => new RegoArray(array.Items.Select(Json)),
-        RegoObject obj => new RegoObject(obj.Select(e => KeyValuePair.Create(e.Key, Json(e.Value)))),
+        RegoObject obj => new RegoObject(obj.Select(e => KeyValuePair.Create(JsonKey(e.Key), Json(e.Value)))),
         _ => value,
     };
+
+    private static RegoValue JsonKey(RegoValue key) => key as RegoString ?? new RegoString(RegoJson.ToJsonString(Json(key)));
 
     private static string Show(IEnumerable<RegoObject> rows) => "[" + string.Join(", ", rows.Select(RegoJson.ToJsonString)) + "]";
 }

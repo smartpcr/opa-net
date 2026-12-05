@@ -29,8 +29,11 @@ public static class ConformanceCorpus
     private static readonly Lazy<IReadOnlyDictionary<string, Exclusion>> LazyExclusionsById = new(() =>
         ExclusionList.Where(e => e.Case is not null).DistinctBy(e => e.Case).ToDictionary(e => e.Case!, StringComparer.Ordinal));
 
-    /// <summary>Gets the engine under test. Milestone M0: <see cref="NotReadyTarget"/>.</summary>
-    public static IConformanceTarget Target { get; } = new NotReadyTarget();
+    /// <summary>
+    /// Gets the engine under test: the public facade (Stage 4.6). <see cref="NotReadyTarget"/> stays as the M0
+    /// zero-pass baseline used by the summary tests.
+    /// </summary>
+    public static IConformanceTarget Target { get; } = new FacadeConformanceTarget();
 
     /// <summary>Gets the raw corpus files (path -> bytes).</summary>
     public static IReadOnlyDictionary<string, byte[]> Files => LazyFiles.Value;

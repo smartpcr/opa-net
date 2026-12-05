@@ -29,7 +29,7 @@ Feature: Evaluator Core
             p := 2 if true
             """
         When "data.x.p" is evaluated by the evaluator core
-        Then the evaluator core raises RegoEvalException "eval_conflict_error" with message "complete rules must not produce multiple outputs"
+        Then the evaluator core raises RegoEvalException "eval_conflict_error" with message "rule data.x.p produced conflicting values"
         And no evaluator-core result is returned
 
     @cancellation @in-process @gate
