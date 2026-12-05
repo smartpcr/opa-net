@@ -23,6 +23,7 @@ using OpaNet.Rego;
 using OpaNet.Rego.Runtime;
 using OpaNet.TestFixtures;
 using Reqnroll;
+using Reqnroll.UnitTestProvider;
 
 /// <summary>
 /// Step definitions for <c>packaging-benchmarks-and-docs.feature</c> (Stage 9.2). Benchmarks, workflow guard and
@@ -34,6 +35,8 @@ using Reqnroll;
 public sealed class PackagingBenchmarksAndDocsSteps
 {
     private const string FsRootVariable = "OPANET_E2E_FS_ROOT";
+    private const string E2eLaneVariable = "OPANET_E2E_BROWSER_LANE";
+    private const string HostUrlVariable = "OPANET_DESIGNER_HOST_URL";
     private const string PushCommand = "dotnet nuget push";
     private const string PublishGate = "vars.OPANET_PUBLISH_ENABLED == 'true'";
     private const string ToolPackageId = "OpaNet.Cli";
@@ -51,7 +54,11 @@ public sealed class PackagingBenchmarksAndDocsSteps
     private static TempDirFixture? packFixture;
     private static PackedSet? packed;
 
+    private static readonly string[] PackagingScenarioTags = ["E2E-P9-09", "E2E-P9-10"];
+
     private readonly IReqnrollOutputHelper output;
+    private readonly IUnitTestRuntimeProvider runtime;
+    private readonly ScenarioContext scenarioContext;
     private readonly List<TempDirFixture> scenarioFixtures = [];
 
     // benchmarks
@@ -76,13 +83,34 @@ public sealed class PackagingBenchmarksAndDocsSteps
     private IReadOnlySet<string>? caseIds;
     private IReadOnlyList<string>? auditProblems;
 
-    public PackagingBenchmarksAndDocsSteps(IReqnrollOutputHelper output) => this.output = output;
+    public PackagingBenchmarksAndDocsSteps(IReqnrollOutputHelper output, IUnitTestRuntimeProvider runtime, ScenarioContext scenarioContext)
+    {
+        this.output = output;
+        this.runtime = runtime;
+        this.scenarioContext = scenarioContext;
+    }
 
     private static string RepoRoot => DesignerVitest.RepoRoot;
 
     private static string BuildConfiguration =>
         typeof(PackagingBenchmarksAndDocsSteps).Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration
         ?? throw new InvalidOperationException("The test assembly records no build configuration.");
+
+    // @ci-only packaging scenarios (E2E-P9-09/10) are non-gating (D10). On CI they run only in the e2e-release-hardening
+    // lane (OPANET_E2E_BROWSER_LANE=true) or the compose path (OPANET_DESIGNER_HOST_URL set), never on build.yml's
+    // `dotnet test` legs; off CI (a developer machine, the Forge gate) they always run. The tag-scoped hook also fires
+    // for the 9.1 browser scenarios, which apply their own lane check, so only the packaging scenarios are handled here.
+    [BeforeScenario("ci-only")]
+    public void SkipPackagingOutsideE2eLane()
+    {
+        if (!this.scenarioContext.ScenarioInfo.Tags.Intersect(PackagingScenarioTags, StringComparer.Ordinal).Any() ||
+            !SkipOutsideE2eLane(out var reason))
+        {
+            return;
+        }
+
+        this.runtime.TestIgnore(reason);
+    }
 
     [AfterScenario]
     public void DisposeScenarioFixtures()
@@ -558,6 +586,24 @@ public sealed class PackagingBenchmarksAndDocsSteps
         }
 
         return fixture;
+    }
+
+    private static bool SkipOutsideE2eLane(out string reason)
+    {
+        reason = string.Empty;
+        var onCi = IsTrue("GITHUB_ACTIONS") || IsTrue("TF_BUILD");
+        if (!onCi || IsTrue(E2eLaneVariable) || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable(HostUrlVariable)))
+        {
+            return false;
+        }
+
+        reason = $"@ci-only packaging scenarios (E2E-P9-09/10) run in the non-gating e2e-release-hardening lane ({E2eLaneVariable}=true), " +
+                 "not on build.yml test legs (D10); their gate twins are build.yml's Release/ubuntu \"Test verify-packages script\", " +
+                 "\"Verify packages\" and \"Install packed opanet tool offline\" steps and E2E-P9-11.";
+        return true;
+
+        static bool IsTrue(string variable) =>
+            string.Equals(Environment.GetEnvironmentVariable(variable), "true", StringComparison.OrdinalIgnoreCase);
     }
 
     private static async Task<PackedSet> EnsurePackedAsync(IReqnrollOutputHelper output)
