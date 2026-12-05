@@ -153,7 +153,7 @@ public sealed class RegoV2SemanticsTests
     [DataRow("p if { x := input.n; x > 1 } or input.force", "{ eq(__local0__, input.n); gt(__local0__, 1) } or input.force")]
     [DataRow("p if input.a or not { x := input.b; x > 1 }", "input.a or not { eq(__local0__, input.b); gt(__local0__, 1) }")]
     [DataRow("p if { some x in input.xs; not { y := x; y > 1 } } and input.c",     "{ eq(__local2__, input.xs[__local1__]); not { eq(__local3__, __local2__); gt(__local3__, 1) } } and input.c")]
-        [DataRow("p if not (input.a.b > 1 and input.c)", "not ({ eq(__local0__, input.a.b); gt(__local0__, 1) } and input.c)")]
+    [DataRow("p if not (input.a.b > 1 and input.c)", "not ({ eq(__local0__, input.a.b); gt(__local0__, 1) } and input.c)")]
     [DataRow("p if count(input.xs) > 1 or input.y", "{ eq(__local1__, input.xs); count(__local1__, __local0__); gt(__local0__, 1) } or input.y")]
     public void ExplicitAndImplicitOperandBodies_AreCompiledInPlace(string rule, string body)
     {
