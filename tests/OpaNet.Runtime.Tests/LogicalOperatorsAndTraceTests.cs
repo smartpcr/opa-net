@@ -140,6 +140,65 @@ public sealed class LogicalOperatorsAndTraceTests
     }
 
     [TestMethod]
+    public void Note_HasTheSameQueryAndLocalsAtNotesAsAtFull()
+    {
+        const string Policy = "package x\n\np if {\n\tx := 42\n\ttrace(\"inside\")\n}\n";
+        var bound = RegoNumber.FromInt64(42);
+
+        var notesNote = Evaluate(Policy, "data.x.p", null, new EvalOptions { Trace = TraceLevel.Notes }).Trace!.Single();
+        var full = Evaluate(Policy, "data.x.p", null, new EvalOptions { Trace = TraceLevel.Full }).Trace!;
+        var fullNote = full.Single(e => e.Op == TraceOp.Note);
+
+        var ruleEnter = full.Single(e => e.Op == TraceOp.Enter && e.Node == "p := true");
+        fullNote.QueryId.Should().Be(ruleEnter.QueryId);
+        fullNote.ParentId.Should().Be(ruleEnter.ParentId).And.NotBe(0);
+        notesNote.QueryId.Should().Be(fullNote.QueryId);
+        notesNote.ParentId.Should().Be(fullNote.ParentId);
+        notesNote.Node.Should().Be(fullNote.Node);
+
+        fullNote.Locals.Values.Should().Contain(bound);
+        notesNote.Locals.Should().BeEquivalentTo(fullNote.Locals);
+    }
+
+    [TestMethod]
+    public void Note_InAQueryOnlyCarriesThatQuerysBindings()
+    {
+        // After the rule query returns, the note in the enclosing query sees the outer frame again, not the rule's.
+        const string Policy = "package x\n\np if {\n\ty := 7\n\ty > 0\n}\n";
+
+        var note = Evaluate(Policy, "z := 5; data.x.p; trace(\"after\")", null, new EvalOptions { Trace = TraceLevel.Notes }).Trace!.Single();
+
+        note.Locals.Values.Should().Contain(RegoNumber.FromInt64(5)).And.NotContain(RegoNumber.FromInt64(7));
+    }
+
+    [TestMethod]
+    public void DefaultCompleteRule_IsTracedAsARuleQuery()
+    {
+        const string Policy = "package x\n\ndefault p := true\n\np if input.never\n";
+
+        var result = Evaluate(Policy, "y := data.x.p", null, new EvalOptions { Trace = TraceLevel.Full });
+
+        result.Results.Single().Bindings["y"].Should().Be(RegoBoolean.True);
+        var trace = result.Trace!;
+        var enter = trace.Single(e => e.Op == TraceOp.Enter && e.Node == "default p := true");
+        enter.ParentId.Should().Be(trace[0].QueryId);
+        trace.Should().Contain(e => e.Op == TraceOp.Exit && e.Node == "default p := true" && e.QueryId == enter.QueryId);
+    }
+
+    [TestMethod]
+    public void DefaultFunction_IsTracedAsARuleQuery()
+    {
+        const string Policy = "package x\n\ndefault f(_) := 1\n\nf(x) := 2 if x > 10\n";
+
+        var result = Evaluate(Policy, "y := data.x.f(2)", null, new EvalOptions { Trace = TraceLevel.Full });
+
+        result.Results.Single().Bindings["y"].Should().Be(RegoNumber.FromInt64(1));
+        var trace = result.Trace!;
+        var enter = trace.Single(e => e.Op == TraceOp.Enter && e.Node.StartsWith("default f(", StringComparison.Ordinal));
+        trace.Should().Contain(e => e.Op == TraceOp.Exit && e.Node == enter.Node && e.QueryId == enter.QueryId);
+    }
+
+    [TestMethod]
     public void BufferedTracer_DisablesItselfAtTheCap()
     {
         var tracer = new BufferedTracer(1);

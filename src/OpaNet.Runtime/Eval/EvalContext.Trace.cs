@@ -29,6 +29,7 @@ internal sealed partial class EvalContext
     private int lastQueryId;
     private Location? lastLocation;
     private Expr? currentExpr;
+    private Dictionary<string, RegoValue>? currentFrame;
 
     private bool Tracing => this.traceFull && this.tracer.Enabled;
 
@@ -44,7 +45,7 @@ internal sealed partial class EvalContext
 
         location ??= this.lastLocation;
         var node = this.currentExpr is { } expr ? this.NodeText(expr) : string.Empty;
-        this.tracer.Trace(new TraceEvent(TraceOp.Note, this.queryId, this.parentId, node, location, NoLocals, message));
+        this.tracer.Trace(new TraceEvent(TraceOp.Note, this.queryId, this.parentId, node, location, Snapshot(this.currentFrame), message));
     }
 
     // OPA traceEvent: a node without a location reuses the last location seen (traceLastLocation).
@@ -65,34 +66,37 @@ internal sealed partial class EvalContext
             this.lastLocation = location;
         }
 
-        IReadOnlyDictionary<string, RegoValue> locals = frame is null || frame.Count == 0
-            ? NoLocals
-            : new Dictionary<string, RegoValue>(frame, StringComparer.Ordinal);
-        this.tracer.Trace(new TraceEvent(op, this.queryId, this.parentId, this.NodeText(node), location, locals, message));
+        this.tracer.Trace(new TraceEvent(op, this.queryId, this.parentId, this.NodeText(node), location, Snapshot(frame), message));
     }
+
+    // The bindings visible at the event (tech-spec 7.0.4), copied because the frame keeps changing.
+    private static IReadOnlyDictionary<string, RegoValue> Snapshot(Dictionary<string, RegoValue>? frame) =>
+        frame is null || frame.Count == 0 ? NoLocals : new Dictionary<string, RegoValue>(frame, StringComparer.Ordinal);
 
     /// <summary>
     /// OPA <c>child.traceEnter(node); child.eval(... traceExit(node); iter(); traceRedo(node))</c>: runs
     /// <paramref name="search"/> as a child query. The continuation <paramref name="k"/> runs in the enclosing query.
+    /// Query ids, the current expression and frame are kept whenever the tracer is enabled, so notes carry the same
+    /// identity and bindings at <see cref="TraceLevel.Notes"/> as at <see cref="TraceLevel.Full"/>; only the
+    /// structural events are filtered by level.
     /// </summary>
     private bool EvalTracedQuery(Dictionary<string, RegoValue> frame, object node, Func<Func<bool>, bool> search, Func<bool> k)
     {
-        if (!this.Tracing)
+        if (!this.tracer.Enabled)
         {
             return search(k);
         }
 
-        var outer = (this.queryId, this.parentId, this.currentExpr);
-        var inner = (++this.lastQueryId, this.queryId, this.currentExpr);
-        (this.queryId, this.parentId, this.currentExpr) = inner;
+        var outer = this.Scope;
+        this.Scope = (++this.lastQueryId, this.queryId, this.currentExpr, frame);
         try
         {
             this.Trace(TraceOp.Enter, node, frame);
             return search(() =>
             {
                 this.Trace(TraceOp.Exit, node, frame);
-                var saved = (this.queryId, this.parentId, this.currentExpr);
-                (this.queryId, this.parentId, this.currentExpr) = outer;
+                var saved = this.Scope;
+                this.Scope = outer;
                 bool stop;
                 try
                 {
@@ -100,7 +104,7 @@ internal sealed partial class EvalContext
                 }
                 finally
                 {
-                    (this.queryId, this.parentId, this.currentExpr) = saved;
+                    this.Scope = saved;
                 }
 
                 if (!stop)
@@ -113,14 +117,21 @@ internal sealed partial class EvalContext
         }
         finally
         {
-            (this.queryId, this.parentId, this.currentExpr) = outer;
+            this.Scope = outer;
         }
+    }
+
+    private (int QueryId, int ParentId, Expr? Expr, Dictionary<string, RegoValue>? Frame) Scope
+    {
+        get => (this.queryId, this.parentId, this.currentExpr, this.currentFrame);
+        set => (this.queryId, this.parentId, this.currentExpr, this.currentFrame) = value;
     }
 
     /// <summary>OPA <c>evalStepTrace</c>: Eval, then Redo after each solution, or Fail when there is none.</summary>
     private bool EvalExprTraced(Dictionary<string, RegoValue> frame, Expr expr, Func<bool> k)
     {
         this.currentExpr = expr;
+        this.currentFrame = frame;
         this.Trace(TraceOp.Eval, expr, frame);
         var defined = false;
         Func<bool> next = () =>

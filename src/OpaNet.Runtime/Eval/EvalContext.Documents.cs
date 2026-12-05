@@ -259,7 +259,7 @@ internal sealed partial class EvalContext
             RegoValue? value = complete ? this.EvalComplete(regular) : this.EvalPartial(regular, nodeDepth);
             if (value is null && rules.FirstOrDefault(r => r.Default) is { } defaultRule)
             {
-                value = this.EvalFirst(new(StringComparer.Ordinal), defaultRule.Head.Value ?? TrueTerm);
+                value = this.EvalDefaultRule(defaultRule);
             }
 
             this.cache.Documents[node] = value;
@@ -273,6 +273,21 @@ internal sealed partial class EvalContext
 
     private IReadOnlyList<Term> ExtraTerms(Rule rule, int nodeDepth) =>
         this.evaluator.Policy.Context.RuleRef(rule).Terms.Skip(nodeDepth).ToList();
+
+    // OPA evalVirtualComplete.evalValue / evalFunc.evalValue: the default rule runs as a traced rule query (Enter/Exit
+    // on `default ...`) like any other rule. Its arguments are wildcards, so they are not unified.
+    private RegoValue? EvalDefaultRule(Rule rule)
+    {
+        var frame = new Dictionary<string, RegoValue>(StringComparer.Ordinal);
+        var head = rule.Head.Value ?? TrueTerm;
+        RegoValue? value = null;
+        this.EvalTracedQuery(frame, rule, kk => this.EvalBody(frame, rule.Body.Exprs, 0, kk), () => this.EvalTerm(frame, head, v =>
+        {
+            value = v;
+            return true;
+        }));
+        return value;
+    }
 
     private RegoValue? EvalComplete(List<Rule> rules)
     {
@@ -445,7 +460,7 @@ internal sealed partial class EvalContext
 
             if (result is null && node.Values.FirstOrDefault(r => r.Default) is { } defaultRule)
             {
-                result = this.EvalFirst(new(StringComparer.Ordinal), defaultRule.Head.Value ?? TrueTerm);
+                result = this.EvalDefaultRule(defaultRule);
             }
 
             return result;

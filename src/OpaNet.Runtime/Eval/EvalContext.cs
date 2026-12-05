@@ -201,6 +201,7 @@ internal sealed partial class EvalContext
         }
 
         this.currentExpr = expr;
+        this.currentFrame = frame;
         return expr.With.Count > 0 ? this.EvalWith(frame, expr, k) : this.EvalExprNoWith(frame, expr, k);
     }
 
