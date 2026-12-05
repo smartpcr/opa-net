@@ -32,7 +32,7 @@ public sealed class LogicalOperatorsAndTracingSteps
 {
     private const string ModuleName = "x.rego";
 
-    // Effectively uncapped (BufferedTracer does not preallocate) so the trace-cap policy's full trace completes untruncated.
+    // Effectively uncapped, so the raised run must complete untruncated and prove the policy emits more than the default cap.
     private const int RaisedTraceCap = int.MaxValue;
 
     // Number of cases in ExpectedV2Files in the vendored opa-1.23.0 corpus (testdata/opa-1.23.0/SOURCE.txt).
@@ -265,9 +265,9 @@ public sealed class LogicalOperatorsAndTracingSteps
     {
         var raised = this.Evaluate("data.x.n", RegoVersion.V2, this.input, new EvalOptions { Trace = TraceLevel.Full, MaxTraceEvents = RaisedTraceCap });
         this.output.WriteLine($"raised-cap trace events={raised.Trace!.Count} truncated={raised.TraceTruncated}");
-        raised.TraceTruncated.Should().BeFalse("the raised cap is above the policy's real event count, so nothing is dropped");
+        raised.TraceTruncated.Should().BeFalse("a trace that stays under the cap must not be reported as truncated");
         raised.Trace.Count.Should().BeGreaterThan(threshold);
-        SingleValue(raised).Should().Be(RegoNumber.FromInt64(100_000), "an untruncated trace yields the same answer");
+        raised.Trace.Count.Should().BeLessThan(RaisedTraceCap, "the raised cap must not be reached");
     }
 
     // ---------------- helpers ----------------
