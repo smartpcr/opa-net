@@ -7,8 +7,10 @@
 // Ported from open-policy-agent/opa v1/ast/check.go at commit 7c0ba9d (tag v1.23.0), Apache-2.0: CheckTypes,
 // CheckBody, checkClosures, checkRule, nestedObject, checkExpr(Member|Builtin|Eq), unify1/unify2, unifies, the
 // refChecker, the error details (detail elision is in TypeChecker.Elide.cs), schema annotations (getSchemaType,
-// processAnnotation, getPrefix, override, getObjectType) and with modifiers (withEnv, relaxedDependents,
-// checkExprWith). Not ported: relaxEmptyCollections for rules replaced by `with` (isReplaced) and recursive types.
+// processAnnotation, getPrefix, override, getObjectType), with modifiers (withEnv, relaxedDependents,
+// checkExprWith) and recursive types (types.Recursive via RecursiveType, with coinductive unifies/Compare guarded
+// by RecursivePairs; SchemaParser handles cachedDef). Not ported: relaxEmptyCollections for rules replaced by
+// `with` (isReplaced).
 namespace OpaNet.Rego.Compiler.Types;
 
 using OpaNet.Rego.Ast;
