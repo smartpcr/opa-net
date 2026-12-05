@@ -31,7 +31,9 @@ public sealed class V2BuiltinCoverageTests
     [TestMethod]
     public void EveryBuiltinReferencedByV2Files_IsRegistered()
     {
-        var referenced = ReferencedBuiltins();
+        var v2Files = ConformanceSummary.DiscoverV2Files(ConformanceCorpus.Cases).ToHashSet(StringComparer.Ordinal);
+        v2Files.Should().NotBeEmpty("the embedded corpus has modules importing rego.v2");
+        var referenced = ReferencedBuiltins(ConformanceCorpus.Cases.Where(c => v2Files.Contains(c.File)));
         foreach (var name in referenced)
         {
             this.TestContext.WriteLine($"conformance.v2_builtin={name}");
@@ -39,25 +41,44 @@ public sealed class V2BuiltinCoverageTests
 
         // Not vacuous: v2 modules call operators and compiler-generated builtins.
         referenced.Should().Contain(["assign", "eq"]);
-        referenced.Where(n => !DefaultBuiltins.Registry.Contains(n))
-            .Should().BeEmpty("every builtin a v2 corpus file references must have a registered implementation");
+        Unregistered(referenced).Should().BeEmpty("every builtin a v2 corpus file references must have a registered implementation");
     }
 
-    // The builtins each v2 case's compiled modules require (CompileResult.RequiredCapabilities.Builtins). The query is
-    // parsed for calls too, since the cases' queries are evaluated against the same registry.
-    private static SortedSet<string> ReferencedBuiltins()
+    [TestMethod]
+    public void BuiltinsCalledOnlyByTheQuery_AreChecked()
     {
-        var v2Files = ConformanceSummary.DiscoverV2Files(ConformanceCorpus.Cases).ToHashSet(StringComparer.Ordinal);
-        v2Files.Should().NotBeEmpty("the embedded corpus has modules importing rego.v2");
+        var testCase = new ConformanceCase
+        {
+            File = "synthetic.yaml",
+            Index = 0,
+            Id = "synthetic.yaml#query only",
+            Note = "query only",
+            Query = "x := upper(\"a\"); y := [z | z := crypto.sha256(x)]",
+            Modules = ["package p\n\nq := 1\n"],
+        };
+
+        var referenced = ReferencedBuiltins([testCase]);
+
+        referenced.Should().Contain(["upper", "crypto.sha256", "assign"]);
+        Unregistered(referenced).Should().Equal("crypto.sha256");
+    }
+
+    private static IEnumerable<string> Unregistered(IEnumerable<string> names) =>
+        names.Where(n => !DefaultBuiltins.Registry.Contains(n));
+
+    // The builtins each case's compiled modules require (CompileResult.RequiredCapabilities.Builtins), plus every
+    // builtin its query calls: the query as written and, when it compiles, as rewritten (generated calls included).
+    private static SortedSet<string> ReferencedBuiltins(IEnumerable<ConformanceCase> cases)
+    {
+        var catalog = Capabilities.Opa_1_23_0.Catalog;
         var names = new SortedSet<string>(StringComparer.Ordinal);
-        foreach (var testCase in ConformanceCorpus.Cases.Where(c => v2Files.Contains(c.File) && c.Modules.Count > 0))
+        foreach (var testCase in cases)
         {
             var modules = new Dictionary<string, Module>(StringComparer.Ordinal);
             for (var i = 0; i < testCase.Modules.Count; i++)
             {
                 var name = $"test-{i}.rego";
-                var (module, _) = AstLowerer.Lower(Parser.Instance.Parse(SourceText.From(testCase.Modules[i], name), new ParserOptions(RegoVersion.V1)));
-                if (module is not null)
+                if (Parse(testCase.Modules[i], name) is { } module)
                 {
                     modules[name] = module;
                 }
@@ -65,8 +86,75 @@ public sealed class V2BuiltinCoverageTests
 
             var result = Pipeline.Compile(modules);
             names.UnionWith(result.RequiredCapabilities?.Builtins ?? []);
+
+            var query = Parse($"package __v2q\n\n__r if {{\n{testCase.Query}\n}}\n", "query.rego")?.Rules.SingleOrDefault()?.Body;
+            query.Should().NotBeNull($"the query of {testCase.Id} must parse so its calls are checked");
+            CollectCalls(query!, catalog, names);
+            if (result.Success && new QueryCompiler(result).Compile(query!) is { Query: { } compiled })
+            {
+                CollectCalls(compiled, catalog, names);
+            }
         }
 
         return names;
     }
+
+    private static Module? Parse(string text, string name) =>
+        AstLowerer.Lower(Parser.Instance.Parse(SourceText.From(text, name), new ParserOptions(RegoVersion.V1))).Item1;
+
+    private static void CollectCalls(object node, BuiltinCatalog catalog, ISet<string> names)
+    {
+        if (node is Expr { FromAssignment: true })
+        {
+            names.Add("assign");
+        }
+
+        var call = node switch
+        {
+            CallTerms ct => ct.Terms,
+            Call c => c.Terms,
+            _ => null,
+        };
+        if (call is [{ Value: Ref op }, ..] && RefName(op) is { } name && catalog.Contains(name))
+        {
+            names.Add(name);
+        }
+
+        IEnumerable<object?> children = node switch
+        {
+            Body b => b.Exprs,
+            Expr e => [e.Terms, .. e.With],
+            With w => [w.Target, w.Value],
+            Term t => [t.Value],
+            CallTerms ct => ct.Terms,
+            Call c => c.Terms,
+            Ref r => r.Terms,
+            ArrayValue a => a.Elements,
+            SetValue s => s.Elements,
+            ObjectValue o => o.Items.SelectMany(item => new[] { item.Key, item.Value }),
+            ArrayComprehension ac => [ac.Term, ac.Body],
+            SetComprehension sc => [sc.Term, sc.Body],
+            ObjectComprehension oc => [oc.Key, oc.Value, oc.Body],
+            Every ev => [ev.Key, ev.Value, ev.Domain, ev.Body],
+            SomeDecl sd => sd.Symbols,
+            Not n => [n.Body],
+            LogicalAnd la => [la.Lhs, la.Rhs],
+            LogicalOr lo => [lo.Lhs, lo.Rhs],
+            TemplateString ts => ts.Parts,
+            _ => [],
+        };
+        foreach (var child in children)
+        {
+            if (child is not null)
+            {
+                CollectCalls(child, catalog, names);
+            }
+        }
+    }
+
+    // A builtin operator ref is a var followed by string segments, e.g. internal.member_2.
+    private static string? RefName(Ref op) =>
+        op.Terms[0].Value is Var && op.Terms.Skip(1).All(t => t.Value is StringValue)
+            ? string.Join('.', op.Terms.Select(t => t.Value is Var v ? v.Name : ((StringValue)t.Value).Value))
+            : null;
 }

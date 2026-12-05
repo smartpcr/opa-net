@@ -91,6 +91,7 @@ public sealed class SkeletonBuiltinsTests
     [DataRow("`%10.2x|%-12X|%+x`, [3.0, 0.1, 1e300]", "0x1.80p+01|0X1.999999999999AP-04|+0x1.7e43c8800759cp+996")]
     [DataRow("`%v|%d|%v|%v|%d`, [1e30 + 1, 1e30 + 1, 2.5 * 2, 1e30, 1.0]",
              "1000000000000000000000000000001|1000000000000000000000000000001|5|1e+30|%!d(float64=1)")]
+    [DataRow("`%c|%*s|%.*f|%d`, [60 + 5, 1 + 2, \"x\", 1 + 1, 3.14159, 2 * 21]", "A|  x|3.14|42")]
     public void Sprintf_MatchesGoFmt(string operands, string expected)
     {
         var set = Evaluate($"x := sprintf({operands})");
@@ -259,6 +260,26 @@ public sealed class SkeletonBuiltinsTests
     public void Walk_EnumeratesPathsAndValues(string query, string expected) => Json(query).Should().Be(RegoJson.ToJsonString(RegoJson.Parse(expected)));
 
     [TestMethod]
+    public void Walk_AsAFunctionReplacement_EnumeratesEveryResult()
+    {
+        // OPA evalCall resolves the `with` replacement first, then evaluates it as the relation it is.
+        const string Policy = """
+            package x
+
+            f(_) := 1
+
+            p := [r | f({"a": 1}, r) with f as walk]
+
+            q := [r | r := count({"a": 1}) with count as walk]
+            """;
+
+        var set = Evaluate("x := [data.x.p, data.x.q]", policy: Policy);
+
+        RegoJson.ToJsonString(set.Results.Single().Bindings["x"])
+            .Should().Be("""[[[[],{"a":1}],[["a"],1]],[[[],{"a":1}],[["a"],1]]]""");
+    }
+
+    [TestMethod]
     public void Print_WritesToTheInjectedSink()
     {
         var sink = new CapturingSink();
@@ -317,9 +338,18 @@ public sealed class SkeletonBuiltinsTests
     }
 
     private static ResultSet Evaluate(string query, EvalOptions? options = null, RegoValue? input = null,
-                                      BuiltinServices? services = null, bool printStatements = false)
+                                      BuiltinServices? services = null, bool printStatements = false, string? policy = null)
     {
-        var compiled = CompilerPipeline.CreateDefault(Capabilities.Opa_1_23_0).WithPrintStatements(printStatements).Compile(new Dictionary<string, Module>());
+        var modules = new Dictionary<string, Module>();
+        if (policy is not null)
+        {
+            var (module, errors) = AstLowerer.Lower(Parser.ParseText(policy));
+            errors.Should().BeEmpty();
+            modules["x.rego"] = module!;
+        }
+
+        var compiled = CompilerPipeline.CreateDefault(Capabilities.Opa_1_23_0).WithPrintStatements(printStatements).Compile(modules);
+        compiled.Errors.Should().BeEmpty();
         var (wrapper, diagnostics) = AstLowerer.Lower(Parser.ParseText($"package __q\n\n__r if {{ {query} }}\n"));
         diagnostics.Should().BeEmpty();
         var compiledQuery = new QueryCompiler(compiled).Compile(wrapper!.Rules.Single().Body);

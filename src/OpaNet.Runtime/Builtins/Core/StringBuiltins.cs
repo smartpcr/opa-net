@@ -167,7 +167,13 @@ internal static class StringBuiltins
     {
         if (number.RawText is null && Operands.TryGetInteger(number, out var integer))
         {
-            return integer >= long.MinValue && integer <= long.MaxValue ? (long)integer : integer;
+            // Separate returns: a conditional would unify both arms to BigInteger and box small values as big.Int.
+            if (integer >= long.MinValue && integer <= long.MaxValue)
+            {
+                return (long)integer;
+            }
+
+            return integer;
         }
 
         var text = number.ToString()!;

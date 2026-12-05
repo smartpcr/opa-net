@@ -90,14 +90,31 @@ internal sealed partial class EvalContext
             this.Invoke(name, values, location) is { } result && k(result));
     }
 
-    // A relation builtin (e.g. walk) not replaced by a mock or shadowed by a user function.
-    private bool IsRelation(string name) =>
-        !this.mocks.ContainsKey(name) && this.FunctionNode(name) is null
-        && this.evaluator.Builtins.TryGet(name, out var builtin) && builtin is IRelationBuiltin;
+    // The call resolves to a relation builtin (e.g. walk): directly, or as the function replacement of a `with`
+    // mock. A replacement is evaluated with no mocks active, so it resolves to its own function or builtin.
+    private bool IsRelation(string name)
+    {
+        if (this.mocks.TryGetValue(name, out var mock))
+        {
+            if (mock.Function is null)
+            {
+                return false;
+            }
+
+            name = mock.Function;
+        }
+
+        return this.FunctionNode(name) is null && this.evaluator.Builtins.TryGet(name, out var builtin) && builtin is IRelationBuiltin;
+    }
 
     // Results are collected inside the builtin error handling, then enumerated; a failed call has none.
     private IReadOnlyList<RegoValue> InvokeRelation(string name, RegoValue[] args, Location? location)
     {
+        if (this.mocks.TryGetValue(name, out var mock))
+        {
+            return this.WithoutMocks(() => this.InvokeRelation(mock.Function!, args, location));
+        }
+
         IReadOnlyList<RegoValue> results = [];
         this.InvokeBuiltin(name, args, location, (builtin, context) =>
         {
@@ -107,27 +124,27 @@ internal sealed partial class EvalContext
         return results;
     }
 
+    // OPA evalCall pushes an empty functionMocks frame around the replacement call: the replacement sees no
+    // active mock (neither the one it replaces nor any outer one), so its calls reach the originals.
+    private T WithoutMocks<T>(Func<T> call)
+    {
+        var outer = (this.mocks, this.cache);
+        (this.mocks, this.cache) = (ImmutableDictionary.Create<string, Mock>(StringComparer.Ordinal), new EvalCache());
+        try
+        {
+            return call();
+        }
+        finally
+        {
+            (this.mocks, this.cache) = outer;
+        }
+    }
+
     private RegoValue? Invoke(string name, RegoValue[] args, Location? location)
     {
         if (this.mocks.TryGetValue(name, out var mock))
         {
-            if (mock.Value is not null)
-            {
-                return mock.Value;
-            }
-
-            // OPA evalCall pushes an empty functionMocks frame around the replacement call: the replacement sees no
-            // active mock (neither the one it replaces nor any outer one), so its calls reach the originals.
-            var outer = (this.mocks, this.cache);
-            (this.mocks, this.cache) = (ImmutableDictionary.Create<string, Mock>(StringComparer.Ordinal), new EvalCache());
-            try
-            {
-                return this.Invoke(mock.Function!, args, location);
-            }
-            finally
-            {
-                (this.mocks, this.cache) = outer;
-            }
+            return mock.Value ?? this.WithoutMocks(() => this.Invoke(mock.Function!, args, location));
         }
 
         if (this.FunctionNode(name) is { } node)
