@@ -38,7 +38,7 @@ internal static class LspBridge
         services.AddSingleton<IWorkspaceLoader, EmptyWorkspaceLoader>();
         services.AddSingleton(sp => new LanguageServerOptions
         {
-            Capabilities = SupportedCapabilities(),
+            Capabilities = RegoEngineBuilder.SupportedCapabilities(),
             AdditionalTargets = [.. sp.GetServices<LspExtensionTarget>().Select(t => t.Target)],
         });
         return services;
@@ -49,22 +49,6 @@ internal static class LspBridge
     /// <returns>The endpoint convention builder.</returns>
     public static IEndpointConventionBuilder MapLsp(this IEndpointRouteBuilder endpoints) =>
         endpoints.MapGet("/lsp", HandleAsync);
-
-    /// <summary>
-    /// The engine's supported profile (C-12): every builtin the runtime registry implements, as the facade computes it
-    /// for <c>Capabilities.Supported</c>.
-    /// </summary>
-    internal static Capabilities SupportedCapabilities()
-    {
-        var registry = BuiltinRegistry.CreateBuilder()
-            .AddDefaultBuiltins()
-            .AddCryptoBuiltins()
-            .AddNetBuiltins()
-            .AddGraphQLBuiltins()
-            .AddJsonSchemaBuiltins()
-            .Build();
-        return Capabilities.CreateSupported(registry.Names);
-    }
 
     private static async Task HandleAsync(
         HttpContext context,
