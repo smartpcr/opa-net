@@ -23,6 +23,15 @@
   </ItemGroup>
 
   <!--
+    Stage 3.3: JSON schema fixtures next to the compiler Gherkin, read as "schemas/<file name>" (no file-system I/O).
+    Scoped to the single compiler\schemas folder so the flat logical name stays unique; a fixture folder for
+    another feature area must get its own item with a distinct LogicalName prefix.
+  -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\Features\harness-PORT-OPA-TO-.NET\compiler\schemas\*.schema.json" LogicalName="schemas/%(Filename)%(Extension)" Link="Features\harness-PORT-OPA-TO-.NET\compiler\schemas\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <!--
     MSTest only recognizes "TestCategory" as a built-in filter property; any other name ("Category") is matched
     against [TestProperty] traits. Mirror the @e2e tag as [TestProperty("Category", "e2e")] in the generated
     code-behind so both the Category=e2e and TestCategory=e2e filters select the scenarios.
