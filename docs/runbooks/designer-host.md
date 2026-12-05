@@ -31,6 +31,10 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4317 dotnet OpaNet.Designer.Host.dl
 A `Telemetry:OtlpEndpoint` that is not an absolute URI stops the host at startup. The OTel service name is
 `opanet-designer-host`.
 
+Known issue: the OpenTelemetry 1.9.0 pin carries moderate NuGet advisories GHSA-g94r-2vxg-569j (`OpenTelemetry.Api`)
+and GHSA-4625-4j76-fww9 (`OpenTelemetry.Exporter.OpenTelemetryProtocol`). The pin stays for this release by operator
+decision; a follow-up bumps it. Until then, export only to a trusted collector on a trusted network.
+
 ## 2. SLIs and SLOs (architecture.md 6.2)
 
 | SLI | Signal | SLO | Kill switch |
@@ -69,7 +73,10 @@ state, so turning a switch back needs no data migration.
 
 The host reads the switches per request or per session, so an edit to a reloadable source (`appsettings.json`, which
 ASP.NET Core watches by default) applies without a restart. Environment variables and command-line arguments are read
-at startup only: change them and restart (section 4).
+at startup only: change them and restart (section 4). Live reload applies to all three switches, including
+`AllowNetworkBuiltins` (operator-approved security review). With the default `false`, the network builtins are removed
+after every engine customization; because an edit can flip that live, restrict write access to `appsettings.json` to
+operators.
 
 When to pull a switch:
 
