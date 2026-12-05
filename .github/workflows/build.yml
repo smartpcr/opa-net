@@ -70,18 +70,69 @@ jobs:
         if: steps.detect-tests.outputs.has-tests != 'true'
         run: echo "No test projects found. Skipping tests."
 
-      - name: Pack NuGet package
+      # Stage 9.2: every packable project of architecture.md 1.2 plus the OpaNet.Cli tool package (command opanet).
+      # The packages stay artifact-only: the push step below is still gated on vars.OPANET_PUBLISH_ENABLED.
+      - name: Pack NuGet packages
         if: matrix.configuration == 'Release' && matrix.os == 'ubuntu-latest'
+        shell: bash
         run: |
-          dotnet pack src/OpaNet/OpaNet.csproj \
-            --configuration Release \
-            --no-build \
-            --output ./packages \
-            -p:ContinuousIntegrationBuild=true
+          set -euo pipefail
+          for project in \
+            src/OpaNet.Syntax/OpaNet.Syntax.csproj \
+            src/OpaNet.Compiler/OpaNet.Compiler.csproj \
+            src/OpaNet.Runtime/OpaNet.Runtime.csproj \
+            src/OpaNet.Builtins.Crypto/OpaNet.Builtins.Crypto.csproj \
+            src/OpaNet.Builtins.Net/OpaNet.Builtins.Net.csproj \
+            src/OpaNet.Builtins.GraphQL/OpaNet.Builtins.GraphQL.csproj \
+            src/OpaNet.Builtins.JsonSchema/OpaNet.Builtins.JsonSchema.csproj \
+            src/OpaNet.Bundles/OpaNet.Bundles.csproj \
+            src/OpaNet/OpaNet.csproj \
+            src/OpaNet.LanguageServer/OpaNet.LanguageServer.csproj \
+            src/OpaNet.Cli/OpaNet.Cli.csproj; do
+            dotnet pack "$project" \
+              --configuration Release \
+              --no-build \
+              --output ./packages \
+              -p:ContinuousIntegrationBuild=true
+          done
 
       - name: List packages
         if: matrix.configuration == 'Release' && matrix.os == 'ubuntu-latest'
         run: find ./packages -maxdepth 1 -name '*.nupkg' -print
+
+      # E2E-P9-09: exactly one .nupkg per packable project, each carrying its assembly (tool: DotnetToolSettings.xml).
+      - name: Verify packages
+        if: matrix.configuration == 'Release' && matrix.os == 'ubuntu-latest'
+        shell: pwsh
+        run: >-
+          ./scripts/verify-packages.ps1 -PackagesDirectory ./packages
+          -ExpectedPackageId OpaNet.Syntax,OpaNet.Compiler,OpaNet.Runtime,OpaNet.Builtins.Crypto,OpaNet.Builtins.Net,OpaNet.Builtins.GraphQL,OpaNet.Builtins.JsonSchema,OpaNet.Bundles,OpaNet,OpaNet.LanguageServer,OpaNet.Cli
+
+      # E2E-P9-10: the packed tool installs from ./packages alone (no remote source) and evaluates.
+      - name: Install packed opanet tool offline
+        if: matrix.configuration == 'Release' && matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$RUNNER_TEMP/opanet-tool"
+          rm -rf "$tmp"
+          mkdir -p "$tmp"
+          trap 'rm -rf "$tmp"' EXIT
+          cat > "$tmp/nuget.config" <<EOF
+          <?xml version="1.0" encoding="utf-8"?>
+          <configuration>
+            <packageSources>
+              <clear />
+              <add key="local" value="$GITHUB_WORKSPACE/packages" />
+            </packageSources>
+          </configuration>
+          EOF
+          cd "$tmp"
+          dotnet tool install OpaNet.Cli --tool-path "$tmp/tools" --configfile "$tmp/nuget.config" --prerelease
+          out="$("$tmp/tools/opanet" eval "1 + 1" --format json)"
+          echo "$out"
+          echo "$out" | jq -e '.result[0].expressions[0].value == 2' >/dev/null \
+            || { echo "::error::opanet eval \"1 + 1\" did not return 2"; exit 1; }
 
       - name: Upload NuGet artifact
         if: matrix.configuration == 'Release' && matrix.os == 'ubuntu-latest'
@@ -171,4 +222,33 @@ jobs:
             web/designer/playwright-report
             web/designer/test-results
             artifacts/playwright
+          if-no-files-found: ignore
+
+  # Stage 9.2 (A19, R-12): optional, informational benchmark run. No threshold is set and `continue-on-error` keeps
+  # a failure from failing the workflow; the gate only compiles tests/OpaNet.Benchmarks and runs BenchmarkSmokeTests.
+  benchmarks:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Run benchmarks
+        run: dotnet run --configuration Release --project tests/OpaNet.Benchmarks -- --filter '*' --job short --artifacts artifacts/benchmarks
+
+      - name: Upload benchmark results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-results
+          path: artifacts/benchmarks/results
           if-no-files-found: ignore

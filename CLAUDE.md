@@ -40,13 +40,62 @@ dotnet test OpaNet.sln --no-build --verbosity normal
 ```bash
 # Pack a specific project (example for OpaNet)
 dotnet pack src/OpaNet/OpaNet.csproj --configuration Release --output ./packages
+
+# Check every packed .nupkg carries its binaries (lib/net10.0/<PackageId>.dll; tool: tools/net10.0/any + DotnetToolSettings.xml)
+pwsh scripts/verify-packages.ps1 -PackagesDirectory ./packages
 ```
+
+CI (`build.yml`, Release / ubuntu leg) packs every packable project listed under Project Structure, verifies them with
+`scripts/verify-packages.ps1 -ExpectedPackageId ...`, and installs the `opanet` tool offline from `./packages`.
+`WorkflowGuardTests` keeps the pack step's project list, the verify step's expected ids, and the
+`vars.OPANET_PUBLISH_ENABLED` gate on every `dotnet nuget push` in sync; update them together when adding a packable project.
+
+### Web designer (`web/designer`)
+```bash
+cd web/designer
+npm ci
+npm run dev           # Vite dev server
+npm test              # Vitest unit tests (gate)
+npm run typecheck     # tsc --noEmit
+npm run build         # typecheck + vite build
+npm run test:e2e      # Playwright (CI-only, non-gating); needs artifacts/designer-host from the publish below
+
+# Publish the host with the compiled designer in wwwroot
+dotnet publish src/OpaNet.Designer.Host -c Release -p:BuildDesigner=true -o artifacts/designer-host
+```
+
+### Benchmarks
+```bash
+dotnet run -c Release --project tests/OpaNet.Benchmarks -- --filter "*"
+```
+Informational only (no threshold). `tests/OpaNet.Runtime.Tests/BenchmarkSmokeTests.cs` invokes each `[Benchmark]` once on the gate; add a smoke test of the same name for every new benchmark.
+
+### Regenerating OPA goldens (off-gate)
+Goldens under `testdata/opa-1.23.0/goldens/` come from the real `opa` 1.23.0 binary; never edit them by hand.
+```bash
+pwsh scripts/regen-goldens.ps1                                   # parse, fmt, eval, cli
+pwsh scripts/regen-goldens.ps1 -Opa ~/bin/opa-1.23.0 -Kind eval,cli
+```
+The script refuses to run unless `opa version` is exactly 1.23.0. Review the diff like code; `StaleGoldenTests` fails when an input changed without regeneration. A conformance case that cannot pass yet goes into `testdata/opa-1.23.0/exclusions.json` with a `reason` (citing a `4.6-FU-<n>` follow-up) and an `owner`.
 
 ## Project Structure
 
 - **Solution**: `OpaNet.sln` - Main solution file
-- **Source**: `src/` - Contains all project source code
-  - `src/OpaNet/` - Main class library project
+- **Source**: `src/` - Contains all project source code (packable unless noted)
+  - `src/OpaNet.Syntax/` - Lexer, lossless parser, AST, formatter
+  - `src/OpaNet.Compiler/` - Compiler stages, type checker, rule index, capabilities
+  - `src/OpaNet.Runtime/` - Values, evaluator, core builtins, tracing
+  - `src/OpaNet.Builtins.Crypto/`, `.Net/`, `.GraphQL/`, `.JsonSchema/` - Builtin plug-in packages
+  - `src/OpaNet.Bundles/` - Bundle reader and writer
+  - `src/OpaNet/` - Public facade (`RegoEngineBuilder`, `RegoEngine`, `PreparedQuery`)
+  - `src/OpaNet.LanguageServer/` - LSP server and block model
+  - `src/OpaNet.Cli/` - `opanet` .NET tool (package `OpaNet.Cli`)
+  - `src/OpaNet.Designer.Host/` - Designer web host (not packable)
+- **Web**: `web/designer/` - Designer SPA, compiled into the host's `wwwroot`
+- **Tests**: `tests/` - MSTest projects, `OpaNet.Conformance` (vendored OPA 1.23.0 corpus), `OpaNet.Benchmarks` (BenchmarkDotNet console)
+- **Test data**: `testdata/opa-1.23.0/` - Vendored corpus, capabilities, goldens, `exclusions.json`
+- **Scripts**: `scripts/` - `regen-goldens.ps1`, `vendor-opa.ps1`, `verify-packages.ps1` (Pester tests in `scripts/tests/`)
+- **Docs**: `docs/design.md`, `docs/implementation.md`, story documents under `docs/stories/`
 - **Configuration Files**:
   - `Directory.Build.props` - Centralized build properties for all projects
   - `Directory.Build.targets` - Build targets (currently handles Linux test project framework targeting)
@@ -85,8 +134,8 @@ dotnet pack src/OpaNet/OpaNet.csproj --configuration Release --output ./packages
   - File headers required (Microsoft copyright template)
 
 ### GitHub Actions
-- **build.yml**: Runs on push to main and PRs. Builds on both Ubuntu and Windows in Debug and Release configurations. Auto-detects test projects and runs tests. Publishes NuGet packages from Release builds on Ubuntu.
-- **release.yml**: Manual workflow for creating releases. Supports custom version input or uses nbgv-generated version. Creates GitHub releases and publishes to GitHub Packages.
+- **build.yml**: Runs on push to main and PRs. Builds on both Ubuntu and Windows in Debug and Release configurations. Auto-detects test projects and runs tests. The Release/Ubuntu leg packs every packable project, runs `scripts/verify-packages.ps1`, installs the `opanet` tool offline, and uploads the packages as an artifact; pushing them is gated on `vars.OPANET_PUBLISH_ENABLED == 'true'`. Separate non-gating `playwright` and `benchmarks` jobs use `continue-on-error`.
+- **release.yml**: Manual workflow for creating releases. Supports custom version input or uses nbgv-generated version. Packs and verifies the same package set, creates GitHub releases and (when `vars.OPANET_PUBLISH_ENABLED == 'true'`) publishes to GitHub Packages.
 
 
 ## Test Projects

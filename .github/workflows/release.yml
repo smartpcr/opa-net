@@ -68,14 +68,35 @@ jobs:
       - name: Test (Release)
         run: dotnet test OpaNet.sln --configuration Release --no-build --verbosity normal
 
-      - name: Pack NuGet package
+      # Stage 9.2: the same package set as build.yml; pushing stays gated on vars.OPANET_PUBLISH_ENABLED.
+      - name: Pack NuGet packages
         run: |
-          dotnet pack src/OpaNet/OpaNet.csproj \
-            --configuration Release \
-            --no-build \
-            --output ./packages \
-            -p:ContinuousIntegrationBuild=true \
-            -p:PackageVersion="$PACKAGE_VERSION"
+          set -euo pipefail
+          for project in \
+            src/OpaNet.Syntax/OpaNet.Syntax.csproj \
+            src/OpaNet.Compiler/OpaNet.Compiler.csproj \
+            src/OpaNet.Runtime/OpaNet.Runtime.csproj \
+            src/OpaNet.Builtins.Crypto/OpaNet.Builtins.Crypto.csproj \
+            src/OpaNet.Builtins.Net/OpaNet.Builtins.Net.csproj \
+            src/OpaNet.Builtins.GraphQL/OpaNet.Builtins.GraphQL.csproj \
+            src/OpaNet.Builtins.JsonSchema/OpaNet.Builtins.JsonSchema.csproj \
+            src/OpaNet.Bundles/OpaNet.Bundles.csproj \
+            src/OpaNet/OpaNet.csproj \
+            src/OpaNet.LanguageServer/OpaNet.LanguageServer.csproj \
+            src/OpaNet.Cli/OpaNet.Cli.csproj; do
+            dotnet pack "$project" \
+              --configuration Release \
+              --no-build \
+              --output ./packages \
+              -p:ContinuousIntegrationBuild=true \
+              -p:PackageVersion="$PACKAGE_VERSION"
+          done
+
+      - name: Verify packages
+        shell: pwsh
+        run: >-
+          ./scripts/verify-packages.ps1 -PackagesDirectory ./packages
+          -ExpectedPackageId OpaNet.Syntax,OpaNet.Compiler,OpaNet.Runtime,OpaNet.Builtins.Crypto,OpaNet.Builtins.Net,OpaNet.Builtins.GraphQL,OpaNet.Builtins.JsonSchema,OpaNet.Bundles,OpaNet,OpaNet.LanguageServer,OpaNet.Cli
 
       - name: Upload package artifact
         uses: actions/upload-artifact@v4
