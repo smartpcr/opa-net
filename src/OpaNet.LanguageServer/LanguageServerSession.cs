@@ -482,6 +482,26 @@ public sealed class LanguageServerSession : IAsyncDisposable
         return projection.Model;
     }
 
+    // rego/applyBlockEdit: pure; the client applies the returned edits and sends didChange (3.6.3).
+    private BlockEditResult PlanBlockEdit(BlockEdit? request)
+    {
+        if (request is null)
+        {
+            throw new LocalRpcException("rego/applyBlockEdit needs a BlockEdit.") { ErrorCode = LspErrorCodes.InvalidParams };
+        }
+
+        var (document, analyzer) = this.RequireDocument(request.Uri ?? string.Empty);
+        var catalog = analyzer.Workspace.Capabilities.Catalog;
+        var projector = new BlockProjector(analyzer.CurrentTypes(this.RequireDocuments().Snapshot()), catalog);
+        var result = new BlockEditPlanner(projector, catalog).Plan(document, request);
+        if (result is RejectedBlockEdit rejected)
+        {
+            this.metrics.RecordBlockEditRejection(rejected.Code);
+        }
+
+        return result;
+    }
+
     /// <summary>
     /// Runs posted work one item at a time in post order on the thread pool, so notifications are handled in the order
     /// the transport delivered them.
@@ -665,6 +685,10 @@ public sealed class LanguageServerSession : IAsyncDisposable
         [JsonRpcMethod("rego/blockModel", UseSingleObjectParameterDeserialization = true)]
         public ModuleModel BlockModel(BlockModelParams? request) =>
             session.Measure("rego/blockModel", () => session.ProjectBlocks(request?.TextDocument?.Uri));
+
+        [JsonRpcMethod("rego/applyBlockEdit", UseSingleObjectParameterDeserialization = true)]
+        public BlockEditResult ApplyBlockEdit(BlockEdit? request) =>
+            session.Measure("rego/applyBlockEdit", () => session.PlanBlockEdit(request));
 
         // An unknown URI or an edit that does not fit the server's text means the server's copy no longer matches the
         // editor's.
