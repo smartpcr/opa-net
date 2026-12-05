@@ -239,6 +239,92 @@ public sealed class BlockProjectorTests
     }
 
     [TestMethod]
+    public void ReorderingAndRespacingConditions_KeepsEachIdWithItsNormalizedText()
+    {
+        var v1 = DocumentState.Create(Uri, 1, "package p\n\nallow if {\n\tinput.a == 1\n\tinput.b == 2\n}\n", Options);
+        var p1 = new BlockProjector().Project(v1);
+
+        // A full-text replacement reparses everything and the new spacing changes every green node, so rule (1)
+        // cannot match; the swapped conditions can only keep their ids through rule (2).
+        var v2 = Remember(v1, p1).WithChanges(2, [new TextDocumentContentChangeEvent(null, "package p\n\nallow if {\n\tinput.b==2\n\tinput.a  ==  1\n}\n")]);
+        var p2 = new BlockProjector().Project(v2);
+
+        var before = p1.Model.Rules.Single();
+        var after = p2.Model.Rules.Single();
+        after.Id.Should().Be(before.Id);
+        after.Body!.Id.Should().Be(before.Body!.Id);
+        after.Body.Children[0].Id.Should().Be(before.Body.Children[1].Id, "input.b==2 normalizes to the old input.b == 2");
+        after.Body.Children[1].Id.Should().Be(before.Body.Children[0].Id, "input.a  ==  1 normalizes to the old input.a == 1");
+    }
+
+    [TestMethod]
+    public void ChangingAnOperand_KeepsTheConditionIdByPosition()
+    {
+        var v1 = DocumentState.Create(Uri, 1, "package p\n\nallow if {\n\tinput.a == 1\n\tinput.b == 2\n}\n", Options);
+        var p1 = new BlockProjector().Project(v1);
+        var v2 = Remember(v1, p1).WithChanges(2, [new TextDocumentContentChangeEvent(Range(3, 12, 3, 13), "5")]);
+        var p2 = new BlockProjector().Project(v2);
+
+        v2.SourceText.ToString().Should().Contain("input.a == 5");
+        var changed = p2.Model.Rules.Single().Body!.Children[0].Should().BeOfType<CompareBlock>().Which;
+        changed.Right.Text.Should().Be("5");
+        changed.Id.Should().Be(p1.Model.Rules.Single().Body!.Children[0].Id, "neither the green node nor the text matches, only the position");
+        BlockIdAllocator.IdsOf(p2.Model.Rules.Single()).Should().Equal(BlockIdAllocator.IdsOf(p1.Model.Rules.Single()));
+        p2.IdMap.Counter.Should().Be(p1.IdMap.Counter, "no block needed a fresh id");
+    }
+
+    [TestMethod]
+    public void RepairingAStaleRule_GivesItBackItsClaimedIds()
+    {
+        var v1 = DocumentState.Create(Uri, 1, "package p\n\nallow if input.a == 1\n\ndeny if {\n\tinput.b == 2\n\tinput.c == 3\n}\n", Options);
+        var p1 = new BlockProjector().Project(v1);
+        var v2 = Remember(v1, p1).WithChanges(2, [new TextDocumentContentChangeEvent(Range(6, 12, 6, 13), string.Empty)]);
+        var p2 = new BlockProjector().Project(v2);
+        p2.Model.StaleScope.Should().Be(StaleScope.Rules);
+        p2.Model.StaleRuleIds.Should().Equal(p1.Model.Rules[1].Id);
+
+        var v3 = Remember(v2, p2).WithChanges(3, [new TextDocumentContentChangeEvent(Range(6, 12, 6, 12), "3")]);
+        var p3 = new BlockProjector().Project(v3);
+
+        v3.SourceText.ToString().Should().Be(v1.SourceText.ToString());
+        p3.Model.StaleScope.Should().Be(StaleScope.None);
+        p3.Model.Rules[1].ReadOnly.Should().BeFalse();
+        BlockIdAllocator.IdsOf(p3.Model.Rules[1]).Should().Equal(BlockIdAllocator.IdsOf(p1.Model.Rules[1]));
+        BlockIdAllocator.IdsOf(p3.Model.Rules[0]).Should().Equal(BlockIdAllocator.IdsOf(p1.Model.Rules[0]));
+    }
+
+    [TestMethod]
+    public async Task BlockModelRequests_PersistIdsAndLastGoodRulesBetweenCalls()
+    {
+        await using var harness = LspTestHarness.Create();
+        await harness.InitializeAsync();
+        await harness.OpenAsync(Uri, "package p\n\nallow if input.a == 1\n\ndeny if input.b == 2\n");
+        var request = new BlockModelParams(new TextDocumentIdentifier(Uri));
+        var first = await harness.RequestAsync<JsonElement>("rego/blockModel", request);
+        var allowId = first.GetProperty("rules")[0].GetProperty("id").GetString();
+        var denyId = first.GetProperty("rules")[1].GetProperty("id").GetString();
+
+        // A fresh allocator would number the swapped rules by position; the stored IdMap keeps each id with its text.
+        await harness.ChangeAsync(Uri, 2, new TextDocumentContentChangeEvent(null, "package p\n\ndeny if input.b == 2\n\nallow if input.a == 1\n"));
+        var second = await harness.RequestAsync<JsonElement>("rego/blockModel", request);
+        var rules = second.GetProperty("rules");
+        rules[0].GetProperty("name").GetString().Should().Be("deny");
+        rules[0].GetProperty("id").GetString().Should().Be(denyId);
+        rules[1].GetProperty("name").GetString().Should().Be("allow");
+        rules[1].GetProperty("id").GetString().Should().Be(allowId);
+
+        // The stored LastGoodRules serve the broken allow rule from the second call's projection.
+        await harness.ChangeAsync(Uri, 3, new TextDocumentContentChangeEvent(Range(4, 20, 4, 21), string.Empty));
+        var third = await harness.RequestAsync<JsonElement>("rego/blockModel", request);
+        third.GetProperty("staleScope").GetString().Should().Be("rules");
+        third.GetProperty("staleRuleIds").EnumerateArray().Select(e => e.GetString()).Should().Equal(allowId);
+        var stale = third.GetProperty("rules")[1];
+        stale.GetProperty("id").GetString().Should().Be(allowId);
+        stale.GetProperty("readOnly").GetBoolean().Should().BeTrue();
+        stale.GetProperty("body").GetProperty("children")[0].GetProperty("kind").GetString().Should().Be("compare");
+    }
+
+    [TestMethod]
     public async Task BlockModelRequest_ReturnsTheModelAndRejectsUnknownDocuments()
     {
         await using var harness = LspTestHarness.Create();
