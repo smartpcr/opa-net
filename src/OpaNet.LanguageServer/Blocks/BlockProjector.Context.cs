@@ -266,10 +266,11 @@ public sealed partial class BlockProjector
             return [.. args.Select((arg, i) => WithExpected(this.Operand(arg), i < declared.Count ? declared[i]?.ToString() : null))];
         }
 
-        // A builtin's declaration, else the checker's type of a user function (`f`, `lib.f`, `data.p.f`).
+        // The callee's own rule or import shadows a builtin of the same name, so resolve it first (user function type
+        // from the checker, null when unknown); only a name the module does not define is a builtin.
         private FunctionType? Signature(SyntaxNode callee) =>
-            owner.builtins is not null && owner.builtins.TryGet(callee.ToString(), out var builtin) ? builtin.Decl
-                : this.Resolve(callee) is { } path ? owner.types?.GetByRef(new Ref(path)) as FunctionType
+            this.Resolve(callee) is { } path ? owner.types?.GetByRef(new Ref(path)) as FunctionType
+                : owner.builtins is not null && owner.builtins.TryGet(callee.ToString(), out var builtin) ? builtin.Decl
                 : null;
 
         private Operand Operand(SyntaxNode node)

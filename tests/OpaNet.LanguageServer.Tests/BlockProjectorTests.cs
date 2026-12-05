@@ -141,6 +141,28 @@ public sealed class BlockProjectorTests
     }
 
     [TestMethod]
+    public void UserFunctionShadowingABuiltin_TakesItsOwnSignature()
+    {
+        var valid = DocumentState.Create(Uri, 1, "package p\n\ncount(x) := upper(x)\n\nallow if count(\"a\") == \"A\"\n", Options);
+        var compiled = CompilerPipeline.CreateDefault(Capabilities.Opa_1_23_0)
+            .Compile(new Dictionary<string, Rego.Ast.Module> { [Uri] = valid.Module! });
+        compiled.Errors.Should().BeEmpty();
+        var projector = new BlockProjector(compiled.Context.TypeEnv, BuiltinCatalog.Opa_1_23_0);
+
+        var allow = projector.Project(valid).Model.Rules.Single(r => r.Name == "allow").Body!.Children.Single()
+            .Should().BeOfType<CompareBlock>().Which;
+        allow.Left.Type.Should().Be("string", "the module's count is (string) => string, not the builtin");
+        allow.Right.ExpectedType.Should().BeNull();
+        var slot = projector.Project(DocumentState.Create(Uri, 1, "package p\n\ncount(x) := upper(x)\n\nok if count(__slot_1__)\n", Options))
+            .Model.Rules.Single(r => r.Name == "ok").Body!.Children.Single().Should().BeOfType<CallBlock>().Which.Args.Single();
+        slot.Kind.Should().Be(OperandKind.Empty);
+        slot.ExpectedType.Should().Be("string");
+        var builtin = projector.Project(DocumentState.Create(Uri, 1, "package p\n\nok if startswith(__slot_1__, \"a\")\n", Options))
+            .Model.Rules.Single().Body!.Children.Single().Should().BeOfType<CallBlock>().Which.Args[0];
+        builtin.ExpectedType.Should().Be("string", "names the module does not define still resolve to builtins");
+    }
+
+    [TestMethod]
     public void BrokenRule_ServesItsLastGoodProjectionReadOnly()
     {
         var v1 = DocumentState.Create(Uri, 1, "package p\n\nallow if input.a == 1\n\ndeny if { input.b == 2 }\n", Options);
