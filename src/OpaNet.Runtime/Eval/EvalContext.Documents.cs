@@ -66,8 +66,13 @@ internal sealed partial class EvalContext
         return this.EvalTerm(frame, head, value => this.Walk(frame, value, reference.Terms, 1, k));
     }
 
-    /// <summary>Evaluates the ref operands from <paramref name="index"/> over the ground <paramref name="value"/>.</summary>
-    private bool Walk(Dictionary<string, RegoValue> frame, RegoValue value, IReadOnlyList<Term> terms, int index, Func<RegoValue, bool> k)
+    /// <summary>
+    /// Evaluates the ref operands from <paramref name="index"/> over the ground <paramref name="value"/>. A
+    /// <paramref name="stored"/> value came from base data under <c>data</c>, where a number segment also matches the
+    /// equal string key (storage.NewPathForRef).
+    /// </summary>
+    private bool Walk(Dictionary<string, RegoValue> frame, RegoValue value, IReadOnlyList<Term> terms, int index, Func<RegoValue, bool> k,
+                      bool stored = false)
     {
         if (index == terms.Count)
         {
@@ -77,13 +82,14 @@ internal sealed partial class EvalContext
         var term = terms[index];
         if (IsEvaluable(frame, term))
         {
-            return this.EvalTerm(frame, term, key => Child(value, key) is { } child && this.Walk(frame, child, terms, index + 1, k));
+            return this.EvalTerm(frame, term, key => (Child(value, key) ?? (stored ? StoredChild(value, key) : null)) is { } child
+                && this.Walk(frame, child, terms, index + 1, k, stored));
         }
 
         foreach (var (key, child) in Children(value))
         {
             this.CheckCancelled();
-            if (this.UnifyValue(frame, term, key, () => this.Walk(frame, child, terms, index + 1, k)))
+            if (this.UnifyValue(frame, term, key, () => this.Walk(frame, child, terms, index + 1, k, stored)))
             {
                 return true;
             }
@@ -91,6 +97,9 @@ internal sealed partial class EvalContext
 
         return false;
     }
+
+    private static RegoValue? StoredChild(RegoValue value, RegoValue key) =>
+        value is RegoObject obj && key is RegoNumber number ? obj.Get(new RegoString(number.ToString())) : null;
 
     /// <summary>OPA <c>evalTree</c>: walks the rule tree and the base documents together.</summary>
     private bool EvalData(Dictionary<string, RegoValue> frame, RuleTreeNode? node, ImmutableArray<string> path,
@@ -103,7 +112,7 @@ internal sealed partial class EvalContext
 
         if (node is null || (node.Values.Count > 0 && !IsFunctionNode(node)) || index == terms.Count)
         {
-            return this.Document(node, path) is { } doc && this.Walk(frame, doc, terms, index, k);
+            return this.Document(node, path) is { } doc && this.Walk(frame, doc, terms, index, k, stored: node is null);
         }
 
         var term = terms[index];
@@ -112,9 +121,55 @@ internal sealed partial class EvalContext
             return this.Document(node, path) is { } doc && this.Walk(frame, doc, terms, index, k);
         }
 
-        return this.EvalTerm(frame, term, key => key is RegoString s
-            ? this.EvalData(frame, node.Child(new StringValue(s.Value)), path.Add(s.Value), terms, index + 1, k)
-            : this.Document(node, path) is { } doc && Child(doc, key) is { } child && this.Walk(frame, child, terms, index + 1, k));
+        return this.EvalTerm(frame, term, key =>
+        {
+            if (key is RegoString s)
+            {
+                return this.EvalData(frame, node.Child(new StringValue(s.Value)), path.Add(s.Value), terms, index + 1, k);
+            }
+
+            if (FindChild(node, key) is { } child)
+            {
+                return this.EvalData(frame, child.Node, path.Add(child.Segment), terms, index + 1, k);
+            }
+
+            // storage.NewPathForRef: a number segment that matches no rule reads base data under its string form.
+            return key is RegoNumber number
+                ? this.EvalData(frame, null, path.Add(number.ToString()), terms, index + 1, k)
+                : this.Document(node, path) is { } doc && Child(doc, key) is { } value && this.Walk(frame, value, terms, index + 1, k);
+        });
+    }
+
+    /// <summary>The value and storage path segment of a rule-tree key; <see langword="null"/> for a non-scalar key.</summary>
+    private static (RegoValue Key, string Segment)? TreeKey(AstValue? key)
+    {
+        switch (key)
+        {
+            case StringValue s:
+                return (new RegoString(s.Value), s.Value);
+            case NumberValue n:
+                var number = RegoNumber.Parse(JsonNumberLiteral(n.Text));
+                return (number, number.ToString());
+            case BooleanValue b:
+                return (RegoBoolean.Of(b.Value), b.Value ? "true" : "false");
+            case NullValue:
+                return (RegoNull.Instance, "null");
+            default:
+                return null;
+        }
+    }
+
+    private static (RuleTreeNode Node, string Segment)? FindChild(RuleTreeNode node, RegoValue key)
+    {
+        foreach (var child in node.Children.Values)
+        {
+            if (TreeKey(child.Key) is { } treeKey && treeKey.Key == key)
+            {
+                return (child, treeKey.Segment);
+            }
+        }
+
+        return null;
     }
 
     private RegoValue? FindOverride(ImmutableArray<string> path)
@@ -178,12 +233,12 @@ internal sealed partial class EvalContext
             var obj = value as RegoObject;
             foreach (var child in node.Children.Values)
             {
-                if (child.Hide || child.Key is not StringValue key || this.Document(child, path.Add(key.Value)) is not { } childDoc)
+                if (child.Hide || TreeKey(child.Key) is not { } treeKey || this.Document(child, path.Add(treeKey.Segment)) is not { } childDoc)
                 {
                     continue;
                 }
 
-                var childKey = new RegoString(key.Value);
+                var childKey = treeKey.Key;
                 if (!hasRules)
                 {
                     obj = obj!.SetItem(childKey, childDoc);
@@ -212,6 +267,12 @@ internal sealed partial class EvalContext
         if (existing is null || existing == value)
         {
             return value;
+        }
+
+        if (existing is RegoSet leftSet && value is RegoSet rightSet)
+        {
+            // Multi-value (contains) rules at the same path contribute to one set.
+            return rightSet.Items.Aggregate(leftSet, (set, item) => set.Add(item));
         }
 
         if (existing is not RegoObject left || value is not RegoObject right)
