@@ -12,6 +12,7 @@ using System.Reflection;
 using System.Threading.Channels;
 using OpaNet.Rego.LanguageServer.Analysis;
 using OpaNet.Rego.LanguageServer.Documents;
+using OpaNet.Rego.LanguageServer.Features;
 using OpaNet.Rego.LanguageServer.Protocol;
 using OpaNet.Rego.Syntax;
 using StreamJsonRpc;
@@ -438,6 +439,39 @@ public sealed class LanguageServerSession : IAsyncDisposable
     private DocumentStore RequireDocuments() =>
         this.documents ?? throw new LocalRpcException("The server is not initialized.") { ErrorCode = LspErrorCodes.ServerNotInitialized };
 
+    // Feature requests read the current state of an open document; requests after shutdown are invalid (LSP 3.17).
+    private (DocumentState Document, WorkspaceAnalyzer Analyzer) RequireDocument(string uri)
+    {
+        if (this.shutdownRequested)
+        {
+            throw InvalidRequest("The server is shutting down.");
+        }
+
+        if (!this.RequireDocuments().TryGet(uri, out var document))
+        {
+            throw new LocalRpcException($"Document '{uri}' is not open.") { ErrorCode = LspErrorCodes.InvalidParams };
+        }
+
+        return (document, this.analyzer!);
+    }
+
+    // rego/schemaTree names the workspace rather than a document; only the initialized workspace is known.
+    private WorkspaceAnalyzer RequireWorkspace(string? workspaceId)
+    {
+        if (this.shutdownRequested)
+        {
+            throw InvalidRequest("The server is shutting down.");
+        }
+
+        this.RequireDocuments();
+        if (!string.Equals(workspaceId, this.analyzer!.Workspace.WorkspaceId, StringComparison.Ordinal))
+        {
+            throw new LocalRpcException($"Workspace '{workspaceId}' is not open.") { ErrorCode = LspErrorCodes.InvalidParams };
+        }
+
+        return this.analyzer;
+    }
+
     /// <summary>
     /// Runs posted work one item at a time in post order on the thread pool, so notifications are handled in the order
     /// the transport delivered them.
@@ -621,5 +655,51 @@ public sealed class LanguageServerSession : IAsyncDisposable
         // An unknown URI or an edit that does not fit the server's text means the server's copy no longer matches the
         // editor's.
         private static bool IsDesync(Exception ex) => ex is KeyNotFoundException or ArgumentException;
+
+        [JsonRpcMethod("textDocument/completion", UseSingleObjectParameterDeserialization = true)]
+        public CompletionList Completion(TextDocumentPositionParams request) => session.Measure("textDocument/completion", () =>
+        {
+            var (document, analyzer) = session.RequireDocument(request.TextDocument.Uri);
+            var offset = LspText.ToOffset(document.SourceText, request.Position);
+            return CompletionProvider.Complete(document, offset, analyzer.Workspace, analyzer.CurrentModules(session.RequireDocuments().Snapshot()));
+        });
+
+        [JsonRpcMethod("textDocument/formatting", UseSingleObjectParameterDeserialization = true)]
+        public IReadOnlyList<TextEdit> Formatting(DocumentFormattingParams request) => session.Measure("textDocument/formatting", () =>
+            FormattingProvider.Format(session.RequireDocument(request.TextDocument.Uri).Document.SyntaxTree));
+
+        [JsonRpcMethod("textDocument/rangeFormatting", UseSingleObjectParameterDeserialization = true)]
+        public IReadOnlyList<TextEdit> RangeFormatting(DocumentRangeFormattingParams request) => session.Measure("textDocument/rangeFormatting", () =>
+            FormattingProvider.FormatRange(session.RequireDocument(request.TextDocument.Uri).Document.SyntaxTree, request.Range));
+
+        [JsonRpcMethod("textDocument/documentSymbol", UseSingleObjectParameterDeserialization = true)]
+        public IReadOnlyList<DocumentSymbol> DocumentSymbol(DocumentSymbolParams request) => session.Measure("textDocument/documentSymbol", () =>
+            DocumentSymbolProvider.Symbols(session.RequireDocument(request.TextDocument.Uri).Document.SyntaxTree));
+
+        [JsonRpcMethod("textDocument/hover", UseSingleObjectParameterDeserialization = true)]
+        public Hover? Hover(TextDocumentPositionParams request) => session.Measure("textDocument/hover", () =>
+        {
+            var (document, analyzer) = session.RequireDocument(request.TextDocument.Uri);
+            var offset = LspText.ToOffset(document.SourceText, request.Position);
+            var open = session.RequireDocuments().Snapshot();
+            return HoverProvider.Hover(document, offset, analyzer.Workspace, analyzer.CurrentModules(open), analyzer.CurrentTypes(open));
+        });
+
+        [JsonRpcMethod("textDocument/signatureHelp", UseSingleObjectParameterDeserialization = true)]
+        public SignatureHelp? SignatureHelp(TextDocumentPositionParams request) => session.Measure("textDocument/signatureHelp", () =>
+        {
+            var (document, analyzer) = session.RequireDocument(request.TextDocument.Uri);
+            var offset = LspText.ToOffset(document.SourceText, request.Position);
+            var open = session.RequireDocuments().Snapshot();
+            return SignatureHelpProvider.Help(document, offset, analyzer.Workspace, analyzer.CurrentModules(open), analyzer.CurrentTypes(open));
+        });
+
+        [JsonRpcMethod("rego/schemaTree", UseSingleObjectParameterDeserialization = true)]
+        public IReadOnlyList<SchemaTreeNode> SchemaTree(SchemaTreeParams request) => session.Measure("rego/schemaTree", () =>
+        {
+            var analyzer = session.RequireWorkspace(request.WorkspaceId);
+            var open = session.RequireDocuments().Snapshot();
+            return SchemaTreeProvider.Tree(analyzer.Workspace, analyzer.CurrentModules(open), analyzer.CurrentTypes(open));
+        });
     }
 }

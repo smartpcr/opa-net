@@ -13,6 +13,7 @@ using System.Reflection;
 using System.Text.Json;
 using System.Threading.Channels;
 using OpaNet.Rego.Compiler;
+using OpaNet.Rego.Compiler.Types;
 using OpaNet.Rego.LanguageServer;
 using OpaNet.Rego.LanguageServer.Analysis;
 using OpaNet.Rego.LanguageServer.Protocol;
@@ -84,6 +85,9 @@ internal sealed class LspTestHarness : IAsyncDisposable
     public Task ChangeAsync(string uri, int version, params TextDocumentContentChangeEvent[] changes) =>
         this.client.NotifyWithParameterObjectAsync(
             "textDocument/didChange", new DidChangeTextDocumentParams(new VersionedTextDocumentIdentifier(uri, version), changes));
+
+    /// <summary>Sends a request; the server handles it after every notification sent before it.</summary>
+    public Task<T> RequestAsync<T>(string method, object request) => this.client.InvokeWithParameterObjectAsync<T>(method, request);
 
     /// <summary>Waits for the next published diagnostics.</summary>
     public async Task<PublishDiagnosticsParams> NextDiagnosticsAsync()
@@ -197,8 +201,11 @@ internal sealed class FakeDebounceScheduler : IDebounceScheduler
 /// <summary>A workspace of in-memory modules, whatever the id.</summary>
 internal sealed class InMemoryWorkspaceLoader(params WorkspaceFile[] modules) : IWorkspaceLoader
 {
+    /// <summary>Gets the workspace schemas.</summary>
+    public SchemaSet? Schemas { get; init; }
+
     public ValueTask<WorkspaceContent> LoadAsync(string? workspaceId, CancellationToken cancellationToken) =>
-        ValueTask.FromResult(new WorkspaceContent(modules, [], null));
+        ValueTask.FromResult(new WorkspaceContent(modules, [], this.Schemas));
 }
 
 /// <summary>Loads a fixture workspace embedded under <c>Fixtures/&lt;workspaceId&gt;/</c>; an unknown or null id is empty.</summary>
@@ -224,10 +231,19 @@ internal sealed class FixtureWorkspaceLoader : IWorkspaceLoader
         }
 
         var files = Files(workspaceId);
+        var schemaUri = UriOf(workspaceId, "schema/input.json");
+        SchemaSet? schemas = null;
+        if (files.FirstOrDefault(f => f.Uri == schemaUri) is { Text: { } schemaText })
+        {
+            // As `opa --schema input.json`: the input schema sits at the schema root.
+            schemas = new SchemaSet();
+            schemas.Add("schema", schemaText);
+        }
+
         return ValueTask.FromResult(new WorkspaceContent(
             [.. files.Where(f => f.Uri.EndsWith(".rego", StringComparison.Ordinal)).Select(f => new WorkspaceFile(f.Uri, f.Text))],
-            [.. files.Where(f => f.Uri.EndsWith(".json", StringComparison.Ordinal)).Select(f => new WorkspaceFile(f.Uri, f.Text))],
-            null));
+            [.. files.Where(f => f.Uri.EndsWith(".json", StringComparison.Ordinal) && f.Uri != schemaUri).Select(f => new WorkspaceFile(f.Uri, f.Text))],
+            schemas));
     }
 
     // Checkouts may convert fixtures to CRLF; positions in snapshots assume '\n'.
