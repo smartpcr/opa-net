@@ -51,7 +51,9 @@ internal static class NumberBuiltins
 
     private static RegoNumber Divide(RegoNumber dividend, RegoNumber divisor)
     {
-        if (divisor.Sign == 0)
+        // arithmetic.go opDivide tests the parsed big.Float, not the literal: 1e-700000000 underflows to zero there.
+        var y = GoBigFloat.FromNumber(divisor);
+        if (y.IsZero)
         {
             throw new BuiltinException("divide by zero");
         }
@@ -60,7 +62,7 @@ internal static class NumberBuiltins
         // a big.Float quotient. long.MinValue % -1 throws OverflowException in .NET, so that pair is excluded first.
         return dividend.Small is { } a && divisor.Small is { } b && a != 0 && !(a == long.MinValue && b == -1) && a % b == 0
             ? RegoNumber.FromInt64(a / b)
-            : GoBigFloat.Divide(GoBigFloat.FromNumber(dividend), GoBigFloat.FromNumber(divisor)).ToNumber();
+            : GoBigFloat.Divide(GoBigFloat.FromNumber(dividend), y).ToNumber();
     }
 
     // arithmetic.go opPlus/opMinus/opMultiply: exact on integers of any size, otherwise big.Float.
