@@ -7,6 +7,7 @@
 
 namespace OpaNet.Rego.Runtime;
 
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.ExceptionServices;
 using NodaTime;
@@ -29,7 +30,8 @@ public sealed class Evaluator
     internal const string CancelMessage = "caller cancelled query execution";
 
     // Continuation-passing evaluation recurses per expression and nested rule; a dedicated thread with a large stack
-    // lets MaxDepth, not the default 1 MiB stack, bound how deeply policies may nest.
+    // lets MaxDepth, not the default 1 MiB stack, bound how deeply policies may nest. Such threads are pooled by
+    // StackWorker so each evaluation does not create and tear one down.
     private const int EvaluationStackBytes = 256 * 1024 * 1024;
 
     /// <summary>Initializes a new instance of the <see cref="Evaluator"/> class.</summary>
@@ -96,25 +98,17 @@ public sealed class Evaluator
 
         ResultSet? result = null;
         ExceptionDispatchInfo? failure = null;
-        var thread = new Thread(
-            () =>
-            {
-                try
-                {
-                    result = this.Run(query, input, options, linked.Token);
-                }
-                catch (Exception ex)
-                {
-                    failure = ExceptionDispatchInfo.Capture(ex);
-                }
-            },
-            EvaluationStackBytes)
+        StackWorker.Execute(() =>
         {
-            IsBackground = true,
-            Name = "OpaNet.Rego evaluation",
-        };
-        thread.Start();
-        thread.Join();
+            try
+            {
+                result = this.Run(query, input, options, linked.Token);
+            }
+            catch (Exception ex)
+            {
+                failure = ExceptionDispatchInfo.Capture(ex);
+            }
+        });
         failure?.Throw();
         return result!;
     }
@@ -152,6 +146,91 @@ public sealed class Evaluator
         catch (OperationCanceledException ex)
         {
             throw Cancelled(ex);
+        }
+    }
+
+    /// <summary>
+    /// A reusable dedicated thread with an <see cref="EvaluationStackBytes"/> stack. Idle workers are parked and
+    /// reused so evaluations do not pay thread creation and teardown; when none is idle a new worker is started, so
+    /// concurrent evaluations never queue behind each other. At most <see cref="MaxIdle"/> workers stay parked.
+    /// </summary>
+    private sealed class StackWorker
+    {
+        private static readonly int MaxIdle = Math.Max(2, Environment.ProcessorCount);
+        private static readonly ConcurrentStack<StackWorker> Idle = new();
+        private static int idleCount;
+
+        [ThreadStatic]
+        private static bool isWorkerThread;
+
+        private readonly SemaphoreSlim start = new(0);
+        private readonly SemaphoreSlim done = new(0);
+        private Action? work;
+
+        private StackWorker()
+        {
+            var thread = new Thread(this.Loop, EvaluationStackBytes)
+            {
+                IsBackground = true,
+                Name = "OpaNet.Rego evaluation",
+            };
+            thread.Start();
+        }
+
+        /// <summary>Runs <paramref name="action"/> on a large-stack worker and waits for it to finish.</summary>
+        /// <param name="action">The work; must not throw.</param>
+        public static void Execute(Action action)
+        {
+            // Re-entrant evaluation (e.g. from a builtin) already runs on a large stack.
+            if (isWorkerThread)
+            {
+                action();
+                return;
+            }
+
+            StackWorker worker;
+            if (Idle.TryPop(out var parked))
+            {
+                Interlocked.Decrement(ref idleCount);
+                worker = parked;
+            }
+            else
+            {
+                worker = new StackWorker();
+            }
+
+            worker.work = action;
+            worker.start.Release();
+            worker.done.Wait();
+        }
+
+        private void Loop()
+        {
+            isWorkerThread = true;
+            while (true)
+            {
+                this.start.Wait();
+                var action = this.work!;
+                this.work = null;
+                try
+                {
+                    action();
+                }
+                catch (Exception ex)
+                {
+                    Debug.Fail($"Evaluation work escaped its handler: {ex}");
+                }
+
+                // Signal before parking: only the caller that popped this worker waits on done.
+                this.done.Release();
+                if (Interlocked.Increment(ref idleCount) > MaxIdle)
+                {
+                    Interlocked.Decrement(ref idleCount);
+                    return;
+                }
+
+                Idle.Push(this);
+            }
         }
     }
 }
