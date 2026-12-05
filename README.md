@@ -52,13 +52,27 @@ dotnet publish src/OpaNet.Designer.Host -c Release -p:BuildDesigner=true -o arti
 ## Pack
 
 ```bash
-dotnet pack src/OpaNet/OpaNet.csproj --configuration Release --output ./packages   # one project
-pwsh scripts/verify-packages.ps1 -PackagesDirectory ./packages                     # check each package has its binaries
-dotnet tool install OpaNet.Cli --tool-path ./tools --add-source ./packages --prerelease
+dotnet pack src/OpaNet/OpaNet.csproj --configuration Release --output ./packages           # a library package
+dotnet pack src/OpaNet.Cli/OpaNet.Cli.csproj --configuration Release --output ./packages   # the opanet tool package
+pwsh scripts/verify-packages.ps1 -PackagesDirectory ./packages                             # check each package has its binaries
+
+# Offline install: a config that clears every other source so nuget.org is never consulted.
+cat > ./packages/nuget.offline.config <<'EOF'
+<?xml version="1.0" encoding="utf-8"?>
+<configuration>
+  <packageSources>
+    <clear />
+    <add key="local" value="." />
+  </packageSources>
+</configuration>
+EOF
+dotnet tool install OpaNet.Cli --tool-path ./tools --configfile ./packages/nuget.offline.config --prerelease
 ./tools/opanet eval "1 + 1" --format json
 ```
 
-CI packs every packable project; publishing stays gated on `vars.OPANET_PUBLISH_ENABLED`.
+The tool package bundles its dependencies, so only `OpaNet.Cli.*.nupkg` is required for the install. CI packs every
+packable project with the loop in `.github/workflows/build.yml` (step "Pack NuGet packages"); publishing stays gated on
+`vars.OPANET_PUBLISH_ENABLED`.
 
 ## Benchmarks
 
