@@ -353,6 +353,26 @@ public sealed class IntelliSenseTests
     }
 
     [TestMethod]
+    public async Task SignatureHelp_ForKeywordNamedBuiltins_ShowsTheirDeclarations()
+    {
+        await using var harness = LspTestHarness.Create();
+        await harness.InitializeAsync();
+        const string Text = "package p\n\na := contains(\"abc\", \"a\")\n\nb := and({1}, {2})\n\nc := or({1}, {2})\n";
+        await harness.OpenAsync(Uri, Text);
+
+        var contains = await SignatureHelpAsync(harness, Text, "contains(\"abc\", ");
+        var and = await SignatureHelpAsync(harness, Text, "and({1}, ");
+        var or = await SignatureHelpAsync(harness, Text, "or({1}");
+
+        contains!.Signatures.Single().Label.Should().StartWith("contains(");
+        contains.ActiveParameter.Should().Be(1);
+        and!.Signatures.Single().Label.Should().StartWith("and(");
+        and.ActiveParameter.Should().Be(1);
+        or!.Signatures.Single().Label.Should().StartWith("or(");
+        or.ActiveParameter.Should().Be(0);
+    }
+
+    [TestMethod]
     public async Task SchemaTree_ListsInputFromTheSchemaAndDataFromTheWorkspace()
     {
         await using var harness = LspTestHarness.Create();

@@ -129,6 +129,12 @@ internal static class SignatureHelpProvider
             signature = UserSignature(tree, call.Name, path, modules, types);
         }
 
+        // Operator built-ins called by name (`and(a, b)`, `plus(1, 2)`), after user functions and import aliases.
+        if (signature is null && Symbols.Builtin(workspace, call.Name, includeOperators: true) is { } op)
+        {
+            signature = Symbols.BuiltinSignature(op);
+        }
+
         return signature is null
             ? null
             : new SignatureHelp([signature], 0, signature.Parameters.Count == 0 ? 0 : Math.Min(call.Argument, signature.Parameters.Count - 1));
@@ -179,21 +185,28 @@ internal static class SignatureHelpProvider
         return null;
     }
 
-    // The dotted name (`a.b.c`) whose tokens end right before the `(` at `paren`, or null.
+    // The dotted name (`a.b.c`) whose tokens end right before the `(` at `paren`, or null. Keywords are names where
+    // the parser takes them as call or ref terms (ParserSession.StartsTerm): any keyword as a segment after a dot or
+    // as a ref head before one, and `contains`, `and`, `or` as a bare call name.
     private static string? CallName(IReadOnlyList<LexerToken> tokens, int paren)
     {
         var parts = new List<string>();
-        for (var j = paren - 1; j >= 0 && tokens[j].Kind == SyntaxKind.IdentifierToken; j -= 2)
+        for (var j = paren - 1; j >= 0 && (tokens[j].Kind == SyntaxKind.IdentifierToken || SyntaxFacts.IsKeyword(tokens[j].Kind)); j -= 2)
         {
             parts.Insert(0, tokens[j].Text);
             if (j == 0 || tokens[j - 1].Kind != SyntaxKind.DotToken)
             {
-                break;
+                return tokens[j].Kind == SyntaxKind.IdentifierToken || parts.Count > 1 || IsCallableKeyword(tokens[j].Kind)
+                    ? string.Join('.', parts)
+                    : null;
             }
         }
 
-        return parts.Count == 0 ? null : string.Join('.', parts);
+        return null;
     }
+
+    private static bool IsCallableKeyword(SyntaxKind kind) =>
+        kind is SyntaxKind.ContainsKeyword or SyntaxKind.AndKeyword or SyntaxKind.OrKeyword;
 
     private static SignatureInformation? UserSignature(SyntaxTree tree, string name, IReadOnlyList<string> path, IReadOnlyList<Module> modules, TypeEnv? types)
     {

@@ -358,8 +358,8 @@ internal static class SchemaTypes
 internal static class Symbols
 {
     /// <summary>Returns the builtin <paramref name="name"/> when the workspace profile has it (and it is no operator).</summary>
-    public static BuiltinDescriptor? Builtin(Workspace workspace, string name) =>
-        workspace.Capabilities.Builtins.FirstOrDefault(b => b.Name == name && b.Infix is null);
+    public static BuiltinDescriptor? Builtin(Workspace workspace, string name, bool includeOperators = false) =>
+        workspace.Capabilities.Builtins.FirstOrDefault(b => b.Name == name && (includeOperators || b.Infix is null));
 
     /// <summary>Returns <c>name(p1: T1, p2: T2) =&gt; R</c> with one parameter per declared argument.</summary>
     public static SignatureInformation BuiltinSignature(BuiltinDescriptor builtin)
