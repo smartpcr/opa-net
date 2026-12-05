@@ -17,7 +17,8 @@ using Reqnroll;
 /// <c>web/designer</c> modules: the spec and its support files are staged under
 /// <c>web/designer/src/__forge_e2e__/&lt;run&gt;/</c>, the scenario's data is passed through <c>FORGE_E2E_INPUT</c>,
 /// and the JSON the spec wrote to <c>FORGE_E2E_OBSERVATIONS</c> is returned. Shared by every web-designer binding class
-/// so all npm and Vitest work in <c>web/designer</c> is serialized by one <see cref="NodeGate"/>.
+/// so all npm and Vitest work in <c>web/designer</c> is serialized by one <see cref="NodeGate"/>. It is the single
+/// owner of spec staging, report validation and the process runner; binding classes must not keep their own copies.
 /// </summary>
 internal static class DesignerVitest
 {
@@ -59,7 +60,7 @@ internal static class DesignerVitest
 
         // The specs import the designer by relative path, so they are staged under src/. tsconfig.json and
         // vite.config.ts exclude src/__forge_e2e__ from `tsc` and from a plain `npm test`; only the spec named in
-        // FORGE_E2E_SPEC is collected.
+        // FORGE_E2E_SPEC is collected, so a stage left behind by a killed host cannot break the designer gates.
         var e2eRoot = Path.Combine(DesignerDir, "src", E2eFolderName);
         var stage = Path.Combine(e2eRoot, run);
         var specRelative = $"src/{E2eFolderName}/{run}/{spec}";
@@ -74,6 +75,8 @@ internal static class DesignerVitest
             await File.WriteAllTextAsync(inputFile, input.ToJsonString());
 
             ProcessResult result;
+
+            // Staging runs under NodeGate, so no other run's stage is live and every existing entry is stale.
             await NodeGate.WaitAsync();
             try
             {
@@ -135,7 +138,57 @@ internal static class DesignerVitest
         }
     }
 
-    // Removes stages a killed or timed-out run left behind. Runs under NodeGate, so no live stage exists.
+    /// <summary>
+    /// Runs <paramref name="fileName"/> with its output captured, killing the process tree and throwing on timeout.
+    /// Callers that touch <c>web/designer</c> must hold <see cref="NodeGate"/>.
+    /// </summary>
+    public static async Task<ProcessResult> RunAsync(
+        string fileName,
+        IEnumerable<string> args,
+        string workingDirectory,
+        Action<IDictionary<string, string?>>? configure,
+        TimeSpan timeout)
+    {
+        var info = new ProcessStartInfo(fileName)
+        {
+            WorkingDirectory = workingDirectory,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        foreach (var arg in args)
+        {
+            info.ArgumentList.Add(arg);
+        }
+
+        configure?.Invoke(info.Environment);
+
+        var log = new StringBuilder();
+        using var process = new Process { StartInfo = info };
+        process.OutputDataReceived += (_, e) => { if (e.Data is not null) { lock (log) { log.AppendLine(e.Data); } } };
+        process.ErrorDataReceived += (_, e) => { if (e.Data is not null) { lock (log) { log.AppendLine(e.Data); } } };
+        process.Start();
+        process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
+
+        using var cts = new CancellationTokenSource(timeout);
+        try
+        {
+            await process.WaitForExitAsync(cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            process.Kill(entireProcessTree: true);
+            throw new TimeoutException($"{fileName} {string.Join(' ', info.ArgumentList)} did not finish within {timeout}.\n{Tail(log)}");
+        }
+
+        process.WaitForExit();
+        return new ProcessResult(process.ExitCode, Tail(log));
+    }
+
+    // Removes stages a killed or timed-out run left behind; a stage that cannot be removed fails the run loudly
+    // rather than lingering unnoticed behind the .gitignore entry. Runs under NodeGate, so no live stage exists.
     private static void PurgeStaleStages(string e2eRoot)
     {
         if (!Directory.Exists(e2eRoot))
@@ -171,8 +224,9 @@ internal static class DesignerVitest
         throw new InvalidOperationException($"OpaNet.sln was not found above {AppContext.BaseDirectory}.");
     }
 
-    // Node keys ES modules by URL, so a cwd whose casing differs from the real path makes the spec import a second copy
-    // of `vitest` ("Vitest failed to find the current suite"). Every path handed to node is rebuilt from on-disk names.
+    // AppContext.BaseDirectory keeps the caller's casing (e.g. "e:\work\..."). Node keys ES modules by URL, so a cwd
+    // whose casing differs from the real path makes the spec import a second copy of `vitest` and fail with
+    // "Vitest failed to find the current suite". Every path handed to node is therefore rebuilt from on-disk names.
     private static string OnDiskCasing(DirectoryInfo dir)
     {
         if (!OperatingSystem.IsWindows())
@@ -213,51 +267,6 @@ internal static class DesignerVitest
         }
     }
 
-    private static async Task<ProcessResult> RunAsync(
-        string fileName,
-        IEnumerable<string> args,
-        string workingDirectory,
-        Action<IDictionary<string, string?>> configure,
-        TimeSpan timeout)
-    {
-        var info = new ProcessStartInfo(fileName)
-        {
-            WorkingDirectory = workingDirectory,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        foreach (var arg in args)
-        {
-            info.ArgumentList.Add(arg);
-        }
-
-        configure(info.Environment);
-
-        var log = new StringBuilder();
-        using var process = new Process { StartInfo = info };
-        process.OutputDataReceived += (_, e) => { if (e.Data is not null) { lock (log) { log.AppendLine(e.Data); } } };
-        process.ErrorDataReceived += (_, e) => { if (e.Data is not null) { lock (log) { log.AppendLine(e.Data); } } };
-        process.Start();
-        process.BeginOutputReadLine();
-        process.BeginErrorReadLine();
-
-        using var cts = new CancellationTokenSource(timeout);
-        try
-        {
-            await process.WaitForExitAsync(cts.Token);
-        }
-        catch (OperationCanceledException)
-        {
-            process.Kill(entireProcessTree: true);
-            throw new TimeoutException($"{fileName} {string.Join(' ', info.ArgumentList)} did not finish within {timeout}.\n{Tail(log)}");
-        }
-
-        process.WaitForExit();
-        return new ProcessResult(process.ExitCode, Tail(log));
-    }
-
     private static string Tail(StringBuilder log)
     {
         string text;
@@ -269,5 +278,5 @@ internal static class DesignerVitest
         return text.Length <= 6000 ? text : "..." + text[^6000..];
     }
 
-    private sealed record ProcessResult(int ExitCode, string Tail);
+    internal sealed record ProcessResult(int ExitCode, string Tail);
 }

@@ -7,7 +7,6 @@
 // The story id "harness:PORT-OPA-TO-.NET" is not a legal C# identifier (':' and '.'), so it is sanitized here.
 namespace Forge.Tests.Stories.harness_PORT_OPA_TO_NET.web_designer;
 
-using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -27,10 +26,7 @@ using Reqnroll.UnitTestProvider;
 [Binding]
 public sealed class DesignerShellAndMonacoEditorSteps
 {
-    private const string E2eFolderName = "__forge_e2e__";
-
     private static readonly TimeSpan NpmTimeout = TimeSpan.FromMinutes(10);
-    private static readonly TimeSpan VitestTimeout = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan PublishTimeout = TimeSpan.FromMinutes(25);
 
     // npm ci (directly or inside BuildDesignerAssets) replaces node_modules, so no Vitest run may overlap it. The gate
@@ -67,12 +63,9 @@ public sealed class DesignerShellAndMonacoEditorSteps
         this.runtime = runtime;
     }
 
-    private static string RepoRoot { get; } = FindRepoRoot();
+    private static string RepoRoot => DesignerVitest.RepoRoot;
 
-    private static string DesignerDir => Path.Combine(RepoRoot, "web", "designer");
-
-    private static string SpecSourceDir =>
-        Path.Combine(RepoRoot, "tests", "Features", "harness-PORT-OPA-TO-.NET", "web-designer", "vitest");
+    private static string DesignerDir => DesignerVitest.DesignerDir;
 
     private JsonObject Observation => this.observation ?? throw new InvalidOperationException("No Vitest spec has run yet.");
 
@@ -90,7 +83,7 @@ public sealed class DesignerShellAndMonacoEditorSteps
             }
 
             File.Exists(Path.Combine(DesignerDir, "package-lock.json")).Should().BeTrue("npm ci restores from the committed lock file");
-            var result = await RunAsync(NpmCommand(), NpmArgs("ci", "--no-audit", "--no-fund"), DesignerDir, null, NpmTimeout);
+            var result = await DesignerVitest.RunAsync(NpmCommand(), NpmArgs("ci", "--no-audit", "--no-fund"), DesignerDir, null, NpmTimeout);
             this.output.WriteLine($"npm ci exited {result.ExitCode}");
             result.ExitCode.Should().Be(0, "npm ci must restore web/designer:\n{0}", result.Tail);
         }
@@ -111,10 +104,11 @@ public sealed class DesignerShellAndMonacoEditorSteps
     public async Task WhenAdapterStarts(string url)
     {
         this.socketMocked.Should().BeTrue("the adapter must never reach a real socket");
-        await this.RunSpecAsync(
+        this.observation = await DesignerVitest.RunSpecAsync(
             "initialize-options.e2e.test.ts",
             "initialize options",
-            new JsonObject { ["workspaceId"] = this.workspaceId, ["url"] = url });
+            new JsonObject { ["workspaceId"] = this.workspaceId, ["url"] = url },
+            this.output);
     }
 
     [Then(@"^exactly one WebSocket was opened, to ""([^""]+)""$")]
@@ -180,7 +174,7 @@ public sealed class DesignerShellAndMonacoEditorSteps
             ["models"] = new JsonArray([.. this.models.Select(m => (JsonNode)new JsonObject { ["path"] = m.Path, ["text"] = m.Text })]),
             ["edits"] = new JsonArray([.. this.edits.Select(e => (JsonNode)new JsonObject { ["path"] = e.Path, ["text"] = e.Text })]),
         };
-        await this.RunSpecAsync("reconnect-replay.e2e.test.ts", "reconnect replays documents", input);
+        this.observation = await DesignerVitest.RunSpecAsync("reconnect-replay.e2e.test.ts", "reconnect replays documents", input, this.output);
     }
 
     [Then(@"^the client opened a second WebSocket$")]
@@ -267,7 +261,7 @@ public sealed class DesignerShellAndMonacoEditorSteps
             ["putCode"] = this.putCode,
             ["edited"] = this.editedText,
         };
-        await this.RunSpecAsync("save-conflict.e2e.test.tsx", "save conflict surfaced", input);
+        this.observation = await DesignerVitest.RunSpecAsync("save-conflict.e2e.test.tsx", "save conflict surfaced", input, this.output);
         ((string?)this.Observation["statusAfterOpen"]).Should().Be("clean");
         ((string?)this.Observation["statusBeforeSave"]).Should().Be("dirty");
     }
@@ -361,7 +355,7 @@ public sealed class DesignerShellAndMonacoEditorSteps
         try
         {
             var args = parts.Skip(1).Append("-nodeReuse:false").ToList();
-            var result = await RunAsync(DotnetCommand(), args, RepoRoot, ScrubMsBuildEnvironment, PublishTimeout);
+            var result = await DesignerVitest.RunAsync(DotnetCommand(), args, RepoRoot, ScrubMsBuildEnvironment, PublishTimeout);
             this.output.WriteLine($"dotnet publish exited {result.ExitCode}");
             result.ExitCode.Should().Be(0, "`{0}` must succeed:\n{1}", command, result.Tail);
         }
@@ -455,112 +449,6 @@ public sealed class DesignerShellAndMonacoEditorSteps
             .Select(f => f!["params"]!["textDocument"]!.AsObject())
             .ToList();
 
-    private async Task RunSpecAsync(string spec, string title, JsonObject input)
-    {
-        File.Exists(Path.Combine(SpecSourceDir, spec)).Should().BeTrue("the QA spec {0} is committed", spec);
-        var run = Guid.NewGuid().ToString("N")[..8];
-
-        // The specs import the designer by relative path, so they are staged under src/. tsconfig.json and
-        // vite.config.ts exclude src/__forge_e2e__ from `tsc` and from a plain `npm test`; only the spec named in
-        // FORGE_E2E_SPEC is collected, so a stage left behind by a killed host cannot break the designer gates.
-        var e2eRoot = Path.Combine(DesignerDir, "src", E2eFolderName);
-        var stage = Path.Combine(e2eRoot, run);
-        var specRelative = $"src/{E2eFolderName}/{run}/{spec}";
-        var scratch = Path.Combine(Path.GetTempPath(), $"opanet-e2e-designer-{run}");
-        Directory.CreateDirectory(scratch);
-
-        ProcessResult result;
-        var inputFile = Path.Combine(scratch, "input.json");
-        var observationFile = Path.Combine(scratch, "observation.json");
-        var reportFile = Path.Combine(scratch, "report.json");
-        try
-        {
-            await File.WriteAllTextAsync(inputFile, input.ToJsonString());
-
-            // Staging runs under NodeGate, so no other run's stage is live and every existing entry is stale.
-            await NodeGate.WaitAsync();
-            try
-            {
-                PurgeStaleStages(e2eRoot);
-                Directory.CreateDirectory(stage);
-                File.Copy(Path.Combine(SpecSourceDir, "harness.ts"), Path.Combine(stage, "harness.ts"));
-                File.Copy(Path.Combine(SpecSourceDir, spec), Path.Combine(stage, spec));
-
-                var vitest = Path.Combine(DesignerDir, "node_modules", "vitest", "vitest.mjs");
-                File.Exists(vitest).Should().BeTrue("node_modules must be restored before a spec runs");
-                result = await RunAsync(
-                    "node",
-                    [vitest, "run", specRelative, "--reporter=json", $"--outputFile={reportFile}"],
-                    DesignerDir,
-                    env =>
-                    {
-                        env["FORGE_E2E_SPEC"] = specRelative;
-                        env["FORGE_E2E_INPUT"] = inputFile;
-                        env["FORGE_E2E_OBSERVATIONS"] = observationFile;
-                        env["CI"] = "true";
-                    },
-                    VitestTimeout);
-            }
-            finally
-            {
-                TryDelete(stage);
-                if (Directory.Exists(e2eRoot) && !Directory.EnumerateFileSystemEntries(e2eRoot).Any())
-                {
-                    TryDelete(e2eRoot);
-                }
-
-                NodeGate.Release();
-            }
-
-            this.output.WriteLine($"vitest {spec} exited {result.ExitCode}");
-            File.Exists(reportFile).Should().BeTrue("vitest must write its JSON report:\n{0}", result.Tail);
-            var report = JsonNode.Parse(await File.ReadAllTextAsync(reportFile))!;
-            var assertions = report["testResults"]!.AsArray().SelectMany(f => f!["assertionResults"]!.AsArray()).ToList();
-            var failures = string.Join(
-                "\n",
-                report["testResults"]!.AsArray().Select(f => (string?)f!["message"])
-                    .Concat(assertions.SelectMany(a => a!["failureMessages"]?.AsArray() ?? []).Select(m => (string?)m))
-                    .Where(m => !string.IsNullOrEmpty(m)));
-            assertions.Should().HaveCount(1, "the spec holds one test:\n{0}\n{1}", failures, result.Tail);
-            ((string?)assertions[0]!["title"]).Should().Be(title);
-            ((string?)assertions[0]!["status"]).Should().Be("passed", "the spec must pass, never skip:\n{0}\n{1}", failures, result.Tail);
-            ((int)report["numPendingTests"]!).Should().Be(0);
-            ((int)report["numTodoTests"]!).Should().Be(0);
-            result.ExitCode.Should().Be(0, result.Tail);
-
-            File.Exists(observationFile).Should().BeTrue("the spec records its observations");
-            this.observation = JsonNode.Parse(await File.ReadAllTextAsync(observationFile))!.AsObject();
-        }
-        finally
-        {
-            TryDelete(scratch);
-        }
-    }
-
-    // Removes stages a killed or timed-out run left behind; a stage that cannot be removed fails the run loudly
-    // rather than lingering unnoticed behind the .gitignore entry.
-    private static void PurgeStaleStages(string e2eRoot)
-    {
-        if (!Directory.Exists(e2eRoot))
-        {
-            return;
-        }
-
-        foreach (var entry in Directory.EnumerateFileSystemEntries(e2eRoot).ToList())
-        {
-            if (Directory.Exists(entry))
-            {
-                Directory.Delete(entry, recursive: true);
-            }
-            else
-            {
-                File.Delete(entry);
-            }
-        }
-
-        Directory.EnumerateFileSystemEntries(e2eRoot).Should().BeEmpty("stale {0} stages must be removed before staging", E2eFolderName);
-    }
-
     private static string StepCondition(string[] lines, int index)
     {
         for (var i = index; i >= 0; i--)
@@ -592,45 +480,6 @@ public sealed class DesignerShellAndMonacoEditorSteps
 
     private static IEnumerable<string> Strings(JsonNode? array) => array!.AsArray().Select(n => (string)n!);
 
-    private static string FindRepoRoot()
-    {
-        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-        {
-            if (File.Exists(Path.Combine(dir.FullName, "OpaNet.sln")))
-            {
-                return OnDiskCasing(dir);
-            }
-        }
-
-        throw new InvalidOperationException($"OpaNet.sln was not found above {AppContext.BaseDirectory}.");
-    }
-
-    // AppContext.BaseDirectory keeps the caller's casing (e.g. "e:\work\..."). Node keys ES modules by URL, so a cwd
-    // whose casing differs from the real path makes the spec import a second copy of `vitest` and fail with
-    // "Vitest failed to find the current suite". Every path handed to node is therefore rebuilt from on-disk names.
-    private static string OnDiskCasing(DirectoryInfo dir)
-    {
-        if (!OperatingSystem.IsWindows())
-        {
-            return dir.FullName;
-        }
-
-        var segments = new Stack<string>();
-        for (var current = dir; current.Parent is not null; current = current.Parent)
-        {
-            var actual = current.Parent.EnumerateDirectories(current.Name).FirstOrDefault();
-            segments.Push(actual?.Name ?? current.Name);
-        }
-
-        var root = dir.Root.FullName;
-        if (root.Length >= 2 && root[1] == ':')
-        {
-            root = char.ToUpperInvariant(root[0]) + root[1..];
-        }
-
-        return Path.Combine([root, .. segments]);
-    }
-
     private static string NpmCommand() => OperatingSystem.IsWindows() ? "cmd.exe" : "npm";
 
     private static List<string> NpmArgs(params string[] args) =>
@@ -656,78 +505,5 @@ public sealed class DesignerShellAndMonacoEditorSteps
         }
     }
 
-    private static void TryDelete(string dir)
-    {
-        try
-        {
-            if (Directory.Exists(dir))
-            {
-                Directory.Delete(dir, recursive: true);
-            }
-        }
-        catch (IOException)
-        {
-        }
-        catch (UnauthorizedAccessException)
-        {
-        }
-    }
 
-    private static async Task<ProcessResult> RunAsync(
-        string fileName,
-        IEnumerable<string> args,
-        string workingDirectory,
-        Action<IDictionary<string, string?>>? configure,
-        TimeSpan timeout)
-    {
-        var info = new ProcessStartInfo(fileName)
-        {
-            WorkingDirectory = workingDirectory,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        foreach (var arg in args)
-        {
-            info.ArgumentList.Add(arg);
-        }
-
-        configure?.Invoke(info.Environment);
-
-        var log = new StringBuilder();
-        using var process = new Process { StartInfo = info };
-        process.OutputDataReceived += (_, e) => { if (e.Data is not null) { lock (log) { log.AppendLine(e.Data); } } };
-        process.ErrorDataReceived += (_, e) => { if (e.Data is not null) { lock (log) { log.AppendLine(e.Data); } } };
-        process.Start();
-        process.BeginOutputReadLine();
-        process.BeginErrorReadLine();
-
-        using var cts = new CancellationTokenSource(timeout);
-        try
-        {
-            await process.WaitForExitAsync(cts.Token);
-        }
-        catch (OperationCanceledException)
-        {
-            process.Kill(entireProcessTree: true);
-            throw new TimeoutException($"{fileName} {string.Join(' ', info.ArgumentList)} did not finish within {timeout}.\n{Tail(log)}");
-        }
-
-        process.WaitForExit();
-        return new ProcessResult(process.ExitCode, Tail(log));
-    }
-
-    private static string Tail(StringBuilder log)
-    {
-        string text;
-        lock (log)
-        {
-            text = log.ToString();
-        }
-
-        return text.Length <= 6000 ? text : "..." + text[^6000..];
-    }
-
-    private sealed record ProcessResult(int ExitCode, string Tail);
 }
