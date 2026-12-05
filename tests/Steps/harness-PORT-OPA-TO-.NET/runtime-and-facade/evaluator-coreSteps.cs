@@ -89,14 +89,24 @@ public sealed class EvaluatorCoreSteps
     public void WhenEvaluatedAndCancelled(string query)
     {
         var entered = this.builtinEntered ?? throw new InvalidOperationException("No blocking builtin was given.");
-        using var cts = new CancellationTokenSource();
+        try
+        {
+            using var cts = new CancellationTokenSource();
 
-        var task = Task.Run(() => this.Evaluate(query, cts.Token));
-        this.builtinEnteredBeforeCancel = entered.Wait(BuiltinEnteredTimeout);
-        cts.Cancel();
+            var task = Task.Run(() => this.Evaluate(query, cts.Token));
+            this.builtinEnteredBeforeCancel = entered.Wait(BuiltinEnteredTimeout);
+            cts.Cancel();
 
-        this.Capture(() => task.GetAwaiter().GetResult());
-        entered.Dispose();
+            // task.Wait(timeout) would rethrow the expected RegoEvalException as AggregateException, so wait without observing the fault.
+            var completed = Task.WhenAny(task, Task.Delay(BuiltinEnteredTimeout)).GetAwaiter().GetResult() == task;
+            completed.Should().BeTrue("evaluation must stop after cancellation");
+
+            this.Capture(() => task.GetAwaiter().GetResult());
+        }
+        finally
+        {
+            entered.Dispose();
+        }
     }
 
     // ---------------- evaluation assertions ----------------
