@@ -158,25 +158,39 @@ public sealed class BlockEditPlannerTests
     [TestMethod]
     public void AnOperandThatParsesAloneButBreaksInPlace_IsRejectedWouldBreakSyntax()
     {
-        var document = Open("package p\n\nallow if { input.a == 1 }\n");
-        var compare = Model(document).Rules[0].Body!.Children[0];
+        // `x in y` is a single term on its own, but as the domain of `some x in ...` it reads `some x in x in y`.
+        var document = Open("package p\n\nok if {\n    some x in input.xs\n    x.a == 1\n}\n");
+        var iterate = Model(document).Rules[0].Body!.Children[0];
 
-        var rejected = Plan(document, BlockEditOp.SetOperand, target: compare.Id, payload: """{ "slot": "left", "operand": { "kind": "ref", "text": "input.x # note" } }""");
+        var rejected = Plan(document, BlockEditOp.SetOperand, target: iterate.Id, payload: """{ "slot": "domain", "operand": { "kind": "ref", "text": "x in y" } }""");
 
         Code(rejected).Should().Be(BlockEditRejectionCodes.WouldBreakSyntax);
     }
 
     [TestMethod]
-    public void PostCheck_RejectsNewErrorsEvenWhenAStaleSiblingKeepsTheErrorCountEqual()
+    public void AnOperandCarryingAComment_IsRejectedInvalidPayload()
     {
-        var document = Open("package p\nallow if { input.a == 1 }\nbad if input.x == ==\n");
+        // Spliced inline, `# note` would comment out the rest of the line; in a multi-line body that still parses with
+        // a different meaning, so the post-check cannot catch it and the payload check rejects every comment.
+        var document = Open("package p\n\nallow if { input.a == 1 }\n");
         var compare = Model(document).Rules[0].Body!.Children[0];
 
-        var broken = Plan(document, BlockEditOp.SetOperand, target: compare.Id, payload: """{ "slot": "left", "operand": { "kind": "ref", "text": "input.x # note" } }""");
-        var harmless = Plan(document, BlockEditOp.SetOperand, target: compare.Id, payload: """{ "slot": "left", "operand": { "kind": "ref", "text": "input.y" } }""");
+        var rejected = Plan(document, BlockEditOp.SetOperand, target: compare.Id, payload: """{ "slot": "left", "operand": { "kind": "ref", "text": "input.x # note" } }""");
+
+        Code(rejected).Should().Be(BlockEditRejectionCodes.InvalidPayload);
+    }
+
+    [TestMethod]
+    public void PostCheck_RejectsNewErrorsEvenWhenAStaleSiblingKeepsTheErrorCountEqual()
+    {
+        var document = Open("package p\nok if {\n    some x in input.xs\n    x.a == 1\n}\nbad if input.x == ==\n");
+        var iterate = Model(document).Rules[0].Body!.Children[0];
+
+        var broken = Plan(document, BlockEditOp.SetOperand, target: iterate.Id, payload: """{ "slot": "domain", "operand": { "kind": "ref", "text": "x in y" } }""");
+        var harmless = Plan(document, BlockEditOp.SetOperand, target: iterate.Id, payload: """{ "slot": "domain", "operand": { "kind": "ref", "text": "input.ys" } }""");
 
         Code(broken).Should().Be(BlockEditRejectionCodes.WouldBreakSyntax);
-        Apply(document, harmless).Should().Be("package p\nallow if { input.y == 1 }\nbad if input.x == ==\n", "the sibling's existing errors move with the text and are not new");
+        Apply(document, harmless).Should().Be("package p\nok if {\n    some x in input.ys\n    x.a == 1\n}\nbad if input.x == ==\n", "the sibling's existing errors move with the text and are not new");
     }
 
     [TestMethod]

@@ -294,7 +294,8 @@ Covers: solution scaffolding (`net10.0`-only, D2), vendored OPA 1.23.0 corpus an
 | `want_result` | `[{x:1},{x:2}]` | `[{x:2},{x:1}]` | `sort_bindings: true` | pass |
 | `want_result` | `[{x:1},{x:2}]` | `[{x:2},{x:1}]` | `sort_bindings` unset | fail |
 | `want_error` | `var x is unsafe` | `1 error occurred: a.rego:3: rego_unsafe_var_error: var x is unsafe` | `strict_error: false` | pass |
-| `want_error` | `var x is unsafe` | `1 error occurred: a.rego:3: rego_unsafe_var_error: var x is unsafe` | `strict_error: true` | fail |
+| `want_error` | `var x is unsafe` | `1 error occurred: a.rego:3: rego_unsafe_var_error: var x is unsafe` | `strict_error: true` | pass |
+| `want_error` | `var y is unsafe` | `1 error occurred: a.rego:3: rego_unsafe_var_error: var x is unsafe` | `strict_error: true` | fail |
 | `want_error_code` | `rego_type_error` | `rego_compile_error` | none | fail |
 
 - **Scenario Outline:** E2E-P1-11 Exclusions must be accountable  `@A5 @in-process @gate`
