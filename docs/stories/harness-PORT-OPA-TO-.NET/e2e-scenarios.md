@@ -1350,12 +1350,14 @@ Covers: the TypeScript single-page web editor (`web/designer`): Monaco text edit
   - **When** rendered in jsdom
   - **Then** each block has a DOM node with its `data-block-id`
   - **And** the `code` card shows the exact `text` and an "Edit in text editor" action that reveals its `range` in Monaco
+  - **Status:** gate: `tests/Features/harness-PORT-OPA-TO-.NET/web-designer/read-only-canvas.feature`, "renders every kind" (QA `roles.rego` fixture, `vitest/canvas-render.e2e.test.tsx`). It asserts the action is the card's only one, then clicks it on both `code` cards through the production wiring (`EditorBridge` -> `useCanvasSelection` -> `BlockCanvas`, `vitest/designer-wiring.tsx`) over a mocked Monaco editor: each click sets Monaco's selection to exactly the card's `range`, reveals it once, focuses Monaco and selects no canvas block.
 
 - **Scenario:** E2E-P8-06 Stale rules are visibly stale and inert  `@A16 @S3 @in-process @gate`
   - **Given** a `ModuleModel` with `staleScope: "rules"` and `audit` in `staleRuleIds`
   - **When** rendered
   - **Then** `audit` is greyed with the badge "stale -- fix syntax errors" and has no drop targets or drag handles
   - **And** `allow` remains interactive
+  - **Status:** gate: `read-only-canvas.feature`, "stale rendering" (`r-audit` stale; every other modelled rule keeps its drag handle and top-group drop target).
 
 - **Scenario:** E2E-P8-20 A fresh Code rule is read-only to every gesture and emits no edit  `@A16 @in-process @gate`
   - **Given** a `ModuleModel` with `staleScope: "none"` and empty `staleRuleIds`, where:
@@ -1382,11 +1384,13 @@ Covers: the TypeScript single-page web editor (`web/designer`): Monaco text edit
   - **Given** `staleScope: "module"`
   - **When** rendered
   - **Then** a read-only banner is shown and no element has a drag handle
+  - **Status:** gate: `read-only-canvas.feature`, "module read-only".
 
 - **Scenario:** E2E-P8-08 Selection syncs both ways, but not through Code or stale rules  `@A16 @in-process @gate`
   - **Given** the rendered `roles.rego` model and a Monaco model
   - **When** the cursor moves into `allow`'s first compare, then into a `code` rule's range, then a canvas block is clicked
   - **Then** the matching compare block is selected first, nothing is selected for the `code` rule, and the click reveals the block's range in Monaco
+  - **Status:** gate: `read-only-canvas.feature`, "selection syncs both ways, but not through code or stale rules" (`vitest/selection-sync.e2e.test.tsx` over the real `EditorBridge` and a mocked Monaco editor). Cursor to canvas: fresh compare, `code` rule, nested compare and `code` condition, with no Monaco call from any move. Canvas to Monaco: clicking `b-allow-any` selects only it and sets Monaco's selection to exactly its range and reveals it once, without focus; the reveal's own cursor move does not re-select the inner `b-allow-action`. Stale: after a refresh makes `r-audit` stale (the click selection survives), a cursor move onto `b-audit-msg` selects nothing.
 
 #### Feature: Drag and drop editing
 
