@@ -40,16 +40,18 @@ Feature: Conformance Runner
 
     @S8 @in-process @gate @E2E-P1-10
     Scenario Outline: strict_error text
-        Given a case with want_error "var x is unsafe"
+        Given a case with want_error "<want>"
         And the engine failed with code "rego_unsafe_var_error" and message "1 error occurred: a.rego:3: rego_unsafe_var_error: var x is unsafe"
         When ResultComparer compares them with strict_error <flag>
         Then the verdict is "<verdict>"
         And the error text match is recorded as <matched>
 
         Examples:
-            | flag  | verdict | matched |
-            | false | pass    | true    |
-            | true  | fail    | false   |
+            | want            | flag  | verdict | matched |
+            | var x is unsafe | false | pass    | true    |
+            | var x is unsafe | true  | pass    | true    |
+            | var y is unsafe | false | fail    | false   |
+            | var y is unsafe | true  | fail    | false   |
 
     @A3 @in-process @gate @E2E-P1-09
     Scenario: v2 discovery

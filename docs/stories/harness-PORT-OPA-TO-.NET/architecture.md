@@ -234,7 +234,7 @@ React + TypeScript strict + Vite. Modules (each an adapter boundary so React Flo
 
 ### 2.11 tests/OpaNet.Conformance
 
-Loads vendored YAML (YamlDotNet) into `ConformanceCase` records; one MSTest data row per case. Compares `want_result` (honoring `sort_bindings`), `want_error_code`, `want_error` (substring vs exact per `strict_error`). Reads `testdata/opa-1.23.0/exclusions.json` -- every exclusion has a reason and an owner. Also runs the golden-based differential suites (section 9).
+Loads vendored YAML (YamlDotNet) into `ConformanceCase` records; one MSTest data row per case. Compares `want_result` (honoring `sort_bindings`), `want_error_code`, `want_error` (always a substring match, as upstream `testAssertErrorText`; `strict_error` only sets the engine's strict builtin errors). A set in a result binding is compared as the array of its sorted elements, as upstream compares `ast.JSON` values. Reads `testdata/opa-1.23.0/exclusions.json` -- every exclusion has a reason and an owner. Also runs the golden-based differential suites (section 9).
 
 ---
 
@@ -597,7 +597,7 @@ Note: the run panel sends unsaved Monaco buffers in `modules` so the result matc
 
 1. `dotnet test tests/OpaNet.Conformance` enumerates the `testdata/opa-1.23.0/cases/**/*.yaml` files compiled into the test assembly as embedded resources (9.0 rule 5) via `[DynamicData]`.
 2. For each case: build engine with case `modules`, `data`; set baseline V1 unless the module imports `rego.v2`; prepare `query`; evaluate with `input`.
-3. Compare `want_result` (sorting bindings if `sort_bindings`), or `want_error_code` + `want_error` (exact when `strict_error`).
+3. Compare `want_result` (sorting bindings if `sort_bindings`), or `want_error_code` + `want_error` (substring, whether or not `strict_error` is set; `strict_error` is the engine's strict-builtin-errors option). Sets in result bindings compare as their sorted arrays (upstream `ast.JSON`).
 4. Cases listed in `exclusions.json` are reported `Inconclusive` with their reason; cases that reference a builtin outside `Capabilities.Supported` are reported `Inconclusive("unsupported_builtin: <name>")` (2.3.1); any other failing case fails the gate.
 5. Summary metric `conformance.pass_count` written to the test log so progress is a number from week one.
 
