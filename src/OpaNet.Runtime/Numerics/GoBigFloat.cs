@@ -188,8 +188,14 @@ internal readonly struct GoBigFloat
             : Rounded(x.Negative != y.Negative, x.Mantissa * y.Mantissa, x.Exponent + y.Exponent, precision, false);
 
     /// <summary>Go's <c>z.Quo(x, y)</c> for a nonzero divisor.</summary>
+    /// <exception cref="BuiltinException">The divisor is zero (OPA's <c>divide by zero</c>).</exception>
     public static GoBigFloat Divide(GoBigFloat x, GoBigFloat y, int precision = DefaultPrecision)
     {
+        if (y.IsZero)
+        {
+            throw new BuiltinException("divide by zero");
+        }
+
         var negative = x.Negative != y.Negative;
         if (x.isInf)
         {
