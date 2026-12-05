@@ -1,0 +1,5 @@
+[
+{"file":"valid.rego","at":"after 'count(input.user.'","result":{"isIncomplete":false,"items":[{"label":"role","kind":5,"detail":"string","textEdit":{"range":{"start":{"line":9,"character":18},"end":{"line":9,"character":18}},"newText":"role"}},{"label":"teams","kind":5,"detail":"array[string]","textEdit":{"range":{"start":{"line":9,"character":18},"end":{"line":9,"character":18}},"newText":"teams"}}]}},
+{"file":"valid.rego","at":"after 'teams := conc'","result":{"isIncomplete":false,"items":[{"label":"concat","kind":3,"detail":"(string, any<array[string], set[string]>) => string","documentation":{"kind":"markdown","value":"Joins a set or array of strings with a delimiter."},"textEdit":{"range":{"start":{"line":12,"character":9},"end":{"line":12,"character":13}},"newText":"concat"}}]}},
+{"file":"broken.rego","at":"after '> lim'","result":{"isIncomplete":false,"items":[{"label":"limit","kind":6,"detail":"rule","textEdit":{"range":{"start":{"line":8,"character":34},"end":{"line":8,"character":37}},"newText":"limit"}}]}}
+]

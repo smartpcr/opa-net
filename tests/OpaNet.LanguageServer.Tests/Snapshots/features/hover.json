@@ -1,0 +1,8 @@
+[
+{"file":"valid.rego","at":"after 'allow'","result":{"contents":{"kind":"markdown","value":"```rego\nallow: boolean\n```\n\n**Allow**\n\nAdmins may act."},"range":{"start":{"line":7,"character":0},"end":{"line":7,"character":5}}}},
+{"file":"valid.rego","at":"after 'input.user.ro'","result":{"contents":{"kind":"markdown","value":"```rego\ninput.user.role: string\n```"},"range":{"start":{"line":8,"character":1},"end":{"line":8,"character":16}}}},
+{"file":"valid.rego","at":"after 'cou'","result":{"contents":{"kind":"markdown","value":"```rego\ncount(collection: any<string, array[any], object[any: any], set[any]>) => number\n```\n\nCount takes a collection or string and returns the number of elements (or characters) in it."},"range":{"start":{"line":9,"character":1},"end":{"line":9,"character":6}}}},
+{"file":"valid.rego","at":"after '> add_u'","result":{"contents":{"kind":"markdown","value":"```rego\nadd_up: (number, number) => number\n```"},"range":{"start":{"line":9,"character":27},"end":{"line":9,"character":33}}}},
+{"file":"broken.rego","at":"after '> lim'","result":{"contents":{"kind":"markdown","value":"```rego\nlimit: number\n```"},"range":{"start":{"line":8,"character":34},"end":{"line":8,"character":39}}}},
+{"file":"broken.rego","at":"after 'deny if {\n\tx'","result":null}
+]
