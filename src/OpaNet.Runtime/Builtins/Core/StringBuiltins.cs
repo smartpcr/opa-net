@@ -21,8 +21,8 @@ internal static class StringBuiltins
         builder.Add(Predicate("contains", (s, t) => s.Contains(t, StringComparison.Ordinal)));
         builder.Add(Predicate("startswith", (s, t) => s.StartsWith(t, StringComparison.Ordinal)));
         builder.Add(Predicate("endswith", (s, t) => s.EndsWith(t, StringComparison.Ordinal)));
-        builder.Add(new FuncBuiltin("lower", (_, a) => new RegoString(Operands.String(a[0], 1).ToLowerInvariant())));
-        builder.Add(new FuncBuiltin("upper", (_, a) => new RegoString(Operands.String(a[0], 1).ToUpperInvariant())));
+        builder.Add(new FuncBuiltin("lower", (_, a) => new RegoString(GoCase(Operands.String(a[0], 1), upper: false))));
+        builder.Add(new FuncBuiltin("upper", (_, a) => new RegoString(GoCase(Operands.String(a[0], 1), upper: true))));
         builder.Add(new FuncBuiltin("split", (_, a) => Split(Operands.String(a[0], 1), Operands.String(a[1], 2))));
         builder.Add(new FuncBuiltin("trim_space", (_, a) => new RegoString(Operands.String(a[0], 1).Trim())));
         builder.Add(new FuncBuiltin("replace", (_, a) =>
@@ -54,6 +54,26 @@ internal static class StringBuiltins
 
     private static FuncBuiltin Predicate(string name, Func<string, string, bool> test) =>
         new(name, (_, a) => RegoBoolean.Of(test(Operands.String(a[0], 1), Operands.String(a[1], 2))));
+
+    // Go strings.ToLower/ToUpper map each rune through unicode's simple case mapping. For Unicode 15 (go1.24) this
+    // equals .NET's invariant rune mapping except U+0130 -> 'i' and U+0131 -> 'I', which .NET leaves unchanged.
+    private static string GoCase(string s, bool upper)
+    {
+        var sb = new StringBuilder(s.Length);
+        foreach (var rune in s.EnumerateRunes())
+        {
+            var mapped = (upper, rune.Value) switch
+            {
+                (false, 0x130) => new Rune('i'),
+                (true, 0x131) => new Rune('I'),
+                (false, _) => Rune.ToLowerInvariant(rune),
+                (true, _) => Rune.ToUpperInvariant(rune),
+            };
+            sb.Append(mapped.ToString());
+        }
+
+        return sb.ToString();
+    }
 
     private static FuncBuiltin TypeCheck(string name, RegoValueKind kind) =>
         new(name, (_, a) => RegoBoolean.Of(a[0].Kind == kind));

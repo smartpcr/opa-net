@@ -51,6 +51,8 @@ public sealed class SkeletonBuiltinsTests
     [DataRow("[contains(\"h\u00e9llo\", \"\u00e9l\"), startswith(\"\u65e5\u672c\", \"\u65e5\"), endswith(\"abc\", \"bc\"), contains(\"abc\", \"\")]",
              "[true,true,true,true]")]
     [DataRow("[lower(\"\u00c9A\"), upper(\"\u00e9a\"), trim_space(\"\\u00a0\\t x \\n\\u2003\")]", "[\"\u00e9a\",\"\u00c9A\",\"x\"]")]
+    [DataRow("[lower(\"A\u0130B\"), upper(\"a\u0131b\"), lower(\"\u0131\"), upper(\"\u0130\"), upper(\"\U00010428\")]",
+             "[\"aib\",\"AIB\",\"\u0131\",\"\u0130\",\"\U00010400\"]")]
     [DataRow("[split(\"a.b\", \".\"), split(\"\u65e5\u672c\", \"\"), split(\"\", \"\"), split(\"\", \".\"), split(\"abc\", \"x\")]",
              "[[\"a\",\"b\"],[\"\u65e5\",\"\u672c\"],[],[\"\"],[\"abc\"]]")]
     [DataRow("[replace(\"aaaa\", \"aa\", \"b\"), replace(\"abc\", \"\", \"-\"), replace(\"\", \"\", \"-\"), replace(\"\u65e5\u672c\", \"\u672c\", \"x\")]",
@@ -83,6 +85,10 @@ public sealed class SkeletonBuiltinsTests
     [DataRow("`%t|%d|%d|100%%|%[1]s|%`, [\"x\", 1]", "%!t(string=x)|1|%!d(MISSING)|100%|x|%!(NOVERB)")]
     [DataRow("`%d`, [1, \"a\", 2.5, 12345678901234567890]", "1%!(EXTRA string=a, float64=2.5, *big.Int=12345678901234567890)")]
     [DataRow("`%c`, [18446744073709551616]", "%!c(big.Int=18446744073709551616)")]
+    [DataRow("`%#.0f|%#g|%#g|%#.3g|%#e|%#.0e`, [1.0, 1.0, 123456.0, 100.0, 0.0, 5.0]", "1.|1.00000|123456.|100.|0.000000e+00|5.e+00")]
+    [DataRow("`%x|%X|%.1x|%x|%#x|%#.0x|%x`, [1.5, -1.5, 1.96875, 0.0, 1.0, 1.0, 5e-324]",
+             "0x1.8p+00|-0X1.8P+00|0x1.0p+01|0x0p+00|0x1.0000p+00|0x1.p+00|0x1p-1074")]
+    [DataRow("`%10.2x|%-12X|%+x`, [3.0, 0.1, 1e300]", "0x1.80p+01|0X1.999999999999AP-04|+0x1.7e43c8800759cp+996")]
     public void Sprintf_MatchesGoFmt(string operands, string expected)
     {
         var set = Evaluate($"x := sprintf({operands})");
@@ -111,6 +117,19 @@ public sealed class SkeletonBuiltinsTests
     [DataRow("concat(\",\", input.s)", "eval_type_error", "concat: operand 2 must be one of {set, array} but got string")]
     [DataRow("upper(input.n)", "eval_type_error", "upper: operand 1 must be string but got number")]
     [DataRow("sprintf(\"%d\", input.n)", "eval_type_error", "sprintf: operand 2 must be array but got number")]
+    [DataRow("array.concat(input.n, [])", "eval_type_error", "array.concat: operand 1 must be array but got number")]
+    [DataRow("array.slice([1], 0, 1.5)", "eval_type_error", "array.slice: operand 3 must be integer number but got floating-point number")]
+    [DataRow("object.get(input.n, \"a\", 0)", "eval_type_error", "object.get: operand 1 must be object but got number")]
+    [DataRow("object.remove({}, input.s)", "eval_type_error", "object.remove: operand 2 must be one of {object, set, array} but got string")]
+    [DataRow("object.union({}, input.n)", "eval_type_error", "object.union: operand 2 must be object but got number")]
+    [DataRow("json.unmarshal(input.n)", "eval_type_error", "json.unmarshal: operand 1 must be string but got number")]
+    [DataRow("json.unmarshal(\"[1,\")", "eval_builtin_error", null)]
+    [DataRow("base64.decode(\"aGVsbG8\")", "eval_builtin_error", "base64.decode: illegal base64 data at input byte 4")]
+    [DataRow("base64.decode(\"aGVsbA=\")", "eval_builtin_error", "base64.decode: illegal base64 data at input byte 7")]
+    [DataRow("base64.decode(\"aGVsbG8=x\")", "eval_builtin_error", "base64.decode: illegal base64 data at input byte 8")]
+    [DataRow("base64.decode(\"a===\")", "eval_builtin_error", "base64.decode: illegal base64 data at input byte 1")]
+    [DataRow("internal.template_string([[input.n]])", "eval_internal_error", "illegal argument type: array")]
+    [DataRow("internal.template_string([{input.n, 2}])", "eval_conflict_error", "template-strings must not produce multiple outputs")]
     public void Errors_UseOpaCodesAndMessages(string query, string code, string? message)
     {
         // Operands come from input so the static type checker cannot reject the query first.
@@ -136,6 +155,52 @@ public sealed class SkeletonBuiltinsTests
     [DataRow("[{1, 2} & {2, 3}, {1} | {2}, intersection({{1, 2}, {2, 3}}), union({{1}, {2}}), intersection(set())]",
              "[[2],[1,2],[2],[1,2],[]]")]
     public void Aggregates_AndSets(string query, string expected) => Json(query).Should().Be(RegoJson.ToJsonString(RegoJson.Parse(expected)));
+
+    [TestMethod]
+    [DataRow("[array.concat([1], [2, 3]), array.concat([], []), array.slice([1, 2, 3, 4], 1, 3), array.slice([1, 2, 3], -5, 2), array.slice([1, 2, 3], 2, 1), array.slice([1, 2, 3], 1, 99)]",
+             "[[1,2,3],[],[2,3],[1,2],[],[2,3]]")]
+    [DataRow("[object.get({\"a\": {\"b\": [10, 20]}}, [\"a\", \"b\", 1], 0), object.get({\"a\": 1}, \"z\", \"d\"), object.get({\"a\": 1}, [], 0), object.get({\"a\": {1}}, [\"a\", 1], 0), object.get({\"a\": [1]}, [\"a\", 5], \"d\"), object.get({\"a\": \"s\"}, [\"a\", 0], \"d\"), object.get({[\"a\"]: 1}, [\"a\"], 0)]",
+             "[20,\"d\",{\"a\":1},1,\"d\",\"d\",0]")]
+    [DataRow("[object.keys({\"a\": 1, 2: 3}), object.keys({})]", "[[2,\"a\"],[]]")]
+    [DataRow("[object.remove({\"a\": 1, \"b\": 2, \"c\": 3}, [\"a\"]), object.remove({\"a\": 1, \"b\": 2}, {\"b\"}), object.remove({\"a\": 1, \"b\": 2}, {\"a\": 0}), object.remove({1: 1, \"1\": 2}, [1])]",
+             "[{\"b\":2,\"c\":3},{\"a\":1},{\"b\":2},{\"1\":2}]")]
+    [DataRow("[object.filter({\"a\": 1, \"b\": 2}, [\"a\", \"z\"]), object.filter({\"a\": {\"x\": 1}}, {\"a\"}), object.filter({\"a\": 1}, {})]",
+             "[{\"a\":1},{\"a\":{\"x\":1}},{}]")]
+    [DataRow("object.union({\"a\": {\"x\": 1, \"y\": 2}, \"b\": 1}, {\"a\": {\"y\": 3}, \"b\": {\"z\": 1}, \"c\": 2})",
+             "{\"a\":{\"x\":1,\"y\":3},\"b\":{\"z\":1},\"c\":2}")]
+    public void ArraysAndObjects(string query, string expected) => Json(query).Should().Be(RegoJson.ToJsonString(RegoJson.Parse(expected)));
+
+    [TestMethod]
+    public void ArraySlice_StartPastEnd_IgnoresStop()
+    {
+        // OPA returns [] before reading the stop operand, so a wrongly typed stop is not an error.
+        var set = Evaluate("x := array.slice([1, 2], 2, input.s)", new EvalOptions { StrictBuiltinErrors = true }, RegoJson.Parse("""{"s":"a"}"""));
+        set.Results.Single().Bindings["x"].Should().Be(RegoArray.Empty);
+    }
+
+    [TestMethod]
+    [DataRow("json.unmarshal(\"12345678901234567890\") + 1", "12345678901234567891")]
+    [DataRow("json.unmarshal(\"[{\\\"foo\\\":[1,2,3]}, 1e400]\")", "[{\"foo\":[1,2,3]},1e400]")]
+    [DataRow("[base64.encode(\"subjects?_d\"), base64.encode(\"\u65e5\u672c\"), base64.encode(\"\"), base64.decode(\"aGVs\\nbG8=\"), base64.decode(\"aGVsbA==\"), base64.decode(\"5pel5pys\")]",
+             "[\"c3ViamVjdHM/X2Q=\",\"5pel5pys\",\"\",\"hello\",\"hell\",\"\u65e5\u672c\"]")]
+    public void Encoding(string query, string expected) => Json(query).Should().Be(RegoJson.ToJsonString(RegoJson.Parse(expected)));
+
+    // Expected outputs are what Go 1.24's json.Marshal prints for OPA's ast.JSON of the same value.
+    [TestMethod]
+    [DataRow("[{\"foo\": {1, 2, 3}}]", """[{"foo":[1,2,3]}]""")]
+    [DataRow("[1234500000 + 67890, 1e6 * 2, 1e109 / 1e100]", "[1234567890,2000000,1000000000]")]
+    [DataRow("{\"<a&b>\": [\"\\u2028\\u0001\\t\\\"\\\\\", \"\U0001F600\u00e9\"], 1: 12345678901234567890, \"z\": null, \"y\": false}",
+             "{\"1\":12345678901234567890,\"\\u003ca\\u0026b\\u003e\":[\"\\u2028\\u0001\\t\\\"\\\\\",\"\U0001F600\u00e9\"],\"y\":false,\"z\":null}")]
+    public void JsonMarshal_MatchesGo(string operand, string expected) =>
+        Evaluate($"x := json.marshal({operand})").Results.Single().Bindings["x"].Should().Be(new RegoString(expected));
+
+    [TestMethod]
+    [DataRow("$\"{42}, {13.37}, {true}, {\"foo\"}, {null}, {[1, \"a\"]}, {set()}, {{\"a\": \"b\"}}, {input.missing}\"",
+             "42, 13.37, true, foo, null, [1, \"a\"], set(), {\"a\": \"b\"}, <undefined>")]
+    [DataRow("$\"\\{1} {$\"{\"in\"}\"}\"", "{1} in")]
+    [DataRow("internal.template_string([\"a\", 1, {2}, {\"s\"}, set()])", "a12s<undefined>")]
+    public void TemplateString(string query, string expected) =>
+        Evaluate($"x := {query}").Results.Single().Bindings["x"].Should().Be(new RegoString(expected));
 
     [TestMethod]
     public void MaxOfEmpty_IsUndefined() => Evaluate("x := max([])").IsUndefined.Should().BeTrue();

@@ -25,6 +25,9 @@ public static class DefaultBuiltins
         NumberBuiltins.Register(builder);
         AggregateBuiltins.Register(builder);
         StringBuiltins.Register(builder);
+        ArrayObjectBuiltins.Register(builder);
+        EncodingBuiltins.Register(builder);
+        MiscBuiltins.Register(builder);
         return builder;
     }
 }

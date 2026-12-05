@@ -3,9 +3,8 @@
 //     Copyright (c) Microsoft Corp. All rights reserved.
 // </copyright>
 // -----------------------------------------------------------------------
-// Ported from golang/go src/fmt/format.go (fmtInteger, fmtUnicode, fmtFloat), src/strconv/ftoa.go (%e %f %g digit
-// layout, decimal rounding) and src/math/big/intconv.go (go1.24), BSD-3-Clause. Not ported: the '#' flag for floats
-// and the hexadecimal float verbs %x/%X, which fall back to %g.
+// Ported from golang/go src/fmt/format.go (fmtInteger, fmtUnicode, fmtFloat), src/strconv/ftoa.go (%e %f %g %x digit
+// layout, decimal rounding) and src/math/big/intconv.go (go1.24), BSD-3-Clause.
 
 namespace OpaNet.Rego.Runtime;
 
@@ -169,11 +168,8 @@ internal sealed partial class GoFmt
             case 'v':
                 this.FmtFloat(v, 'g', -1);
                 break;
-            case 'b' or 'g' or 'G':
+            case 'b' or 'g' or 'G' or 'x' or 'X':
                 this.FmtFloat(v, verb, -1);
-                break;
-            case 'x' or 'X':
-                this.FmtFloat(v, verb + 'g' - 'x', -1);
                 break;
             case 'f' or 'e' or 'E':
                 this.FmtFloat(v, verb, 6);
@@ -187,10 +183,11 @@ internal sealed partial class GoFmt
         }
     }
 
-    // format.go fmtFloat (without the '#' flag).
+    // format.go fmtFloat.
     private void FmtFloat(double v, int verb, int prec)
     {
-        var num = AppendFloat(v, (char)verb, this.precPresent ? this.prec : prec);
+        prec = this.precPresent ? this.prec : prec;
+        var num = AppendFloat(v, (char)verb, prec);
         num = num[0] is '-' or '+' ? num : "+" + num;
         if (this.space && num[0] == '+' && !this.plus)
         {
@@ -204,6 +201,11 @@ internal sealed partial class GoFmt
             this.Pad(num[1] == 'N' && !this.space && !this.plus ? num[1..] : num);
             this.zero = oldZero;
             return;
+        }
+
+        if (this.sharp && verb != 'b')
+        {
+            num = Alternate(num, verb, prec);
         }
 
         if (!this.plus && num[0] == '+')
@@ -236,12 +238,17 @@ internal sealed partial class GoFmt
             return neg ? "-Inf" : "+Inf";
         }
 
-        if (fmt == 'b')
+        if (fmt is 'b' or 'x' or 'X')
         {
             var bits = BitConverter.DoubleToInt64Bits(v);
             var exp = (int)((bits >> 52) & 0x7FF);
             var mant = bits & ((1L << 52) - 1);
             _ = exp == 0 ? exp++ : mant |= 1L << 52;
+            if (fmt != 'b')
+            {
+                return FmtX(neg, (ulong)mant, exp - 1023, prec, fmt);
+            }
+
             exp -= 1075;
             return $"{(neg ? "-" : string.Empty)}{mant}p{(exp >= 0 ? "+" : "-")}{Math.Abs(exp)}";
         }
@@ -280,6 +287,90 @@ internal sealed partial class GoFmt
         }
 
         return FmtF(sb, d, dp, Math.Max((prec > dp ? d.Length : prec) - dp, 0));
+    }
+
+    // strconv/ftoa.go fmtX: -0x1.yyyyp±dd, or 0x0p+00 for zero.
+    private static string FmtX(bool neg, ulong mant, int exp, int prec, char fmt)
+    {
+        if (mant == 0)
+        {
+            exp = 0;
+        }
+
+        mant <<= 60 - 52;
+        while (mant != 0 && (mant & (1UL << 60)) == 0)
+        {
+            mant <<= 1;
+            exp--;
+        }
+
+        if (prec is >= 0 and < 15)
+        {
+            var shift = prec * 4;
+            var extra = (mant << shift) & ((1UL << 60) - 1);
+            mant >>= 60 - shift;
+            if ((extra | (mant & 1)) > 1UL << 59)
+            {
+                mant++;
+            }
+
+            mant <<= 60 - shift;
+            if ((mant & (1UL << 61)) != 0)
+            {
+                mant >>= 1;
+                exp++;
+            }
+        }
+
+        var hex = fmt == 'X' ? UpperDigits : LowerDigits;
+        var sb = new StringBuilder(neg ? "-" : string.Empty).Append('0').Append(fmt).Append((char)('0' + (int)((mant >> 60) & 1)));
+        mant <<= 4;
+        if ((prec < 0 && mant != 0) || prec > 0)
+        {
+            sb.Append('.');
+            for (var i = 0; prec < 0 ? mant != 0 : i < prec; i++)
+            {
+                sb.Append(hex[(int)((mant >> 60) & 15)]);
+                mant <<= 4;
+            }
+        }
+
+        sb.Append(fmt == 'X' ? 'P' : 'p').Append(exp < 0 ? '-' : '+');
+        return sb.Append(Math.Abs(exp).ToString("00", CultureInfo.InvariantCulture)).ToString();
+    }
+
+    // format.go fmtFloat '#' handling: always print a decimal point and, for %g/%x, keep trailing zeros.
+    private static string Alternate(string num, int verb, int prec)
+    {
+        var digits = verb is 'v' or 'g' or 'G' or 'x' ? (prec == -1 ? 6 : prec) : 0;
+        var tail = string.Empty;
+        bool hasDecimalPoint = false, sawNonzeroDigit = false;
+        for (var i = 1; i < num.Length; i++)
+        {
+            var c = num[i];
+            if (c == '.')
+            {
+                hasDecimalPoint = true;
+            }
+            else if (c is 'p' or 'P' || (c is 'e' or 'E' && verb is not ('x' or 'X')))
+            {
+                tail = num[i..];
+                num = num[..i];
+            }
+            else
+            {
+                sawNonzeroDigit |= c != '0';
+                digits -= sawNonzeroDigit ? 1 : 0;
+            }
+        }
+
+        if (!hasDecimalPoint)
+        {
+            digits -= num.Length == 2 && num[1] == '0' ? 1 : 0;
+            num += ".";
+        }
+
+        return num + new string('0', Math.Max(digits, 0)) + tail;
     }
 
     private static string FmtE(StringBuilder sb, string d, int dp, int prec, char fmt)
