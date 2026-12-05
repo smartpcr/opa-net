@@ -4,7 +4,7 @@
 // </copyright>
 // -----------------------------------------------------------------------
 
-namespace OpaNet.Runtime.Tests;
+namespace OpaNet.Tests;
 
 using System.Diagnostics;
 using System.Diagnostics.Metrics;

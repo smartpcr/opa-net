@@ -19,9 +19,11 @@ public sealed record ComparisonResult(bool Passed, string? Failure, bool? ErrorT
 /// <summary>
 /// Compares a case's <c>want_result</c>, <c>want_error_code</c> and <c>want_error</c> with a target's result,
 /// following upstream <c>v1/topdown/exported_test.go</c> <c>testRun</c> except that, without <c>sort_bindings</c>,
-/// result rows must match in order (architecture.md S8 step 3). <c>want_error</c> is an ordinal substring match,
-/// or an exact ordinal match when <c>strict_error</c> is set (architecture.md S8 step 3, E2E-P1-10). The target
-/// also reads <see cref="ConformanceCase.StrictError"/> as the engine option (upstream <c>StrictBuiltinErrors</c>).
+/// result rows must match in order (architecture.md S8 step 3). As upstream converts every binding with
+/// <c>ast.JSON</c>, a set in a binding is compared as the array of its elements in sorted order. <c>want_error</c>
+/// is always an ordinal substring match (upstream <c>testAssertErrorText</c>); <c>strict_error</c> does not change
+/// the text check; the target reads <see cref="ConformanceCase.StrictError"/> only as the engine option (upstream
+/// <c>StrictBuiltinErrors</c>, architecture.md S8 step 3, E2E-P1-10).
 /// </summary>
 public static class ResultComparer
 {
@@ -49,15 +51,14 @@ public static class ResultComparer
         var isError = actual.Kind == ConformanceActualKind.Error;
         if (testCase.WantError is { } wantText)
         {
-            textMatched = isError && ErrorTextMatches(wantText, actual.ErrorMessage!, testCase.StrictError);
+            textMatched = isError && ErrorTextMatches(wantText, actual.ErrorMessage!);
             if (!isError)
             {
                 failures.Add($"expected error text \"{wantText}\" but got success");
             }
             else if (textMatched == false)
             {
-                var how = testCase.StrictError ? "equal to (strict_error)" : "containing";
-                failures.Add($"expected error text {how} \"{wantText}\" but got \"{actual.ErrorMessage}\"");
+                failures.Add($"expected error text containing \"{wantText}\" but got \"{actual.ErrorMessage}\"");
             }
         }
 
@@ -87,16 +88,14 @@ public static class ResultComparer
     }
 
     /// <summary>
-    /// <c>want_error</c> check: with <paramref name="strict"/> the actual text must equal <paramref name="want"/>;
-    /// otherwise it must contain it. Both comparisons are ordinal.
+    /// <c>want_error</c> check: the actual text must contain <paramref name="want"/> (ordinal), as upstream
+    /// <c>testAssertErrorText</c> does whether or not <c>strict_error</c> is set.
     /// </summary>
-    public static bool ErrorTextMatches(string want, string actual, bool strict)
+    public static bool ErrorTextMatches(string want, string actual)
     {
         ArgumentNullException.ThrowIfNull(want);
         ArgumentNullException.ThrowIfNull(actual);
-        return strict
-            ? string.Equals(actual, want, StringComparison.Ordinal)
-            : actual.Contains(want, StringComparison.Ordinal);
+        return actual.Contains(want, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -121,14 +120,22 @@ public static class ResultComparer
         return equal ? null : $"unexpected query result{(sortBindings ? " (sort_bindings)" : string.Empty)}:\nexp: {Show(want)}\ngot: {Show(got)}";
     }
 
-    // Upstream converts each binding with ast.JSON before comparing, so sets (at any depth) become arrays, as in the YAML.
     private static RegoObject Normalize(IReadOnlyDictionary<string, RegoValue> row, bool sortBindings, bool ignoreGeneratedVars) =>
         RegoObject.FromStringKeys(row
             .Where(b => !ignoreGeneratedVars || !b.Key.StartsWith(GeneratedVarPrefix, StringComparison.Ordinal))
-            .Select(b => KeyValuePair.Create(b.Key, RegoJson.Parse(RegoJson.ToJsonString(b.Value))))
+            .Select(b => KeyValuePair.Create(b.Key, Json(b.Value)))
             .Select(b => KeyValuePair.Create(
                 b.Key,
                 sortBindings && b.Value is RegoArray array ? new RegoArray(array.Order()) : b.Value)));
+
+    // Upstream compares ast.JSON(value): a set becomes the array of its elements in sorted order, at any depth.
+    private static RegoValue Json(RegoValue value) => value switch
+    {
+        RegoSet set => new RegoArray(set.Items.Select(Json)),
+        RegoArray array => new RegoArray(array.Items.Select(Json)),
+        RegoObject obj => new RegoObject(obj.Select(e => KeyValuePair.Create(e.Key, Json(e.Value)))),
+        _ => value,
+    };
 
     private static string Show(IEnumerable<RegoObject> rows) => "[" + string.Join(", ", rows.Select(RegoJson.ToJsonString)) + "]";
 }

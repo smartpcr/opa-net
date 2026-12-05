@@ -47,17 +47,6 @@ public sealed class ResultComparerTests
     }
 
     [TestMethod]
-    public void WantResult_SetValuedBindings_CompareAsJsonArrays()
-    {
-        var testCase = Case() with { WantResult = [Row("x", """[1, 2, 3]""")], SortBindings = true };
-        var set = new RegoSet([RegoJson.Parse("3"), RegoJson.Parse("1"), RegoJson.Parse("2")]);
-        var actual = ConformanceActual.Result([new Dictionary<string, RegoValue> { ["x"] = set }]);
-
-        ResultComparer.Compare(testCase, actual).Passed.Should().BeTrue("upstream converts bindings with ast.JSON, so sets become arrays");
-        ResultComparer.Compare(testCase with { WantResult = [Row("x", """[1, 2]""")] }, actual).Passed.Should().BeFalse();
-    }
-
-    [TestMethod]
     public void WantResult_IgnoreGeneratedVars_DropsLocalqBindings()
     {
         var testCase = Case() with { WantResult = [Row("x", "1")] };
@@ -68,16 +57,35 @@ public sealed class ResultComparerTests
     }
 
     [TestMethod]
-    [DataRow(false, true)]
-    [DataRow(true, false)]
-    public void WantError_IsSubstring_UnlessStrictError(bool strictError, bool expectedPass)
+    public void WantResult_ComparesASetBindingAsItsSortedArray()
+    {
+        // Upstream compares ast.JSON(value): a set becomes the array of its sorted elements, also inside containers.
+        var testCase = Case() with { WantResult = [Row("x", """["a", "b"]"""), Row("y", """{"k": ["c"]}""")] };
+        var actual = ConformanceActual.Result(
+        [
+            new Dictionary<string, RegoValue> { ["x"] = new RegoSet([new RegoString("b"), new RegoString("a")]) },
+            new Dictionary<string, RegoValue> { ["y"] = RegoObject.FromStringKeys([KeyValuePair.Create<string, RegoValue>("k", new RegoSet([new RegoString("c")]))]) },
+        ]);
+
+        ResultComparer.Compare(testCase, actual).Passed.Should().BeTrue();
+        ResultComparer.Compare(Case() with { WantResult = [Row("x", """["b", "a"]""")] }, ConformanceActual.Result(
+            [new Dictionary<string, RegoValue> { ["x"] = new RegoSet([new RegoString("b"), new RegoString("a")]) }])).Passed.Should().BeFalse();
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void WantError_IsSubstring_WhetherOrNotStrictError(bool strictError)
     {
         var testCase = Case() with { WantError = "var x is unsafe", StrictError = strictError };
 
         var result = ResultComparer.Compare(testCase, ConformanceActual.Error("rego_unsafe_var_error", UnsafeVarMessage));
+        var mismatch = ResultComparer.Compare(testCase with { WantError = "var y is unsafe" }, ConformanceActual.Error("rego_unsafe_var_error", UnsafeVarMessage));
 
-        result.Passed.Should().Be(expectedPass);
-        result.ErrorTextMatched.Should().Be(expectedPass);
+        result.Passed.Should().BeTrue();
+        result.ErrorTextMatched.Should().BeTrue();
+        mismatch.Passed.Should().BeFalse();
+        mismatch.ErrorTextMatched.Should().BeFalse();
     }
 
     [TestMethod]

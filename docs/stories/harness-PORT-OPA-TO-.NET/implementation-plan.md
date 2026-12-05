@@ -70,7 +70,7 @@ versions only (C-22), and follows .editorconfig (this. qualification, usings ins
 - [ ] Implement `ConformanceCase` and `ConformanceCaseLoader` mapping every YAML field the corpus uses (`note`, `query`, `modules`, `data`, `input`, `input_term`, `want_result`, `want_error_code`, `want_error`, `strict_error`, `sort_bindings`, `skip`) from the embedded archive
 - [ ] Implement `ConformanceTests` with `[DynamicData]` producing one row per case and a display name `<file>#<note>`
 - [ ] Introduce the `IConformanceTarget` seam with an initial `NotReadyTarget` that reports every case `Inconclusive("engine_not_ready")` so the M0 pass count is 0 (brief milestone M0)
-- [ ] Implement `ResultComparer`: `want_result` with and without `sort_bindings`, `want_error_code`, and `want_error` as substring vs exact per `strict_error`
+- [ ] Implement `ResultComparer`: `want_result` with and without `sort_bindings`, `want_error_code`, and `want_error` as a substring match whether or not `strict_error` is set (upstream `testAssertErrorText`; `strict_error` only sets the engine option), comparing sets in bindings as their sorted arrays (upstream `ast.JSON`)
 - [ ] Add `testdata/opa-1.23.0/exclusions.json` (empty array) with schema `{ case, reason, owner }` and `ExclusionsFileTests` rejecting entries without reason/owner or naming a non-existent case
 - [ ] Add `ConformanceSummary` that writes `conformance.pass_count`, `.excluded_count`, `.unsupported_count`, `.error_text_pass_count` (R-3) and the discovered v2 file count (files containing `import rego.v2`, never hard-coded; architecture.md A3) to the test log via `TestContext`
 
@@ -80,7 +80,7 @@ versions only (C-22), and follows .editorconfig (this. qualification, usings ins
 ### Test Scenarios
 - [ ] Scenario: every case enumerates -- Given the embedded corpus, When `ConformanceCaseLoader` loads all files, Then no file fails to deserialize, every file yields at least one case, and the total case count is logged [proof: in-process; deps: embedded resource]
 - [ ] Scenario: sort_bindings honoured -- Given a `want_result` of two bindings in order `[x=1, x=2]` and an actual `[x=2, x=1]`, When `ResultComparer` runs with `sort_bindings: true`, Then it passes, and with `sort_bindings` unset it fails [proof: in-process; deps: none]
-- [ ] Scenario: strict_error text -- Given `want_error: "var x is unsafe"` and actual message `1 error occurred: a.rego:3: rego_unsafe_var_error: var x is unsafe`, When compared with `strict_error: false`, Then it passes, and with `strict_error: true` it fails [proof: in-process; deps: none]
+- [ ] Scenario: strict_error text -- Given `want_error: "var x is unsafe"` and actual message `1 error occurred: a.rego:3: rego_unsafe_var_error: var x is unsafe`, When compared with `strict_error: false` or `strict_error: true`, Then it passes; with `want_error: "var y is unsafe"` it fails under either flag [proof: in-process; deps: none]
 - [ ] Scenario: v2 discovery -- Given the embedded corpus, When the summary runs, Then the discovered v2 file set is non-empty, includes files under `logic_operators` and `negation`, and its count is logged [proof: in-process; deps: embedded resource]
 
 ## Stage 1.4: Value Model and Store
