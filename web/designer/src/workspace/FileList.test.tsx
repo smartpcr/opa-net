@@ -12,6 +12,8 @@ function respond(status: number, body: string, headers: Record<string, string> =
   return new Response(status === 204 ? null : body, { status, headers });
 }
 
+const JSON_HEADERS = { 'Content-Type': 'application/json; charset=utf-8' };
+
 describe('FileList save', () => {
   let container: HTMLDivElement;
   let root: Root;
@@ -29,7 +31,7 @@ describe('FileList save', () => {
   it('shows a conflict and keeps the buffer when PUT returns 412', async () => {
     const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
       if (url === '/api/v1/workspaces/w1/files') {
-        return respond(200, JSON.stringify([{ path: 'policies/authz.rego', etag: '"v1"' }]));
+        return respond(200, JSON.stringify([{ path: 'policies/authz.rego', etag: '"v1"' }]), JSON_HEADERS);
       }
 
       if (url === '/api/v1/workspaces/w1/files/policies/authz.rego' && (init?.method ?? 'GET') === 'GET') {
@@ -72,7 +74,7 @@ describe('FileList save', () => {
     let reads = 0;
     const fetchFn = vi.fn(async (url: string) => {
       if (url === '/api/v1/workspaces/w1/files') {
-        return respond(200, JSON.stringify([{ path: 'a.rego', etag: '"v1"' }]));
+        return respond(200, JSON.stringify([{ path: 'a.rego', etag: '"v1"' }]), JSON_HEADERS);
       }
 
       if (url === '/api/v1/workspaces/w1/files/a.rego') {
@@ -115,5 +117,22 @@ describe('FileList save', () => {
       await store.open('a.rego');
     });
     expect(reads).toBe(2);
+  });
+
+  it('reports an unavailable workspace API when the host answers with the SPA page', async () => {
+    const fetchFn = vi.fn(async () =>
+      respond(200, '<!doctype html><html></html>', { 'Content-Type': 'text/html; charset=utf-8' }),
+    );
+    const store = new WorkspaceStore(new WorkspaceApi(fetchFn));
+    await act(async () => {
+      await store.load('w1');
+    });
+
+    expect(store.getSnapshot().files).toEqual([]);
+    expect(store.getSnapshot().loadError).toContain('Workspace API not available');
+    await expect(new WorkspaceApi(fetchFn).listWorkspaces()).rejects.toMatchObject({
+      status: 200,
+      code: 'opanet_unexpected_response',
+    });
   });
 });

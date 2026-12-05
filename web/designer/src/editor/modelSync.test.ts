@@ -28,7 +28,10 @@ describe('ModelTextSync', () => {
     const puts: { body: unknown; ifMatch: unknown }[] = [];
     const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
       if (url === '/api/v1/workspaces/w1/files') {
-        return new Response(JSON.stringify([{ path: PATH, etag: hostEtag }]), { status: 200 });
+        return new Response(JSON.stringify([{ path: PATH, etag: hostEtag }]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
       }
 
       if (url === FILE_URL && (init?.method ?? 'GET') === 'GET') {

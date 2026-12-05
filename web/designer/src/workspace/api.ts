@@ -83,8 +83,23 @@ export class WorkspaceApi {
   private async json(url: string): Promise<unknown> {
     const response = await this.fetchFn(url, { headers: { Accept: 'application/json' } });
     await ensureOk(response);
+    const contentType = response.headers.get('Content-Type') ?? '';
+    if (!isJsonContentType(contentType)) {
+      // The host serves index.html for unmapped routes, so an unserved API answers 200 with the SPA page.
+      throw new WorkspaceApiError(
+        response.status,
+        'opanet_unexpected_response',
+        `Workspace API not available: ${url} returned ${contentType || 'no content type'} instead of JSON.`,
+      );
+    }
+
     return response.json();
   }
+}
+
+function isJsonContentType(contentType: string): boolean {
+  const mediaType = contentType.split(';')[0]?.trim().toLowerCase() ?? '';
+  return mediaType === 'application/json' || mediaType.endsWith('+json');
 }
 
 async function ensureOk(response: Response): Promise<void> {

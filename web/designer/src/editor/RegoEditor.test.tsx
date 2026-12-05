@@ -107,7 +107,9 @@ describe('RegoEditor', () => {
     const texts: Record<string, string> = { 'a.rego': 'package a\n', 'b.rego': 'package b\n' };
     const fetchFn = vi.fn(async (url: string) => {
       if (url === '/api/v1/workspaces/w/files') {
-        return new Response(JSON.stringify(Object.keys(texts).map((path) => ({ path, etag: '"1"' }))));
+        return new Response(JSON.stringify(Object.keys(texts).map((path) => ({ path, etag: '"1"' }))), {
+          headers: { 'Content-Type': 'application/json' },
+        });
       }
 
       const path = url.replace('/api/v1/workspaces/w/files/', '');
