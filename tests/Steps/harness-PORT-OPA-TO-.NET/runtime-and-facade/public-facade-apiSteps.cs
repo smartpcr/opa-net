@@ -194,10 +194,29 @@ public sealed class PublicFacadeApiSteps : IDisposable
     }
 
     [Then(@"^the same module builds with the default capabilities$")]
-    public void ThenDefaultCapabilitiesBuild()
+    public async Task ThenDefaultCapabilitiesBuild()
     {
+        var error = this.buildError.Should().BeOfType<RegoConfigurationException>().Which;
         var built = this.NewBuilder(null).Build();
-        built.Capabilities.Should().NotBeSameAs(Capabilities.Opa_1_23_0);
+
+        var resolved = built.Capabilities.Builtins
+            .Select(b => b.Name)
+            .ToHashSet(StringComparer.Ordinal);
+        var full = Capabilities.Opa_1_23_0.Builtins
+            .Select(b => b.Name)
+            .ToHashSet(StringComparer.Ordinal);
+
+        // The default profile must exclude every builtin the full profile was rejected for.
+        resolved.Should().NotIntersectWith(error.MissingBuiltins);
+
+        // ...and must be a strict subset of OPA 1.23.0: nothing invented, and not the full (rejected) profile.
+        resolved.IsProperSubsetOf(full).Should().BeTrue(
+            "the default profile must resolve to the implemented strict subset of Capabilities.Opa_1_23_0");
+
+        // The module built with the default profile is usable end to end.
+        using var document = JsonDocument.Parse("""{"user":{"admin":true}}""");
+        var set = await built.Prepare("data.authz.allow").EvaluateAsync(document);
+        set.Allowed.Should().BeTrue();
     }
 
     [Then(@"^exactly one ""([^""]+)"" activity is observed for the evaluation$")]
