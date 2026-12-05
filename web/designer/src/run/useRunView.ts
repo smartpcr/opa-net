@@ -2,42 +2,84 @@
 // the compile errors of the last run.
 
 import { useMemo, useSyncExternalStore } from 'react';
-import type { ModuleModel } from '../lsp/protocol';
+import type { BlockModelSnapshot } from '../canvas/blockModelSource';
 import type { EvalDiagnostic } from './api';
 import { type RunController, type RunState, sentText } from './runController';
 import { buildTraceOverlay, type TraceOverlay } from './traceOverlay';
+
+/** Why the last run's trace is not drawn on the canvas. */
+export const OVERLAY_NOTICE = {
+  outdated: 'The text changed since this run; run again to refresh the canvas overlay.',
+  pending: 'Waiting for the block model of the evaluated text before drawing the trace on the canvas.',
+  refreshFailed: 'The block model could not be refreshed, so the trace is not drawn on the canvas.',
+  truncated: 'The trace was truncated, so block outcomes are incomplete and are not drawn on the canvas.',
+  evalError: 'Evaluation stopped with an error, so block outcomes are incomplete and are not drawn on the canvas.',
+} as const;
+
+/** The document the canvas shows: its workspace path, LSP URI and current editor buffer. */
+export interface ActiveDocument {
+  path: string;
+  uri: string;
+  buffer: string | undefined;
+}
 
 export interface RunView {
   state: RunState;
   /** Fired / failed / not-reached per fresh block of the active document; `undefined` when there is nothing to draw. */
   overlay: TraceOverlay | undefined;
-  /** The active buffer changed since it was evaluated, so the overlay is withheld. */
-  overlayOutdated: boolean;
+  /** Set when the last run has a trace for the active document that is withheld from the canvas, and why. */
+  overlayNotice: string | undefined;
   /** The `422` compile errors of the last run, for the Problems panel. */
   runErrors: readonly EvalDiagnostic[] | undefined;
 }
 
 /**
- * The overlay maps locations of the evaluated text onto the current `ModuleModel` ranges, so it is drawn only while
- * the active buffer is still exactly the text that was evaluated.
+ * The overlay maps locations in the evaluated text onto `ModuleModel` ranges, so it is drawn only on a projection of
+ * exactly the evaluated document: same URI, same document version, no failed refresh since, and an editor buffer that
+ * still equals the evaluated text. Until the projection of that version arrives (diagnostics, then `rego/blockModel`),
+ * an older retained model is never used: its ranges describe other text and would mark the wrong blocks.
  */
-export function useRunView(
-  controller: RunController,
-  activePath: string | undefined,
-  activeBuffer: string | undefined,
-  model: ModuleModel | undefined,
-): RunView {
+export function useRunView(controller: RunController, document: ActiveDocument | undefined, blockModel: BlockModelSnapshot): RunView {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
-  const evaluatedText = sentText(state, activePath);
-  const overlayOutdated = evaluatedText !== undefined && activeBuffer !== evaluatedText;
-  const overlay = useMemo(() => {
+  const { overlay, overlayNotice } = useMemo(() => {
     const outcome = state.outcome;
-    if (activePath === undefined || overlayOutdated || (outcome?.kind !== 'result' && outcome?.kind !== 'evalError')) {
-      return undefined;
+    const evaluatedText = sentText(state, document?.path);
+    if (document === undefined || evaluatedText === undefined || (outcome?.kind !== 'result' && outcome?.kind !== 'evalError')) {
+      return { overlay: undefined, overlayNotice: undefined };
     }
 
-    return buildTraceOverlay(model, outcome.trace, activePath, evaluatedText);
-  }, [state.outcome, activePath, overlayOutdated, model, evaluatedText]);
+    const withheld = (notice: string) => ({ overlay: undefined, overlayNotice: notice });
+    if (outcome.kind === 'evalError') {
+      return withheld(OVERLAY_NOTICE.evalError);
+    }
+
+    if (outcome.traceTruncated) {
+      return withheld(OVERLAY_NOTICE.truncated);
+    }
+
+    if (outcome.trace.length === 0) {
+      return { overlay: undefined, overlayNotice: undefined };
+    }
+
+    const evaluatedVersion = state.sentVersions?.[document.path];
+    const { model, error } = blockModel;
+    if (document.buffer !== evaluatedText || (evaluatedVersion !== undefined && model !== undefined && model.uri === document.uri && model.version > evaluatedVersion)) {
+      return withheld(OVERLAY_NOTICE.outdated);
+    }
+
+    if (error !== undefined) {
+      return withheld(OVERLAY_NOTICE.refreshFailed);
+    }
+
+    if (evaluatedVersion === undefined || model === undefined || model.uri !== document.uri || model.version !== evaluatedVersion) {
+      return withheld(OVERLAY_NOTICE.pending);
+    }
+
+    return {
+      overlay: buildTraceOverlay(model, outcome.trace, document.path, evaluatedText, outcome.traceTruncated),
+      overlayNotice: undefined,
+    };
+  }, [state, document, blockModel]);
   const runErrors = state.outcome?.kind === 'compileErrors' ? state.outcome.errors : undefined;
-  return { state, overlay, overlayOutdated, runErrors };
+  return { state, overlay, overlayNotice, runErrors };
 }

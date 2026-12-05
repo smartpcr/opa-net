@@ -13,7 +13,7 @@ export interface MonacoPosition {
 
 /** The part of `monaco.editor.ICodeEditor` the bridge needs. */
 export interface CodeEditorLike {
-  getModel(): { readonly uri: { toString(): string } } | null;
+  getModel(): { readonly uri: { toString(): string }; getVersionId?(): number } | null;
   getPosition(): MonacoPosition | null;
   onDidChangeCursorPosition(listener: (event: { position: MonacoPosition }) => void): Disposable;
   setSelection(selection: {
@@ -84,6 +84,12 @@ export class EditorBridge implements Disposable {
     }
 
     return toLspPosition(position);
+  }
+
+  /** The editor's document version (the LSP version a `ModuleModel` reports) of `uri`, if the editor shows it. */
+  documentVersion(uri: string): number | undefined {
+    const model = this.editor?.getModel();
+    return model == null || model.uri.toString() !== uri ? undefined : model.getVersionId?.();
   }
 
   /**

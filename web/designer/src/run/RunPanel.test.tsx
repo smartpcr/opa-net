@@ -1,22 +1,24 @@
-import { act, useSyncExternalStore } from 'react';
+import { act, useMemo, useSyncExternalStore } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BlockCanvas } from '../canvas/BlockCanvas';
+import type { BlockModelSnapshot } from '../canvas/blockModelSource';
 import { ProblemsPanel } from '../layout/ProblemsPanel';
 import type { ModuleModel, Range } from '../lsp/protocol';
 import { flush } from '../test/mockSocket';
 import { everyKindModel } from '../test/moduleModels';
 import { WorkspaceApi } from '../workspace/api';
 import { WorkspaceStore } from '../workspace/store';
-import { EVAL_URL, EvalApi, type EvalLocation, type TraceEvent } from './api';
+import { EVAL_URL, EvalApi, UNEXPECTED_RESPONSE_CODE, type EvalLocation, type TraceEvent } from './api';
 import { RunController, runTargetOf } from './runController';
 import { COMPILE_FAILED_TEXT, EVAL_DISABLED_TEXT, NO_RESULTS_TEXT, RunPanel, TIMED_OUT_TEXT } from './RunPanel';
 import { buildTraceOverlay, locationToRange } from './traceOverlay';
-import { useRunView } from './useRunView';
+import { OVERLAY_NOTICE, useRunView } from './useRunView';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const PATH = 'policies/authz.rego';
+const FIXTURE_URI = everyKindModel().uri;
 // Wide ASCII lines so OPA's code-point columns equal the fixture's UTF-16 characters.
 const SOURCE = Array.from({ length: 40 }, () => ' '.repeat(80)).join('\n');
 const JSON_HEADERS = { 'Content-Type': 'application/json; charset=utf-8' };
@@ -67,21 +69,33 @@ function rangeOf(model: ModuleModel, id: string): Range {
 }
 
 /** The App's run wiring: run panel, Problems panel and canvas over one controller and workspace store. */
-function Harness({ controller, store, model }: { controller: RunController; store: WorkspaceStore; model: ModuleModel }) {
+function Harness({ controller, store, blockModel, version }: HarnessProps) {
   const workspace = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const active = workspace.activePath === undefined ? undefined : store.file(workspace.activePath);
-  const view = useRunView(controller, workspace.activePath, active?.buffer, model);
+  const document = useMemo(
+    () => (workspace.activePath === undefined ? undefined : { path: workspace.activePath, uri: FIXTURE_URI, buffer: active?.buffer }),
+    [workspace.activePath, active?.buffer],
+  );
+  const view = useRunView(controller, document, blockModel);
   return (
     <>
       <ProblemsPanel connection={undefined} runErrors={view.runErrors} />
       <RunPanel
         controller={controller}
-        onRun={() => void controller.run(runTargetOf(store.getSnapshot()))}
-        overlayOutdated={view.overlayOutdated}
+        onRun={() => void controller.run(runTargetOf(store.getSnapshot(), () => version()))}
+        overlayNotice={view.overlayNotice}
       />
-      <BlockCanvas model={model} overlay={view.overlay} />
+      <BlockCanvas model={blockModel.model} overlay={view.overlay} />
     </>
   );
+}
+
+interface HarnessProps {
+  controller: RunController;
+  store: WorkspaceStore;
+  blockModel: BlockModelSnapshot;
+  /** The editor's document version at the time of a run. */
+  version: () => number;
 }
 
 describe('run panel and trace overlay (S6)', () => {
@@ -101,8 +115,11 @@ describe('run panel and trace overlay (S6)', () => {
   const block = (id: string) => container.querySelector<HTMLElement>(`[data-block-id="${id}"]`);
   const runButton = () => container.querySelector<HTMLButtonElement>('.run-button')!;
 
-  /** Loads the workspace, opens and edits `PATH` (unsaved), and renders the harness; `evalResponse` answers the run. */
-  async function setUp(evalResponse: () => Response, model: ModuleModel = everyKindModel()) {
+  /**
+   * Loads the workspace, opens and edits `PATH` (unsaved), and renders the harness; `evalResponse` answers the run.
+   * `version` is the editor's document version at run time; it defaults to the projected model's version.
+   */
+  async function setUp(evalResponse: () => Response, model: ModuleModel = everyKindModel(), version = model.version) {
     const evalBodies: unknown[] = [];
     const fetchFn = vi.fn(async (url: string, init?: RequestInit) => {
       if (url === EVAL_URL) {
@@ -122,13 +139,15 @@ describe('run panel and trace overlay (S6)', () => {
     });
     const store = new WorkspaceStore(new WorkspaceApi(fetchFn));
     const controller = new RunController(new EvalApi(fetchFn));
+    const render = (blockModel: BlockModelSnapshot) =>
+      root.render(<Harness controller={controller} store={store} blockModel={blockModel} version={() => version} />);
     await act(async () => {
       await store.load('w');
       await store.open(PATH);
       store.edit(PATH, SOURCE);
-      root.render(<Harness controller={controller} store={store} model={model} />);
+      render({ model, error: undefined });
     });
-    return { controller, store, evalBodies, fetchFn };
+    return { controller, store, evalBodies, fetchFn, render };
   }
 
   async function clickRun() {
@@ -208,6 +227,77 @@ describe('run panel and trace overlay (S6)', () => {
 
     act(() => store.edit(PATH, `${SOURCE}\n`));
     expect(block('b3')?.hasAttribute('data-trace')).toBe(false);
+    expect(container.querySelector('[data-overlay-notice]')?.textContent).toBe(OVERLAY_NOTICE.outdated);
+  });
+
+  it('waits for the projection of the evaluated version before drawing the overlay', async () => {
+    // The run evaluates version 4 (a leading line was inserted) while the canvas still holds the version-3 projection,
+    // whose ranges are one line off: b3's old range is where b2's expression now sits.
+    const retained = everyKindModel();
+    const { controller, render } = await setUp(
+      () => json(200, { results: [true], trace: [event('exit', rangeOf(retained, 'b3'))], metrics: {}, durationMs: 1 }),
+      retained,
+      4,
+    );
+    act(() => controller.setQuery('data.authz.allow'));
+    await clickRun();
+
+    expect(container.querySelector('[data-trace]')).toBeNull();
+    expect(container.querySelector('[data-overlay-notice]')?.textContent).toBe(OVERLAY_NOTICE.pending);
+
+    act(() => render({ model: retained, error: 'blockModel failed' }));
+    expect(container.querySelector('[data-trace]')).toBeNull();
+    expect(container.querySelector('[data-overlay-notice]')?.textContent).toBe(OVERLAY_NOTICE.refreshFailed);
+
+    act(() => render({ model: everyKindModel({ version: 4 }), error: undefined }));
+    expect(block('b3')?.getAttribute('data-trace')).toBe('fired');
+    expect(container.querySelector('[data-overlay-notice]')).toBeNull();
+
+    act(() => render({ model: everyKindModel({ version: 5 }), error: undefined }));
+    expect(container.querySelector('[data-trace]')).toBeNull();
+    expect(container.querySelector('[data-overlay-notice]')?.textContent).toBe(OVERLAY_NOTICE.outdated);
+  });
+
+  it('draws no overlay from a truncated trace', async () => {
+    const model = everyKindModel();
+    const { controller } = await setUp(
+      () =>
+        json(200, {
+          results: [true],
+          trace: [event('enter', rangeOf(model, 'r1')), event('eval', rangeOf(model, 'b2'))],
+          traceTruncated: true,
+          metrics: {},
+          durationMs: 1,
+        }),
+      model,
+    );
+    act(() => controller.setQuery('data.authz.allow'));
+    await clickRun();
+
+    expect(container.querySelector('[data-run-result]')?.textContent).toBe('true');
+    expect(container.querySelector('[data-trace]')).toBeNull();
+    expect(container.querySelector('[data-overlay-notice]')?.textContent).toBe(OVERLAY_NOTICE.truncated);
+  });
+
+  it.each([
+    ['an empty 200 body', () => json(200, {})],
+    ['a 200 without durationMs', () => json(200, { results: [true], trace: [] })],
+    ['a 200 with a malformed trace event', () => json(200, { results: [true], trace: [{ op: 'exit' }], durationMs: 1 })],
+    ['a non-JSON 200', () => new Response('<html>proxy</html>', { status: 200 })],
+    ['a 422 without errors', () => json(422, {})],
+    ['a non-JSON 422', () => new Response('Unprocessable', { status: 422 })],
+  ])('reports %s as a failed request, not a result or compile errors', async (_name, response) => {
+    const { controller } = await setUp(response);
+    act(() => controller.setQuery('data.authz.allow'));
+    await clickRun();
+
+    const outcome = controller.getSnapshot().outcome;
+    expect(outcome?.kind).toBe('failed');
+    expect(outcome?.kind === 'failed' ? outcome.code : undefined).toBe(UNEXPECTED_RESPONSE_CODE);
+    expect(container.querySelector('[data-run-outcome="failed"]')).not.toBeNull();
+    expect(container.querySelector('[data-run-result]')).toBeNull();
+    expect(container.querySelectorAll('[data-problem-source="run"]')).toHaveLength(0);
+    expect(container.querySelector('[data-run-panel]')?.textContent).not.toContain(COMPILE_FAILED_TEXT);
   });
 
   it('lists a 422 compile error in the Problems panel and shows no result', async () => {
@@ -245,6 +335,8 @@ describe('run panel and trace overlay (S6)', () => {
     expect(container.querySelector('[data-run-error]')?.textContent).toContain('eval_conflict_error');
     expect(container.querySelector('[data-run-result]')?.textContent).toBe(NO_RESULTS_TEXT);
     expect(container.querySelectorAll('[data-problem-source="run"]')).toHaveLength(0);
+    expect(container.querySelector('[data-trace]')).toBeNull();
+    expect(container.querySelector('[data-overlay-notice]')?.textContent).toBe(OVERLAY_NOTICE.evalError);
   });
 
   it('reports a 408 timeout with the timeout used', async () => {
@@ -331,6 +423,12 @@ describe('buildTraceOverlay', () => {
     );
     expect(overlay.get('b2')).toBe('fired');
     expect(overlay.get('b14')).toBe('fired');
+  });
+
+  it('marks nothing from a truncated trace prefix', () => {
+    const model = everyKindModel();
+    const prefix = [event('enter', rangeOf(model, 'r1')), event('eval', rangeOf(model, 'b2'))];
+    expect(buildTraceOverlay(model, prefix, PATH, SOURCE, true).size).toBe(0);
   });
 
   it('converts code-point columns to UTF-16 characters', () => {

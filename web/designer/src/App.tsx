@@ -94,7 +94,12 @@ export function App() {
   const blockIndex = useMemo(() => indexBlocks(blockModel.model), [blockModel.model]);
 
   const runController = useMemo(() => new RunController(), []);
-  const { overlay, overlayOutdated, runErrors } = useRunView(runController, activePath, active?.buffer, blockModel.model);
+  const runDocument = useMemo(
+    () => (activePath === undefined || uri === undefined ? undefined : { path: activePath, uri, buffer: active?.buffer }),
+    [activePath, uri, active?.buffer],
+  );
+  const { overlay, overlayNotice, runErrors } = useRunView(runController, runDocument, blockModel);
+  const versionOf = (path: string) => (path === activePath && uri !== undefined ? bridge.documentVersion(uri) : undefined);
 
   const editor =
     session === undefined || active === undefined || active.buffer === undefined ? (
@@ -163,8 +168,8 @@ export function App() {
           <Panel title="Run">
             <RunPanel
               controller={runController}
-              onRun={() => void runController.run(runTargetOf(store.getSnapshot()))}
-              overlayOutdated={overlayOutdated}
+              onRun={() => void runController.run(runTargetOf(store.getSnapshot(), versionOf))}
+              overlayNotice={overlayNotice}
             />
           </Panel>
         </>

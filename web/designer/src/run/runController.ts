@@ -7,14 +7,21 @@ import { DEFAULT_TIMEOUT_MS, EvalApi, type EvalModule, type EvalOutcome, type Ev
 /**
  * What the user sees: every loaded `.rego` buffer goes in `modules` (S6 note), saved or not, so the host's overlay of
  * request modules on saved files evaluates exactly the editor text. Files never opened are read from the workspace.
+ * `versionOf` reports the editor's document version of a path (the LSP version), where the editor knows it.
  */
-export function runTargetOf(workspace: WorkspaceState): RunTarget {
-  return {
-    workspaceId: workspace.workspaceId,
-    modules: workspace.files
-      .filter((file) => file.buffer !== undefined && file.path.endsWith('.rego'))
-      .map((file) => ({ path: file.path, text: file.buffer! })),
-  };
+export function runTargetOf(workspace: WorkspaceState, versionOf?: (path: string) => number | undefined): RunTarget {
+  const modules = workspace.files
+    .filter((file) => file.buffer !== undefined && file.path.endsWith('.rego'))
+    .map((file) => ({ path: file.path, text: file.buffer! }));
+  const versions: Record<string, number> = {};
+  for (const module of modules) {
+    const version = versionOf?.(module.path);
+    if (version !== undefined) {
+      versions[module.path] = version;
+    }
+  }
+
+  return { workspaceId: workspace.workspaceId, modules, versions };
 }
 
 /** The text the last run evaluated for `path`, or `undefined` when that run did not send it. */
@@ -32,6 +39,11 @@ export interface RunState {
   outcome?: EvalOutcome;
   /** The modules the last completed run sent, so the overlay is only drawn while the buffer still matches. */
   sentModules?: readonly EvalModule[];
+  /**
+   * The document version of each sent module, where known: the overlay is drawn only on a `ModuleModel` projected
+   * from exactly that version, because only its ranges describe the evaluated text.
+   */
+  sentVersions?: Readonly<Record<string, number>>;
   /** Set once the host answered `503 opanet_eval_disabled`; the Run button stays disabled. */
   disabled: boolean;
 }
@@ -40,6 +52,8 @@ export interface RunTarget {
   workspaceId: string | undefined;
   /** The unsaved (or loaded) buffers to evaluate instead of the saved files of the same paths. */
   modules: EvalModule[];
+  /** The editor's document version of modules, by path; never sent to the host. */
+  versions?: Readonly<Record<string, number>>;
 }
 
 export class RunController {
@@ -90,6 +104,7 @@ export class RunController {
     }
 
     const modules = target.modules.map((module) => ({ ...module }));
+    const versions = { ...(target.versions ?? {}) };
     const request: EvalRequest = {
       modules,
       query: this.state.query.trim(),
@@ -111,6 +126,7 @@ export class RunController {
       running: false,
       outcome,
       sentModules: modules,
+      sentVersions: versions,
       disabled: this.state.disabled || outcome.kind === 'disabled',
     });
   }

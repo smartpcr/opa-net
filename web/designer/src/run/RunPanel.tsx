@@ -9,17 +9,16 @@ export const EVAL_DISABLED_TEXT = 'Evaluation is disabled on this host';
 export const TIMED_OUT_TEXT = 'Evaluation timed out';
 export const COMPILE_FAILED_TEXT = 'The policy did not compile; see the Problems panel.';
 export const NO_RESULTS_TEXT = 'No results (undefined).';
-export const OVERLAY_HIDDEN_TEXT = 'The text changed since this run; run again to refresh the canvas overlay.';
 
 export interface RunPanelProps {
   controller: RunController;
   /** Starts a run with the current buffers; the panel itself does not know the workspace. */
   onRun: () => void;
-  /** Whether the canvas overlay of the last trace is hidden because the active buffer no longer matches the run. */
-  overlayOutdated?: boolean;
+  /** Why the canvas overlay of the last trace is withheld, if it is. */
+  overlayNotice?: string;
 }
 
-export function RunPanel({ controller, onRun, overlayOutdated }: RunPanelProps) {
+export function RunPanel({ controller, onRun, overlayNotice }: RunPanelProps) {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   return (
     <div className="run" data-run-panel="">
@@ -68,12 +67,12 @@ export function RunPanel({ controller, onRun, overlayOutdated }: RunPanelProps) 
           {EVAL_DISABLED_TEXT}
         </p>
       )}
-      {state.outcome !== undefined && <Outcome outcome={state.outcome} overlayOutdated={overlayOutdated === true} />}
+      {state.outcome !== undefined && <Outcome outcome={state.outcome} overlayNotice={overlayNotice} />}
     </div>
   );
 }
 
-function Outcome({ outcome, overlayOutdated }: { outcome: EvalOutcome; overlayOutdated: boolean }) {
+function Outcome({ outcome, overlayNotice }: { outcome: EvalOutcome; overlayNotice: string | undefined }) {
   switch (outcome.kind) {
     case 'result':
       return (
@@ -90,7 +89,7 @@ function Outcome({ outcome, overlayOutdated }: { outcome: EvalOutcome; overlayOu
             )}
           </div>
           <TraceSummary trace={outcome.trace} truncated={outcome.traceTruncated} durationMs={outcome.durationMs} />
-          {overlayOutdated && <p className="run-note">{OVERLAY_HIDDEN_TEXT}</p>}
+          {overlayNotice !== undefined && <p className="run-note" data-overlay-notice="">{overlayNotice}</p>}
         </div>
       );
     case 'evalError':
@@ -101,7 +100,7 @@ function Outcome({ outcome, overlayOutdated }: { outcome: EvalOutcome; overlayOu
           </div>
           <p data-run-result="">{NO_RESULTS_TEXT}</p>
           <TraceSummary trace={outcome.trace} truncated={false} durationMs={outcome.durationMs} />
-          {overlayOutdated && <p className="run-note">{OVERLAY_HIDDEN_TEXT}</p>}
+          {overlayNotice !== undefined && <p className="run-note" data-overlay-notice="">{overlayNotice}</p>}
         </div>
       );
     case 'compileErrors':

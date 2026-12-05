@@ -116,16 +116,19 @@ function stateOf(counts: Counts): TraceState | undefined {
 
 /**
  * Builds the overlay for the document at `path` from `trace`. `sourceText` is the text that was evaluated for that
- * document. An empty trace (tracing off) yields no overlay at all, rather than marking every block not reached.
+ * document. An empty trace (tracing off) yields no overlay at all, rather than marking every block not reached. An
+ * incomplete trace (`truncated`: capped by the host, or cut short by an evaluation error) also yields none: a prefix
+ * cannot tell a pending block from a fired one, nor an unseen block from one that was never reached.
  */
 export function buildTraceOverlay(
   model: ModuleModel | undefined,
   trace: readonly TraceEvent[],
   path: string,
   sourceText: string | undefined,
+  truncated = false,
 ): TraceOverlay {
   const overlay = new Map<BlockId, TraceState>();
-  if (model === undefined || trace.length === 0 || isModuleStale(model)) {
+  if (model === undefined || truncated || trace.length === 0 || isModuleStale(model)) {
     return overlay;
   }
 

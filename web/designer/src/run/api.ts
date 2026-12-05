@@ -102,54 +102,140 @@ export class EvalApi {
     }
 
     const body = await readJson(response);
-    switch (response.status) {
-      case 200:
-        if (body === undefined) {
-          return {
-            kind: 'failed',
-            status: response.status,
-            code: 'opanet_unexpected_response',
-            message: `Evaluation API not available: ${EVAL_URL} did not return JSON.`,
-          };
-        }
-
-        if (body.error !== undefined && body.error !== null) {
-          return {
-            kind: 'evalError',
-            error: body.error as EvalDiagnostic,
-            trace: asArray<TraceEvent>(body.trace),
-            durationMs: asNumber(body.durationMs),
-          };
-        }
-
-        return {
-          kind: 'result',
-          results: asArray<unknown>(body.results),
-          bindings: Array.isArray(body.bindings) ? (body.bindings as Record<string, unknown>[]) : undefined,
-          trace: asArray<TraceEvent>(body.trace),
-          traceTruncated: body.traceTruncated === true,
-          metrics: (body.metrics as EvalMetrics | undefined) ?? {},
-          durationMs: asNumber(body.durationMs),
-        };
-      case 422:
-        return { kind: 'compileErrors', errors: asArray<EvalDiagnostic>(body?.errors) };
-      case 408:
-        return { kind: 'timeout', timeoutMs: request.timeoutMs, message: messageOf(body, response) };
-      case 503:
-        if (body?.code === EVAL_DISABLED_CODE) {
-          return { kind: 'disabled', message: messageOf(body, response) };
-        }
-
-        break;
-    }
-
-    return {
-      kind: 'failed',
-      status: response.status,
-      code: typeof body?.code === 'string' ? body.code : undefined,
-      message: messageOf(body, response),
-    };
+    return parseOutcome(response, body, request.timeoutMs);
   }
+}
+
+export const UNEXPECTED_RESPONSE_CODE = 'opanet_unexpected_response';
+export const EVAL_CANCEL_CODE = 'eval_cancel_error';
+
+/**
+ * Maps a response to its contracted outcome. A body that does not have the contracted shape for its status is
+ * reported as `failed` with {@link UNEXPECTED_RESPONSE_CODE}, never as a success-shaped default: an empty `200 {}`
+ * must not read as "the policy is undefined", nor a malformed `422` as "no compile errors".
+ */
+function parseOutcome(response: Response, body: JsonObject | undefined, timeoutMs: number): EvalOutcome {
+  const malformed = (what: string): EvalOutcome => ({
+    kind: 'failed',
+    status: response.status,
+    code: UNEXPECTED_RESPONSE_CODE,
+    message: `Unexpected ${response.status} response from ${EVAL_URL}: ${what}.`,
+  });
+
+  switch (response.status) {
+    case 200: {
+      if (body === undefined) {
+        return malformed('the body is not a JSON object');
+      }
+
+      if (!Array.isArray(body.results)) {
+        return malformed('`results` is missing or not an array');
+      }
+
+      if (typeof body.durationMs !== 'number') {
+        return malformed('`durationMs` is missing or not a number');
+      }
+
+      const trace = body.trace === undefined ? [] : body.trace;
+      if (!Array.isArray(trace) || !trace.every(isTraceEvent)) {
+        return malformed('`trace` is not an array of trace events');
+      }
+
+      if (body.error !== undefined && body.error !== null) {
+        if (!isDiagnostic(body.error) || body.results.length > 0) {
+          return malformed('`error` is not a diagnostic with empty `results`');
+        }
+
+        return { kind: 'evalError', error: body.error, trace, durationMs: body.durationMs };
+      }
+
+      if (body.traceTruncated !== undefined && typeof body.traceTruncated !== 'boolean') {
+        return malformed('`traceTruncated` is not a boolean');
+      }
+
+      if (body.bindings !== undefined && (!Array.isArray(body.bindings) || !body.bindings.every(isObject))) {
+        return malformed('`bindings` is not an array of objects');
+      }
+
+      if (body.metrics !== undefined && !isObject(body.metrics)) {
+        return malformed('`metrics` is not an object');
+      }
+
+      return {
+        kind: 'result',
+        results: body.results,
+        bindings: body.bindings as Record<string, unknown>[] | undefined,
+        trace,
+        traceTruncated: body.traceTruncated === true,
+        metrics: (body.metrics as EvalMetrics | undefined) ?? {},
+        durationMs: body.durationMs,
+      };
+    }
+    case 422:
+      if (body === undefined || !Array.isArray(body.errors) || body.errors.length === 0 || !body.errors.every(isDiagnostic)) {
+        return malformed('`errors` is not a non-empty array of diagnostics');
+      }
+
+      return { kind: 'compileErrors', errors: body.errors };
+    case 408:
+      if (body?.code !== EVAL_CANCEL_CODE) {
+        return malformed(`expected code ${EVAL_CANCEL_CODE}`);
+      }
+
+      return { kind: 'timeout', timeoutMs, message: messageOf(body, response) };
+    case 503:
+      if (body?.code === EVAL_DISABLED_CODE) {
+        return { kind: 'disabled', message: messageOf(body, response) };
+      }
+
+      break;
+  }
+
+  return {
+    kind: 'failed',
+    status: response.status,
+    code: typeof body?.code === 'string' ? body.code : undefined,
+    message: messageOf(body, response),
+  };
+}
+
+const TRACE_OPS: ReadonlySet<string> = new Set<TraceOpName>(['enter', 'exit', 'eval', 'redo', 'fail', 'note', 'unify', 'index']);
+
+function isObject(value: unknown): value is JsonObject {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isLocation(value: unknown): value is EvalLocation {
+  return (
+    isObject(value) &&
+    typeof value.file === 'string' &&
+    Number.isInteger(value.row) &&
+    Number.isInteger(value.col) &&
+    typeof value.text === 'string'
+  );
+}
+
+function isDiagnostic(value: unknown): value is EvalDiagnostic {
+  return (
+    isObject(value) &&
+    typeof value.code === 'string' &&
+    typeof value.message === 'string' &&
+    (value.location === undefined || isLocation(value.location))
+  );
+}
+
+function isTraceEvent(value: unknown): value is TraceEvent {
+  return (
+    isObject(value) &&
+    typeof value.op === 'string' &&
+    TRACE_OPS.has(value.op) &&
+    Number.isInteger(value.queryId) &&
+    Number.isInteger(value.parentId) &&
+    typeof value.node === 'string' &&
+    isObject(value.locals) &&
+    (value.message === undefined || typeof value.message === 'string') &&
+    (value.location === undefined || isLocation(value.location))
+  );
 }
 
 type JsonObject = Record<string, unknown>;
@@ -157,7 +243,7 @@ type JsonObject = Record<string, unknown>;
 async function readJson(response: Response): Promise<JsonObject | undefined> {
   try {
     const value: unknown = await response.json();
-    return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as JsonObject) : undefined;
+    return isObject(value) ? value : undefined;
   } catch {
     // The host serves index.html for unmapped routes; a non-JSON body is reported as `failed`.
     return undefined;
@@ -166,12 +252,4 @@ async function readJson(response: Response): Promise<JsonObject | undefined> {
 
 function messageOf(body: JsonObject | undefined, response: Response): string {
   return typeof body?.message === 'string' ? body.message : `${response.status} ${response.statusText}`.trim();
-}
-
-function asArray<T>(value: unknown): T[] {
-  return Array.isArray(value) ? (value as T[]) : [];
-}
-
-function asNumber(value: unknown): number {
-  return typeof value === 'number' ? value : 0;
 }
