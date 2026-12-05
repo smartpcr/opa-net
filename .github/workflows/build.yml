@@ -42,7 +42,7 @@ jobs:
       - name: Build designer frontend
         working-directory: web/designer
         shell: bash
-        run: npm ci && npm test && npm run build
+        run: npm ci && npm test && npm run typecheck:e2e && npm run build
 
       - name: Restore dependencies
         run: dotnet restore ${{ env.SOLUTION_FILE }}
