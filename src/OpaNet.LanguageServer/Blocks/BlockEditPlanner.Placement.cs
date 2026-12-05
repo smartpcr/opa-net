@@ -224,10 +224,27 @@ public sealed partial class BlockEditPlanner
             throw Invalid($"'{block.Id}' cannot be removed without removing the comments around it; edit the text instead.");
         }
 
-        // A whole rule with the blank lines after it; the module's last rule takes the blank lines before it instead.
+        // A whole rule, its leading comment lines and the blank lines after it; the module's last rule takes the blank lines before it instead.
+        // The comment lines go with the rule (as in InsertRule) so a `# METADATA` block never attaches to the next rule.
         private TextChange RuleRemoval(SyntaxNode rule)
         {
             var source = this.text.Text;
+            var start = rule.Span.Start;
+            var line = this.text.GetLineIndex(start);
+            var lineStart = this.text.GetLineSpan(line).Start;
+            if (string.IsNullOrWhiteSpace(this.text.ToString(TextSpan.FromBounds(lineStart, start))))
+            {
+                while (line > 0 && this.text.ToString(this.text.GetLineSpan(line - 1)).TrimStart().StartsWith('#'))
+                {
+                    line--;
+                }
+
+                if (this.text.GetLineSpan(line).Start < lineStart)
+                {
+                    start = this.text.GetLineSpan(line).Start;
+                }
+            }
+
             var next = rule.Span.End;
             while (next < source.Length && char.IsWhiteSpace(source[next]))
             {
@@ -236,10 +253,10 @@ public sealed partial class BlockEditPlanner
 
             if (next < source.Length)
             {
-                return new TextChange(TextSpan.FromBounds(rule.Span.Start, this.text.GetLineSpan(this.text.GetLineIndex(next)).Start), string.Empty);
+                return new TextChange(TextSpan.FromBounds(start, this.text.GetLineSpan(this.text.GetLineIndex(next)).Start), string.Empty);
             }
 
-            var previous = rule.Span.Start;
+            var previous = start;
             while (previous > 0 && char.IsWhiteSpace(source[previous - 1]))
             {
                 previous--;
