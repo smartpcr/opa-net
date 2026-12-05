@@ -10,6 +10,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\OpaNet\OpaNet.csproj" />
+    <!-- Stage 5.1: TempDirFixture for the service:local-fs bundle scenarios (A11b). -->
+    <ProjectReference Include="..\OpaNet.TestFixtures\OpaNet.TestFixtures.csproj" />
   </ItemGroup>
 
 </Project>
