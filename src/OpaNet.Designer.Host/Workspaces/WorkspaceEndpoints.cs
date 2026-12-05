@@ -17,6 +17,9 @@ using Microsoft.Extensions.Options;
 /// deletes honour <c>If-Match</c> and answer <c>412 opanet_etag_mismatch</c> when it is stale. A path that escapes the
 /// workspace is <c>400 opanet_invalid_path</c> (C-62); a write or delete of a directory, or under a segment that is a
 /// file, is <c>409 opanet_path_conflict</c>.
+/// The endpoints have no authentication (D11); <see cref="LocalRequestGuard"/> refuses a non-loopback <c>Host</c>
+/// and a <c>PUT</c> or <c>DELETE</c> from a foreign <c>Origin</c> before they reach the store, so a DNS-rebinding page
+/// cannot write or delete files under <c>Workspace:Root</c>.
 /// </summary>
 internal static class WorkspaceEndpoints
 {

@@ -103,6 +103,19 @@ public sealed class LocalRequestGuardTests
     }
 
     [TestMethod]
+    public async Task LspUpgradeFromForeignOrigin_IsRefused()
+    {
+        await using var factory = new DesignerHostFactory();
+        var client = factory.Server.CreateWebSocketClient();
+        client.ConfigureRequest = request => request.Headers.Origin = "http://evil.example";
+        var uri = new UriBuilder(factory.Server.BaseAddress) { Scheme = "ws", Path = "lsp" }.Uri;
+
+        var connect = () => client.ConnectAsync(uri, CancellationToken.None);
+
+        (await connect.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Contain("403");
+    }
+
+    [TestMethod]
     public async Task ReadFromForeignOrigin_IsLeftToTheBrowserSameOriginPolicy()
     {
         using var root = new TempDirFixture();
