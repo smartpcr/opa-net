@@ -38,4 +38,12 @@ public sealed class LanguageServerOptions
     /// (architecture.md 1.1.1), except <see cref="SessionFaultException"/>, which also faults the session.
     /// </summary>
     public IReadOnlyList<object> AdditionalTargets { get; init; } = [];
+
+    /// <summary>
+    /// Gets a value indicating whether the block canvas methods (<c>rego/blockModel</c>, <c>rego/applyBlockEdit</c>)
+    /// are served (default <see langword="true"/>). The value is advertised as <c>experimental.canvasEnabled</c> in the
+    /// <c>initialize</c> result so a designer falls back to text-only; when <see langword="false"/> both methods fail
+    /// with <see cref="Protocol.LspErrorCodes.RequestFailed"/> (kill switch, architecture.md 6.2).
+    /// </summary>
+    public bool CanvasEnabled { get; init; } = true;
 }

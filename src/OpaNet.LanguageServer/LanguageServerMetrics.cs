@@ -6,6 +6,7 @@
 
 namespace OpaNet.Rego.LanguageServer;
 
+using System.Diagnostics;
 using System.Diagnostics.Metrics;
 
 /// <summary>The language server instruments (architecture.md 6.2).</summary>
@@ -13,6 +14,12 @@ public sealed class LanguageServerMetrics
 {
     /// <summary>The default meter name.</summary>
     public const string MeterName = "OpaNet.Rego.LanguageServer";
+
+    /// <summary>The name of the <see cref="ActivitySource"/> that emits one <see cref="RequestActivityName"/> span per request.</summary>
+    public const string ActivitySourceName = "OpaNet.Rego.LanguageServer";
+
+    /// <summary>The span of one JSON-RPC request, tagged <c>rpc.method</c> and <c>outcome</c> (architecture.md 6.2).</summary>
+    public const string RequestActivityName = "lsp.request";
 
     /// <summary>
     /// The handler-duration histogram, in milliseconds, tagged <c>method</c> and <c>outcome</c>
@@ -35,6 +42,9 @@ public sealed class LanguageServerMetrics
     private readonly Histogram<double> requestDuration;
     private readonly Counter<long> blockEditRejections;
     private readonly Histogram<double> diagnosticsLag;
+
+    /// <summary>Gets the <see cref="ActivitySourceName"/> source.</summary>
+    public static ActivitySource Source { get; } = new(ActivitySourceName);
 
     /// <summary>Initializes a new instance of the <see cref="LanguageServerMetrics"/> class.</summary>
     /// <param name="meter">The meter to create the instruments on.</param>

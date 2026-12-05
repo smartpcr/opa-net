@@ -42,6 +42,11 @@ internal sealed class LspSocketClient : IAsyncDisposable
         return new LspSocketClient(await factory.ConnectLspAsync(cts.Token));
     }
 
+    /// <summary>Wraps a <c>/lsp</c> socket the test connected itself, for example with extra upgrade headers.</summary>
+    /// <param name="socket">The connected socket; the client owns it from now on.</param>
+    /// <returns>The client.</returns>
+    public static LspSocketClient Attach(WebSocket socket) => new(socket);
+
     public Task<JsonElement> InitializeAsync() =>
         this.RequestAsync("initialize", new InitializeParams(null, null, new InitializationOptions(null, 2)));
 

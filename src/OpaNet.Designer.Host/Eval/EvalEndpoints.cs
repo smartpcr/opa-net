@@ -23,12 +23,15 @@ using OpaNet.Rego.Runtime;
 /// compile errors, including designer slots (<c>__slot_n__</c> is an unsafe variable); <c>408 eval_cancel_error</c> on
 /// timeout; <c>400 opanet_invalid_request</c> / <c>opanet_invalid_rego_version</c> / <c>opanet_invalid_path</c>;
 /// <c>404 opanet_workspace_not_found</c> when <c>workspaceId</c> names no existing workspace;
-/// <c>413 opanet_body_too_large</c>. <c>results[i]</c> is the value of solution <c>i</c>'s expression, or the array of
+/// <c>413 opanet_body_too_large</c>; <c>503 opanet_eval_disabled</c> while <see cref="DesignerOptions.EvalEnabled"/> is off. <c>results[i]</c> is the value of solution <c>i</c>'s expression, or the array of
 /// its expression values when the query has several; <c>bindings[i]</c> holds the query variables of solution
 /// <c>i</c> and is present only when the query binds variables.
 /// </remarks>
 internal static class EvalEndpoints
 {
+    /// <summary>The error code of <c>/api/v1/eval</c> while the <see cref="DesignerOptions.EvalEnabled"/> kill switch is off (tech-spec 7.1).</summary>
+    public const string EvalDisabledCode = "opanet_eval_disabled";
+
     /// <summary>The builtins the designer profile removes unless <see cref="DesignerOptions.AllowNetworkBuiltins"/> (C-61).</summary>
     public static readonly IReadOnlyList<string> NetworkBuiltins = ["http.send", "net.lookup_ip_addr", "opa.runtime"];
 
@@ -77,11 +80,20 @@ internal static class EvalEndpoints
     private static async Task<IResult> HandleAsync(
         HttpContext context,
         IWorkspaceStore store,
-        IOptions<DesignerOptions> options,
+        IOptionsMonitor<DesignerOptions> options,
         TimeProvider time,
         IEnumerable<EvalEngineCustomization> customizations)
     {
-        var settings = options.Value;
+        // Read per request so the kill switches follow a configuration reload (architecture.md 6.2).
+        var settings = options.CurrentValue;
+        if (!settings.EvalEnabled)
+        {
+            return ApiResults.Error(
+                StatusCodes.Status503ServiceUnavailable,
+                EvalDisabledCode,
+                "Evaluation is disabled on this host (Designer:EvalEnabled=false).");
+        }
+
         var aborted = context.RequestAborted;
         var body = await ApiResults.ReadBodyAsync(context.Request, settings.MaxRequestBodyBytes, aborted);
         if (body is null)

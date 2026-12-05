@@ -1,0 +1,96 @@
+# Runbook: OpaNet designer host
+
+Owner: language-services engineer. Host: `src/OpaNet.Designer.Host` (architecture.md 2.8). It is a local,
+single-user tool bound to `127.0.0.1` with no authentication (D11). The `/lsp` WebSocket bridge and `/api/v1/eval`
+run in the same process (architecture.md 1.1.1).
+
+## 1. Telemetry
+
+The engine libraries emit through `System.Diagnostics` only. The host is the only component that references
+OpenTelemetry (1.9.0); it subscribes to these sources:
+
+| Source | Kind | Emits |
+| --- | --- | --- |
+| `OpaNet.Rego` | ActivitySource + Meter | `rego.compile`, `rego.eval` spans; `opanet.compile.duration`, `opanet.eval.duration`, `opanet.builtin.errors` |
+| `OpaNet.Rego.LanguageServer` | ActivitySource + Meter | `lsp.request` spans (tags `rpc.method`, `outcome`); `opanet.lsp.request.duration`, `opanet.lsp.diagnostics.lag`, `opanet.blockedit.rejections` |
+| `OpaNet.Designer.Host` | Meter | `opanet.lsp.sessions.active` (up-down counter) |
+| `Microsoft.AspNetCore` | ActivitySource | `http.server` spans (each request, including the `/lsp` WebSocket upgrade) |
+
+Trace context: an incoming W3C `traceparent` on `POST /api/v1/eval` continues into its `rego.eval` span. On
+`GET /lsp`, every `lsp.request` span of the session is a child of the upgrade request's span (and so of its
+`traceparent`).
+
+Export is off by default; spans and metrics are collected in-process only. To export to an OTLP collector, set one of:
+
+```bash
+dotnet OpaNet.Designer.Host.dll --Telemetry:OtlpEndpoint http://127.0.0.1:4317
+# or the standard OpenTelemetry variable
+OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4317 dotnet OpaNet.Designer.Host.dll
+```
+
+A `Telemetry:OtlpEndpoint` that is not an absolute URI stops the host at startup. The OTel service name is
+`opanet-designer-host`.
+
+## 2. SLIs and SLOs (architecture.md 6.2)
+
+| SLI | Signal | SLO | Kill switch |
+| --- | --- | --- | --- |
+| `rego/applyBlockEdit` p95 latency | `opanet.lsp.request.duration{method="rego/applyBlockEdit"}` | < 100 ms on a 500-line module | `Designer:CanvasEnabled=false` |
+| Compile diagnostics lag p95 | `opanet.lsp.diagnostics.lag` | < 750 ms (incl. 250 ms debounce) | `Lsp:CompileDebounceMs` raise (planned: the host does not bind this key yet; the debounce is fixed at 250 ms) |
+| `/api/v1/eval` non-policy error rate | `http.server` spans of `POST /api/v1/eval` with a 5xx status other than `503 opanet_eval_disabled`, over all such spans | < 0.5 % of requests | `Designer:EvalEnabled=false` |
+| Network builtins in designer | calls to `http.send`, `net.lookup_ip_addr`, `opa.runtime` from `/api/v1/eval` | 0 calls unless enabled | `Designer:AllowNetworkBuiltins` (default `false`) |
+
+The network-builtin SLO is enforced structurally: with the default, those builtins are removed from the eval engine,
+so a policy calling them fails to compile (`422`, undefined function) and cannot run.
+
+Supporting signals:
+
+- `opanet.lsp.sessions.active`: open `/lsp` sessions. The host refuses the 17th with `503 opanet_session_limit`; a
+  gauge pinned at 16 means clients are not closing their sessions.
+- `opanet.lsp.request.duration{outcome="error"}`: handler failures; each fails one request only (1.1.1).
+- `opanet.eval.duration{outcome="error"|"cancelled"}`: evaluation errors and timeouts (`408 eval_cancel_error`).
+- `opanet.blockedit.rejections{code}`: canvas edits the planner refused; a spike after a release points at the planner.
+- Host log `LSP session faulted; closing its WebSocket with 1011.` marks a session fault.
+
+## 3. Kill switches
+
+All three live in the `Designer` configuration section: `appsettings.json`, environment variables
+(`Designer__EvalEnabled=false`) or the command line (`--Designer:EvalEnabled false`). Rego files are the only persisted
+state, so turning a switch back needs no data migration.
+
+| Switch | Default | Effect when changed | Takes effect |
+| --- | --- | --- | --- |
+| `Designer:CanvasEnabled` | `true` | `false`: `initialize` reports `capabilities.experimental.canvasEnabled: false` so the designer falls back to the text editor; `rego/blockModel` and `rego/applyBlockEdit` fail with JSON-RPC error `-32803` (RequestFailed) | Each new `/lsp` session; an open session keeps its value until the designer reconnects (page reload) |
+| `Designer:EvalEnabled` | `true` | `false`: `POST /api/v1/eval` returns `503 { "code": "opanet_eval_disabled" }`; the LSP keeps serving | Next request |
+| `Designer:AllowNetworkBuiltins` | `false` | `true`: `http.send`, `net.lookup_ip_addr` and `opa.runtime` are available to `/api/v1/eval` | Next request |
+
+The host reads the switches per request or per session, so an edit to a reloadable source (`appsettings.json`, which
+ASP.NET Core watches by default) applies without a restart. Environment variables and command-line arguments are read
+at startup only: change them and restart (section 4).
+
+When to pull a switch:
+
+- `applyBlockEdit` p95 over 100 ms, or a spike in `opanet.blockedit.rejections` or canvas handler errors: set
+  `Designer:CanvasEnabled=false`. Users keep editing text; Monaco buffers are unaffected.
+- `/api/v1/eval` non-policy error rate over 0.5 %, or eval driving the host out of memory: set
+  `Designer:EvalEnabled=false`.
+- Any network builtin call that was not intentionally enabled: confirm `Designer:AllowNetworkBuiltins` is `false` and
+  look for an override in the environment or on the command line.
+
+## 4. Restart recovery
+
+A process crash (`OutOfMemoryException`, `StackOverflowException`, native fault) takes down both LSP and eval
+(architecture.md 1.1.1); recovery is a restart.
+
+1. Capture the last log lines and, when exported, the last `rego.eval` / `lsp.request` spans: they name the request
+   that was running.
+2. If the same request crashes the host again, pull the matching kill switch before restarting (`EvalEnabled` for
+   eval, `CanvasEnabled` for canvas methods).
+3. Restart with the same `--urls` and `--Workspace:Root`, then check that `GET /healthz` returns
+   `200 { "status": "ok", "opaCapabilities": "1.23.0" }`.
+4. The designer reconnects `/lsp` on its own and replays `didOpen` from its Monaco models, so unsaved buffers survive
+   in the browser. Saved files are on disk under `Workspace:Root`. Without `Workspace:Root` the host uses the
+   in-memory workspace store, whose contents are lost on restart.
+5. Confirm `opanet.lsp.sessions.active` climbs back to the number of open designer tabs.
+
+A session fault (WebSocket closed with 1011) needs no action: only that session ends and the designer reconnects.

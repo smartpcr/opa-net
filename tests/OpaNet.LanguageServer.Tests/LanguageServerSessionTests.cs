@@ -35,7 +35,9 @@ public sealed class LanguageServerSessionTests
         var capabilities = result.GetProperty("capabilities");
         capabilities.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(
             "textDocumentSync", "completionProvider", "hoverProvider", "signatureHelpProvider",
-            "documentFormattingProvider", "documentRangeFormattingProvider", "documentSymbolProvider");
+            "documentFormattingProvider", "documentRangeFormattingProvider", "documentSymbolProvider", "experimental");
+        capabilities.GetProperty("experimental").EnumerateObject().Select(p => p.Name).Should().Equal("canvasEnabled");
+        capabilities.GetProperty("experimental").GetProperty("canvasEnabled").GetBoolean().Should().BeTrue("the canvas is on unless the host turns it off");
         capabilities.GetProperty("textDocumentSync").GetProperty("change").GetInt32().Should().Be(2, "sync is incremental");
         harness.Session.Analyzer!.Workspace.DefaultRegoVersion.Should().Be(RegoVersion.V2);
         harness.Session.Analyzer.Workspace.Modules.Should().HaveCount(3);
