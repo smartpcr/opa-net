@@ -49,6 +49,12 @@ public sealed class PreparedQuery
         this.EvaluateAsync(input is null ? null : RegoValue.FromJson(input.RootElement), options, cancellationToken);
 
     /// <summary>Evaluates the query with an input value. Emits the <c>rego.eval</c> span and <c>opanet.eval.duration</c>.</summary>
+    /// <remarks>
+    /// The evaluation runs off the calling thread on a dedicated long-running task, so callers such as ASP.NET Core
+    /// requests or LSP handlers are not blocked while the query (including I/O builtins like <c>http.send</c>) runs.
+    /// The returned task completes when evaluation finishes. The <c>rego.eval</c> span and duration measurement cover
+    /// the whole run and parent to the caller's current activity.
+    /// </remarks>
     /// <param name="input">The input document; <see langword="null"/> leaves <c>input</c> undefined.</param>
     /// <param name="options">The evaluation options; <see langword="null"/> for the defaults.</param>
     /// <param name="cancellationToken">Cancels the evaluation.</param>
@@ -58,7 +64,16 @@ public sealed class PreparedQuery
     /// surface as <c>eval_cancel_error</c>, never as <see cref="OperationCanceledException"/>.
     /// </exception>
     public Task<ResultSet> EvaluateAsync(RegoValue? input, EvalOptions? options = null,
-                                         CancellationToken cancellationToken = default)
+                                         CancellationToken cancellationToken = default) =>
+        // The token is deliberately not passed to StartNew: a pre-cancelled token must fault with
+        // eval_cancel_error from the evaluator, not produce a cancelled task.
+        Task.Factory.StartNew(
+            () => this.Evaluate(input, options, cancellationToken),
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning | TaskCreationOptions.DenyChildAttach,
+            TaskScheduler.Default);
+
+    private ResultSet Evaluate(RegoValue? input, EvalOptions? options, CancellationToken cancellationToken)
     {
         using var activity = FacadeInstruments.Source.StartActivity(RegoTelemetry.EvalActivityName);
         var start = Stopwatch.GetTimestamp();
@@ -68,13 +83,13 @@ public sealed class PreparedQuery
         {
             var result = this.evaluator.Evaluate(this.compiled, input, options, cancellationToken);
             outcome = result.IsUndefined ? "undefined" : "ok";
-            return Task.FromResult(result);
+            return result;
         }
         catch (Exception ex)
         {
             failure = ex;
             outcome = ex is RegoEvalException { Code: RegoEvalException.CancelErrorCode } ? "cancelled" : "error";
-            return Task.FromException<ResultSet>(ex);
+            throw;
         }
         finally
         {
