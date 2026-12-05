@@ -281,6 +281,28 @@ public sealed class BlockEditPlannerTests
     }
 
     [TestMethod]
+    public void ABinderBesideAnExplicitNegation_StandsBesideItAsAStatement()
+    {
+        const string Assign = """{ "kind": "assign", "name": "x", "value": { "kind": "literal", "text": "1" } }""";
+        var inline = Open("package p\n\nallow if not { input.a == 1 }\n");
+        var body = Model(inline).Rules[0].Body!;
+        body.Children.Select(c => c.GetConditionKind()).Should().Equal("none");
+        var inserted = Apply(inline, Plan(inline, BlockEditOp.Insert, parent: body.Id, index: 1, payload: Assign));
+        inserted.Should().Be("package p\n\nallow if {\n\tnot { input.a == 1 }\n\tx := 1\n}\n");
+        Model(Open(inserted, 2)).Rules[0].Body!.Children.Select(c => c.GetConditionKind()).Should().Equal("none", "assign");
+
+        var braced = Open("package p\n\nallow if {\n\tnot { input.a == 1 } and input.b == 2\n}\n\ndeny if {\n\ty := 2\n\tinput.d == 4\n}\n");
+        var allow = Model(braced).Rules[0].Body!;
+        allow.Children.Select(c => c.GetConditionKind()).Should().Equal("none", "compare");
+        var placed = Apply(braced, Plan(braced, BlockEditOp.Insert, parent: allow.Id, index: 1, payload: Assign));
+        Model(Open(placed, 2)).Rules[0].Body!.Children.Select(c => c.GetConditionKind()).Should().Equal("none", "assign", "compare");
+
+        var moved = Apply(braced, Plan(braced, BlockEditOp.Move, target: Model(braced).Rules[1].Body!.Children[0].Id, parent: allow.Id, index: 1));
+        moved.Should().Contain("not { input.a == 1 }").And.Contain("y := 2").And.EndWith("deny if {\n\tinput.d == 4\n}\n");
+        Model(Open(moved, 2)).Rules[0].Body!.Children.Select(c => c.GetConditionKind()).Should().Equal("none", "assign", "compare");
+    }
+
+    [TestMethod]
     public void MovingAStatement_KeepsItsTrailingComment()
     {
         var document = Open("package p\n\nallow if {\n    input.a == 1 # keep this explanation\n    input.b == 2 or input.c == 3\n}\n");

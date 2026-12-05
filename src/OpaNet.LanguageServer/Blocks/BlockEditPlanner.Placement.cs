@@ -14,6 +14,9 @@ public sealed partial class BlockEditPlanner
     /// <content>Placement and removal.</content>
     private sealed partial class Request
     {
+        // A bare `{ ... }` operand reads as a set literal when it stands alone as a statement; `not { ... }` does not.
+        private static bool BareBraces(ConditionBlock? block) => block is GroupBlock { ExplicitBody: true, Kind: not GroupKind.None };
+
         // Writes print(context, indent) as child `at` of `group`, whose other children are `children`.
         private List<TextChange> PlaceIn(
             GroupBlock group, Entry entry, IReadOnlyList<ConditionBlock> children, int at, bool binds, Func<Context, string, string> print)
@@ -49,7 +52,7 @@ public sealed partial class BlockEditPlanner
                 seq.Insert(at, (null, null, binds));
                 bool Joined(int k) => k > 0 && k < seq.Count && !seq[k - 1].Binder && !seq[k].Binder;
                 var chained = Enumerable.Range(0, seq.Count).Select(k => Joined(k) || Joined(k + 1)).ToList();
-                if (Enumerable.Range(0, seq.Count).Any(k => !chained[k] && seq[k].Block is GroupBlock { ExplicitBody: true }))
+                if (Enumerable.Range(0, seq.Count).Any(k => !chained[k] && BareBraces(seq[k].Block)))
                 {
                     // `{ ... }` reads as a set literal when it is a statement of its own.
                     throw Invalid($"A binding at index {at} would leave a braced body without an 'and' to belong to in '{this.Slice(layout.Node.Span)}'.");
@@ -104,7 +107,7 @@ public sealed partial class BlockEditPlanner
                         .ToList();
                     var before = members.Where(m => m.Index < at).ToList();
                     var after = members.Where(m => m.Index >= at).ToList();
-                    if (new[] { before, after }.Any(side => side is [{ Block: GroupBlock { ExplicitBody: true } }]))
+                    if (new[] { before, after }.Any(side => side is [var only] && BareBraces(only.Block)))
                     {
                         // `{ ... }` reads as a set literal when it is a statement of its own.
                         throw Invalid($"A binding at index {at} would leave a braced body without an 'and' to belong to in '{this.Slice(literal.Span)}'.");
