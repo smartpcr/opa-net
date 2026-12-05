@@ -7,6 +7,9 @@
 #                  legs they are ignored.
 #   - e2e-compose: OPANET_DESIGNER_HOST_URL set by tests/e2e/release-hardening/run-playwright.sh from the
 #                  designer-host container (tests/e2e/release-hardening/docker-compose.yml).
+# Stage 9.2 "Packaging Benchmarks and Docs" scenarios (E2E-P9-09..12, A5) are selected by the same phase filter in
+# e2e-browser: they `dotnet pack` the Release build into a runner-temp TempDirFixture (OPANET_E2E_FS_ROOT unset), run
+# scripts/verify-packages.ps1 with pwsh, and install the packed opanet tool offline. No `dotnet nuget push` runs.
 name: E2E - Release Hardening
 
 on:
