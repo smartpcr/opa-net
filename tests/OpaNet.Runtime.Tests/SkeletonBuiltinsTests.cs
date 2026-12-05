@@ -33,11 +33,17 @@ public sealed class SkeletonBuiltinsTests
     [TestMethod]
     [DataRow("1.5 + 2.5", "4")]
     [DataRow("1 + 2.5", "3.5")]
-    [DataRow("1e30 + 1", "1.000000000000000000000000000001e+30")]
+    [DataRow("1e30 + 1", "1000000000000000000000000000001")]
     [DataRow("9223372036854775807 * 10", "92233720368547758070")]
     [DataRow("[1 / 4, 6 / 3, 7 % 3, -7 % 3, 4.0 % 3]", "[0.25,2,1,-1,1]")]
     [DataRow("[abs(-2.5), round(2.5), round(-2.5), ceil(1.2), floor(-1.2), ceil(1e30 + 0.5)]",
-             "[2.5,3,-3,2,-2,1.000000000000000000000000000001e+30]")]
+             "[2.5,3,-3,2,-2,1000000000000000000024696061952]")]
+    [DataRow("[1 / 3, 2 / 3, 0.1 + 0.2, 1234567.5 * 1, 1e-7 * 1.5, 0.0001 * 1.5]",
+             "[0.33333333333333333334,0.6666666666666666667,0.3,1.2345675e+06,1.5e-07,0.00015]")]
+    [DataRow("[abs(-123456789012345678901234567890), round(12345678901234567890.5), 123456789012345678901234567890 / 10]",
+             "[123456789012345678900000000000,12345678901234567890,12345678901234567890000000000]")]
+    [DataRow("[product([1.1, 1.1, 1.1]), sum([0.1, 0.2, 0.3]), sum([123456789012345678901234567890, 1, 0.5]), sum([123456789012345678901234567890, 1])]",
+             "[1.3310000000000002,0.6,123456789012345678900000000000,123456789012345678901234567891]")]
     [DataRow("[numbers.range(1, 3), numbers.range(2, 0)]", "[[1,2,3],[2,1,0]]")]
     [DataRow("[to_number(null), to_number(true), to_number(\"-42.0\"), to_number(\"1e2\"), to_number(\".5\")]", "[0,1,-42,100,0.5]")]
     [DataRow("[format_int(255, 16), format_int(-10.9, 2), format_int(8, 8), format_int(12345678901234567890, 10)]",
@@ -202,6 +208,53 @@ public sealed class SkeletonBuiltinsTests
     [DataRow("[base64.encode(\"subjects?_d\"), base64.encode(\"\u65e5\u672c\"), base64.encode(\"\"), base64.decode(\"aGVs\\nbG8=\"), base64.decode(\"aGVsbA==\"), base64.decode(\"5pel5pys\")]",
              "[\"c3ViamVjdHM/X2Q=\",\"5pel5pys\",\"\",\"hello\",\"hell\",\"\u65e5\u672c\"]")]
     public void Encoding(string query, string expected) => Json(query).Should().Be(RegoJson.ToJsonString(RegoJson.Parse(expected)));
+
+    // term.go NumberChecked limits, with each verdict taken from Go's big.Float SetString + MantExp: 2^100000 is
+    // 9.99002093014384507944...e30102 and 2^-100001 is 5.00499451899347...e-30104, after rounding to 64 bits.
+    [TestMethod]
+    [DataRow("9.990020930143845079e30102", true)]
+    [DataRow("0.0000999002093014384507800000e30107", true)]
+    [DataRow("9.990020930143845080e30102", false)]
+    [DataRow("9.99002093014384507944e30102", false)]
+    [DataRow("9.999e30102", false)]
+    [DataRow("-9.999e30102", false)]
+    [DataRow("999002093014384507800000e30080", false)]
+    [DataRow("5.0050e-30104", true)]
+    [DataRow("5.0049e-30104", false)]
+    [DataRow("5.00495e-30104", false)]
+    [DataRow("1e25000", true)]
+    [DataRow("0e99999999", true)]
+    public void JsonUnmarshal_ExponentFormsBeyondTheBinaryExponentLimit_AreRejected(string number, bool accepted)
+    {
+        var act = () => Evaluate("x := json.unmarshal(input.s)", new EvalOptions { StrictBuiltinErrors = true }, RegoJson.Parse($"{{\"s\":\"{number}\"}}"));
+
+        if (accepted)
+        {
+            act().Results.Single().Bindings["x"].Should().Be(RegoNumber.Parse(number));
+        }
+        else
+        {
+            act.Should().Throw<RegoEvalException>().Which.Message.Should().Be("json.unmarshal: invalid number: number too big");
+        }
+    }
+
+    [TestMethod]
+    public void JsonUnmarshal_UnparsableExponent_IsAnInvalidFloat()
+    {
+        var act = () => Evaluate("x := json.unmarshal(\"1e99999999999999999999\")", new EvalOptions { StrictBuiltinErrors = true });
+
+        act.Should().Throw<RegoEvalException>().Which.Message.Should().Be("json.unmarshal: invalid number: invalid float");
+    }
+
+    // Upstream checks only exponent forms, so a plain literal far beyond 2^100000 is accepted (term.go NumberChecked).
+    [TestMethod]
+    public void JsonUnmarshal_PlainLiteralBeyondTheLimit_IsAccepted()
+    {
+        var plain = "1" + new string('0', 30200);
+        var input = RegoJson.Parse($"{{\"s\":\"{plain}\"}}");
+
+        Evaluate("x := json.unmarshal(input.s)", null, input).Results.Single().Bindings["x"].Should().Be(RegoNumber.Parse(plain));
+    }
 
     // Expected outputs are what Go 1.24's json.Marshal prints for OPA's ast.JSON of the same value.
     [TestMethod]

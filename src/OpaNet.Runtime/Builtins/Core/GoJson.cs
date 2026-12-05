@@ -8,7 +8,9 @@
 
 namespace OpaNet.Rego.Runtime;
 
+using System.Globalization;
 using System.Text;
+using OpaNet.Rego.Runtime.Numerics;
 
 /// <summary>
 /// OPA's <c>util.UnmarshalJSON</c>: a <c>json.Decoder</c> (with <c>UseNumber</c>) decodes the first value, then one
@@ -303,36 +305,35 @@ internal sealed class GoJson
         return RegoNumber.Parse(CheckExponent(Encoding.ASCII.GetString(this.data, start, this.pos - start)));
     }
 
-    // ast.InterfaceToValue -> NumberChecked: a number whose big.Float binary exponent exceeds maxNumberExp (1e5) in
-    // magnitude is rejected. The exponent is taken from the decimal position of the leading significant digit.
+    // term.go NumberChecked: only the exponent forms are checked (a plain literal is accepted at any length, as upstream).
+    // smallExponent accepts digits-before-the-marker + |exponent| <= maxNumberExp/4 outright; otherwise validateNumber
+    // parses the text as Go's big.Float does (64-bit, ToNearestEven) and rejects a MantExp beyond +/-maxNumberExp.
     private static string CheckExponent(string s)
     {
-        const int MaxNumberExp = 100_000;
+        const long MaxNumberExp = 100_000;
         var e = s.IndexOfAny(['e', 'E']);
         if (e < 0)
         {
             return s;
         }
 
-        var mantissa = s[..e].TrimStart('-');
-        var point = mantissa.IndexOf('.');
-        var digits = point < 0 ? mantissa : mantissa.Remove(point, 1);
-        var first = digits.AsSpan().IndexOfAnyExcept('0');
-        if (first < 0)
+        if (long.TryParse(s.AsSpan(e + 1), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var exp)
+            && exp > long.MinValue && e + Math.Abs(exp) <= MaxNumberExp / 4)
         {
             return s;
         }
 
-        var tooBig = !long.TryParse(s.AsSpan(e + 1), System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var exp10);
-        if (!tooBig)
+        GoBigFloat value;
+        try
         {
-            // |x| = 0.d... * 10^(intDigits - first + exp10), so the binary exponent is about that times log2(10).
-            var decimalExp = (point < 0 ? mantissa.Length : point) - first + (double)exp10;
-            var binaryExp = Math.Floor(((decimalExp - 1) * Math.Log2(10)) + Math.Log2(digits[first] - '0')) + 1;
-            tooBig = binaryExp > MaxNumberExp || binaryExp < -MaxNumberExp;
+            value = GoBigFloat.Parse(s);
+        }
+        catch (Exception ex) when (ex is FormatException or OverflowException)
+        {
+            throw new BuiltinException("invalid number: invalid float");
         }
 
-        return tooBig ? throw new BuiltinException("invalid number: number too big") : s;
+        return value.MantExp is > MaxNumberExp or < -MaxNumberExp ? throw new BuiltinException("invalid number: number too big") : s;
     }
 
     private void Digits()

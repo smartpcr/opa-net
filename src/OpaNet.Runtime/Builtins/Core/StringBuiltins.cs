@@ -27,7 +27,11 @@ internal static class StringBuiltins
         builder.Add(new FuncBuiltin("trim_space", (_, a) => new RegoString(Operands.String(a[0], 1).Trim())));
         builder.Add(new FuncBuiltin("replace", (_, a) =>
             new RegoString(Replace(Operands.String(a[0], 1), Operands.String(a[1], 2), Operands.String(a[2], 3)))));
+        builder.Add(new FuncBuiltin("trim", (_, a) => new RegoString(Trim(Operands.String(a[0], 1), Operands.String(a[1], 2)))));
         builder.Add(new FuncBuiltin("indexof", (_, a) => IndexOf(Operands.String(a[0], 1), Operands.String(a[1], 2))));
+        builder.Add(new FuncBuiltin("indexof_n", (_, a) => IndexOfN(Operands.String(a[0], 1), Operands.String(a[1], 2))));
+        builder.Add(new FuncBuiltin("strings.reverse", (_, a) =>
+            new RegoString(string.Concat(Operands.String(a[0], 1).EnumerateRunes().Reverse()))));
         builder.Add(new FuncBuiltin("substring", (_, a) =>
             Substring(a[0] as RegoString ?? throw Operands.TypeError(1, a[0], "string"), Operands.Int(a[1], 2), Operands.Int(a[2], 3))));
         builder.Add(new FuncBuiltin("sprintf", (_, a) => Sprintf(Operands.String(a[0], 1), Operands.Array(a[1], 2))));
@@ -125,6 +129,47 @@ internal static class StringBuiltins
 
         var index = text.IndexOf(search, StringComparison.Ordinal);
         return RegoNumber.FromInt64(index < 0 ? -1 : text.AsSpan(0, index).ToString().EnumerateRunes().Count());
+    }
+
+    // strings.go builtinIndexOfN: every (overlapping) match, as code-point offsets.
+    private static RegoArray IndexOfN(string text, string search)
+    {
+        if (search.Length == 0)
+        {
+            throw new BuiltinException("empty search character");
+        }
+
+        var result = new List<RegoValue>();
+        var runes = 0;
+        var last = 0;
+        for (var i = text.IndexOf(search, StringComparison.Ordinal); i >= 0; i = text.IndexOf(search, i + 1, StringComparison.Ordinal))
+        {
+            runes += text.AsSpan(last, i - last).ToString().EnumerateRunes().Count();
+            last = i;
+            result.Add(RegoNumber.FromInt64(runes));
+        }
+
+        return new RegoArray(result);
+    }
+
+    // Go strings.Trim: drop leading and trailing runes that are in the cutset.
+    private static string Trim(string text, string cutset)
+    {
+        var cut = cutset.EnumerateRunes().ToHashSet();
+        var runes = text.EnumerateRunes().ToList();
+        var start = 0;
+        var end = runes.Count;
+        while (start < end && cut.Contains(runes[start]))
+        {
+            start++;
+        }
+
+        while (end > start && cut.Contains(runes[end - 1]))
+        {
+            end--;
+        }
+
+        return string.Concat(runes.Skip(start).Take(end - start));
     }
 
     private static RegoString Substring(RegoString text, long offset, long length)

@@ -130,6 +130,9 @@ internal static class Operands
         _ => throw TypeError(position, value, "set", "array"),
     };
 
+    // builtins.IntToNumber: a big integer keeps its plain decimal text, as upstream prints it.
     public static RegoNumber Number(BigInteger value) =>
-        value >= long.MinValue && value <= long.MaxValue ? RegoNumber.FromInt64((long)value) : RegoNumber.FromBigDecimal(value);
+        value >= long.MinValue && value <= long.MaxValue
+            ? RegoNumber.FromInt64((long)value)
+            : RegoNumber.Parse(value.ToString(CultureInfo.InvariantCulture));
 }
