@@ -86,7 +86,7 @@ public sealed partial class BlockEditPlanner
         private readonly ModuleModel model;
         private readonly BlockEdit edit;
         private readonly Dictionary<string, Entry> index = new(StringComparer.Ordinal);
-        private int? nextSlot;
+        private System.Numerics.BigInteger? nextSlot;
 
         public Request(BlockEditPlanner owner, DocumentState document, ModuleModel model, BlockEdit edit)
         {
@@ -225,14 +225,68 @@ public sealed partial class BlockEditPlanner
             }
 
             var edited = Parser.Instance.Parse(candidate, this.tree.Options);
-            if (edited.Diagnostics.Count > this.tree.Diagnostics.Count)
+            if (NewErrors(this.tree, edited, changes).Select(e => ((string Message, int Start)?)e).FirstOrDefault() is { } fresh)
             {
-                throw Reject(
-                    BlockEditRejectionCodes.WouldBreakSyntax,
-                    $"The edit would introduce a syntax error: {edited.Diagnostics.Except(this.tree.Diagnostics).FirstOrDefault()?.Message}");
+                throw Reject(BlockEditRejectionCodes.WouldBreakSyntax, $"The edit would introduce a syntax error: {fresh.Message}");
             }
 
             return edited.ContainsErrors ? changes : this.Polish(changes, edited);
+        }
+
+        // The errors of `edited` that are not an error of `original` carried through `changes`. Errors are compared
+        // by message and position, so an existing error that moves or changes shape (a stale sibling re-parsed
+        // differently) counts as new; an original error that a change rewrites has no image and is dropped.
+        private static IEnumerable<(string Message, int Start)> NewErrors(SyntaxTree original, SyntaxTree edited, IReadOnlyList<TextChange> changes)
+        {
+            var ordered = changes.OrderBy(c => c.Span.Start).ToList();
+            var carried = new Dictionary<(string, int), int>();
+            foreach (var (message, span) in Errors(original))
+            {
+                if (Map(span, ordered) is { } start)
+                {
+                    carried[(message, start)] = carried.GetValueOrDefault((message, start)) + 1;
+                }
+            }
+
+            foreach (var (message, span) in Errors(edited))
+            {
+                var key = (message, span?.Start ?? -1);
+                if (carried.GetValueOrDefault(key) > 0)
+                {
+                    carried[key]--;
+                }
+                else
+                {
+                    yield return key;
+                }
+            }
+        }
+
+        private static IEnumerable<(string Message, TextSpan? Span)> Errors(SyntaxTree tree) =>
+            tree.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => (d.Message, d.Span))
+                .Concat(tree.Root.DescendantNodesAndSelf().Where(n => n.Kind == SyntaxKind.ErrorNode).Select(n => ("error node", (TextSpan?)n.Span)));
+
+        private static int? Map(TextSpan? span, List<TextChange> ordered)
+        {
+            if (span is not { } s)
+            {
+                return -1;
+            }
+
+            var delta = 0;
+            foreach (var change in ordered)
+            {
+                if (change.Span.End <= s.Start)
+                {
+                    delta += change.NewText.Length - change.Span.Length;
+                }
+                else if (change.Span.Start < s.End)
+                {
+                    return null;
+                }
+            }
+
+            return s.Start + delta;
         }
 
         // Formatter.FormatRange limited to each synthesised text; kept only when the result still parses as cleanly.

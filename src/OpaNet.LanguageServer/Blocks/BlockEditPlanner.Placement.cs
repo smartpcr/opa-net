@@ -78,6 +78,22 @@ public sealed partial class BlockEditPlanner
                     return new TextChange(new TextSpan(node.Span.Start, 0), $"{print(Context.And, this.IndentAt(node.Span.Start))} and ");
                 }
 
+                if (literal.Span.Start != node.Span.Start)
+                {
+                    // A binder cannot sit inside the `and` chain `a and b`; a body is a conjunction, so the chain splits
+                    // into statements around it (`a; x := 1; b`) and the requested child order holds.
+                    var previous = at > 0 ? this.Outer(anchors[at - 1]) : null;
+                    if (previous is null || previous.Span.Start < literal.Span.Start || !this.IsPure(previous.Span.End, node.Span.Start))
+                    {
+                        throw Invalid($"A binding cannot be written between the conditions of '{this.Slice(literal.Span)}'.");
+                    }
+
+                    var chainIndent = this.IndentAt(literal.Span.Start);
+                    var split = this.SameLine(open, literal.Span.Start) ? "; " : "\n" + chainIndent;
+                    return new TextChange(
+                        TextSpan.FromBounds(previous.Span.End, node.Span.Start), split + print(Context.Statement, chainIndent) + split);
+                }
+
                 var indent = this.IndentAt(literal.Span.Start);
                 var separator = this.SameLine(open, literal.Span.Start) ? "; " : "\n" + indent;
                 return new TextChange(new TextSpan(literal.Span.Start, 0), print(Context.Statement, indent) + separator);
@@ -100,12 +116,31 @@ public sealed partial class BlockEditPlanner
 
             if (this.LayoutOf(group, groupEntry).Statements is { } body && StatementOf(node, body).Span == node.Span)
             {
+                // A statement alone on its line(s) takes those lines (and a trailing comment on its last line) and
+                // nothing else: comment lines between statements belong to their neighbours.
+                var first = this.text.GetLineIndex(node.Span.Start);
+                var last = this.text.GetLineIndex(node.Span.End);
+                var lineStart = this.text.LineStarts[first];
+                var rest = this.text.ToString(TextSpan.FromBounds(node.Span.End, this.text.GetLineSpan(last).End)).TrimStart();
+                if (string.IsNullOrWhiteSpace(this.text.ToString(TextSpan.FromBounds(lineStart, node.Span.Start))) &&
+                    (rest.Length == 0 || rest[0] == '#') && last + 1 < this.text.LineCount)
+                {
+                    return new TextChange(TextSpan.FromBounds(lineStart, this.text.LineStarts[last + 1]), string.Empty);
+                }
+
                 var literals = Statements(body);
                 var i = literals.FindIndex(l => l.Span == node.Span);
-                return new TextChange(
-                    i < literals.Count - 1 ? TextSpan.FromBounds(node.Span.Start, literals[i + 1].Span.Start)
-                        : TextSpan.FromBounds(literals[i - 1].Span.End, node.Span.End),
-                    string.Empty);
+                if (i + 1 < literals.Count && this.IsPure(node.Span.End, literals[i + 1].Span.Start))
+                {
+                    return new TextChange(TextSpan.FromBounds(node.Span.Start, literals[i + 1].Span.Start), string.Empty);
+                }
+
+                if (i > 0 && this.IsPure(literals[i - 1].Span.End, node.Span.Start))
+                {
+                    return new TextChange(TextSpan.FromBounds(literals[i - 1].Span.End, node.Span.End), string.Empty);
+                }
+
+                throw Invalid($"'{block.Id}' cannot be removed without removing the comments around it; edit the text instead.");
             }
 
             var k = group.Children.ToList().FindIndex(c => c.Id == block.Id);

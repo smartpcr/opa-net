@@ -157,7 +157,12 @@ public sealed partial class BlockEditPlanner
                 throw Invalid("A 'some ... in' declaration has no body.");
             }
 
-            var conditions = body is { ValueKind: JsonValueKind.Array } list ? this.ReadConditions(list, depth) : [];
+            var conditions = body switch
+            {
+                null or { ValueKind: JsonValueKind.Null } => [],
+                { ValueKind: JsonValueKind.Array } list => this.ReadConditions(list, depth),
+                _ => throw Invalid("An 'every' body must be an array of conditions."),
+            };
             return new NewIterate(form, [.. vars!], this.ReadOperand(element, "domain"), conditions);
         }
 

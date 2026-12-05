@@ -167,6 +167,67 @@ public sealed class BlockEditPlannerTests
     }
 
     [TestMethod]
+    public void PostCheck_RejectsNewErrorsEvenWhenAStaleSiblingKeepsTheErrorCountEqual()
+    {
+        var document = Open("package p\nallow if { input.a == 1 }\nbad if input.x == ==\n");
+        var compare = Model(document).Rules[0].Body!.Children[0];
+
+        var broken = Plan(document, BlockEditOp.SetOperand, target: compare.Id, payload: """{ "slot": "left", "operand": { "kind": "ref", "text": "input.x # note" } }""");
+        var harmless = Plan(document, BlockEditOp.SetOperand, target: compare.Id, payload: """{ "slot": "left", "operand": { "kind": "ref", "text": "input.y" } }""");
+
+        Code(broken).Should().Be(BlockEditRejectionCodes.WouldBreakSyntax);
+        Apply(document, harmless).Should().Be("package p\nallow if { input.y == 1 }\nbad if input.x == ==\n", "the sibling's existing errors move with the text and are not new");
+    }
+
+    [TestMethod]
+    public void ABinderInsertedOrMovedIntoAnAndChain_SplitsTheChainAndKeepsTheRequestedIndex()
+    {
+        var inline = Open("package p\n\nallow if { input.a == 1 and input.b == 2 }\n");
+        var inserted = Apply(inline, Plan(inline, BlockEditOp.Insert, parent: Model(inline).Rules[0].Body!.Id, index: 1,
+            payload: """{ "kind": "assign", "name": "x", "value": { "kind": "literal", "text": "1" } }"""));
+        inserted.Should().Be("package p\n\nallow if { input.a == 1; x := 1; input.b == 2 }\n");
+
+        var lines = Open("package p\n\nallow if {\n    input.a == 1 and input.b == 2\n    x := 1\n}\n");
+        var body = Model(lines).Rules[0].Body!;
+        var moved = Apply(lines, Plan(lines, BlockEditOp.Move, target: body.Children[2].Id, parent: body.Id, index: 1));
+        moved.Should().Be("package p\n\nallow if {\n    input.a == 1\n    x := 1\n    input.b == 2\n}\n");
+
+        foreach (var text in new[] { inserted, moved })
+        {
+            Model(Open(text, 2)).Rules[0].Body!.Children.Select(c => c.GetConditionKind()).Should().Equal("compare", "assign", "compare");
+        }
+    }
+
+    [TestMethod]
+    public void DeletingAStatement_KeepsTheCommentsOfItsNeighbours()
+    {
+        var document = Open("package p\n\nallow if {\n    input.a == 1 # about a\n    # keep for input.b\n    input.b == 2\n}\n");
+
+        Apply(document, Plan(document, BlockEditOp.Delete, target: Model(document).Rules[0].Body!.Children[0].Id))
+            .Should().Be("package p\n\nallow if {\n    # keep for input.b\n    input.b == 2\n}\n");
+    }
+
+    [TestMethod]
+    public void SlotNumbers_StayAboveEveryNumberInTheText_PastFixedWidthIntegers()
+    {
+        var document = Open("package p\n\n# __slot_999999999999999999999__\nallow if input.a == 1\n");
+
+        Apply(document, Plan(document, BlockEditOp.Insert, parent: Model(document).Rules[0].Body!.Id, payload: Compare))
+            .Should().Contain("input.a == 1 and input.user.role == __slot_1000000000000000000000__");
+    }
+
+    [TestMethod]
+    [DataRow("""{ "kind": "iterate", "form": "every", "vars": ["x"], "domain": { "kind": "ref", "text": "input.xs" }, "body": "not-an-array" }""")]
+    [DataRow("""{ "kind": "iterate", "form": "every", "vars": ["x"], "domain": { "kind": "ref", "text": "input.xs" }, "body": [5] }""")]
+    [DataRow("""{ "kind": "iterate", "form": "every", "vars": ["x"], "domain": { "kind": "ref", "text": "input.xs" }, "body": [{ "kind": "compare", "op": "=~" }] }""")]
+    public void MalformedNestedPayloads_AreInvalidPayload(string payload)
+    {
+        var document = Open("package p\n\nallow if input.a == 1\n");
+
+        Code(Plan(document, BlockEditOp.Insert, parent: Model(document).Rules[0].Body!.Id, payload: payload)).Should().Be(BlockEditRejectionCodes.InvalidPayload);
+    }
+
+    [TestMethod]
     [DataRow("package p\n\nallow if {\n    input.method == \"GET\" or input.method == \"HEAD\"\n}\n", "all", "input.method == \"GET\" and input.method == \"HEAD\"")]
     [DataRow("package p\n\nallow if {\n    input.a and input.b or input.c\n}\n", "none", "not { input.a and input.b } or input.c")]
     [DataRow("package p\n\naudit if not { input.user.internal }\n", "all", "audit if input.user.internal")]
@@ -257,6 +318,12 @@ public sealed class BlockEditPlannerTests
         rejected.GetProperty("code").GetString().Should().Be(BlockEditRejectionCodes.UnknownBlock);
         rejections.Should().Equal(BlockEditRejectionCodes.UnknownBlock);
 
+        var ruleId = model.GetProperty("rules")[0].GetProperty("id").GetString();
+        var onRule = await harness.RequestAsync<JsonElement>("rego/applyBlockEdit", Edit(BlockEditOp.SetOperand, 7, target: ruleId,
+            payload: """{ "slot": "left", "operand": { "kind": "ref", "text": "input.x" } }"""));
+        onRule.GetProperty("code").GetString().Should().Be(BlockEditRejectionCodes.InvalidPayload);
+        rejections.Should().Equal(BlockEditRejectionCodes.UnknownBlock, BlockEditRejectionCodes.InvalidPayload);
+
         var act = () => harness.RequestAsync<JsonElement>("rego/applyBlockEdit", Edit(BlockEditOp.Delete, 6, target: "b999"));
         (await act.Should().ThrowAsync<RemoteRpcException>()).Which.ErrorCode.Should().Be((JsonRpcErrorCode)LspErrorCodes.ContentModified);
     }
@@ -285,7 +352,7 @@ public sealed class BlockEditPlannerTests
     {
         var text = document.SourceText;
         int Offset(Position p) => text.GetOffset(new LinePosition(p.Line, p.Character));
-        return text.WithChanges(result.Should().BeOfType<AppliedBlockEdit>().Which.Edits
+        return text.WithChanges(result.Should().BeOfType<AppliedBlockEdit>((result as RejectedBlockEdit)?.Reason).Which.Edits
             .Select(e => new TextChange(TextSpan.FromBounds(Offset(e.Range.Start), Offset(e.Range.End)), e.NewText))).ToString();
     }
 

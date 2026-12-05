@@ -124,7 +124,9 @@ public sealed partial class BlockEditPlanner
 
         private IReadOnlyList<TextChange> SetOperand()
         {
-            var block = this.index[this.edit.Target!].Block!;
+            var block = this.index[this.edit.Target!].Block is ConditionBlock { } b and not GroupBlock
+                ? b
+                : throw Invalid($"'{this.edit.Target}' is not a condition with operands; 'setOperand' targets a compare, call, assign or iterate block.");
             var slot = String(this.edit.Payload, "slot");
             var operand = Property(this.edit.Payload, "operand") is { ValueKind: JsonValueKind.Object } value
                 ? this.ReadOperandValue(value)

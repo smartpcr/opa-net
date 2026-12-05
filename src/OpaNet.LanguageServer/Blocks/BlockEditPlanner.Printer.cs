@@ -35,10 +35,13 @@ public sealed partial class BlockEditPlanner
     /// <content>Printing and syntax lookup for one request.</content>
     private sealed partial class Request
     {
-        // A fresh `__slot_<n>__` above every slot already in the document (C-53).
+        // A fresh `__slot_<n>__` above every slot already in the document, comments and strings included (C-53).
+        // Arbitrary precision: the document may name a slot past any fixed-width integer.
         private string Slot()
         {
-            this.nextSlot ??= SlotPattern().Matches(this.text.Text).Select(m => int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)).DefaultIfEmpty(0).Max() + 1;
+            this.nextSlot ??= SlotPattern().Matches(this.text.Text)
+                .Select(m => System.Numerics.BigInteger.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture))
+                .DefaultIfEmpty(System.Numerics.BigInteger.Zero).Max() + 1;
             return $"__slot_{this.nextSlot++}__";
         }
 
