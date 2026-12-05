@@ -121,10 +121,11 @@ public sealed class FileSystemWorkspaceStore : IWorkspaceStore
     public async Task<WriteResult> WriteAsync(string workspaceId, string path, string content, string? ifMatch, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(content);
-        var (_, _, full) = this.Resolve(workspaceId, path);
+        var (id, normalized, full) = this.Resolve(workspaceId, path);
         await this.writeGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            this.ThrowIfOccupied(id, normalized);
             var current = await TryReadAsync(full, cancellationToken).ConfigureAwait(false);
             if (!WorkspaceETags.Satisfies(ifMatch, current is null ? null : WorkspaceETags.Compute(current)))
             {
@@ -132,7 +133,16 @@ public sealed class FileSystemWorkspaceStore : IWorkspaceStore
             }
 
             var directory = Path.GetDirectoryName(full)!;
-            Directory.CreateDirectory(directory);
+            try
+            {
+                Directory.CreateDirectory(directory);
+            }
+            catch (IOException) when (!Directory.Exists(directory))
+            {
+                // A parent segment became a file after the check above (another process).
+                this.ThrowIfOccupied(id, normalized);
+                throw;
+            }
 
             // Re-check after creating directories: nothing on the way may have become a link out of the root.
             this.Resolve(workspaceId, path);
@@ -161,10 +171,15 @@ public sealed class FileSystemWorkspaceStore : IWorkspaceStore
     /// <inheritdoc/>
     public async Task<WriteOutcome?> DeleteAsync(string workspaceId, string path, string? ifMatch, CancellationToken cancellationToken)
     {
-        var (_, _, full) = this.Resolve(workspaceId, path);
+        var (_, normalized, full) = this.Resolve(workspaceId, path);
         await this.writeGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (Directory.Exists(full))
+            {
+                throw new WorkspacePathConflictException($"'{normalized}' is a directory, not a file.");
+            }
+
             var current = await TryReadAsync(full, cancellationToken).ConfigureAwait(false);
             if (current is null)
             {
@@ -238,7 +253,17 @@ public sealed class FileSystemWorkspaceStore : IWorkspaceStore
             FileSystemInfo info = Directory.Exists(current) ? new DirectoryInfo(current) : new FileInfo(current);
             if (info.LinkTarget is not null)
             {
-                var target = info.ResolveLinkTarget(returnFinalTarget: true);
+                FileSystemInfo? target;
+                try
+                {
+                    target = info.ResolveLinkTarget(returnFinalTarget: true);
+                }
+                catch (IOException ex)
+                {
+                    // A link cycle, or a chain too long to follow, cannot be confined.
+                    throw new WorkspacePathException($"The path '{original}' passes through a link that cannot be resolved: {ex.Message}");
+                }
+
                 if (target is null || !this.IsUnderRoot(Path.GetFullPath(target.FullName)))
                 {
                     throw new WorkspacePathException($"The path '{original}' passes through a link that leaves the workspace root.");
@@ -251,6 +276,38 @@ public sealed class FileSystemWorkspaceStore : IWorkspaceStore
         }
 
         return full;
+    }
+
+    // A file cannot be written where the workspace has a directory, nor under a segment that is an existing file.
+    private void ThrowIfOccupied(string id, string normalized)
+    {
+        var segments = normalized.Split('/');
+        var current = Path.Combine(this.root, id);
+        if (File.Exists(current))
+        {
+            throw new WorkspacePathConflictException($"The workspace '{id}' is a file, not a directory.");
+        }
+
+        for (var i = 0; i < segments.Length; i++)
+        {
+            current = Path.Combine(current, segments[i]);
+            var last = i == segments.Length - 1;
+            if (!last && File.Exists(current))
+            {
+                var parent = string.Join('/', segments, 0, i + 1);
+                throw new WorkspacePathConflictException($"Cannot write '{normalized}': '{parent}' is a file, not a directory.");
+            }
+
+            if (last && Directory.Exists(current))
+            {
+                throw new WorkspacePathConflictException($"'{normalized}' is a directory, not a file.");
+            }
+
+            if (!last && !Directory.Exists(current))
+            {
+                return;
+            }
+        }
     }
 
     private bool IsUnderRoot(string full) => IsUnder(full, this.root) || IsUnder(full, this.resolvedRoot);

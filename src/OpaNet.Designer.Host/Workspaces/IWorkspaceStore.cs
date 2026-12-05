@@ -49,6 +49,8 @@ public readonly record struct WriteResult(WriteOutcome Outcome, string? ETag);
 /// <remarks>
 /// Every method throws <see cref="WorkspacePathException"/> (an <see cref="ArgumentException"/>, mapped to
 /// <c>400 opanet_invalid_path</c>) for a workspace id or path that is malformed or escapes the workspace root (C-62).
+/// <see cref="WriteAsync"/> and <see cref="DeleteAsync"/> throw <see cref="WorkspacePathConflictException"/> (mapped to
+/// <c>409 opanet_path_conflict</c>) when the path is a directory or a parent segment is a file.
 /// </remarks>
 public interface IWorkspaceStore
 {

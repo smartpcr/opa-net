@@ -27,6 +27,26 @@ public sealed class WorkspacePathException : ArgumentException
 }
 
 /// <summary>
+/// A valid workspace path that cannot hold a file because the workspace occupies it differently
+/// (<c>opanet_path_conflict</c>): the target is a directory, or a parent segment is an existing file.
+/// </summary>
+public sealed class WorkspacePathConflictException : IOException
+{
+    /// <summary>The error code reported for an occupied path (tech-spec 7.1).</summary>
+    public const string PathConflictCode = "opanet_path_conflict";
+
+    /// <summary>Initializes a new instance of the <see cref="WorkspacePathConflictException"/> class.</summary>
+    /// <param name="message">Why the path cannot be written or deleted.</param>
+    public WorkspacePathConflictException(string message)
+        : base(message)
+    {
+    }
+
+    /// <summary>Gets the catalog code, <c>opanet_path_conflict</c>.</summary>
+    public string Code => PathConflictCode;
+}
+
+/// <summary>
 /// Store-independent workspace id and path rules (architecture.md 6.3, C-62): ids are a single safe segment; paths are
 /// relative, <c>/</c>-separated, never contain <c>..</c>, a drive or a rooted prefix, and use only characters that name
 /// the same file on Windows and Linux.

@@ -15,7 +15,8 @@ using Microsoft.Extensions.Options;
 /// <c>GET /api/v1/workspaces</c>, <c>GET /api/v1/workspaces/{id}/files</c> and
 /// <c>GET/PUT/DELETE /api/v1/workspaces/{id}/files/{*path}</c>. Reads and writes carry a strong <c>ETag</c>; writes and
 /// deletes honour <c>If-Match</c> and answer <c>412 opanet_etag_mismatch</c> when it is stale. A path that escapes the
-/// workspace is <c>400 opanet_invalid_path</c> (C-62).
+/// workspace is <c>400 opanet_invalid_path</c> (C-62); a write or delete of a directory, or under a segment that is a
+/// file, is <c>409 opanet_path_conflict</c>.
 /// </summary>
 internal static class WorkspaceEndpoints
 {
@@ -130,8 +131,14 @@ internal static class WorkspaceEndpoints
         }
         catch (ArgumentException ex)
         {
-            // Every store method reports an id or path escaping the root as ArgumentException (tech-spec 7.0.5).
+            // Every store method reports an id or path escaping the root, or through an unresolvable link, as
+            // ArgumentException (tech-spec 7.0.5).
             return ApiResults.Error(StatusCodes.Status400BadRequest, WorkspacePathException.InvalidPathCode, ex.Message);
+        }
+        catch (WorkspacePathConflictException ex)
+        {
+            // A write or delete aimed at a directory, or under a segment that is a file.
+            return ApiResults.Error(StatusCodes.Status409Conflict, WorkspacePathConflictException.PathConflictCode, ex.Message);
         }
     }
 

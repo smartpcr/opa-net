@@ -586,7 +586,8 @@ One `Diagnostic { code, message, location?, severity }` flows end to end (`archi
 | `opanet_invalid_rego_version` | V0 or unknown version requested (C-2) | `ArgumentOutOfRangeException` / exit 2 / -- / `400` |
 | `opanet_invalid_request` | Malformed JSON body or missing `query` | -- / -- / -- / `400` |
 | `opanet_body_too_large` | Body over 1 MiB (C-63) | -- / -- / -- / `413` |
-| `opanet_invalid_path` | Workspace path escapes root (C-62) | -- / -- / -- / `400` |
+| `opanet_invalid_path` | Workspace path escapes root (C-62) or passes through a link that cannot be resolved (cycle) | -- / -- / -- / `400` |
+| `opanet_path_conflict` | Workspace `PUT`/`DELETE` whose target is a directory, or whose parent segment is an existing file | -- / -- / -- / `409` |
 | `opanet_etag_mismatch` | `PUT` with stale `If-Match` | -- / -- / -- / `412` |
 | `opanet_eval_disabled` | Kill switch `Designer:EvalEnabled=false` | -- / -- / -- / `503` |
 | `opanet_session_limit` | 17th concurrent `/lsp` upgrade | -- / -- / -- / `503` before upgrade |

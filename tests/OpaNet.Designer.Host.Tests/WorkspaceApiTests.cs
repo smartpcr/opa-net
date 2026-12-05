@@ -114,6 +114,22 @@ public sealed class WorkspaceApiTests
     }
 
     [TestMethod]
+    public async Task Put_UnderAParentThatIsAFile_Returns409AndKeepsTheFile()
+    {
+        using var root = new TempDirFixture();
+        root.WriteFile("w/lib.rego", "package lib\n");
+        await using var factory = CreateFactory(root);
+        using var client = factory.CreateClient();
+
+        using var response = await client.PutAsync("/api/v1/workspaces/w/files/lib.rego/x.rego", Text("package x\n"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        using var body = await EvalApiTests.ReadJsonAsync(response);
+        body.RootElement.GetProperty("code").GetString().Should().Be("opanet_path_conflict");
+        File.ReadAllText(root.Combine("w/lib.rego")).Should().Be("package lib\n");
+    }
+
+    [TestMethod]
     public async Task Store_RejectsSymlinkLeadingOutOfRoot()
     {
         using var parent = new TempDirFixture();
