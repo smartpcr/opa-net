@@ -65,6 +65,16 @@ public interface IWorkspaceStore
     /// <returns>The files with their etags.</returns>
     Task<IReadOnlyList<WorkspaceFileInfo>> ListFilesAsync(string workspaceId, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Reads, in one pass, every file of a workspace whose path ends with <paramref name="extension"/>
+    /// (case-insensitive), ordered by path. Other files are not read.
+    /// </summary>
+    /// <param name="workspaceId">The workspace id.</param>
+    /// <param name="extension">The file extension including the dot, for example <c>.rego</c>.</param>
+    /// <param name="cancellationToken">Cancels the operation.</param>
+    /// <returns>The files with their content, or <see langword="null"/> when the workspace does not exist.</returns>
+    Task<IReadOnlyList<WorkspaceFile>?> ReadFilesAsync(string workspaceId, string extension, CancellationToken cancellationToken);
+
     /// <summary>Reads a file.</summary>
     /// <param name="workspaceId">The workspace id.</param>
     /// <param name="path">The workspace-relative path.</param>

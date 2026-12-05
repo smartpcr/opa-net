@@ -51,6 +51,21 @@ public sealed class InMemoryWorkspaceStore : IWorkspaceStore
     }
 
     /// <inheritdoc/>
+    public Task<IReadOnlyList<WorkspaceFile>?> ReadFilesAsync(string workspaceId, string extension, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(extension);
+        var id = WorkspacePaths.NormalizeWorkspaceId(workspaceId);
+        lock (this.gate)
+        {
+            IReadOnlyList<WorkspaceFile>? files = this.workspaces.TryGetValue(id, out var ws)
+                ? [.. ws.Where(f => f.Key.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
+                    .Select(f => new WorkspaceFile(id, f.Key, f.Value, WorkspaceETags.Compute(f.Value)))]
+                : null;
+            return Task.FromResult(files);
+        }
+    }
+
+    /// <inheritdoc/>
     public Task<WorkspaceFile?> ReadAsync(string workspaceId, string path, CancellationToken cancellationToken)
     {
         var (id, normalized) = Normalize(workspaceId, path);

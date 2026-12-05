@@ -69,6 +69,58 @@ public sealed class EvalApiTests
     }
 
     [TestMethod]
+    public async Task Eval_UnknownWorkspace_Returns404WorkspaceNotFound()
+    {
+        var store = new InMemoryWorkspaceStore();
+        store.AddWorkspace("w");
+        await using var factory = new DesignerHostFactory(configureTestServices: s => s.AddSingleton<IWorkspaceStore>(store));
+        using var client = factory.CreateClient();
+
+        using var response = await client.PostAsJsonAsync("/api/v1/eval", new
+        {
+            workspaceId = "missing",
+            query = "data.authz.allow",
+            modules = new[] { new { path = "authz.rego", text = AuthzPolicy } },
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        using var body = await ReadJsonAsync(response);
+        body.RootElement.GetProperty("code").GetString().Should().Be("opanet_workspace_not_found");
+
+        // An existing workspace with no files is not an error.
+        using var empty = await client.PostAsJsonAsync("/api/v1/eval", new
+        {
+            workspaceId = "w",
+            query = "data.authz.allow",
+            modules = new[] { new { path = "authz.rego", text = AuthzPolicy } },
+            input = new { user = new { admin = true } },
+        });
+        empty.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [TestMethod]
+    public async Task FileSystemStore_ReadFilesAsync_ReadsOnlyMatchingFilesAndNullForMissingWorkspace()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "opanet-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new FileSystemWorkspaceStore(root);
+            await store.WriteAsync("w", "b/p.rego", "package p\n", null, CancellationToken.None);
+            await store.WriteAsync("w", "a.REGO", "package a\n", null, CancellationToken.None);
+            await store.WriteAsync("w", "data.json", "{}", null, CancellationToken.None);
+
+            var files = await store.ReadFilesAsync("w", ".rego", CancellationToken.None);
+
+            files!.Select(f => (f.Path, f.Content)).Should().Equal(("a.REGO", "package a\n"), ("b/p.rego", "package p\n"));
+            (await store.ReadFilesAsync("missing", ".rego", CancellationToken.None)).Should().BeNull();
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [TestMethod]
     public async Task Eval_ModuleWithSlot_Returns422UnsafeVar()
     {
         await using var factory = new DesignerHostFactory();

@@ -22,6 +22,7 @@ using OpaNet.Rego.Runtime;
 /// <c>200 { results: [], error, durationMs }</c> for evaluation-time policy errors; <c>422 { errors }</c> for parse and
 /// compile errors, including designer slots (<c>__slot_n__</c> is an unsafe variable); <c>408 eval_cancel_error</c> on
 /// timeout; <c>400 opanet_invalid_request</c> / <c>opanet_invalid_rego_version</c> / <c>opanet_invalid_path</c>;
+/// <c>404 opanet_workspace_not_found</c> when <c>workspaceId</c> names no existing workspace;
 /// <c>413 opanet_body_too_large</c>. <c>results[i]</c> is the value of solution <c>i</c>'s expression, or the array of
 /// its expression values when the query has several; <c>bindings[i]</c> holds the query variables of solution
 /// <c>i</c> and is present only when the query binds variables.
@@ -101,7 +102,7 @@ internal static class EvalEndpoints
         using (request)
         {
             var start = time.GetTimestamp();
-            Dictionary<string, string> modules;
+            Dictionary<string, string>? modules;
             try
             {
                 modules = await CollectModulesAsync(request, store, aborted);
@@ -109,6 +110,14 @@ internal static class EvalEndpoints
             catch (WorkspacePathException ex)
             {
                 return ApiResults.Error(StatusCodes.Status400BadRequest, ex.Code, ex.Message);
+            }
+
+            if (modules is null)
+            {
+                return ApiResults.Error(
+                    StatusCodes.Status404NotFound,
+                    ApiResults.WorkspaceNotFoundCode,
+                    $"The workspace '{request.WorkspaceId}' does not exist.");
             }
 
             // Reserved `__slot_<n>__` placeholders block evaluation even when bound (architecture.md 3.6.3, C-53).
@@ -181,18 +190,21 @@ internal static class EvalEndpoints
         }
     }
 
-    private static async Task<Dictionary<string, string>> CollectModulesAsync(EvalRequest request, IWorkspaceStore store, CancellationToken cancellationToken)
+    // Returns null when the request names a workspace that does not exist.
+    private static async Task<Dictionary<string, string>?> CollectModulesAsync(EvalRequest request, IWorkspaceStore store, CancellationToken cancellationToken)
     {
         var modules = new Dictionary<string, string>(StringComparer.Ordinal);
         if (request.WorkspaceId is { } workspaceId)
         {
-            foreach (var file in await store.ListFilesAsync(workspaceId, cancellationToken))
+            var saved = await store.ReadFilesAsync(workspaceId, ".rego", cancellationToken);
+            if (saved is null)
             {
-                if (file.Path.EndsWith(".rego", StringComparison.OrdinalIgnoreCase)
-                    && await store.ReadAsync(workspaceId, file.Path, cancellationToken) is { } saved)
-                {
-                    modules[saved.Path] = saved.Content;
-                }
+                return null;
+            }
+
+            foreach (var file in saved)
+            {
+                modules[file.Path] = file.Content;
             }
         }
 

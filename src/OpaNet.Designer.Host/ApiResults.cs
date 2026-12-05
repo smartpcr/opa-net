@@ -21,6 +21,9 @@ internal static class ApiResults
     /// <summary>A V0 or unknown Rego version (C-2).</summary>
     public const string InvalidRegoVersionCode = "opanet_invalid_rego_version";
 
+    /// <summary>A request naming a workspace that does not exist.</summary>
+    public const string WorkspaceNotFoundCode = "opanet_workspace_not_found";
+
     /// <summary>Creates a catalog error response <c>{ code, message }</c>.</summary>
     /// <param name="status">The HTTP status.</param>
     /// <param name="code">The catalog code.</param>

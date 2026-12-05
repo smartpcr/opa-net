@@ -67,46 +67,15 @@ public sealed class FileSystemWorkspaceStore : IWorkspaceStore
     /// <inheritdoc/>
     public async Task<IReadOnlyList<WorkspaceFileInfo>> ListFilesAsync(string workspaceId, CancellationToken cancellationToken)
     {
-        var directory = this.ResolveWorkspace(workspaceId);
-        if (!Directory.Exists(directory))
-        {
-            return [];
-        }
+        var files = await this.ReadWorkspaceAsync(workspaceId, extension: null, cancellationToken).ConfigureAwait(false);
+        return files is null ? [] : [.. files.Select(f => new WorkspaceFileInfo(f.Path, f.ETag))];
+    }
 
-        var options = new EnumerationOptions
-        {
-            RecurseSubdirectories = true,
-            AttributesToSkip = FileAttributes.ReparsePoint,
-            IgnoreInaccessible = true,
-        };
-        var files = new List<WorkspaceFileInfo>();
-        foreach (var file in Directory.EnumerateFiles(directory, "*", options))
-        {
-            if (Path.GetFileName(file).StartsWith(TempFilePrefix, StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            var relative = Path.GetRelativePath(directory, file).Replace(Path.DirectorySeparatorChar, '/');
-            string normalized;
-            try
-            {
-                normalized = WorkspacePaths.NormalizeFilePath(relative);
-            }
-            catch (WorkspacePathException)
-            {
-                continue;
-            }
-
-            var content = await TryReadAsync(file, cancellationToken).ConfigureAwait(false);
-            if (content is not null)
-            {
-                files.Add(new WorkspaceFileInfo(normalized, WorkspaceETags.Compute(content)));
-            }
-        }
-
-        files.Sort((a, b) => string.CompareOrdinal(a.Path, b.Path));
-        return files;
+    /// <inheritdoc/>
+    public Task<IReadOnlyList<WorkspaceFile>?> ReadFilesAsync(string workspaceId, string extension, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(extension);
+        return this.ReadWorkspaceAsync(workspaceId, extension, cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -223,6 +192,54 @@ public sealed class FileSystemWorkspaceStore : IWorkspaceStore
         {
             return null;
         }
+    }
+
+    // Reads the workspace's files (all, or those ending with `extension`) in one pass, ordered by path; null when the
+    // workspace directory does not exist.
+    private async Task<IReadOnlyList<WorkspaceFile>?> ReadWorkspaceAsync(string workspaceId, string? extension, CancellationToken cancellationToken)
+    {
+        var id = WorkspacePaths.NormalizeWorkspaceId(workspaceId);
+        var directory = this.ResolveWorkspace(workspaceId);
+        if (!Directory.Exists(directory))
+        {
+            return null;
+        }
+
+        var options = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            AttributesToSkip = FileAttributes.ReparsePoint,
+            IgnoreInaccessible = true,
+        };
+        var files = new List<WorkspaceFile>();
+        foreach (var file in Directory.EnumerateFiles(directory, "*", options))
+        {
+            if (Path.GetFileName(file).StartsWith(TempFilePrefix, StringComparison.Ordinal)
+                || (extension is not null && !file.EndsWith(extension, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            var relative = Path.GetRelativePath(directory, file).Replace(Path.DirectorySeparatorChar, '/');
+            string normalized;
+            try
+            {
+                normalized = WorkspacePaths.NormalizeFilePath(relative);
+            }
+            catch (WorkspacePathException)
+            {
+                continue;
+            }
+
+            var content = await TryReadAsync(file, cancellationToken).ConfigureAwait(false);
+            if (content is not null)
+            {
+                files.Add(new WorkspaceFile(id, normalized, content, WorkspaceETags.Compute(content)));
+            }
+        }
+
+        files.Sort((a, b) => string.CompareOrdinal(a.Path, b.Path));
+        return files;
     }
 
     private string ResolveWorkspace(string workspaceId) =>
