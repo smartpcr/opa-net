@@ -47,6 +47,12 @@ public static class StageNames
     public const string BuildComprehensionIndices = "BuildComprehensionIndices";
     public const string BuildRequiredCapabilities = "BuildRequiredCapabilities";
 
+    /// <summary>
+    /// OpaNet's v2 <c>not</c> stage (C-6). It has no upstream <c>StageID</c>: upstream's parser builds the v2 <c>not</c>
+    /// body, while OpaNet decides it per module in the compiler. It is not part of <see cref="Upstream"/>.
+    /// </summary>
+    public const string RewriteNegationV2 = "RewriteNegationV2";
+
     /// <summary>The stages in upstream execution order (compile.go NewCompiler, lines 459-497 at the pin).</summary>
     public static IReadOnlyList<string> Upstream { get; } =
     [
@@ -58,4 +64,12 @@ public static class StageNames
         RewriteDynamicTerms, RewriteTestRulesForTracing, CheckRecursion, CheckTypes, CheckUnsafeBuiltins,
         CheckDeprecatedBuiltins, BuildRuleIndices, BuildComprehensionIndices, BuildRequiredCapabilities,
     ];
+
+    /// <summary>
+    /// The stages the default pipeline runs: <see cref="Upstream"/> with <see cref="RewriteNegationV2"/> directly after
+    /// <see cref="ResolveRefs"/>, so every later stage (local vars, expression expansion, safety) sees v2 negations
+    /// as <c>not</c> bodies, as the V2 parser produces them.
+    /// </summary>
+    public static IReadOnlyList<string> Default { get; } =
+        [.. Upstream.Take(1), RewriteNegationV2, .. Upstream.Skip(1)];
 }
