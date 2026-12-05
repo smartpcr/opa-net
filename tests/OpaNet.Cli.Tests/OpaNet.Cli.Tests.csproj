@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Explicit override: Directory.Build.props would otherwise give Windows legs net462;net10.0 (C-20). -->
+    <TargetFrameworks>net10.0</TargetFrameworks>
+    <RootNamespace>OpaNet.Rego.Cli.Tests</RootNamespace>
+    <IsTestProject>true</IsTestProject>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\OpaNet.Cli\OpaNet.Cli.csproj" />
+    <ProjectReference Include="..\OpaNet.TestFixtures\OpaNet.TestFixtures.csproj" />
+  </ItemGroup>
+
+  <Import Project="..\..\testdata\opa-1.23.0\Embedded.props" />
+
+</Project>
