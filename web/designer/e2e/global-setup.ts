@@ -22,6 +22,7 @@ export const Env = {
 } as const;
 
 const STARTUP_TIMEOUT_MS = 60_000;
+const PROBE_TIMEOUT_MS = 15_000;
 const LISTENING = /Now listening on:\s*(http:\/\/\S+)/;
 
 export default async function globalSetup(): Promise<void> {
@@ -114,10 +115,25 @@ function waitForListening(child: ChildProcess, log: NodeJS.WritableStream): Prom
   });
 }
 
-/** Fails fast unless `GET /` is the compiled designer: 200, HTML, with the React root element. */
-async function assertServesDesigner(url: string): Promise<void> {
-  const response = await fetch(new URL('/', url));
-  const body = await response.text();
+/**
+ * Fails fast unless `GET /` is the compiled designer: 200, HTML, with the React root element. One deadline covers the
+ * headers and the body, so a host that accepts the connection but stalls cannot hold global setup.
+ */
+export async function assertServesDesigner(url: string, timeoutMs = PROBE_TIMEOUT_MS): Promise<void> {
+  const signal = AbortSignal.timeout(timeoutMs);
+  let response: Response;
+  let body: string;
+  try {
+    response = await fetch(new URL('/', url), { signal });
+    body = await response.text();
+  } catch (error) {
+    if (signal.aborted) {
+      throw new Error(`GET ${url}/ did not return a complete response within ${timeoutMs} ms`);
+    }
+
+    throw error;
+  }
+
   const type = response.headers.get('content-type') ?? '';
   if (response.status !== 200 || !type.includes('text/html') || !body.includes('<div id="root">')) {
     throw new Error(
