@@ -15,10 +15,12 @@ using YamlDotNet.RepresentationModel;
 
 /// <summary>
 /// Converts a <c>data.yaml</c> document to the <see cref="RegoValue"/> OPA's YAML-to-JSON loading produces, resolving
-/// plain scalars with the YAML 1.2 core schema.
+/// plain scalars with the YAML 1.2 core schema and honoring explicit core tags (<c>!!str</c>, <c>!!int</c>, ...).
 /// </summary>
 internal static partial class YamlData
 {
+    private const string CoreTagPrefix = "tag:yaml.org,2002:";
+
     /// <summary>Parses a single-document YAML file; an empty file is <c>null</c>.</summary>
     /// <exception cref="RegoBundleException">The YAML is invalid, has several documents, or holds a value JSON cannot represent.</exception>
     public static RegoValue Parse(string text, string path)
@@ -53,11 +55,37 @@ internal static partial class YamlData
     private static RegoValue ToScalar(YamlScalarNode scalar)
     {
         var text = scalar.Value ?? string.Empty;
-        if (scalar.Style is not ScalarStyle.Plain)
+        var tag = scalar.Tag.IsEmpty ? null : scalar.Tag.Value;
+        if (tag is not null && tag.StartsWith(CoreTagPrefix, StringComparison.Ordinal))
+        {
+            tag = tag[CoreTagPrefix.Length..];
+        }
+
+        // An explicit !!str or the non-specific '!' tag, or any quoted/block style without a tag, is a string.
+        if (tag is "str" or "!" || (tag is null && scalar.Style is not ScalarStyle.Plain))
         {
             return new RegoString(text);
         }
 
+        var value = ResolvePlain(scalar, text);
+        return tag switch
+        {
+            null => value,
+            "null" when value is RegoNull => value,
+            "bool" when value is RegoBoolean => value,
+            "int" when value is RegoNumber && !text.Contains('.', StringComparison.Ordinal) && !IsDecimalExponent(text) => value,
+            "float" when value is RegoNumber => value,
+            "null" or "bool" or "int" or "float" => throw new InvalidDataException($"'{text}' at {scalar.Start} is not a valid !!{tag}"),
+            _ => throw new InvalidDataException($"unsupported YAML tag '{scalar.Tag.Value}' at {scalar.Start}"),
+        };
+    }
+
+    private static bool IsDecimalExponent(string text) =>
+        !text.Contains("0x", StringComparison.OrdinalIgnoreCase) && text.Contains('e', StringComparison.OrdinalIgnoreCase);
+
+    // YAML 1.2 core schema resolution (https://yaml.org/spec/1.2.2/#1032-tag-resolution).
+    private static RegoValue ResolvePlain(YamlScalarNode scalar, string text)
+    {
         if (text is "" or "~" or "null" or "Null" or "NULL")
         {
             return RegoNull.Instance;

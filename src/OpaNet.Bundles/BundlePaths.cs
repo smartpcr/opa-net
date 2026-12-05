@@ -13,14 +13,17 @@ internal static class BundlePaths
     /// Normalizes a bundle file path to <c>a/b/c</c>: backslashes become slashes, leading <c>/</c> and <c>./</c>
     /// and empty or <c>.</c> segments are dropped.
     /// </summary>
-    /// <exception cref="RegoBundleException">The path is empty or has a <c>..</c> segment.</exception>
+    /// <exception cref="RegoBundleException">
+    /// The path is empty, has a <c>..</c> segment, or has a segment with <c>:</c> (a Windows drive such as
+    /// <c>C:</c> or an alternate data stream), any of which could resolve outside the bundle root.
+    /// </exception>
     public static string Normalize(string path)
     {
         ArgumentNullException.ThrowIfNull(path);
         var segments = path.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries)
             .Where(s => s != ".")
             .ToArray();
-        if (segments.Length == 0 || segments.Contains(".."))
+        if (segments.Length == 0 || segments.Any(s => s == ".." || s.Contains(':', StringComparison.Ordinal)))
         {
             throw new RegoBundleException($"bundle file path '{path}' is not a relative path inside the bundle");
         }

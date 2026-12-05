@@ -47,11 +47,7 @@ public sealed class BundleManifest
     public RegoVersion? RegoVersionFor(string path)
     {
         var normalized = BundlePaths.Normalize(path);
-        this.compiledFileVersions ??= this.FileRegoVersions
-            .OrderBy(p => p.Key, StringComparer.Ordinal)
-            .Select(p => (GlobToRegex(p.Key.TrimStart('/')), p.Value))
-            .ToArray();
-        foreach (var (glob, version) in this.compiledFileVersions)
+        foreach (var (glob, version) in this.CompileFileVersions())
         {
             if (glob.IsMatch(normalized))
             {
@@ -60,6 +56,54 @@ public sealed class BundleManifest
         }
 
         return this.RegoVersion;
+    }
+
+    /// <summary>Escapes glob metacharacters so <paramref name="path"/> matches only itself as a <see cref="FileRegoVersions"/> key.</summary>
+    /// <param name="path">A bundle-relative path.</param>
+    /// <returns>The literal glob.</returns>
+    public static string EscapeGlob(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        var escaped = new StringBuilder(path.Length);
+        foreach (var c in path)
+        {
+            if (c is '*' or '?' or '[' or ']' or '{' or '}' or ',' or '\\')
+            {
+                escaped.Append('\\');
+            }
+
+            escaped.Append(c);
+        }
+
+        return escaped.ToString();
+    }
+
+    /// <summary>
+    /// Returns a copy whose <see cref="FileRegoVersions"/> also pins each given path the manifest does not already
+    /// decide, so the versions survive a write and a read with any engine default.
+    /// </summary>
+    internal BundleManifest WithPinnedVersions(IEnumerable<(string Path, RegoVersion Version)> modules)
+    {
+        var pins = modules.Where(m => this.RegoVersionFor(m.Path) is null).ToArray();
+        if (pins.Length == 0)
+        {
+            return this;
+        }
+
+        var files = new Dictionary<string, RegoVersion>(this.FileRegoVersions, StringComparer.Ordinal);
+        foreach (var (path, version) in pins)
+        {
+            files[EscapeGlob(BundlePaths.Normalize(path))] = version;
+        }
+
+        return new BundleManifest
+        {
+            Revision = this.Revision,
+            Roots = this.Roots,
+            RegoVersion = this.RegoVersion,
+            FileRegoVersions = files,
+            Metadata = this.Metadata,
+        };
     }
 
     /// <summary>Parses a <c>.manifest</c> file and validates its roots and versions.</summary>
@@ -142,13 +186,18 @@ public sealed class BundleManifest
         return buffer.WrittenSpan.ToArray();
     }
 
-    /// <summary>Rejects unsupported versions and overlapping roots (upstream <c>Manifest.validateAndInjectDefaults</c>).</summary>
+    /// <summary>
+    /// Rejects unsupported versions, malformed <c>file_rego_versions</c> globs and overlapping roots
+    /// (upstream <c>Manifest.validateAndInjectDefaults</c>).
+    /// </summary>
     internal void Validate()
     {
         if (this.RegoVersion is { } version && !Enum.IsDefined(version))
         {
             throw new RegoBundleException($"bundle .manifest rego_version {(int)version} is not supported; use 1 or 2");
         }
+
+        _ = this.CompileFileVersions();
 
         var segments = this.Roots.Select(r => BundlePaths.Segments(r.Trim('/'))).ToArray();
         for (var i = 0; i < segments.Length; i++)
@@ -163,15 +212,29 @@ public sealed class BundleManifest
         }
     }
 
-    // gobwas/glob with '/' as separator: * and ? never cross '/', ** does; {a,b} alternates; [..] is a class.
-    private static Regex GlobToRegex(string glob)
+    private IReadOnlyList<(Regex Glob, RegoVersion Version)> CompileFileVersions() =>
+        this.compiledFileVersions ??= this.FileRegoVersions
+            .OrderBy(p => p.Key, StringComparer.Ordinal)
+            .Select(p => (GlobToRegex(p.Key), p.Value))
+            .ToArray();
+
+    // gobwas/glob with '/' as separator: * and ? never cross '/', ** does; {a,b} alternates (',' is literal outside
+    // braces); [..] and [!..] are classes; '\' escapes the next character. The whole path must match.
+    private static Regex GlobToRegex(string key)
     {
-        var pattern = new StringBuilder("^");
+        var glob = key.TrimStart('/');
+        var pattern = new StringBuilder("^(?:");
+        var depth = 0;
         for (var i = 0; i < glob.Length; i++)
         {
             var c = glob[i];
             switch (c)
             {
+                case '\\' when i + 1 < glob.Length:
+                    pattern.Append(Regex.Escape(glob[++i].ToString()));
+                    break;
+                case '\\':
+                    throw InvalidGlob(key, "it ends with an unescaped '\\'");
                 case '*' when i + 1 < glob.Length && glob[i + 1] == '*':
                     pattern.Append(".*");
                     i++;
@@ -183,23 +246,34 @@ public sealed class BundleManifest
                     pattern.Append("[^/]");
                     break;
                 case '{':
+                    depth++;
                     pattern.Append("(?:");
                     break;
-                case '}':
+                case '}' when depth > 0:
+                    depth--;
                     pattern.Append(')');
                     break;
-                case ',':
+                case '}':
+                    throw InvalidGlob(key, "it has an unmatched '}'");
+                case ',' when depth > 0:
                     pattern.Append('|');
                     break;
                 case '[':
                     var end = glob.IndexOf(']', i + 1);
-                    if (end < 0)
+                    if (end <= i + 1)
                     {
-                        goto default;
+                        throw InvalidGlob(key, "it has an unterminated or empty '[' class");
                     }
 
                     var body = glob[(i + 1)..end];
-                    pattern.Append('[').Append(body.StartsWith('!') ? "^" + body[1..] : body).Append(']');
+                    var negated = body.StartsWith('!');
+                    pattern.Append(negated ? "[^" : "[");
+                    foreach (var member in negated ? body[1..] : body)
+                    {
+                        pattern.Append(member == '-' ? "-" : Regex.Escape(member.ToString()).Replace("]", "\\]", StringComparison.Ordinal));
+                    }
+
+                    pattern.Append(']');
                     i = end;
                     break;
                 default:
@@ -208,8 +282,23 @@ public sealed class BundleManifest
             }
         }
 
-        return new Regex(pattern.Append('$').ToString(), RegexOptions.CultureInvariant);
+        if (depth != 0)
+        {
+            throw InvalidGlob(key, "it has an unmatched '{'");
+        }
+
+        try
+        {
+            return new Regex(pattern.Append(")$").ToString(), RegexOptions.CultureInvariant);
+        }
+        catch (ArgumentException ex)
+        {
+            throw new RegoBundleException($"bundle .manifest file_rego_versions glob '{key}' is invalid: {ex.Message}", ex);
+        }
     }
+
+    private static RegoBundleException InvalidGlob(string key, string reason) =>
+        new($"bundle .manifest file_rego_versions glob '{key}' is invalid: {reason}");
 
     private static RegoVersion ToVersion(JsonElement element, string field) =>
         element.TryGetInt32(out var value) && Enum.IsDefined((RegoVersion)value)

@@ -156,6 +156,110 @@ public sealed class BundleTests
         File.Exists(temp.Combine("written/.manifest")).Should().BeTrue();
     }
 
+    [TestMethod]
+    [DataRow(@"C:\outside\policy.rego")]
+    [DataRow("C:/outside/data.json")]
+    [DataRow(@"..\outside\policy.rego")]
+    [DataRow("a/../../policy.rego")]
+    [DataRow("policy.rego:stream")]
+    public void Read_PathEscapingTheBundleRoot_IsRejected(string path)
+    {
+        var act = () => BundleReader.Read(Files((path, "package p\n")));
+
+        act.Should().Throw<RegoBundleException>().WithMessage("*is not a relative path inside the bundle*");
+        ((Action)(() => _ = new BundleModule(path, ReadOnlyMemory<byte>.Empty, RegoVersion.V2, null!)))
+            .Should().Throw<RegoBundleException>();
+    }
+
+    [TestMethod]
+    public void WriteDirectory_KeepsEveryFileUnderTheDestination()
+    {
+        using var temp = new TempDirFixture();
+        var bundle = BundleReader.Read(Files(("./a/./b/p.rego", "package a.b\n"), (@"a\data.json", """{"x":1}""")));
+
+        BundleWriter.WriteDirectory(bundle, temp.Combine("out"));
+
+        var root = Path.GetFullPath(temp.Combine("out")) + Path.DirectorySeparatorChar;
+        var written = Directory.GetFiles(temp.Path, "*", SearchOption.AllDirectories).Select(Path.GetFullPath).ToArray();
+        written.Should().OnlyContain(f => f.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+            .And.HaveCount(3);
+    }
+
+    [TestMethod]
+    public async Task Write_PersistsEngineDefaultVersions_ThroughArchiveAndDirectory()
+    {
+        // `and` is an identifier only at V1; the manifest does not decide the version, the reader default does.
+        var original = BundleReader.Read(
+            Files(("v1.rego", "package v1\n\nx if {\n\tand := 1\n\tand == 1\n}\n"), ("[x]/v2.rego", "package v2\n\ny := 1\n")),
+            RegoVersion.V1);
+        using var temp = new TempDirFixture();
+        using var archive = new MemoryStream();
+        BundleWriter.Write(original, archive);
+        archive.Position = 0;
+        BundleWriter.WriteDirectory(original, temp.Combine("out"));
+
+        foreach (var copy in new[] { BundleReader.Read(new TarGzBundleSource(archive)), BundleReader.Read(new DirectoryBundleSource(temp.Combine("out"))) })
+        {
+            copy.Modules.Select(m => (m.Path, m.EffectiveVersion)).Should().Equal(("[x]/v2.rego", RegoVersion.V1), ("v1.rego", RegoVersion.V1));
+            copy.Manifest.FileRegoVersions.Should().BeEquivalentTo(new Dictionary<string, RegoVersion>
+            {
+                [@"\[x\]/v2.rego"] = RegoVersion.V1,
+                ["v1.rego"] = RegoVersion.V1,
+            });
+            var result = await new RegoEngineBuilder().AddBundle(copy).Build().Prepare("data.v1.x").EvaluateAsync((RegoValue?)null);
+            result.Allowed.Should().BeTrue();
+        }
+    }
+
+    [TestMethod]
+    [DataRow("a,b.rego", RegoVersion.V1)]
+    [DataRow("abc.rego", RegoVersion.V2)]
+    [DataRow("nested/b.rego", RegoVersion.V2)]
+    [DataRow("x/p.rego", RegoVersion.V1)]
+    [DataRow("y/p.rego", RegoVersion.V1)]
+    [DataRow("xy/p.rego", RegoVersion.V2)]
+    public void Read_FileGlobComma_IsLiteralOutsideBraces(string path, RegoVersion expected)
+    {
+        var source = Files((".manifest", """{"file_rego_versions":{"a,b.rego":1,"{x,y}/*.rego":1}}"""), (path, "package p\nx := 1\n"));
+
+        BundleReader.Read(source).Modules.Should().ContainSingle().Which.EffectiveVersion.Should().Be(expected);
+    }
+
+    [TestMethod]
+    [DataRow("{a,b.rego")]
+    [DataRow("a}.rego")]
+    [DataRow("[.rego")]
+    [DataRow(@"a\")]
+    public void Read_MalformedFileGlob_IsRejectedWithoutModules(string glob)
+    {
+        var manifest = """{"file_rego_versions":{""" + "\"" + glob.Replace(@"\", @"\\") + "\":1}}";
+
+        var act = () => BundleReader.Read(Files((".manifest", manifest)));
+
+        act.Should().Throw<RegoBundleException>().WithMessage($"*glob '{glob}' is invalid*");
+    }
+
+    [TestMethod]
+    public void Read_DataYamlExplicitTags_OverrideImplicitTyping()
+    {
+        var source = Files(("data.yaml", "a: !!str 123\nb: !!str true\nc: !!int 7\nd: !!float 1.5\ne: !!null ~\nf: ! 42\ng: 123\n"));
+
+        RegoJson.ToJsonString(BundleReader.Read(source).Data)
+            .Should().Be("""{"a":"123","b":"true","c":7,"d":1.5,"e":null,"f":"42","g":123}""");
+    }
+
+    [TestMethod]
+    [DataRow("a: !!int abc\n")]
+    [DataRow("a: !!int 1.5\n")]
+    [DataRow("a: !!bool 1\n")]
+    [DataRow("a: !!binary aGk=\n")]
+    public void Read_DataYamlTagMismatch_IsRejected(string yaml)
+    {
+        var act = () => BundleReader.Read(Files(("data.yaml", yaml)));
+
+        act.Should().Throw<RegoBundleException>().WithMessage("*data.yaml*");
+    }
+
     private static InMemoryBundleSource Files(params (string Path, string Text)[] files) =>
         new(files.Select(f => KeyValuePair.Create(f.Path, f.Text)));
 }

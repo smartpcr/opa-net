@@ -13,8 +13,9 @@ using OpaNet.Rego.Runtime;
 
 /// <summary>
 /// Writes a bundle deterministically (for <c>opanet build</c>): <c>.manifest</c>, a root <c>data.json</c> with every
-/// base document and each module's original bytes, in ordinal path order. Archives use fixed timestamps, owners and
-/// modes, so writing the same bundle twice yields byte-identical output.
+/// base document and each module's original bytes, in ordinal path order. Modules whose version the manifest does not
+/// decide get an exact-path <c>file_rego_versions</c> entry, so a reader with any default sees the same versions.
+/// Archives use fixed timestamps, owners and modes, so writing the same bundle twice yields byte-identical output.
 /// </summary>
 public static class BundleWriter
 {
@@ -30,7 +31,9 @@ public static class BundleWriter
         ArgumentNullException.ThrowIfNull(bundle);
         var files = new SortedDictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
         {
-            [BundleReader.ManifestFileName] = bundle.Manifest.ToJson(),
+            [BundleReader.ManifestFileName] = bundle.Manifest
+                .WithPinnedVersions(bundle.Modules.Select(m => (m.Path, m.EffectiveVersion)))
+                .ToJson(),
             ["data.json"] = Encoding.UTF8.GetBytes(RegoJson.ToJsonString(bundle.Data)),
         };
         foreach (var module in bundle.Modules)
@@ -77,11 +80,17 @@ public static class BundleWriter
     public static void WriteDirectory(Bundle bundle, string directory)
     {
         ArgumentException.ThrowIfNullOrEmpty(directory);
-        var root = Path.GetFullPath(directory);
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         foreach (var (path, content) in ToEntries(bundle))
         {
-            // Paths are normalized (no rooted or '..' segments), so every file stays under root.
-            var full = Path.Combine(root, path.Replace('/', Path.DirectorySeparatorChar));
+            // Defense in depth: Normalize already rejects '..' and drive segments; re-check the resolved path.
+            var full = Path.GetFullPath(Path.Combine(root, BundlePaths.Normalize(path).Replace('/', Path.DirectorySeparatorChar)));
+            if (!full.StartsWith(root + Path.DirectorySeparatorChar, comparison))
+            {
+                throw new RegoBundleException($"bundle file path '{path}' resolves outside the output directory");
+            }
+
             Directory.CreateDirectory(Path.GetDirectoryName(full)!);
             File.WriteAllBytes(full, content.ToArray());
         }
