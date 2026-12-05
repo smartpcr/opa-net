@@ -15,7 +15,6 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="OpaNet.Compiler.Tests" />
-    <InternalsVisibleTo Include="OpaNet.Runtime" />
   </ItemGroup>
 
   <!-- The vendored OPA 1.23.0 declarations behind Capabilities.Opa_1_23_0 and BuiltinCatalog (D3, C-1). -->
