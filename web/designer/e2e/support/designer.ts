@@ -192,8 +192,14 @@ async function point(locator: Locator, at: 'top' | 'center' | 'bottom'): Promise
 }
 
 /**
- * Deletes every file of workspace `id` (the seeded ones and any the designer saved) and checks none is left, so a test
- * never leaves state behind on a shared host. A file that is already gone (404) is fine.
+ * Deletes every file of workspace `id` (the seeded ones and any the designer saved) and checks none is left. A file that
+ * is already gone (404) is fine.
+ *
+ * Only files are removed. The workspace API has no endpoint that deletes a workspace, and
+ * `FileSystemWorkspaceStore.DeleteAsync` deletes only the file. The empty `pw-<n>-<guid>/` directory, with its
+ * subdirectories such as `schema/`, stays under the workspace root, and `GET /api/v1/workspaces` still lists it. On a
+ * shared root (compose or `OPANET_DESIGNER_HOST_URL`), these empty workspaces build up until someone removes them from
+ * the root directory or volume.
  */
 export async function cleanWorkspace(request: APIRequestContext, id: string, seeded: string[]): Promise<void> {
   const base = `/api/v1/workspaces/${encodeURIComponent(id)}/files`;
