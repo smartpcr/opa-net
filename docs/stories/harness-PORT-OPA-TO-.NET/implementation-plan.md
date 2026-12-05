@@ -644,6 +644,7 @@ Every `exclusions.json` entry cites one of these items. An exclusion is temporar
 - [ ] Implement selection sync both ways (Monaco cursor -> block id; block click -> reveal range), excluding stale and `code` rules
 - [ ] Implement the `schema/` tree from `rego/schemaTree` and a read-only `inspector/` showing operator, operands and types
 - [ ] Refresh the canvas via `rego/blockModel` after diagnostics for a new version arrive (S3)
+- [ ] Honour the canvas kill switch: when the `initialize` result carries `canvasEnabled: false` (`Designer:CanvasEnabled=false`, E2E-P7-14), render no canvas region and let Monaco fill the centre
 
 ### Dependencies
 - phase-web-designer/stage-designer-shell-and-monaco-editor
@@ -653,6 +654,7 @@ Every `exclusions.json` entry cites one of these items. An exclusion is temporar
 - [ ] Scenario: stale rendering -- Given a `ModuleModel` with `staleScope = rules` and one stale rule, When rendered, Then that rule has the stale badge and no drop targets or drag handles, and other rules are interactive [proof: in-process; deps: Vitest + jsdom]
 - [ ] Scenario: module read-only -- Given `staleScope = module`, When rendered, Then a banner is shown and no element in the canvas has a drag handle [proof: in-process; deps: Vitest + jsdom]
 - [ ] Scenario: selection sync excludes code -- Given a Monaco cursor inside a `code` rule's range, When the cursor moves, Then no canvas block is selected; inside a fresh rule the matching block is selected [proof: in-process; deps: Vitest + jsdom, mocked Monaco model]
+- [ ] Scenario: canvas kill switch (E2E-P8-04) -- Given an `initialize` result with `canvasEnabled: false`, When the layout renders, Then no canvas region exists and the Monaco editor fills the centre [proof: in-process; deps: Vitest + jsdom, mocked LSP connection]
 
 ## Stage 8.3: Canvas Editing Interactions
 

@@ -77,7 +77,7 @@ Feature: Designer Shell and Monaco Editor
         And the last saved text and etag "v1" of "policies/authz.rego" are unchanged
         And no request re-read "policies/authz.rego" after the PUT
 
-    @E2E-P8-04 @web-designer @local-fs @gate
+    @E2E-P8-21 @web-designer @local-fs @gate
     Scenario: published host contains the designer
         Given the CI workflow runs "dotnet publish src/OpaNet.Designer.Host -c Release -p:BuildDesigner=true -o artifacts/designer-host" and the assertion step on the Release-ubuntu leg
         And "dotnet publish src/OpaNet.Designer.Host -c Release -p:BuildDesigner=true -o artifacts/designer-host" has run from the repository root

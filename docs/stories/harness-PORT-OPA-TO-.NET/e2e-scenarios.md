@@ -1333,6 +1333,15 @@ Covers: the TypeScript single-page web editor (`web/designer`): Monaco text edit
   - **Given** an `initialize` result with `canvasEnabled: false`
   - **When** the layout renders
   - **Then** no canvas region exists and the Monaco editor fills the centre
+  - **Status:** open. Not delivered by Stage 8.1, which has no canvas region to suppress; it is scheduled with the canvas in Stage 8.2 (`implementation-plan.md`, "canvas kill switch" scenario) and stays open until that stage's test exists and passes.
+
+- **Scenario:** E2E-P8-21 The published host contains the designer  `@A15a @A16 @local-fs @gate`
+  - **Given** `dotnet publish src/OpaNet.Designer.Host -c Release -p:BuildDesigner=true -o artifacts/designer-host` has run from the repository root (the Release-ubuntu CI leg runs the same command followed by an assertion step)
+  - **When** the assertion step inspects `artifacts/designer-host`
+  - **Then** `wwwroot/index.html` exists and hosts the designer root element (`<div id="root">`)
+  - **And** `index.html` references at least one `assets/*.js` file
+  - **And** every `assets/*.js` and `assets/*.css` file it references exists in `wwwroot/assets`
+  - Source: `implementation-plan.md` Stage 8.1, "published host contains the designer". This is the publish output that Phase 9 browser scenarios (E2E-P9-04..08) start the host from.
 
 #### Feature: Read-only canvas
 
@@ -1602,7 +1611,7 @@ Covers: the whole-story gate on a clean machine, the CI-only Playwright browser 
 | "port opa to .net" -- Rego language (v2 default, v1 supported) | Phases 2-4: E2E-P2-01..14, E2E-P3-01..14, E2E-P4-01..19 |
 | "port opa to .net" -- parity with OPA | Goldens: E2E-P2-10, E2E-P2-11, E2E-P4-18, E2E-P5-06, E2E-P5-09; conformance: E2E-P1-08, E2E-P4-16 |
 | "port opa to .net" -- usable outside the editor | Facade E2E-P4-01..05; bundles and CLI E2E-P5-01..12; packaging E2E-P9-09..11 |
-| "support web ui editor" -- text editor with IntelliSense | E2E-P6-01..10, E2E-P8-01..04 |
+| "support web ui editor" -- text editor with IntelliSense | E2E-P6-01..10, E2E-P8-01..03, E2E-P8-04 (open, Stage 8.2), E2E-P8-21 |
 | "support web ui editor" -- drag-and-drop canvas on the same source | E2E-P6-11..30, E2E-P7-04, E2E-P8-05..15, E2E-P8-20, E2E-P9-04..07 (CI-only) |
 | "support web ui editor" -- run a policy and see why | E2E-P7-08..10, E2E-P7-16, E2E-P8-16..19, E2E-P9-08 (CI-only) |
 
@@ -1624,7 +1633,7 @@ Covers: the whole-story gate on a clean machine, the CI-only Playwright browser 
 | A13 LSP features | P2-09, P6-01..10 | -- |
 | A14 block round trip | P2-13, P6-11..30 (stale matrices: P6-29 `stale_target` per op and slot, P6-30 `stale_model` per op) | -- |
 | A15a / A15b host | P7-01..10, P7-14, P7-16 / P7-11..13 | -- |
-| A16 designer logic | P8-01..20 (P8-20: fresh `code` rule has no drag handle / drop target and emits no edit) | -- |
+| A16 designer logic | P8-01..21 (P8-04: canvas kill switch, open until Stage 8.2; P8-20: fresh `code` rule has no drag handle / drop target and emits no edit; P8-21: published host contains the designer) | -- |
 | A17 browser | gate twins listed per scenario | P9-04..08 |
 | A18 observability | P4-19, P7-15 | -- |
 | A19 performance | P9-12 (smoke only) | optional benchmark job |
@@ -1637,4 +1646,4 @@ Covers: the whole-story gate on a clean machine, the CI-only Playwright browser 
 - A golden mismatch is fixed by fixing the code, or by regenerating goldens off-gate with `scripts/regen-goldens.ps1` against `opa` 1.23.0 and reviewing the diff. Hand-editing a golden is not allowed; E2E-P1-06 catches a golden whose input changed.
 - A flaky property-test seed (E2E-P6-27) is added to the committed seed list as a regression case after the fix; seeds are never removed.
 - Browser scenarios (E2E-P9-04..08) may be marked `test.fixme` in Playwright with a linked issue; this never affects the gate because their gate twins carry the requirement.
-- If the canvas misbehaves in production use, the operator sets `Designer:CanvasEnabled=false` (E2E-P7-14, E2E-P8-04) and the editor falls back to text-only; if evaluation misbehaves, `Designer:EvalEnabled=false` (E2E-P7-16 row 2). Both are config-only rollbacks with no redeploy of the engine.
+- If the canvas misbehaves in production use, the operator sets `Designer:CanvasEnabled=false` (E2E-P7-14, E2E-P8-04) and the editor falls back to text-only (the designer half, E2E-P8-04, is open until Stage 8.2 delivers it; until then only the host half, E2E-P7-14, is proven); if evaluation misbehaves, `Designer:EvalEnabled=false` (E2E-P7-16 row 2). Both are config-only rollbacks with no redeploy of the engine.

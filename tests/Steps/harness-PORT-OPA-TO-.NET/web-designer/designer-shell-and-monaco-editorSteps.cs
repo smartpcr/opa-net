@@ -318,7 +318,7 @@ public sealed class DesignerShellAndMonacoEditorSteps
         calls.Skip(putIndex + 1).Should().BeEmpty("a conflict must not reload, and so discard, the buffer");
     }
 
-    // ---------------- E2E-P8-04 published host contains the designer ----------------
+    // ---------------- E2E-P8-21 published host contains the designer ----------------
     [Given(@"^the CI workflow runs ""([^""]+)"" and the assertion step on the Release-ubuntu leg$")]
     public void GivenCiWorkflowPublishes(string command)
     {
