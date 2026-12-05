@@ -4,8 +4,7 @@
 // </copyright>
 // -----------------------------------------------------------------------
 // Ported from open-policy-agent/opa v1/ast/index.go (RuleIndex, IndexResult, ValueResolver, baseDocEqIndex) at
-// commit 7c0ba9d (v1.23.0), Apache-2.0. Not ported yet: the collection memberships gather consults and
-// IndexEveryCandidateEvaluated.
+// commit 7c0ba9d (v1.23.0), Apache-2.0, including the collection memberships gather consults.
 
 namespace OpaNet.Rego.Compiler.Indexing;
 
@@ -73,10 +72,12 @@ public sealed class RuleIndex : IRuleIndex
     private readonly List<Rule> rules = [];
     private readonly List<int> groups = [];
     private readonly Dictionary<int, int[]> required = [];
+    private readonly Dictionary<int, List<Membership>> memberships = [];
     private Ref[] requiredRefs = [];
     private Rule? defaultRule;
     private RuleKind kind;
     private bool onlyGroundRefs = true;
+    private bool mayEarlyExit;
 
     /// <summary>Initializes a new instance of the <see cref="RuleIndex"/> class.</summary>
     /// <param name="isVirtual">Whether a ref is (or is inside) a virtual document, which is never indexed on.</param>
@@ -113,12 +114,17 @@ public sealed class RuleIndex : IRuleIndex
             if (!RefIndices.BodySkipsIndexing(rule.Body))
             {
                 values.Clear();
+                indices.ResetRuleScope();
                 foreach (var expr in rule.Body.Exprs)
                 {
                     indices.Update(rule, expr, values);
                 }
             }
         }
+
+        // A ruleset that may stop at its first candidate gains nothing by asking collections about the others.
+        AstValue? agreed = null;
+        this.mayEarlyExit = AgreeOnValue(rules.SelectMany(WalkRules).Where(r => !r.Default), ref agreed);
 
         var (levels, unvalued) = indices.Partition(indices.Sorted());
         for (var idx = 0; idx < rules.Count; idx++)
@@ -144,6 +150,10 @@ public sealed class RuleIndex : IRuleIndex
                 }
 
                 this.Require(indices.Table, id, unvalued, paths);
+                if (indices.MembershipsOf(rule) is { Count: > 0 } ms)
+                {
+                    this.memberships[id] = ms;
+                }
             }
         }
 
@@ -304,11 +314,17 @@ public sealed class RuleIndex : IRuleIndex
     private void Gather(TraversalResult tr, IValueResolver? resolver, IndexResult result)
     {
         var memo = new bool?[this.requiredRefs.Length];
+        var consult = resolver is not null && (!this.mayEarlyExit || resolver is IIndexEveryCandidateEvaluated { IndexEveryCandidateEvaluated: true });
         Rule? root = null;
         var group = -1;
         foreach (var id in tr.Hits)
         {
             if (resolver is not null && this.required.TryGetValue(id, out var req) && !this.Defined(resolver, req, memo))
+            {
+                continue;
+            }
+
+            if (consult && this.memberships.TryGetValue(id, out var ms) && !InCollections(resolver!, ms))
             {
                 continue;
             }
@@ -346,4 +362,74 @@ public sealed class RuleIndex : IRuleIndex
 
         return true;
     }
+
+    // index.go inCollections: every membership of the rule holds -- or cannot be decided, which keeps the rule.
+    private static bool InCollections(IValueResolver resolver, List<Membership> ms)
+    {
+        foreach (var m in ms)
+        {
+            if (!resolver.TryResolve(m.Key, out var key))
+            {
+                continue;
+            }
+
+            if (key is null)
+            {
+                return false;
+            }
+
+            var found = m.Each
+                ? Elements(key).Any(e => m.Collections.Any(c => InCollection(resolver, c, e)))
+                : m.Collections.Any(c => InCollection(resolver, c, key));
+            if (!found)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // index.go inCollection: whether key may be a key of the collection; only objects and sets can say it is not.
+    private static bool InCollection(IValueResolver resolver, Ref collection, AstValue key)
+    {
+        if (!resolver.TryResolve(collection, out var coll))
+        {
+            return true;
+        }
+
+        return coll switch
+        {
+            null => false,
+            ObjectValue o => o.Items.Any(i => Pipeline.RegoText.Equal(i.Key.Value, key)),
+            SetValue s => s.Elements.Any(e => Pipeline.RegoText.Equal(e.Value, key)),
+            _ => true,
+        };
+    }
+
+    private static IEnumerable<AstValue> Elements(AstValue value) => value switch
+    {
+        ArrayValue a => a.Elements.Select(e => e.Value),
+        SetValue s => s.Elements.Select(e => e.Value),
+        ObjectValue o => o.Items.Select(i => i.Value.Value),
+        _ => [],
+    };
 }
+
+/// <summary>
+/// index.go IndexEveryCandidateEvaluated: implemented by a resolver whose caller evaluates every candidate (tracing,
+/// coverage), so a lookup narrows candidates by collection membership even for a ruleset that may exit early.
+/// </summary>
+public interface IIndexEveryCandidateEvaluated
+{
+    /// <summary>Gets a value indicating whether every candidate will be evaluated.</summary>
+    bool IndexEveryCandidateEvaluated { get; }
+}
+
+/// <summary>
+/// compile.go ComprehensionIndex: a comprehension whose result evaluation may cache per value of
+/// <paramref name="Keys"/>, the outer vars its body binds -- `x = data.foo[_]; ys = [y | data.bar[y] = x]` on x.
+/// </summary>
+/// <param name="Term">The comprehension term.</param>
+/// <param name="Keys">The key vars, sorted.</param>
+public sealed record ComprehensionIndex(Term Term, IReadOnlyList<Term> Keys);

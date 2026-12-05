@@ -4,10 +4,11 @@
 // </copyright>
 // -----------------------------------------------------------------------
 // Ported from open-policy-agent/opa v1/ast/index.go (refTable, refindex, refindices, plugRefs, indexValue,
-// bodySkipsIndexing) at commit 7c0ba9d (v1.23.0), Apache-2.0. Ported: equality (`=`, two-operand `==`), naked
-// refs, `in` (internal.member_2), wildcard refs (`input.xs[_] == v`), function args, `x := input; x.y == v` and
-// the 1.23.0 `and`/`or` operands. Not ported yet: glob.match, startswith/endswith and strings.any_*_match,
-// iteration over literals (`some x in {...}`), collection-key memberships, and element locals.
+// bodySkipsIndexing, iteration, membership) at commit 7c0ba9d (v1.23.0), Apache-2.0. Ported: equality (`=`,
+// two-operand `==`), naked refs, `in` (internal.member_2), wildcard refs (`input.xs[_] == v`), function args,
+// `x := input; x.y == v`, the 1.23.0 `and`/`or` operands, iteration over literals (`some x in {...}`), element
+// locals (`s := input.xs[_]`) and collection-key memberships (`data.g.members[input.subject]`). Not ported yet:
+// glob.match, startswith/endswith and strings.any_*_match.
 
 namespace OpaNet.Rego.Compiler.Indexing;
 
@@ -50,6 +51,32 @@ internal sealed class RefTable
     public Ref Ref(int id) => this.refs[id];
 }
 
+/// <summary>
+/// index.go membership: the value at <paramref name="Key"/> has to be a key of one of <paramref name="Collections"/>
+/// -- any element of it, when <paramref name="Each"/>. A lookup asks the collections rather than the trie.
+/// </summary>
+internal sealed record Membership(Ref Key, IReadOnlyList<Ref> Collections, bool Each)
+{
+    public bool SameAs(Membership other) =>
+        RegoText.Equal(this.Key, other.Key) && this.Each == other.Each &&
+        this.Collections.Count == other.Collections.Count &&
+        this.Collections.Zip(other.Collections).All(p => RegoText.Equal(p.First, p.Second));
+}
+
+/// <summary>index.go iteration: a literal some locals iterate, key and value position by position.</summary>
+internal sealed class Iteration
+{
+    public List<AstValue> Keys { get; } = [];
+
+    public List<AstValue> Values { get; } = [];
+}
+
+/// <summary>index.go binding: which iteration a local takes part in, and as its key or its value.</summary>
+internal sealed record Binding(Iteration It, bool Key)
+{
+    public AstValue At(int pos) => this.Key ? this.It.Keys[pos] : this.It.Values[pos];
+}
+
 /// <summary>index.go refindices: what each rule of a ruleset requires of the references it reads.</summary>
 internal sealed class RefIndices
 {
@@ -59,23 +86,39 @@ internal sealed class RefIndices
     // index.go maxIndexPaths: `or` expressions multiply out, and past this the nodes cost more than evaluation.
     private const int MaxIndexPaths = 32;
 
+    // index.go maxDomainExpansion: how many times one expression is indexed over the literals its locals iterate.
+    private const int MaxDomainExpansion = 4096;
+
     private static readonly HashSet<string> SkipIndexing = new(StringComparer.Ordinal) { "internal.print", "internal.test_case" };
     private static readonly HashSet<string> RootDocumentNames = new(StringComparer.Ordinal) { "data", "input" };
 
     private readonly Func<Ref, bool> isVirtual;
     private readonly Dictionary<Rule, List<RefIndex>> rules = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Rule, List<List<List<RefIndex>>>> disjunctions = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<Rule, List<Membership>> memberships = new(ReferenceEqualityComparer.Instance);
     private readonly List<RefStats> stats = [];
 
     // Set when these are the indices of one `and`/`or` operand: the enclosing scope's indices, resolvable from
     // inside but not the operand's own. A scratch keeps no statistics; what it finds reaches the rule through Require.
     private readonly List<RefIndex>? outer;
 
-    public RefIndices(Func<Ref, bool> isVirtual, RefTable table, List<RefIndex>? outer = null)
+    // For the rule being indexed: the locals bound by iterating a literal, `x = {"a", "b"}[_]`, and the locals
+    // bound to an element of a collection in input or base data, `x = input.subjects[_]`.
+    private readonly Dictionary<string, Binding> domains;
+    private readonly Dictionary<string, Ref> elements;
+
+    public RefIndices(Func<Ref, bool> isVirtual, RefTable table)
+        : this(isVirtual, table, null, null, null)
+    {
+    }
+
+    private RefIndices(Func<Ref, bool> isVirtual, RefTable table, List<RefIndex>? outer, Dictionary<string, Binding>? domains, Dictionary<string, Ref>? elements)
     {
         this.isVirtual = isVirtual;
         this.Table = table;
         this.outer = outer;
+        this.domains = domains is null ? new(StringComparer.Ordinal) : new(domains, StringComparer.Ordinal);
+        this.elements = elements is null ? new(StringComparer.Ordinal) : new(elements, StringComparer.Ordinal);
     }
 
     // index.go alternation: what a ref reached by several values costs the rest of a rule's path.
@@ -90,6 +133,15 @@ internal sealed class RefIndices
     public bool HasDisjunctions(Rule rule) => this.disjunctions.ContainsKey(rule);
 
     public List<RefIndex> RulesOf(Rule rule) => this.rules.GetValueOrDefault(rule) ?? [];
+
+    public List<Membership> MembershipsOf(Rule rule) => this.memberships.GetValueOrDefault(rule) ?? [];
+
+    /// <summary>Forgets the iteration and element locals of the rule indexed last: they are scoped to its body.</summary>
+    public void ResetRuleScope()
+    {
+        this.domains.Clear();
+        this.elements.Clear();
+    }
 
     /// <summary>term.go Ref.IsGround: every term after the head is ground.</summary>
     public static bool IsGroundRef(Ref reference) => reference.Terms.Skip(1).All(t => RegoText.IsGround(t.Value));
@@ -134,6 +186,12 @@ internal sealed class RefIndices
         }
 
         expr = PlugRefs(expr, values);
+        if (this.IterationOf(expr) is { } it)
+        {
+            this.UpdateIteration(rule, expr, it, values);
+            return;
+        }
+
         switch (expr.Terms)
         {
             case LogicalAnd and:
@@ -143,7 +201,13 @@ internal sealed class RefIndices
                 this.UpdateLogicalOr(rule, or, values);
                 return;
             case Term { Value: Ref naked }:
-                this.UpdateEq(rule, naked, AnyValue, values);
+                // `data.groups.g1.members[input.subject]` constrains its last term to the keys of the collection at
+                // the ground prefix, which is more than "is defined".
+                if (!this.UpdateCollectionKey(rule, naked))
+                {
+                    this.UpdateEq(rule, naked, AnyValue, values);
+                }
+
                 return;
             case not CallTerms:
                 return;
@@ -283,18 +347,48 @@ internal sealed class RefIndices
     // against the rule's indices so far, not its sibling's: operand bodies are separate scopes.
     private void UpdateLogicalAnd(Rule rule, LogicalAnd and, Dictionary<string, AstValue> values)
     {
-        this.Require(rule, this.Operand(rule, and.Lhs, values));
-        this.Require(rule, this.Operand(rule, and.Rhs, values));
+        foreach (var op in new[] { this.Operand(rule, and.Lhs, values), this.Operand(rule, and.Rhs, values) })
+        {
+            this.Require(rule, op.Alts);
+            foreach (var m in op.Memberships)
+            {
+                this.RecordMembership(rule, m);
+            }
+        }
     }
 
-    // index.go updateLogicalOr / disjoin: either operand is a way to reach the rule -- unless one has no
-    // alternatives, it then being satisfiable by any input at all.
-    private void UpdateLogicalOr(Rule rule, LogicalOr or, Dictionary<string, AstValue> values)
+    private void UpdateLogicalOr(Rule rule, LogicalOr or, Dictionary<string, AstValue> values) =>
+        this.Disjoin(rule, [this.Operand(rule, or.Lhs, values), this.Operand(rule, or.Rhs, values)]);
+
+    // index.go disjoin: one of ops has to hold. Their alternatives are the rule's -- unless one has none, it then
+    // being satisfiable by any input at all -- and a key every operand has a membership on needs one of their
+    // collections.
+    private void Disjoin(Rule rule, IReadOnlyList<OperandResult> ops)
     {
-        var ops = new[] { this.Operand(rule, or.Lhs, values), this.Operand(rule, or.Rhs, values) };
-        if (ops.All(op => op.Count > 0))
+        if (ops.All(op => op.Alts.Count > 0))
         {
-            this.Require(rule, [.. ops.SelectMany(op => op)]);
+            this.Require(rule, [.. ops.SelectMany(op => op.Alts)]);
+        }
+
+        foreach (var m in ops[0].Memberships)
+        {
+            var collections = new List<Ref>(m.Collections);
+            foreach (var op in ops.Skip(1))
+            {
+                var match = op.Memberships.FirstOrDefault(o => RegoText.Equal(o.Key, m.Key) && o.Each == m.Each);
+                if (match is null)
+                {
+                    collections = null;
+                    break;
+                }
+
+                collections.AddRange(match.Collections);
+            }
+
+            if (collections is not null)
+            {
+                this.RecordMembership(rule, m with { Collections = collections });
+            }
         }
     }
 
@@ -331,25 +425,202 @@ internal sealed class RefIndices
     }
 
     // index.go operand / indexApart: indexes an operand body apart, so what it requires reaches the rule only
-    // through Require. Its bindings are scoped to the body (evalLogicalOperand), so its constants are a copy.
-    private List<List<RefIndex>> Operand(Rule rule, Body body, Dictionary<string, AstValue> values)
-    {
-        var s = new RefIndices(this.isVirtual, this.Table, [.. this.RulesOf(rule), .. this.outer ?? []]);
-        var scoped = new Dictionary<string, AstValue>(values, StringComparer.Ordinal);
-        foreach (var expr in body.Exprs)
+    // through Require and RecordMembership. Its bindings are scoped to the body (evalLogicalOperand), so its
+    // constants are a copy.
+    private OperandResult Operand(Rule rule, Body body, Dictionary<string, AstValue> values) =>
+        this.IndexApart(rule, this.domains, s =>
         {
-            s.Update(rule, expr, scoped);
-        }
+            var scoped = new Dictionary<string, AstValue>(values, StringComparer.Ordinal);
+            foreach (var expr in body.Exprs)
+            {
+                s.Update(rule, expr, scoped);
+            }
+        });
+
+    private OperandResult IndexApart(Rule rule, Dictionary<string, Binding> scopeDomains, Action<RefIndices> update)
+    {
+        var s = new RefIndices(this.isVirtual, this.Table, [.. this.RulesOf(rule), .. this.outer ?? []], scopeDomains, this.elements);
+        update(s);
 
         var alts = s.Paths(rule);
         if (alts is [{ Count: 0 }])
         {
-            return [];
+            return new OperandResult([], s.MembershipsOf(rule));
         }
 
         // A var scoped to the operand body must not become resolvable from outside (see ResolveVarToRef); that the
         // ref has to be defined still holds.
-        return [.. alts.Select(alt => alt.Select(ri => ri.IsVar ? ri with { Value = AnyValue } : ri).ToList())];
+        return new OperandResult(
+            [.. alts.Select(alt => alt.Select(ri => ri.IsVar ? ri with { Value = AnyValue } : ri).ToList())],
+            s.MembershipsOf(rule));
+    }
+
+    // index.go iterationOf: an iteration a local of expr takes part in, provided the combinations of positions of
+    // every iteration expr uses are few enough to index one by one. `y = x` is recorded, not expanded.
+    private Iteration? IterationOf(Expr expr)
+    {
+        if (this.domains.Count == 0 || IsLocalAlias(expr))
+        {
+            return null;
+        }
+
+        var its = new List<Iteration>();
+        var product = 1;
+        AstVisitor.WalkVars(expr, v =>
+        {
+            if (this.domains.TryGetValue(v.Name, out var b) && !its.Contains(b.It))
+            {
+                its.Add(b.It);
+                product = Math.Min(product * b.It.Keys.Count, MaxDomainExpansion + 1);
+            }
+        });
+
+        return its.Count == 0 || product > MaxDomainExpansion ? null : its[0];
+    }
+
+    private static bool IsLocalAlias(Expr expr) =>
+        AstCopy.IsEquality(expr) && AstCopy.Operand(expr, 0)?.Value is Var && AstCopy.Operand(expr, 1)?.Value is Var;
+
+    // index.go updateIteration: expr as the `or` of it at each of its positions, every local taking part in it
+    // replaced by its key or value there: `some x in {"a", "b"}; input.y == x` as `input.y == "a" or input.y == "b"`.
+    private void UpdateIteration(Rule rule, Expr expr, Iteration it, Dictionary<string, AstValue> values)
+    {
+        var rest = this.domains.Where(d => d.Value.It != it).ToDictionary(StringComparer.Ordinal);
+        var scoped = new Dictionary<string, AstValue>(values, StringComparer.Ordinal);
+        var ops = new List<OperandResult>(it.Keys.Count);
+        for (var pos = 0; pos < it.Keys.Count; pos++)
+        {
+            foreach (var (v, b) in this.domains)
+            {
+                if (b.It == it)
+                {
+                    scoped[v] = b.At(pos);
+                }
+            }
+
+            ops.Add(this.IndexApart(rule, rest, s => s.Update(rule, expr, scoped)));
+        }
+
+        this.Disjoin(rule, ops);
+    }
+
+    // index.go recordIteration: v and the key next to it iterate a literal, if src is `c[k]` with c a literal
+    // (or a local bound to one). Locals are only bound to scalars.
+    private void RecordIteration(Var v, AstValue src, Dictionary<string, AstValue> constants)
+    {
+        if (src is not Ref { Terms: [var head, { Value: Var k }] })
+        {
+            return;
+        }
+
+        var coll = head.Value is Var hv ? constants.GetValueOrDefault(hv.Name) : head.Value;
+        var it = new Iteration();
+        switch (coll)
+        {
+            case SetValue s:
+                foreach (var t in s.Elements.Select(e => e.Value).Order(Comparer<AstValue>.Create((x, y) => AstComparer.Compare(x, y))))
+                {
+                    it.Keys.Add(t);
+                    it.Values.Add(t);
+                }
+
+                break;
+            case ArrayValue a:
+                for (var j = 0; j < a.Elements.Count; j++)
+                {
+                    it.Keys.Add(new NumberValue(j.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+                    it.Values.Add(a.Elements[j].Value);
+                }
+
+                break;
+            case ObjectValue o:
+                foreach (var item in AstComparer.SortedItems(o))
+                {
+                    it.Keys.Add(item.Key.Value);
+                    it.Values.Add(item.Value.Value);
+                }
+
+                break;
+            default:
+                return;
+        }
+
+        if (it.Keys.Count == 0 || !it.Keys.All(RegoText.IsScalar))
+        {
+            return;
+        }
+
+        this.domains[k.Name] = new Binding(it, Key: true);
+        if (it.Values.All(RegoText.IsScalar))
+        {
+            this.domains[v.Name] = new Binding(it, Key: false);
+        }
+    }
+
+    // index.go recordElement: v is bound to an element of the collection at a ref, `v = input.subjects[_]`.
+    private void RecordElement(Rule rule, Var v, AstValue src)
+    {
+        if (src is not Ref { Terms.Count: >= 2 } r || r.Terms[^1].Value is not Var)
+        {
+            return;
+        }
+
+        var coll = this.ResolveRefHead(rule, rule.Head.Args, new Ref([.. r.Terms.SkipLast(1)]));
+        if (coll is not null && this.IsValidIndexRef(coll))
+        {
+            this.elements[v.Name] = coll;
+        }
+    }
+
+    // index.go updateCollectionKey: `data.groups.g1[input.subject]` needs input.subject to be a key of
+    // data.groups.g1, which gather asks the collection.
+    private bool UpdateCollectionKey(Rule rule, Ref reference)
+    {
+        if (reference.Terms.Count < 2 || reference.Terms[0].Value is not Var { Name: "data" })
+        {
+            return false;
+        }
+
+        var prefix = new Ref([.. reference.Terms.SkipLast(1)]);
+        if (!IsGroundRef(prefix) || this.isVirtual(prefix))
+        {
+            return false;
+        }
+
+        var (keyRef, each) = this.KeyRefOf(rule, reference.Terms[^1]);
+        if (keyRef is null || this.isVirtual(keyRef))
+        {
+            return false;
+        }
+
+        this.RecordMembership(rule, new Membership(keyRef, [prefix], each));
+        return true;
+    }
+
+    // index.go keyRefOf: the ref the term a collection is keyed by stands for.
+    private (Ref? Key, bool Each) KeyRefOf(Rule rule, Term term) => term.Value switch
+    {
+        Ref r when IsGroundRef(r) && !this.isVirtual(r) => (r, false),
+        Var v when this.elements.TryGetValue(v.Name, out var coll) => (coll, true),
+        Var v => (this.ResolveVarToRef(this.Resolvable(rule), rule.Head.Args, v), false),
+        _ => (null, false),
+    };
+
+    private void RecordMembership(Rule rule, Membership m)
+    {
+        if (!this.memberships.TryGetValue(rule, out var list))
+        {
+            list = [];
+            this.memberships[rule] = list;
+        }
+
+        if (list.Any(m.SameAs))
+        {
+            return;
+        }
+
+        list.Add(m);
+        this.Count(this.Table.Intern(m.Key));
     }
 
     private void UpdateEq(Rule rule, AstValue a, AstValue b, Dictionary<string, AstValue> constants)
@@ -405,9 +676,29 @@ internal sealed class RefIndices
                 {
                     constants[v.Name] = b;
                 }
-                else if (b is Var bv && constants.TryGetValue(bv.Name, out var c))
+                else
                 {
-                    constants[v.Name] = c;
+                    // `y := x` binds y to x's constant, x's place in an iteration, or the collection x is an element of.
+                    if (b is Var bv)
+                    {
+                        if (constants.TryGetValue(bv.Name, out var c))
+                        {
+                            constants[v.Name] = c;
+                        }
+
+                        if (this.domains.TryGetValue(bv.Name, out var d))
+                        {
+                            this.domains[v.Name] = d;
+                        }
+
+                        if (this.elements.TryGetValue(bv.Name, out var e))
+                        {
+                            this.elements[v.Name] = e;
+                        }
+                    }
+
+                    this.RecordIteration(v, b, constants);
+                    this.RecordElement(rule, v, b);
                 }
 
                 if (!IndexValue(b, out var bval))
@@ -418,6 +709,13 @@ internal sealed class RefIndices
                 if (this.ResolveVarToRef(this.Resolvable(rule), args, v) is { } vref)
                 {
                     this.Insert(rule, new RefIndex(this.Table.Intern(vref), bval));
+                    return true;
+                }
+
+                // `s := input.subjects[_]; s == "admin"` is `input.subjects[_] == "admin"`.
+                if (this.elements.TryGetValue(v.Name, out var coll) && RegoText.IsScalar(bval))
+                {
+                    this.Insert(rule, new RefIndex(this.Table.Intern(coll), bval, Member: true));
                     return true;
                 }
 
@@ -668,6 +966,10 @@ internal sealed class RefIndices
 
         list.Add(index);
     }
+
+    // index.go operand: the ways an operand can be satisfied (none: nothing about it could be indexed), and the
+    // memberships that hold whichever way it is.
+    private sealed record OperandResult(List<List<RefIndex>> Alts, List<Membership> Memberships);
 
     private sealed class RefStats
     {

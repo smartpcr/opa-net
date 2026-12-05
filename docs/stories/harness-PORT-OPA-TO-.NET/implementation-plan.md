@@ -266,9 +266,9 @@ versions only (C-22), and follows .editorconfig (this. qualification, usings ins
 ## Stage 3.5: Rule Indexing
 
 ### Implementation Steps
-- [ ] Port `index.go` as `RuleIndex` and the `BuildRuleIndices` stage (equality, `in` and ref-based indexing)
-- [ ] Port the OPA 1.23.0 indexing of `and`/`or` operands
-- [ ] Port `BuildComprehensionIndices`
+- [x] Port `index.go` as `RuleIndex` and the `BuildRuleIndices` stage (equality, `in` and ref-based indexing)
+- [x] Port the OPA 1.23.0 indexing of `and`/`or` operands
+- [x] Port `BuildComprehensionIndices`
 
 ### Dependencies
 - phase-compiler/stage-rego-v2-compiler-semantics
