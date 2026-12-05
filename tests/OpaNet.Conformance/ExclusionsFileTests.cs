@@ -7,6 +7,7 @@
 namespace OpaNet.Conformance;
 
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using FluentAssertions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -24,6 +25,36 @@ public sealed class ExclusionsFileTests
     public void CommittedFile_IsAccountable()
     {
         ExclusionsFile.Validate(ConformanceCorpus.ExclusionList, CaseIds).Should().BeEmpty();
+    }
+
+    [TestMethod]
+    public void CommittedFile_EveryEntry_CitesATrackedFollowUp()
+    {
+        // Each follow-up id is registered under Stage 4.6 "Exclusion follow-ups" in implementation-plan.md.
+        var untracked = ConformanceCorpus.ExclusionList
+            .Where(e => !Regex.IsMatch(e.Reason ?? string.Empty, @"\b4\.6-FU-\d+\b"))
+            .Select(e => e.Case)
+            .ToList();
+
+        untracked.Should().BeEmpty("an exclusion must link to a tracked follow-up item, not only an owner");
+    }
+
+    [TestMethod]
+    [DataRow("aggregates/test-membership.yaml#aggregates/member check set with with both key and value")]
+    [DataRow("partialiter/test-partialiter-001.yaml#partialiter/objects unique")]
+    [DataRow("partialiter/test-partialiter-001.yaml#partialiter/objects conflict")]
+    [DataRow("dataderef/test-data-derefs.yaml#data/toplevel integer")]
+    [DataRow("dataderef/test-data-derefs.yaml#data/nested integer")]
+    [DataRow("refheads/test-regressions.yaml#regression/full extent with non-string (number) last term")]
+    [DataRow("refheads/test-regressions.yaml#regression/full extent with non-string (boolean) last term")]
+    [DataRow("refheads/test-generic-refs.yaml#refheads/general, set leaf")]
+    public void FormerlyExcludedCoreCase_PassesAndStaysOffTheList(string id)
+    {
+        ConformanceCorpus.Exclusions.Should().NotContainKey(id);
+
+        var outcome = ConformanceRunner.Run(ConformanceCorpus.ById[id], ConformanceCorpus.Target, ConformanceCorpus.Exclusions);
+
+        outcome.Kind.Should().Be(ConformanceOutcomeKind.Passed, outcome.Message);
     }
 
     [TestMethod]

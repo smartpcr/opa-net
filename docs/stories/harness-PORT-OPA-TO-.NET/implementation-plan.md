@@ -398,6 +398,19 @@ versions only (C-22), and follows .editorconfig (this. qualification, usings ins
 - [ ] Scenario: A5 conformance gate -- Given the full embedded corpus, When `tests/OpaNet.Conformance` runs, Then every case is Passed, Inconclusive with an `exclusions.json` reason, or Inconclusive `unsupported_builtin`, zero cases fail, and the three counts are logged [proof: in-process; deps: embedded corpus + embedded exclusions.json]
 - [ ] Scenario: unsupported classification -- Given a corpus case calling `crypto.sha256`, When run, Then it is reported `Inconclusive("unsupported_builtin: crypto.sha256")` and counted in `unsupported_count`, not in `excluded_count` [proof: in-process; deps: embedded corpus]
 - [ ] Scenario: A6 differential results -- Given every policy in the differential set, When evaluated through the facade, Then results equal the committed `opa eval --format json` golden [proof: golden; deps: embedded goldens/eval.tar.gz generated off-gate by scripts/regen-goldens.ps1]
+- [ ] Scenario: exclusions are tracked -- Given the committed `exclusions.json`, When `ExclusionsFileTests.CommittedFile_EveryEntry_CitesATrackedFollowUp` runs, Then every entry's reason cites a `4.6-FU-N` id from the register below; and `FormerlyExcludedCoreCase_PassesAndStaysOffTheList` proves the fixed core cases (set `k, v in` membership, number-key partial objects, `data[2]` over base data, non-string and set ref-head leaves) pass and are not excluded [proof: in-process; deps: embedded corpus + embedded exclusions.json]
+
+### Exclusion follow-ups
+
+Every `exclusions.json` entry cites one of these items. An exclusion is temporary: the item is done when its cases pass through the facade and the entry is deleted. Priority does not weaken that condition. All items must close, or be re-reviewed and accepted onto the design's short exclusion list, before the M4 exit (design: Testing and conformance).
+
+| ID | Excluded case(s) | User-visible effect | Owner | Priority | Done when |
+|----|------------------|---------------------|-------|----------|-----------|
+| 4.6-FU-1 | `baseandvirtualdocs/test-baseandvirtualdocs-0704.yaml#baseandvirtualdocs/base/virtual: conflicts` | The compiler rejects a virtual rule nested under a base-data path ("conflicting rule for data path"); upstream compiles it and merges base and virtual data at evaluation time | runtime-and-facade | P1 | Policy compiles and the case passes |
+| 4.6-FU-2 | `baseandvirtualdocs/test-baseandvirtualdocs-0705.yaml#baseandvirtualdocs/enumerate virtual errors` | Enumerating `data` when a virtual document's rules error or are undefined returns no result instead of the merged base and virtual document | runtime-and-facade | P1 | Case passes |
+| 4.6-FU-3 | `refheads/test-generic-refs.yaml#refheads/general, multiple result-set entries` | General ref-head enumeration returns the same rows as upstream but in key order rather than rule order; results are correct, ordering differs | runtime-and-facade | P2 | Row order matches upstream and the case passes |
+| 4.6-FU-4 | `refheads/test-generic-refs.yaml#refheads/general, overlapping rule, deep injection into other rule object value, conflict` | An object key conflict between an overlapping ref-head rule and a rule's object value is not reported (upstream `eval_conflict_error`), so a wrong merged value is returned | runtime-and-facade | P1 | The conflict error is raised and the case passes |
+| 4.6-FU-5 | `comprehensions/test-comprehensions-indexed-object-conflict.yaml#comprehensions/indexed object conflict in another group` | The comprehension index raises an object key conflict from a group the query never selects; upstream evaluates lazily and returns the result | runtime-and-facade | P1 | Unselected groups are not evaluated and the case passes |
 
 # Phase 5: Bundles and CLI
 
