@@ -10,14 +10,30 @@ Feature: Bundle Reader and Writer
     @version-precedence @in-process @gate
     Scenario: version precedence
         Given an in-memory bundle with these files:
-            | path      | content                                                 |
-            | .manifest | {"rego_version":1,"file_rego_versions":{"v2/*.rego":2}} |
-            | v2/a.rego | package v2a\nx := 1\n                                   |
-            | b.rego    | package b\ny := 1\n                                     |
+            | path          | content                                                 |
+            | .manifest     | {"rego_version":1,"file_rego_versions":{"v2/*.rego":2}} |
+            | v2/a.rego     | package v2a\nx := 1\n                                   |
+            | v2/sub/c.rego | package v2c\nz := 1\n                                   |
+            | b.rego        | package b\ny := 1\n                                     |
         When the in-memory bundle is read with BundleReader
-        Then the bundle has exactly 2 modules
+        Then the bundle has exactly 3 modules
         And the bundle module "v2/a.rego" has effective Rego version V2
+        And the bundle module "v2/sub/c.rego" has effective Rego version V1
         And the bundle module "b.rego" has effective Rego version V1
+
+    @version-precedence @engine-default @in-process @gate
+    Scenario: engine default fallback
+        Given an in-memory bundle with these files:
+            | path          | content                                |
+            | .manifest     | {"file_rego_versions":{"v1/*.rego":1}} |
+            | v1/a.rego     | package v1a\nx := 1\n                  |
+            | v1/sub/c.rego | package v1c\nz := 1\n                  |
+            | b.rego        | package b\ny := 1\n                    |
+        When the in-memory bundle is read with BundleReader
+        Then the bundle has exactly 3 modules
+        And the bundle module "v1/a.rego" has effective Rego version V1
+        And the bundle module "v1/sub/c.rego" has effective Rego version V2
+        And the bundle module "b.rego" has effective Rego version V2
 
     @tar-gz-round-trip @in-process @gate
     Scenario: tar.gz round trip in memory

@@ -430,7 +430,8 @@ Every `exclusions.json` entry cites one of these items. An exclusion is temporar
 - _none -- start stage_
 
 ### Test Scenarios
-- [ ] Scenario: version precedence -- Given an in-memory bundle with manifest `rego_version: 1`, `file_rego_versions: {"v2/*.rego": 2}`, and modules `v2/a.rego`, `b.rego`, When read, Then `a.rego` is V2 and `b.rego` is V1 [proof: in-process; deps: none]
+- [ ] Scenario: version precedence -- Given an in-memory bundle with manifest `rego_version: 1`, `file_rego_versions: {"v2/*.rego": 2}`, and modules `v2/a.rego`, `v2/sub/c.rego`, `b.rego`, When read, Then `v2/a.rego` is V2 and `v2/sub/c.rego` (outside the glob, since `*` does not cross `/`) and `b.rego` are V1 [proof: in-process; deps: none]
+- [ ] Scenario: engine default fallback -- Given an in-memory bundle whose manifest has no `rego_version` and `file_rego_versions: {"v1/*.rego": 1}`, and modules `v1/a.rego`, `v1/sub/c.rego`, `b.rego`, When read with the default engine version, Then `v1/a.rego` is V1 and `v1/sub/c.rego` and `b.rego` fall back to the engine default V2 [proof: in-process; deps: none]
 - [ ] Scenario: tar.gz round trip in memory -- Given a bundle with two modules and `data.json`, When written with `BundleWriter` to a `MemoryStream` and read back via `TarGzBundleSource`, Then modules, data and manifest are equal to the originals [proof: in-process; deps: none]
 - [ ] Scenario: A11b real directory and archive -- Given a bundle directory and a `.tar.gz` written to a `TempDirFixture` directory, When each is loaded with `DirectoryBundleSource` / `TarGzBundleSource(File.OpenRead(...))` and `data.authz.allow` is evaluated, Then both yield the same result [proof: service:local-fs; deps: TempDirFixture creates and deletes the temp directory in-test]
 
