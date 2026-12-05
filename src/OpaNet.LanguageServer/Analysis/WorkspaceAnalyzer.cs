@@ -8,6 +8,7 @@ namespace OpaNet.Rego.LanguageServer.Analysis;
 
 using OpaNet.Rego.Ast;
 using OpaNet.Rego.Compiler.Pipeline;
+using OpaNet.Rego.Compiler.Types;
 using OpaNet.Rego.LanguageServer.Documents;
 using OpaNet.Rego.Syntax;
 
@@ -26,6 +27,10 @@ public sealed class WorkspaceAnalyzer
 
     // The saved workspace baseline: loaded at initialize, then replaced by each didSave. Open documents overlay it.
     private readonly Dictionary<string, Module> savedModules;
+
+    // The type environment of the last compile (normally the debounced Analyze) and the modules it compiled.
+    // Feature requests read it even when it is one debounce behind the open documents.
+    private (IReadOnlyList<Module> Modules, TypeEnv? Types)? lastTypes;
 
     /// <summary>Initializes a new instance of the <see cref="WorkspaceAnalyzer"/> class.</summary>
     /// <param name="workspace">The workspace.</param>
@@ -59,14 +64,14 @@ public sealed class WorkspaceAnalyzer
     /// <summary>Gets the number of compilations run (diagnostics for tests).</summary>
     public int CompileCount { get; private set; }
 
+    /// <summary>
+    /// Gets the number of on-demand compilations <see cref="CurrentTypes"/> ran because no compile result existed
+    /// yet (diagnostics for tests).
+    /// </summary>
+    public int TypesCompileCount { get; private set; }
+
     /// <summary>Gets the versions of the open documents at the last compile, by URI (diagnostics for tests).</summary>
     public IReadOnlyDictionary<string, int> LastCompiledVersions { get; private set; } = new Dictionary<string, int>();
-
-    /// <summary>
-    /// Gets the type environment of the last compile that reached the type checker, for block operand types
-    /// (architecture.md 3.6); <see langword="null"/> before then.
-    /// </summary>
-    public Compiler.Types.TypeEnv? LastTypeEnv { get; private set; }
 
     /// <summary>
     /// Records <paramref name="document"/> as the saved content of its URI, so it stays in the workspace after the
@@ -87,6 +92,74 @@ public sealed class WorkspaceAnalyzer
                 this.savedModules.Remove(document.Uri);
             }
         }
+    }
+
+    /// <summary>
+    /// Returns the modules of the workspace as the editor sees them: the saved baseline with each open document's
+    /// module in place of its URI (an open document without a valid package hides its saved module). Ordered by URI.
+    /// </summary>
+    /// <param name="openDocuments">A snapshot of the open documents.</param>
+    /// <returns>The modules.</returns>
+    public IReadOnlyList<Module> CurrentModules(IReadOnlyList<DocumentState> openDocuments) => [.. this.CurrentModuleMap(openDocuments).Values];
+
+    /// <summary>
+    /// Returns the type environment <c>CheckTypes</c> built in the last compile (rule types under <c>data</c>), or
+    /// <see langword="null"/> when that compile stopped before type checking. The result comes from the debounced
+    /// diagnostics compile (<see cref="Analyze"/>) and may be one debounce behind the open documents; only when no
+    /// compile has run yet does this compile on demand (<see cref="TypesCompileCount"/>), so a feature request never
+    /// repeats the workspace compile after each keystroke.
+    /// </summary>
+    /// <param name="openDocuments">A snapshot of the open documents.</param>
+    /// <returns>The type environment.</returns>
+    public TypeEnv? CurrentTypes(IReadOnlyList<DocumentState> openDocuments)
+    {
+        ArgumentNullException.ThrowIfNull(openDocuments);
+        lock (this.gate)
+        {
+            if (this.lastTypes is { } last)
+            {
+                return last.Types;
+            }
+        }
+
+        var modules = this.CurrentModuleMap(openDocuments);
+        TypeEnv? types = null;
+        if (modules.Count > 0)
+        {
+            this.TypesCompileCount++;
+            types = this.pipeline.Compile(modules).Context.TypeEnv;
+        }
+
+        lock (this.gate)
+        {
+            // A diagnostics compile that finished meanwhile is at least as recent; keep it.
+            this.lastTypes ??= ([.. modules.Values], types);
+            return this.lastTypes.Value.Types;
+        }
+    }
+
+    private SortedDictionary<string, Module> CurrentModuleMap(IReadOnlyList<DocumentState> openDocuments)
+    {
+        ArgumentNullException.ThrowIfNull(openDocuments);
+        SortedDictionary<string, Module> modules;
+        lock (this.gate)
+        {
+            modules = new SortedDictionary<string, Module>(this.savedModules, StringComparer.Ordinal);
+        }
+
+        foreach (var document in openDocuments)
+        {
+            if (document.Module is { } module)
+            {
+                modules[document.Uri] = module;
+            }
+            else
+            {
+                modules.Remove(document.Uri);
+            }
+        }
+
+        return modules;
     }
 
     /// <summary>
@@ -123,12 +196,21 @@ public sealed class WorkspaceAnalyzer
         this.LastCompiledVersions = openDocuments.ToDictionary(d => d.Uri, d => d.Version, StringComparer.Ordinal);
         if (modules.Count == 0)
         {
+            lock (this.gate)
+            {
+                this.lastTypes = ([], null);
+            }
+
             return byUri.ToDictionary(p => p.Key, p => (IReadOnlyList<Diagnostic>)p.Value, StringComparer.Ordinal);
         }
 
         var fallback = fallbackUri is not null && byUri.ContainsKey(fallbackUri) ? fallbackUri : openDocuments.FirstOrDefault()?.Uri;
         var result = this.pipeline.Compile(modules);
-        this.LastTypeEnv = result.Context.TypeEnv ?? this.LastTypeEnv;
+        lock (this.gate)
+        {
+            this.lastTypes = ([.. modules.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Value)], result.Context.TypeEnv);
+        }
+
         foreach (var error in result.Errors)
         {
             var file = error.Location?.File;
