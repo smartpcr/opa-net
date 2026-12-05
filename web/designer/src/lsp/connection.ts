@@ -52,6 +52,10 @@ export interface LspConnectionOptions {
   /** Close codes that trigger a reconnect: 1011 (session fault) and 1006 (abnormal close, e.g. host restart). */
   reconnectCodes?: readonly number[];
   reconnectDelayMs?: (attempt: number) => number;
+  /**
+   * Reconnect attempts before giving up; unlimited by default. The host is a local single-user tool, so a restart or a
+   * `dotnet run` rebuild can outlast any fixed budget, and giving up disposes the Monaco channel for good.
+   */
   maxReconnectAttempts?: number;
 }
 
@@ -161,7 +165,7 @@ export class LspConnection implements Disposable {
       socketFactory: options.socketFactory ?? ((url) => new WebSocket(url)),
       reconnectCodes: options.reconnectCodes ?? [1011, 1006],
       reconnectDelayMs: options.reconnectDelayMs ?? ((attempt) => Math.min(250 * 2 ** (attempt - 1), 5000)),
-      maxReconnectAttempts: options.maxReconnectAttempts ?? 10,
+      maxReconnectAttempts: options.maxReconnectAttempts ?? Number.POSITIVE_INFINITY,
     };
   }
 

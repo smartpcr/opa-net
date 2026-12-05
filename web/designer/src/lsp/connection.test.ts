@@ -96,4 +96,30 @@ describe('LspConnection', () => {
     expect(connection.state).toBe('closed');
     expect(MockSocket.instances).toHaveLength(2);
   });
+
+  it('keeps reconnecting through a long host outage and keeps the client channel alive', async () => {
+    const started = connection.start();
+    await MockSocket.latest().acceptInitialize();
+    await started;
+
+    const channel = connection.createChannel();
+    let channelClosed = false;
+    channel.onClose(() => {
+      channelClosed = true;
+    });
+
+    // Well past the old 10-attempt budget: every attempt fails to open, as while the host rebuilds.
+    MockSocket.latest().serverClose(1006);
+    for (let attempt = 0; attempt < 25; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(connection.state).toBe('reconnecting');
+      MockSocket.latest().serverClose(1006);
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await MockSocket.latest().acceptInitialize();
+    expect(connection.state).toBe('ready');
+    expect(channelClosed).toBe(false);
+    expect(MockSocket.instances).toHaveLength(27);
+  });
 });
