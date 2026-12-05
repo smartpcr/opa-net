@@ -9,12 +9,15 @@
 // (allowUndefinedFuncCalls is false, as in `opa`).
 namespace OpaNet.Rego.Compiler.Pipeline.Stages;
 
+using System.Runtime.CompilerServices;
 using OpaNet.Rego.Ast;
 using OpaNet.Rego.Compiler.Types;
 
 /// <summary>The <c>CheckTypes</c> stage.</summary>
 public static class TypeCheckStage
 {
+    private static readonly ConditionalWeakTable<RuleGraph, IReadOnlyDictionary<Rule, List<Rule>>> ReverseDependencies = new();
+
     /// <summary>Gets <c>CheckTypes</c>: infers the types of rules, refs and calls and records <c>rego_type_error</c>s.</summary>
     public static ICompilerStage Stage { get; } = new CompilerStage(StageNames.CheckTypes, Run);
 
@@ -72,15 +75,7 @@ public static class TypeCheckStage
             return [];
         }
 
-        var dependents = new Dictionary<Rule, List<Rule>>(ReferenceEqualityComparer.Instance);
-        foreach (var rule in graph.Nodes)
-        {
-            foreach (var dependency in graph.Dependencies(rule))
-            {
-                (dependents.TryGetValue(dependency, out var list) ? list : dependents[dependency] = []).Add(rule);
-            }
-        }
-
+        var dependents = ReverseDependencies.GetValue(graph, BuildDependents);
         var refs = new List<Ref>();
         var visited = new HashSet<Rule>(ReferenceEqualityComparer.Instance);
         var stack = new Stack<Rule>(RuleGraph.GetRulesDynamic(tree, reference, context.RuleRef).Reverse());
@@ -100,6 +95,22 @@ public static class TypeCheckStage
         }
 
         return refs;
+    }
+
+    // A RuleGraph is immutable once built and SetGraph replaces it on recompile, so the reverse map is built once per
+    // graph and shared by every TypeChecker copy and QueryCompiler.CheckTypes that resolves `with` dependents.
+    private static IReadOnlyDictionary<Rule, List<Rule>> BuildDependents(RuleGraph graph)
+    {
+        var dependents = new Dictionary<Rule, List<Rule>>(ReferenceEqualityComparer.Instance);
+        foreach (var rule in graph.Nodes)
+        {
+            foreach (var dependency in graph.Dependencies(rule))
+            {
+                (dependents.TryGetValue(dependency, out var list) ? list : dependents[dependency] = []).Add(rule);
+            }
+        }
+
+        return dependents;
     }
 
     // rewriteVarsInRef: error messages name the vars the user wrote, not the generated ones.
