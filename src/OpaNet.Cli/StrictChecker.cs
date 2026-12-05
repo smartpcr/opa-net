@@ -237,7 +237,9 @@ internal static class StrictChecker
                     this.Scoped(not.Body.Exprs);
                     break;
                 case LogicalAnd and:
-                    this.Scoped(and.Lhs.Exprs.Concat(and.Rhs.Exprs));
+                    // Each operand is its own scope (LocalVarStages rewrites and scopes them separately).
+                    this.Scoped(and.Lhs.Exprs);
+                    this.Scoped(and.Rhs.Exprs);
                     break;
                 case LogicalOr or:
                     this.Scoped(or.Lhs.Exprs);

@@ -246,6 +246,25 @@ public sealed class CliExitCodeTests
     }
 
     [TestMethod]
+    [DataRow("and")]
+    [DataRow("or")]
+    public void Check_Strict_ScopesEachLogicalOperandSeparately(string op)
+    {
+        var files = NewFiles();
+        var policy = $"package p\n\nallow if {{ {{ x := 1; x > 0 }} {op} {{ x := 2; true }} }}\n";
+        files.WriteAllBytes("s.rego", System.Text.Encoding.UTF8.GetBytes(policy));
+        var lenient = CliApp.Run(["check", "s.rego"], new StringConsole(), files);
+        var console = new StringConsole();
+
+        var exit = CliApp.Run(["check", "--strict", "s.rego"], console, files);
+
+        lenient.Should().Be(ExitCodes.Ok, "the policy is valid");
+        exit.Should().Be(ExitCodes.Error);
+        console.StdErr.Should().StartWith("1 error occurred:")
+            .And.Contain("s.rego:3: rego_compile_error: assigned var x unused");
+    }
+
+    [TestMethod]
     [DataRow("--data")]
     [DataRow("-d")]
     public void Build_DataFlag_IsUnknownAndWritesNoArchive(string flag)
