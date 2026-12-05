@@ -48,7 +48,8 @@ internal static class NumberBuiltins
             throw new BuiltinException("divide by zero");
         }
 
-        return dividend.Small is { } a && divisor.Small is { } b && a % b == 0 && !(a == long.MinValue && b == -1)
+        // long.MinValue % -1 throws OverflowException in .NET, so the overflowing pair is excluded before the remainder.
+        return dividend.Small is { } a && divisor.Small is { } b && !(a == long.MinValue && b == -1) && a % b == 0
             ? RegoNumber.FromInt64(a / b)
             : dividend.Divide(divisor);
     }

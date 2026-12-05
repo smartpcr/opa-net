@@ -24,6 +24,7 @@ public static class DefaultBuiltins
         OperatorBuiltins.Register(builder);
         NumberBuiltins.Register(builder);
         AggregateBuiltins.Register(builder);
+        StringBuiltins.Register(builder);
         return builder;
     }
 }

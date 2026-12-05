@@ -88,6 +88,15 @@ internal static class Operands
             : throw Error(position, "must be integer number but got floating-point number");
     }
 
+    /// <summary>OPA <c>IntOperand</c>: an integral number that fits in an int64.</summary>
+    public static long Int(RegoValue value, int position)
+    {
+        var number = Number(value, position);
+        return TryGetInteger(number, out var integer) && integer >= long.MinValue && integer <= long.MaxValue
+            ? (long)integer
+            : throw Error(position, "must be integer number but got floating-point number");
+    }
+
     public static bool TryGetInteger(RegoNumber number, out BigInteger integer)
     {
         if (number.Small is { } small)
