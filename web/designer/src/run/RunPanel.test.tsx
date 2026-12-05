@@ -339,12 +339,18 @@ describe('run panel and trace overlay (S6)', () => {
     expect(container.querySelector('[data-overlay-notice]')?.textContent).toBe(OVERLAY_NOTICE.evalError);
   });
 
-  it('reports a 408 timeout with the timeout used', async () => {
-    const { controller } = await setUp(() => json(408, { code: 'eval_cancel_error', message: 'cancelled' }));
+  it('reports a 408 timeout with the effective timeout the host applied, not the requested one', async () => {
+    // The panel requests 5000 ms; a host with Designer:MaxEvalTimeoutMs=1000 clamps it and names 1000 ms.
+    const { controller, evalBodies } = await setUp(() =>
+      json(408, { code: 'eval_cancel_error', message: 'Evaluation was cancelled after 1000 ms.' }),
+    );
     act(() => controller.setQuery('data.authz.allow'));
     await clickRun();
 
-    expect(container.querySelector('[data-run-outcome="timeout"]')?.textContent).toBe(`${TIMED_OUT_TEXT} after 5000 ms.`);
+    expect(evalBodies).toEqual([expect.objectContaining({ timeoutMs: 5000 })]);
+    const text = container.querySelector('[data-run-outcome="timeout"]')?.textContent;
+    expect(text).toBe(`${TIMED_OUT_TEXT}: Evaluation was cancelled after 1000 ms.`);
+    expect(text).not.toContain('5000');
   });
 
   it('disables Run when the host answers 503 opanet_eval_disabled', async () => {

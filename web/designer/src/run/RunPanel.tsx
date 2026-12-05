@@ -115,7 +115,7 @@ function Outcome({ outcome, overlayNotice }: { outcome: EvalOutcome; overlayNoti
       return (
         <div className="run-outcome" data-run-outcome="timeout">
           <p className="run-error" role="alert">
-            {TIMED_OUT_TEXT} after {outcome.timeoutMs} ms.
+            {TIMED_OUT_TEXT}: {outcome.message}
           </p>
         </div>
       );

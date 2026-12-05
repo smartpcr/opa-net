@@ -75,8 +75,11 @@ export type EvalOutcome =
   | { kind: 'evalError'; error: EvalDiagnostic; trace: TraceEvent[]; durationMs: number }
   /** `422 { errors }`: parse and compile errors, routed to the Problems panel. */
   | { kind: 'compileErrors'; errors: EvalDiagnostic[] }
-  /** `408 eval_cancel_error`. */
-  | { kind: 'timeout'; timeoutMs: number; message: string }
+  /**
+   * `408 eval_cancel_error`. No timeout value is carried: the host clamps the requested `timeoutMs` to
+   * `Designer:MaxEvalTimeoutMs`, so only its `message` names the timeout that actually applied.
+   */
+  | { kind: 'timeout'; message: string }
   /** `503 opanet_eval_disabled`: the `Designer:EvalEnabled` kill switch is off. */
   | { kind: 'disabled'; message: string }
   /** Any other status, or a network failure. */
@@ -102,7 +105,7 @@ export class EvalApi {
     }
 
     const body = await readJson(response);
-    return parseOutcome(response, body, request.timeoutMs);
+    return parseOutcome(response, body);
   }
 }
 
@@ -114,7 +117,7 @@ export const EVAL_CANCEL_CODE = 'eval_cancel_error';
  * reported as `failed` with {@link UNEXPECTED_RESPONSE_CODE}, never as a success-shaped default: an empty `200 {}`
  * must not read as "the policy is undefined", nor a malformed `422` as "no compile errors".
  */
-function parseOutcome(response: Response, body: JsonObject | undefined, timeoutMs: number): EvalOutcome {
+function parseOutcome(response: Response, body: JsonObject | undefined): EvalOutcome {
   const malformed = (what: string): EvalOutcome => ({
     kind: 'failed',
     status: response.status,
@@ -182,7 +185,7 @@ function parseOutcome(response: Response, body: JsonObject | undefined, timeoutM
         return malformed(`expected code ${EVAL_CANCEL_CODE}`);
       }
 
-      return { kind: 'timeout', timeoutMs, message: messageOf(body, response) };
+      return { kind: 'timeout', message: messageOf(body, response) };
     case 503:
       if (body?.code === EVAL_DISABLED_CODE) {
         return { kind: 'disabled', message: messageOf(body, response) };
