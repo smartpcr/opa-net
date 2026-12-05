@@ -1,0 +1,16 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "user": { "$ref": "#/definitions/user" }
+  },
+  "definitions": {
+    "user": {
+      "type": "object",
+      "properties": {
+        "age": { "type": "integer" },
+        "name": { "type": "string" }
+      }
+    }
+  }
+}

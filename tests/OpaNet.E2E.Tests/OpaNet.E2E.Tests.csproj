@@ -22,6 +22,11 @@
     <Compile Include="..\Steps\**\*.cs" Link="Steps\%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
+  <!-- Stage 3.3: JSON schema fixtures next to the Gherkin, read as "schemas/<file name>" (no file-system I/O). -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\Features\**\schemas\*.schema.json" LogicalName="schemas/%(Filename)%(Extension)" Link="Features\%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
   <!--
     MSTest only recognizes "TestCategory" as a built-in filter property; any other name ("Category") is matched
     against [TestProperty] traits. Mirror the @e2e tag as [TestProperty("Category", "e2e")] in the generated
