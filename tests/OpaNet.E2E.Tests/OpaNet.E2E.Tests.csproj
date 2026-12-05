@@ -80,6 +80,8 @@
     <ProjectReference Include="..\..\src\OpaNet.Compiler\OpaNet.Compiler.csproj" />
     <ProjectReference Include="..\..\src\OpaNet.Runtime\OpaNet.Runtime.csproj" />
     <ProjectReference Include="..\..\src\OpaNet.Bundles\OpaNet.Bundles.csproj" />
+    <!-- Stage 5.2: the opanet command line, driven in-process through CliApp.Run. -->
+    <ProjectReference Include="..\..\src\OpaNet.Cli\OpaNet.Cli.csproj" />
     <ProjectReference Include="..\..\src\OpaNet.LanguageServer\OpaNet.LanguageServer.csproj" />
     <ProjectReference Include="..\..\src\OpaNet\OpaNet.csproj" />
     <!-- Stage 4.4: the four builtin plug-in packages, loaded beside (never through) OpaNet.Runtime. -->
