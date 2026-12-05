@@ -49,13 +49,22 @@ public sealed class WorkspacePathConflictException : IOException
 /// <summary>
 /// Store-independent workspace id and path rules (architecture.md 6.3, C-62): ids are a single safe segment; paths are
 /// relative, <c>/</c>-separated, never contain <c>..</c>, a drive or a rooted prefix, and use only characters that name
-/// the same file on Windows and Linux.
+/// the same file on Windows and Linux (no Windows device names such as <c>CON</c> or <c>nul.rego</c>).
 /// </summary>
 public static class WorkspacePaths
 {
     // Reserved on Windows (plus ':' for drives and alternate data streams); rejected everywhere so a workspace written
     // on one OS opens on the other.
     private static readonly char[] ReservedCharacters = ['<', '>', ':', '"', '|', '?', '*'];
+
+    // Windows device names: a segment whose stem (text before the first '.') is one of these addresses the device, not a
+    // file, whatever its extension. The superscript digits are reserved by Windows as well.
+    private static readonly HashSet<string> ReservedDeviceNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "COM\u00B9", "COM\u00B2", "COM\u00B3",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9", "LPT\u00B9", "LPT\u00B2", "LPT\u00B3",
+    };
 
     /// <summary>Validates a workspace id.</summary>
     /// <param name="workspaceId">The id.</param>
@@ -133,6 +142,14 @@ public static class WorkspacePaths
         if (segment.EndsWith('.') || segment.EndsWith(' ') || segment.StartsWith(' '))
         {
             throw new WorkspacePathException($"The path segment '{segment}' must not start with a space or end with a dot or space.");
+        }
+
+        // Windows also ignores spaces between the device name and the extension ("nul .rego").
+        var dot = segment.IndexOf('.');
+        var stem = (dot < 0 ? segment : segment[..dot]).TrimEnd(' ');
+        if (ReservedDeviceNames.Contains(stem))
+        {
+            throw new WorkspacePathException($"The path segment '{segment}' is a reserved Windows device name.");
         }
     }
 }

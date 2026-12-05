@@ -114,6 +114,49 @@ public sealed class WorkspaceApiTests
     }
 
     [TestMethod]
+    [DataRow("con")]
+    [DataRow("nul.rego")]
+    [DataRow("Aux.tar.gz/lib.rego")]
+    [DataRow("COM1.json")]
+    [DataRow("lpt9/a.rego")]
+    [DataRow("prn .rego")]
+    public void ReservedWindowsDeviceName_IsRejectedAsFilePathAndWorkspaceId(string path)
+    {
+        var asPath = () => WorkspacePaths.NormalizeFilePath(path);
+        asPath.Should().Throw<WorkspacePathException>().Which.Code.Should().Be("opanet_invalid_path");
+
+        var id = path.Split('/')[0];
+        var asId = () => WorkspacePaths.NormalizeWorkspaceId(id);
+        asId.Should().Throw<WorkspacePathException>().Which.Code.Should().Be("opanet_invalid_path");
+    }
+
+    [TestMethod]
+    [DataRow("console.rego")]
+    [DataRow("com10.rego")]
+    [DataRow("lpt.rego")]
+    [DataRow("my.con")]
+    public void NameMerelyResemblingADeviceName_IsAccepted(string path)
+    {
+        WorkspacePaths.NormalizeFilePath(path).Should().Be(path);
+        WorkspacePaths.NormalizeWorkspaceId(path).Should().Be(path);
+    }
+
+    [TestMethod]
+    public async Task Put_ReservedDeviceName_Returns400AndCreatesNothing()
+    {
+        using var root = new TempDirFixture();
+        await using var factory = CreateFactory(root);
+        using var client = factory.CreateClient();
+
+        using var response = await client.PutAsync("/api/v1/workspaces/w/files/nul.rego", Text("package nul\n"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using var body = await EvalApiTests.ReadJsonAsync(response);
+        body.RootElement.GetProperty("code").GetString().Should().Be("opanet_invalid_path");
+        Directory.Exists(root.Combine("w")).Should().BeFalse();
+    }
+
+    [TestMethod]
     public async Task Put_UnderAParentThatIsAFile_Returns409AndKeepsTheFile()
     {
         using var root = new TempDirFixture();
