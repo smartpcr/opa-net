@@ -35,6 +35,50 @@ public sealed class LogicalOperatorsAndTracingSteps
     // Raised cap used only to prove the trace-cap policy really emits more than the default cap.
     private const int RaisedTraceCap = 200_000;
 
+    // Number of cases in ExpectedV2Files in the vendored opa-1.23.0 corpus (testdata/opa-1.23.0/SOURCE.txt).
+    private const int ExpectedV2Cases = 177;
+
+    // The 24 v2 files of the vendored opa-1.23.0 corpus (design M3: "all 24 v2 files pass"): 21 logic_operators,
+    // 2 negation, 1 indexing. They opt in with `import rego.v2` or `import future.keywords.and|or|not`. Ordinal order.
+    private static readonly string[] ExpectedV2Files =
+    [
+        "indexing/data-collection-membership.yaml",
+        "logic_operators/and_basic.yaml",
+        "logic_operators/and_explicit_body.yaml",
+        "logic_operators/and_short_circuit.yaml",
+        "logic_operators/builtin_calls.yaml",
+        "logic_operators/chained.yaml",
+        "logic_operators/comprehension.yaml",
+        "logic_operators/default_and_else.yaml",
+        "logic_operators/every.yaml",
+        "logic_operators/grouping.yaml",
+        "logic_operators/iteration.yaml",
+        "logic_operators/local_collision.yaml",
+        "logic_operators/negation.yaml",
+        "logic_operators/nesting.yaml",
+        "logic_operators/or_basic.yaml",
+        "logic_operators/or_explicit_body.yaml",
+        "logic_operators/or_short_circuit.yaml",
+        "logic_operators/or_single_result.yaml",
+        "logic_operators/precedence.yaml",
+        "logic_operators/rego_v2_import.yaml",
+        "logic_operators/rule_head.yaml",
+        "logic_operators/with_modifier.yaml",
+        "negation/test-not-body-rego-v2.yaml",
+        "negation/test-not-body.yaml",
+    ];
+
+    // The subset of ExpectedV2Files that ConformanceSummary.DiscoverV2Files matches (literal `import rego.v2`).
+    private static readonly string[] ExpectedRegoV2ImportFiles =
+    [
+        "logic_operators/rego_v2_import.yaml",
+        "negation/test-not-body-rego-v2.yaml",
+    ];
+
+    private static readonly System.Text.RegularExpressions.Regex V2OptInImport = new(
+        @"^\s*import\s+(rego\.v2|future\.keywords\.(and|or|not))\s*$",
+        System.Text.RegularExpressions.RegexOptions.Multiline | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
     private static readonly BuiltinServices Services = new(new FakeClock(Instant.FromUtc(2026, 1, 1, 0, 0)), new SeededRandom(1));
 
     private readonly IReqnrollOutputHelper output;
@@ -142,10 +186,23 @@ public sealed class LogicalOperatorsAndTracingSteps
     [Given(@"^every discovered corpus file importing rego\.v2$")]
     public void GivenV2Files()
     {
-        var files = ConformanceSummary.DiscoverV2Files(ConformanceCorpus.Cases).ToHashSet(StringComparer.Ordinal);
-        files.Should().NotBeEmpty("the embedded corpus has modules importing rego.v2");
+        // Pinned to the vendored corpus so a discovery regression (matcher or dropped resource) cannot shrink the gate.
+        ConformanceCorpus.Files.Keys.Should().Contain(ExpectedV2Files, "the vendored opa-1.23.0 corpus holds every v2 file");
+
+        ConformanceSummary.DiscoverV2Files(ConformanceCorpus.Cases)
+            .Should().Equal(ExpectedRegoV2ImportFiles, "discovery must find exactly the corpus files importing rego.v2");
+
+        var optedIn = ConformanceCorpus.Cases
+            .Where(c => c.Modules.Any(m => V2OptInImport.IsMatch(m)))
+            .Select(c => c.File)
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal);
+        optedIn.Should().Equal(ExpectedV2Files, "the design's v2 coverage is the 24 files opting in by import");
+
+        var files = ExpectedV2Files.ToHashSet(StringComparer.Ordinal);
         this.v2Cases = ConformanceCorpus.Cases.Where(c => files.Contains(c.File)).ToList();
-        this.v2Cases.Should().NotBeEmpty();
+        this.v2Cases.Select(c => c.File).Distinct(StringComparer.Ordinal).Should().HaveCount(ExpectedV2Files.Length, "every v2 file contributes cases");
+        this.v2Cases.Should().HaveCount(ExpectedV2Cases, "the v2 case count is pinned to the vendored corpus");
         this.output.WriteLine($"v2_files={files.Count} v2_cases={this.v2Cases.Count}");
     }
 
