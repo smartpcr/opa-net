@@ -18,13 +18,58 @@ using YamlDotNet.RepresentationModel;
 /// </content>
 public static partial class AstLowerer
 {
-    private sealed partial class MetadataBinder(SourceText source, List<(Comment Comment, int Row, int Col, string Text)> comments, List<Diagnostic> diagnostics)
+    /// <summary>
+    /// compile.go parseMetadataBlocks for a module lowered without <see cref="ParserOptions.ProcessAnnotations"/>
+    /// (annotations.go recordMetadata, parseMetadataBlocks, checkAnnotationScopes, attachRuleAnnotations): parses its
+    /// <c># METADATA</c> comments and attaches them to the statements below, as the parser would have.
+    /// </summary>
+    /// <param name="module">The module; its rules get their annotations attached, as upstream mutates them.</param>
+    /// <returns>A copy of the module carrying the annotations, and the metadata errors.</returns>
+    public static (Module Module, IReadOnlyList<Diagnostic> Diagnostics) ParseMetadataBlocks(Module module)
     {
-        public IReadOnlyList<Annotations> Bind(List<(SyntaxNode Node, AstNode? Lowered)> statements, IReadOnlyList<Rule> rules)
+        ArgumentNullException.ThrowIfNull(module);
+        var diagnostics = new List<Diagnostic>();
+
+        // recordMetadata: once comment rows are gone there is nothing to attach to.
+        if (module.Comments.Count == 0 || module.Comments.Any(c => c.Location is null))
+        {
+            return (module, diagnostics);
+        }
+
+        var comments = module.Comments
+            .Select(c => (c, c.Location!.Row, c.Location.Col, System.Text.Encoding.UTF8.GetString(c.Text.Span)))
+            .ToList();
+        var statements = new List<AstNode> { module.Package };
+        statements.AddRange(module.Imports);
+        statements.AddRange(module.Rules);
+        var annotations = new MetadataBinder(null, comments, diagnostics).Bind(statements, module.Rules);
+        var copy = new Module
+        {
+            Package = module.Package,
+            Imports = module.Imports,
+            Rules = module.Rules,
+            Annotations = annotations,
+            Comments = [.. comments.Select(c => c.Item1)],
+            RegoVersion = module.RegoVersion,
+            Location = module.Location,
+        };
+        foreach (var rule in copy.Rules)
+        {
+            for (var r = rule; r is not null; r = r.Else)
+            {
+                r.Module = copy;
+            }
+        }
+
+        return (copy, diagnostics);
+    }
+
+    private sealed partial class MetadataBinder(SourceText? source, List<(Comment Comment, int Row, int Col, string Text)> comments, List<Diagnostic> diagnostics)
+    {
+        public IReadOnlyList<Annotations> Bind(IEnumerable<AstNode> statements, IReadOnlyList<Rule> rules)
         {
             var below = statements
-                .Where(s => s.Lowered?.Location is not null)
-                .Select(s => s.Lowered!)
+                .Where(s => s.Location is not null)
                 .OrderBy(s => s.Location!.Row)
                 .ToList();
             var all = new List<Annotations>();
@@ -140,6 +185,12 @@ public static partial class AstLowerer
         // Location.Offset counts UTF-8 bytes; the diagnostic span is in UTF-16 units, so convert from row/column.
         private void Report(Location location, string message)
         {
+            if (source is null)
+            {
+                diagnostics.Add(Diagnostic.Error(DiagnosticCodes.ParseError, message, location));
+                return;
+            }
+
             var start = source.GetOffset(location);
             var span = new TextSpan(start, start < source.Length ? 1 : 0);
             diagnostics.Add(Diagnostic.Error(DiagnosticCodes.ParseError, message, location, span));

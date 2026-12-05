@@ -140,6 +140,12 @@ public sealed class Expr : AstNode
     /// <summary>Gets a value indicating whether upstream generated the expression (e.g. the <c>true</c> body).</summary>
     public bool Generated { get; init; }
 
+    /// <summary>
+    /// Gets a value indicating whether the compiler rewrote this <c>eq</c> expression from a <c>:=</c> assignment
+    /// (upstream's unexported <c>fromAssignment</c>; not serialized and not part of comparisons).
+    /// </summary>
+    public bool FromAssignment { get; init; }
+
     /// <summary>Gets the expression payload; see <see cref="Expr"/> for the permitted types.</summary>
     public required AstNode Terms
     {
