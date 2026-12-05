@@ -85,5 +85,7 @@
     <PackageVersion Include="Reqnroll.MsTest" Version="3.3.4" />
     <!-- Designer host tests: WebApplicationFactory + TestServer (tech-spec 7.3; 11.x targets .NET 11, excluded by C-21) -->
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.15" />
+    <!-- Designer host eval timeouts run on an injected TimeProvider; tests advance a FakeTimeProvider (Stage 7.2) -->
+    <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="10.0.0" />
   </ItemGroup>
 </Project>

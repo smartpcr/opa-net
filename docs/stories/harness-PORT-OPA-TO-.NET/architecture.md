@@ -637,7 +637,7 @@ Designer-host SLOs (owner: language-services engineer; runbook `docs/runbooks/de
 
 ### 6.3 Security
 
-- Host binds `127.0.0.1` by default; non-loopback binding requires explicit `Urls` config. No authentication: the host is a local single-user tool (D11). A shared, authenticated deployment is out of scope for this story; `IWorkspaceStore` is the seam a later Git-backed store would plug into.
+- Host binds `127.0.0.1` by default; non-loopback binding requires explicit `Urls` config. No authentication: the host is a local single-user tool (D11). Because loopback binding alone does not stop a hostile web page (DNS rebinding makes its own host name resolve to `127.0.0.1`; browsers open cross-site WebSockets freely), the host also accepts only `localhost`, `127.0.0.1` and `[::1]` as `Host` (`AllowedHosts` default, `400` otherwise; an operator who binds another address sets `AllowedHosts`), and refuses a state-changing `/api/v1` request or a `/lsp` upgrade whose `Origin` is present but is not the host's own with `403 opanet_foreign_origin`. A shared, authenticated deployment is out of scope for this story; `IWorkspaceStore` is the seam a later Git-backed store would plug into.
 - Eval sandbox: designer capabilities profile removes `http.send`, `net.lookup_ip_addr`, `opa.runtime`; timeouts and body limits in 4.5; trace size cap.
 - Workspace paths are normalized and confined to the workspace root (reject `..`, absolute paths, symlinks out of root).
 - Regex builtins use `RegexOptions.NonBacktracking` (linear time) after RE2 syntax translation, removing ReDoS exposure from policy-supplied patterns.

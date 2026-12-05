@@ -543,6 +543,7 @@ public interface IWorkspaceStore                                 // FileSystemWo
 {
     Task<IReadOnlyList<WorkspaceInfo>> ListWorkspacesAsync(CancellationToken cancellationToken);
     Task<IReadOnlyList<WorkspaceFileInfo>> ListFilesAsync(string workspaceId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<WorkspaceFile>?> ReadFilesAsync(string workspaceId, string extension, CancellationToken cancellationToken); // one pass; null = no such workspace
     Task<WorkspaceFile?> ReadAsync(string workspaceId, string path, CancellationToken cancellationToken);
     Task<WriteResult> WriteAsync(string workspaceId, string path, string content, string? ifMatch, CancellationToken cancellationToken);
     Task<WriteOutcome?> DeleteAsync(string workspaceId, string path, string? ifMatch, CancellationToken cancellationToken); // null = not found
@@ -586,12 +587,14 @@ One `Diagnostic { code, message, location?, severity }` flows end to end (`archi
 | `opanet_invalid_rego_version` | V0 or unknown version requested (C-2) | `ArgumentOutOfRangeException` / exit 2 / -- / `400` |
 | `opanet_invalid_request` | Malformed JSON body or missing `query` | -- / -- / -- / `400` |
 | `opanet_body_too_large` | Body over 1 MiB (C-63) | -- / -- / -- / `413` |
-| `opanet_invalid_path` | Workspace path escapes root (C-62) | -- / -- / -- / `400` |
+| `opanet_invalid_path` | Workspace path escapes root (C-62) or passes through a link that cannot be resolved (cycle) | -- / -- / -- / `400` |
+| `opanet_path_conflict` | Workspace `PUT`/`DELETE` whose target is a directory, or whose parent segment is an existing file | -- / -- / -- / `409` |
 | `opanet_etag_mismatch` | `PUT` with stale `If-Match` | -- / -- / -- / `412` |
+| `opanet_workspace_not_found` | `/api/v1/eval` with a `workspaceId` that names no existing workspace | -- / -- / -- / `404` |
 | `opanet_eval_disabled` | Kill switch `Designer:EvalEnabled=false` | -- / -- / -- / `503` |
 | `opanet_session_limit` | 17th concurrent `/lsp` upgrade | -- / -- / -- / `503` before upgrade |
 
-Evaluation-time errors (`eval_*` other than `eval_cancel_error`) are policy outcomes, not request failures: `/api/v1/eval` returns `200 { results: [], error: Diagnostic }` so the run panel can show them next to the trace. This keeps the `/api/v1/eval` "non-policy error rate" SLI in `architecture.md` 6.2 meaningful. `architecture.md` 4.5 lists only `200/422/408/400`; the `200 { error }`, `412`, `413` and `503` rows above are additive and flagged for alignment in the Iteration Summary.
+Evaluation-time errors (`eval_*` other than `eval_cancel_error`) are policy outcomes, not request failures: `/api/v1/eval` returns `200 { results: [], error: Diagnostic }` so the run panel can show them next to the trace. This keeps the `/api/v1/eval` "non-policy error rate" SLI in `architecture.md` 6.2 meaningful. `architecture.md` 4.5 lists only `200/422/408/400`; the `200 { error }`, `404`, `412`, `413` and `503` rows above are additive and flagged for alignment in the Iteration Summary.
 
 CLI exit codes (`architecture.md` 2.9): `0` success, `1` policy, compile or eval error (and, as in OPA, `eval --fail` with an undefined result or `eval --fail-defined` with a defined result), `2` usage or configuration error.
 
