@@ -42,13 +42,26 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/** A schema field dropped on a group: one new `<field> == __slot_<n>__` line, one new compare block, nothing else. */
-function expectDropped(field: string, beforeText: string, afterText: string, before: Block[], after: Block[]): void {
+/**
+ * A schema field dropped on `rule`'s body group: one new `<field> == __slot_<n>__` line as the last condition of
+ * `<rule> if {` (formatter layout: header and closing `}` at column 0), one new compare block, nothing else.
+ */
+function expectDropped(field: string, rule: string, beforeText: string, afterText: string, before: Block[], after: Block[]): void {
   const added = new RegExp(`^ +${escapeRegExp(field)} == __slot_\\d+__$`);
   const beforeLines = beforeText.split('\n');
   const afterLines = afterText.split('\n');
   expect(afterLines.filter((line) => added.test(line)), 'Monaco shows exactly one dropped comparison').toHaveLength(1);
   expect(afterLines.filter((line) => !added.test(line)), 'text outside the dropped line is unchanged').toEqual(beforeLines);
+
+  // The enclosing top-level statement is the nearest column-0 line above the drop; it must be `<rule> if {`, and the
+  // drop must sit directly before that rule's closing `}`.
+  const index = afterLines.findIndex((line) => added.test(line));
+  let header = index - 1;
+  while (header >= 0 && /^(\s|$)/.test(afterLines[header])) {
+    header--;
+  }
+  expect(header >= 0 ? afterLines[header] : null, `the dropped line is inside rule ${rule}:\n${afterText}`).toBe(`${rule} if {`);
+  expect(afterLines[index + 1], `the dropped line is the last condition of rule ${rule}:\n${afterText}`).toBe('}');
   expect(after, 'the canvas shows one new block').toHaveLength(before.length + 1);
   expect(after.slice(0, before.length), 'existing blocks are unchanged').toEqual(before);
   expect(after[before.length]).toEqual({ kind: 'compare', left: { kind: 'ref', text: field }, right: { kind: 'empty', text: expect.any(String) } });
@@ -117,6 +130,7 @@ test('QA A17 drop: schema field onto a rule group', async ({ designer }) => {
 
   expectDropped(
     field,
+    rule,
     observation.beforeText as string,
     observation.afterText as string,
     observation.beforeCanvas as Block[],
@@ -153,6 +167,7 @@ test('QA A17 undo: Monaco undo reverts a canvas drop in both views', async ({ de
 
   expectDropped(
     field,
+    rule,
     observation.beforeText as string,
     observation.droppedText as string,
     observation.beforeCanvas as Block[],
