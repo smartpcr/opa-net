@@ -87,10 +87,10 @@ internal sealed partial class EvalContext
                 return mock.Value;
             }
 
-            // OPA evalCall: the replacement runs without the mock of the function it replaces, so a replacement
-            // calling the original (`f with f as g` where g calls f) reaches the original instead of recursing.
+            // OPA evalCall pushes an empty functionMocks frame around the replacement call: the replacement sees no
+            // active mock (neither the one it replaces nor any outer one), so its calls reach the originals.
             var outer = (this.mocks, this.cache);
-            (this.mocks, this.cache) = (outer.mocks.Remove(name), new EvalCache());
+            (this.mocks, this.cache) = (ImmutableDictionary.Create<string, Mock>(StringComparer.Ordinal), new EvalCache());
             try
             {
                 return this.Invoke(mock.Function!, args, location);

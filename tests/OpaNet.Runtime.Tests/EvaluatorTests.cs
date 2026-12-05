@@ -31,6 +31,15 @@ public sealed class EvaluatorTests
         new TestBuiltin("count", (_, a) => a[0] is IReadOnlyCollection<RegoValue> c ? RegoNumber.FromInt64(c.Count) : null),
     ]);
 
+    private static readonly BuiltinRegistry MockBuiltins = BuiltinRegistry.Create(
+    [
+        new TestBuiltin("equal", (_, a) => RegoBoolean.Of(a[0] == a[1])),
+        new TestBuiltin("count", (_, a) => a[0] is IReadOnlyCollection<RegoValue> c ? RegoNumber.FromInt64(c.Count) : null),
+        new TestBuiltin("array.reverse", (_, a) => new RegoArray(((RegoArray)a[0]).Items.Reverse())),
+        new TestBuiltin("object.union_n", (_, a) => ((RegoArray)a[0]).Items.Cast<RegoObject>().Aggregate(
+            RegoObject.Empty, (acc, o) => o.Aggregate(acc, (m, kv) => m.SetItem(kv.Key, kv.Value)))),
+    ]);
+
     [TestMethod]
     public void PartialSet_IsSortedAndDeduplicated()
     {
@@ -200,6 +209,80 @@ public sealed class EvaluatorTests
         var bindings = set.Results.Should().ContainSingle().Which.Bindings;
         (bindings["x"], bindings["y"]).Should().Be((RegoNumber.FromInt64(2), RegoNumber.FromInt64(1)));
         Evaluate("package x\n\np := 1", """{"a": x} = input.o""", RegoJson.Parse("""{"o":{"b":2}}"""), Builtins, null).IsUndefined.Should().BeTrue();
+    }
+
+    [TestMethod]
+    [DataRow("[x, y] = [y, 1]")]
+    [DataRow("""{"a": x, "b": y} = {"a": y, "b": 1}""")]
+    [DataRow("[[x], y] = [[y], [1][0]]")]
+    public void Unification_VariableAliases_AreResolvedByLaterPairs(string query)
+    {
+        var bindings = Evaluate("package x\n\np := 1", query, null, Builtins, null).Results.Should().ContainSingle().Which.Bindings;
+
+        (bindings["x"], bindings["y"]).Should().Be((RegoNumber.FromInt64(1), RegoNumber.FromInt64(1)));
+    }
+
+    [TestMethod]
+    public void WithBuiltinMock_ReplacementDoesNotCallOtherMock()
+    {
+        // withkeyword/test-with-builtin-mock.yaml "mock will not call other mock": g's count must reach the real
+        // builtin, not the outer `count as f` replacement (f would raise an object key conflict).
+        const string Policy = """
+            package x
+
+            f(x) := object.union_n(x) if {x: i | x := ["a", "a"][i]}
+
+            g(x) := count(x)
+
+            p if {
+                q with count as f
+            }
+
+            q if {
+                r with object.union_n as g
+            }
+
+            r if {
+                object.union_n([{}])
+            }
+            """;
+
+        Evaluate(Policy, "data.x.p", null, MockBuiltins, null).Results.Single().Expressions.Single().Value.Should().Be(RegoBoolean.True);
+    }
+
+    [TestMethod]
+    public void WithBuiltinMock_NestedScopeHandling()
+    {
+        // withkeyword/test-with-builtin-mock.yaml "nested scope handling".
+        const string Policy = """
+            package x
+
+            f(x) := object.union_n(x)
+
+            g(x) := 123 if {
+                count(x)
+                s with array.reverse as h
+            }
+
+            h(_) := ["replaced"]
+
+            p if q with object.union_n as f
+
+            q if r with count as g
+
+            r if {
+                x := [{"foo": 4}, {"baz": 5}]
+                count(x) == 123
+                object.union_n(x) == {"foo": 4, "baz": 5}
+            }
+
+            s if {
+                x := [{}]
+                array.reverse(x) == ["replaced"]
+            }
+            """;
+
+        Evaluate(Policy, "data.x.p", null, MockBuiltins, null).Results.Single().Expressions.Single().Value.Should().Be(RegoBoolean.True);
     }
 
     [TestMethod]

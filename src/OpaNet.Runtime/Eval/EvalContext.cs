@@ -283,63 +283,81 @@ internal sealed partial class EvalContext
     };
 
     /// <summary>OPA <c>biunify</c>: unifies two terms.</summary>
-    private bool Unify(Dictionary<string, RegoValue> frame, Term a, Term b, Func<bool> k)
+    private bool Unify(Dictionary<string, RegoValue> frame, Term a, Term b, Func<bool> k) =>
+        this.UnifyPending(frame, ImmutableList.Create((a, b)), k);
+
+    // Structural pairs are flattened into pending (lhs, rhs) pairs. A pair whose sides are both unbound (an alias such
+    // as `x = y` inside `[x, y] = [y, 1]`) is postponed until another pair binds one of its variables; bindings made
+    // through the trail are undone on backtracking, so postponement is reversible.
+    private bool UnifyPending(Dictionary<string, RegoValue> frame, ImmutableList<(Term A, Term B)> pending, Func<bool> k)
     {
-        if (IsEvaluable(frame, a))
+        if (pending.IsEmpty)
         {
-            return this.EvalTerm(frame, a, va => this.UnifyValue(frame, b, va, k));
+            return k();
         }
 
-        if (IsEvaluable(frame, b))
+        for (var i = 0; i < pending.Count; i++)
         {
-            return this.EvalTerm(frame, b, vb => this.UnifyValue(frame, a, vb, k));
+            var (a, b) = pending[i];
+            var rest = pending.RemoveAt(i);
+            if (IsEvaluable(frame, a))
+            {
+                return this.EvalTerm(frame, a, va => this.UnifyValue(frame, b, va, () => this.UnifyPending(frame, rest, k)));
+            }
+
+            if (IsEvaluable(frame, b))
+            {
+                return this.EvalTerm(frame, b, vb => this.UnifyValue(frame, a, vb, () => this.UnifyPending(frame, rest, k)));
+            }
+
+            if (a.Value is ArrayValue aa && b.Value is ArrayValue ba)
+            {
+                return aa.Elements.Count == ba.Elements.Count
+                    && this.UnifyPending(frame, rest.AddRange(aa.Elements.Zip(ba.Elements)), k);
+            }
+
+            if (a.Value is ObjectValue ao && b.Value is ObjectValue bo)
+            {
+                return this.PairObjects(frame, ao.Items, bo.Items) is { } pairs && this.UnifyPending(frame, rest.AddRange(pairs), k);
+            }
         }
 
-        if (a.Value is ArrayValue aa && b.Value is ArrayValue ba)
-        {
-            return aa.Elements.Count == ba.Elements.Count && this.UnifyPairs(frame, aa.Elements, ba.Elements, 0, k);
-        }
-
-        if (a.Value is ObjectValue ao && b.Value is ObjectValue bo)
-        {
-            return ao.Items.Count == bo.Items.Count && this.UnifyObjects(frame, ao.Items, bo.Items, k);
-        }
-
-        throw Internal(a.Location, $"cannot unify {a.Value.TypeName} with {b.Value.TypeName}: both sides are unbound");
+        var (x, y) = pending[0];
+        throw Internal(x.Location, $"cannot unify {x.Value.TypeName} with {y.Value.TypeName}: both sides are unbound");
     }
 
-    // OPA biunifyObjects: object keys are ground, so pair the values of equal keys and unify them.
-    private bool UnifyObjects(Dictionary<string, RegoValue> frame, IReadOnlyList<ObjectItem> a, IReadOnlyList<ObjectItem> b, Func<bool> k)
+    // OPA biunifyObjects: object keys are ground, so pair the values of equal keys; null when the key sets differ.
+    private List<(Term, Term)>? PairObjects(Dictionary<string, RegoValue> frame, IReadOnlyList<ObjectItem> a, IReadOnlyList<ObjectItem> b)
     {
+        if (a.Count != b.Count)
+        {
+            return null;
+        }
+
         var right = new Dictionary<RegoValue, Term>();
         foreach (var item in b)
         {
             if (this.EvalFirst(frame, item.Key) is not { } key)
             {
-                return false;
+                return null;
             }
 
             right[key] = item.Value;
         }
 
-        var lhs = new List<Term>(a.Count);
-        var rhs = new List<Term>(a.Count);
+        var pairs = new List<(Term, Term)>(a.Count);
         foreach (var item in a)
         {
             if (this.EvalFirst(frame, item.Key) is not { } key || !right.TryGetValue(key, out var value))
             {
-                return false;
+                return null;
             }
 
-            lhs.Add(item.Value);
-            rhs.Add(value);
+            pairs.Add((item.Value, value));
         }
 
-        return this.UnifyPairs(frame, lhs, rhs, 0, k);
+        return pairs;
     }
-
-    private bool UnifyPairs(Dictionary<string, RegoValue> frame, IReadOnlyList<Term> a, IReadOnlyList<Term> b, int index, Func<bool> k) =>
-        index == a.Count ? k() : this.Unify(frame, a[index], b[index], () => this.UnifyPairs(frame, a, b, index + 1, k));
 
     /// <summary>Unifies the pattern <paramref name="pattern"/> with the ground <paramref name="value"/>.</summary>
     private bool UnifyValue(Dictionary<string, RegoValue> frame, Term pattern, RegoValue value, Func<bool> k)
