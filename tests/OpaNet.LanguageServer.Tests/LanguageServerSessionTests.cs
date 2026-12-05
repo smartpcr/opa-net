@@ -134,6 +134,63 @@ public sealed class LanguageServerSessionTests
         harness.Session.Documents!.Count.Should().Be(0);
     }
 
+    [TestMethod]
+    [DataRow(true, DisplayName = "didSave with text")]
+    [DataRow(false, DisplayName = "didSave without text")]
+    public async Task DidClose_KeepsTheSavedContentInTheWorkspace(bool includeText)
+    {
+        const string a = "file:///ws/a.rego";
+        const string b = "file:///ws/b.rego";
+        const string bText = "package b\n\nimport data.a\n\nv := a.f(1)\n";
+        var loader = new InMemoryWorkspaceLoader(new WorkspaceFile(a, "package a\n\nf(x) := x\n"), new WorkspaceFile(b, bText));
+        await using var harness = LspTestHarness.Create(loader);
+        await harness.InitializeAsync("ws");
+        await harness.OpenAsync(a, "package a\n\nf(x) := x\n");
+        await harness.OpenAsync(b, bText);
+        await harness.NextForAsync(b);
+        harness.Scheduler.Advance(Debounce);
+        (await harness.NextForAsync(b)).Diagnostics.Should().BeEmpty();
+
+        const string arity2 = "package a\n\nf(x, y) := x\n";
+        await harness.ChangeAsync(a, 2, new TextDocumentContentChangeEvent(null, arity2));
+        await harness.Client.NotifyWithParameterObjectAsync(
+            "textDocument/didSave", new DidSaveTextDocumentParams(new TextDocumentIdentifier(a), includeText ? arity2 : null));
+        await harness.NextForAsync(a);
+        await harness.NextForAsync(a);
+        harness.Scheduler.Advance(Debounce);
+        (await harness.NextForAsync(b)).Diagnostics.Should().ContainSingle().Which.Code.Should().Be(DiagnosticCodes.TypeError);
+
+        await harness.Client.NotifyWithParameterObjectAsync(
+            "textDocument/didClose", new DidCloseTextDocumentParams(new TextDocumentIdentifier(a)));
+        (await harness.NextForAsync(a)).Diagnostics.Should().BeEmpty();
+        harness.Scheduler.Advance(Debounce);
+
+        (await harness.NextForAsync(b)).Diagnostics.Should().ContainSingle("the saved two-argument f stays in the workspace")
+            .Which.Code.Should().Be(DiagnosticCodes.TypeError);
+    }
+
+    [TestMethod]
+    public async Task CompileDiagnostics_UseTheSuppliedCapabilitiesProfile()
+    {
+        const string text = "package p\n\nh := crypto.sha256(\"x\")\n";
+
+        await using var supported = LspTestHarness.Create();
+        await supported.InitializeAsync();
+        await supported.OpenAsync(Uri, text);
+        await supported.NextDiagnosticsAsync();
+        supported.Scheduler.Advance(Debounce);
+        var diagnostic = (await supported.NextDiagnosticsAsync()).Diagnostics.Should().ContainSingle().Subject;
+        diagnostic.Code.Should().Be(DiagnosticCodes.TypeError);
+        diagnostic.Message.Should().Contain("undefined function crypto.sha256");
+
+        await using var full = LspTestHarness.Create(capabilities: Rego.Compiler.Capabilities.Opa_1_23_0);
+        await full.InitializeAsync();
+        await full.OpenAsync(Uri, text);
+        await full.NextDiagnosticsAsync();
+        full.Scheduler.Advance(Debounce);
+        (await full.NextDiagnosticsAsync()).Diagnostics.Should().BeEmpty("the opted-in OPA profile declares crypto.sha256");
+    }
+
     private static LspRange Range(int startLine, int startCharacter, int endLine, int endCharacter) =>
         new(new Position(startLine, startCharacter), new Position(endLine, endCharacter));
 

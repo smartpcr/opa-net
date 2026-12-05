@@ -77,13 +77,15 @@ public sealed class LanguageServerSession : IAsyncDisposable
     /// <summary>Starts a session on <paramref name="transport"/> and begins listening.</summary>
     /// <param name="transport">The message handler; use <see cref="CreateMessageFormatter"/> for its formatter.</param>
     /// <param name="loader">Resolves the workspace named in <c>initialize</c>.</param>
-    /// <param name="options">Host settings; defaults when <see langword="null"/>.</param>
+    /// <param name="options">Host settings, including the required supported capabilities profile.</param>
     /// <returns>The listening session.</returns>
-    public static LanguageServerSession Start(IJsonRpcMessageHandler transport, IWorkspaceLoader loader, LanguageServerOptions? options = null)
+    public static LanguageServerSession Start(IJsonRpcMessageHandler transport, IWorkspaceLoader loader, LanguageServerOptions options)
     {
         ArgumentNullException.ThrowIfNull(transport);
         ArgumentNullException.ThrowIfNull(loader);
-        var session = new LanguageServerSession(transport, loader, options ?? new LanguageServerOptions());
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(options.Capabilities, nameof(options));
+        var session = new LanguageServerSession(transport, loader, options);
         session.rpc.StartListening();
         return session;
     }
@@ -404,7 +406,9 @@ public sealed class LanguageServerSession : IAsyncDisposable
         {
             if (!session.shutdownRequested)
             {
-                session.OnDocumentChanged(session.RequireDocuments().Save(request.TextDocument.Uri, request.Text));
+                var saved = session.RequireDocuments().Save(request.TextDocument.Uri, request.Text);
+                session.analyzer?.Save(saved);
+                session.OnDocumentChanged(saved);
             }
         });
 

@@ -22,7 +22,10 @@ public sealed class WorkspaceAnalyzer
 
     private readonly Workspace workspace;
     private readonly CompilerPipeline pipeline;
-    private readonly IReadOnlyDictionary<string, Module> loadedModules;
+    private readonly object gate = new();
+
+    // The saved workspace baseline: loaded at initialize, then replaced by each didSave. Open documents overlay it.
+    private readonly Dictionary<string, Module> savedModules;
 
     /// <summary>Initializes a new instance of the <see cref="WorkspaceAnalyzer"/> class.</summary>
     /// <param name="workspace">The workspace.</param>
@@ -44,7 +47,7 @@ public sealed class WorkspaceAnalyzer
             }
         }
 
-        this.loadedModules = loaded;
+        this.savedModules = loaded;
     }
 
     /// <summary>Gets the options every document of the workspace parses with.</summary>
@@ -60,6 +63,27 @@ public sealed class WorkspaceAnalyzer
     public IReadOnlyDictionary<string, int> LastCompiledVersions { get; private set; } = new Dictionary<string, int>();
 
     /// <summary>
+    /// Records <paramref name="document"/> as the saved content of its URI, so it stays in the workspace after the
+    /// document closes. A saved document without a valid package removes the URI from the baseline.
+    /// </summary>
+    /// <param name="document">The saved document state.</param>
+    public void Save(DocumentState document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        lock (this.gate)
+        {
+            if (document.Module is { } module)
+            {
+                this.savedModules[document.Uri] = module;
+            }
+            else
+            {
+                this.savedModules.Remove(document.Uri);
+            }
+        }
+    }
+
+    /// <summary>
     /// Compiles the workspace with <paramref name="openDocuments"/> and returns the compile diagnostics of each open
     /// document. Errors without a file go to <paramref name="fallbackUri"/> (the last edited document).
     /// </summary>
@@ -69,7 +93,12 @@ public sealed class WorkspaceAnalyzer
     public IReadOnlyDictionary<string, IReadOnlyList<Diagnostic>> Analyze(IReadOnlyList<DocumentState> openDocuments, string? fallbackUri = null)
     {
         ArgumentNullException.ThrowIfNull(openDocuments);
-        var modules = new Dictionary<string, Module>(this.loadedModules, StringComparer.Ordinal);
+        Dictionary<string, Module> modules;
+        lock (this.gate)
+        {
+            modules = new Dictionary<string, Module>(this.savedModules, StringComparer.Ordinal);
+        }
+
         var byUri = new Dictionary<string, List<Diagnostic>>(StringComparer.Ordinal);
         foreach (var document in openDocuments)
         {

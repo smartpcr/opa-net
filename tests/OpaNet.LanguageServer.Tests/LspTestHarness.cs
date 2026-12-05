@@ -12,6 +12,7 @@ using System.IO.Pipelines;
 using System.Reflection;
 using System.Text.Json;
 using System.Threading.Channels;
+using OpaNet.Rego.Compiler;
 using OpaNet.Rego.LanguageServer;
 using OpaNet.Rego.LanguageServer.Analysis;
 using OpaNet.Rego.LanguageServer.Protocol;
@@ -30,7 +31,7 @@ internal sealed class LspTestHarness : IAsyncDisposable
     private readonly Channel<PublishDiagnosticsParams> diagnostics = Channel.CreateUnbounded<PublishDiagnosticsParams>();
     private readonly JsonRpc client;
 
-    private LspTestHarness(IWorkspaceLoader loader, string meterName)
+    private LspTestHarness(IWorkspaceLoader loader, string meterName, Capabilities capabilities)
     {
         var toServer = new Pipe();
         var toClient = new Pipe();
@@ -39,7 +40,7 @@ internal sealed class LspTestHarness : IAsyncDisposable
         this.Session = LanguageServerSession.Start(
             new HeaderDelimitedMessageHandler(toClient.Writer, toServer.Reader, LanguageServerSession.CreateMessageFormatter()),
             loader,
-            new LanguageServerOptions { Scheduler = this.Scheduler, Meter = this.Meter });
+            new LanguageServerOptions { Capabilities = capabilities, Scheduler = this.Scheduler, Meter = this.Meter });
 
         this.client = new JsonRpc(new HeaderDelimitedMessageHandler(toServer.Writer, toClient.Reader, LanguageServerSession.CreateMessageFormatter()))
         {
@@ -60,9 +61,16 @@ internal sealed class LspTestHarness : IAsyncDisposable
 
     public JsonRpc Client => this.client;
 
+    /// <summary>
+    /// Gets the profile tests run with by default: a supported profile as a host would build it with
+    /// <see cref="Capabilities.CreateSupported"/>, standing in for the Runtime registry (no <c>crypto.*</c> builtins).
+    /// </summary>
+    public static Capabilities SupportedProfile { get; } = Capabilities.CreateSupported(
+        Capabilities.Opa_1_23_0.Builtins.Select(b => b.Name).Where(n => !n.StartsWith("crypto.", StringComparison.Ordinal)));
+
     /// <summary>Starts a harness; the meter name is unique so parallel tests never see each other's measurements.</summary>
-    public static LspTestHarness Create(IWorkspaceLoader? loader = null) =>
-        new(loader ?? new FixtureWorkspaceLoader(), "OpaNet.LanguageServer.Tests." + Guid.NewGuid().ToString("N"));
+    public static LspTestHarness Create(IWorkspaceLoader? loader = null, Capabilities? capabilities = null) =>
+        new(loader ?? new FixtureWorkspaceLoader(), "OpaNet.LanguageServer.Tests." + Guid.NewGuid().ToString("N"), capabilities ?? SupportedProfile);
 
     public Task<JsonElement> InitializeAsync(string? workspaceId = null, int? defaultRegoVersion = 2) =>
         this.client.InvokeWithParameterObjectAsync<JsonElement>(
@@ -82,6 +90,19 @@ internal sealed class LspTestHarness : IAsyncDisposable
     {
         using var cts = new CancellationTokenSource(Timeout);
         return await this.diagnostics.Reader.ReadAsync(cts.Token);
+    }
+
+    /// <summary>Waits for the next published diagnostics of <paramref name="uri"/>, skipping other documents.</summary>
+    public async Task<PublishDiagnosticsParams> NextForAsync(string uri)
+    {
+        while (true)
+        {
+            var published = await this.NextDiagnosticsAsync();
+            if (published.Uri == uri)
+            {
+                return published;
+            }
+        }
     }
 
     /// <summary>Returns a publish that has already arrived, without waiting.</summary>
@@ -171,6 +192,13 @@ internal sealed class FakeDebounceScheduler : IDebounceScheduler
 
         public void Dispose() => this.Cancelled = true;
     }
+}
+
+/// <summary>A workspace of in-memory modules, whatever the id.</summary>
+internal sealed class InMemoryWorkspaceLoader(params WorkspaceFile[] modules) : IWorkspaceLoader
+{
+    public ValueTask<WorkspaceContent> LoadAsync(string? workspaceId, CancellationToken cancellationToken) =>
+        ValueTask.FromResult(new WorkspaceContent(modules, [], null));
 }
 
 /// <summary>Loads a fixture workspace embedded under <c>Fixtures/&lt;workspaceId&gt;/</c>; an unknown or null id is empty.</summary>

@@ -17,11 +17,11 @@ public sealed class LanguageServerOptions
     public static readonly TimeSpan DefaultCompileDebounce = TimeSpan.FromMilliseconds(250);
 
     /// <summary>
-    /// Gets the capabilities compilations target. Hosts pass the engine's supported profile (the Runtime registry's
-    /// <c>Capabilities.CreateSupported</c>); this assembly cannot reference Runtime (architecture.md 2.9), so the
-    /// default is the pinned OPA 1.23.0 profile.
+    /// Gets the capabilities compilations target: the engine's supported profile (C-12), built by the host with
+    /// <c>Capabilities.CreateSupported</c> from the Runtime builtin registry. This assembly cannot reference Runtime
+    /// (architecture.md 2.9), and the full OPA profile is opt-in only (architecture.md 2.3.1), so there is no default.
     /// </summary>
-    public Capabilities Capabilities { get; init; } = Capabilities.Opa_1_23_0;
+    public required Capabilities Capabilities { get; init; }
 
     /// <summary>Gets how long the compiler waits after the last edit before running.</summary>
     public TimeSpan CompileDebounce { get; init; } = DefaultCompileDebounce;
