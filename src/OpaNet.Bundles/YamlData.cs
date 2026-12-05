@@ -1,0 +1,112 @@
+// -----------------------------------------------------------------------
+// <copyright file="YamlData.cs" company="Microsoft Corp.">
+//     Copyright (c) Microsoft Corp. All rights reserved.
+// </copyright>
+// -----------------------------------------------------------------------
+
+namespace OpaNet.Rego.Bundles;
+
+using System.Globalization;
+using System.Numerics;
+using System.Text.RegularExpressions;
+using OpaNet.Rego.Runtime;
+using YamlDotNet.Core;
+using YamlDotNet.RepresentationModel;
+
+/// <summary>
+/// Converts a <c>data.yaml</c> document to the <see cref="RegoValue"/> OPA's YAML-to-JSON loading produces, resolving
+/// plain scalars with the YAML 1.2 core schema.
+/// </summary>
+internal static partial class YamlData
+{
+    /// <summary>Parses a single-document YAML file; an empty file is <c>null</c>.</summary>
+    /// <exception cref="RegoBundleException">The YAML is invalid, has several documents, or holds a value JSON cannot represent.</exception>
+    public static RegoValue Parse(string text, string path)
+    {
+        try
+        {
+            var stream = new YamlStream();
+            stream.Load(new StringReader(text));
+            return stream.Documents.Count switch
+            {
+                0 => RegoNull.Instance,
+                1 => ToValue(stream.Documents[0].RootNode),
+                _ => throw new InvalidDataException("expected a single YAML document"),
+            };
+        }
+        catch (Exception ex) when (ex is YamlException or InvalidDataException)
+        {
+            throw new RegoBundleException($"bundle file '{path}' is not valid YAML data: {ex.Message}", ex);
+        }
+    }
+
+    private static RegoValue ToValue(YamlNode node) => node switch
+    {
+        YamlMappingNode mapping => new RegoObject(mapping.Children.Select(e => KeyValuePair.Create<RegoValue, RegoValue>(
+            new RegoString(e.Key is YamlScalarNode { Value: { } key } ? key : throw new InvalidDataException($"non-scalar key at {e.Key.Start}")),
+            ToValue(e.Value)))),
+        YamlSequenceNode sequence => new RegoArray(sequence.Children.Select(ToValue)),
+        YamlScalarNode scalar => ToScalar(scalar),
+        _ => throw new InvalidDataException($"unsupported YAML node {node.NodeType} at {node.Start}"),
+    };
+
+    private static RegoValue ToScalar(YamlScalarNode scalar)
+    {
+        var text = scalar.Value ?? string.Empty;
+        if (scalar.Style is not ScalarStyle.Plain)
+        {
+            return new RegoString(text);
+        }
+
+        if (text is "" or "~" or "null" or "Null" or "NULL")
+        {
+            return RegoNull.Instance;
+        }
+
+        if (text is "true" or "True" or "TRUE" or "false" or "False" or "FALSE")
+        {
+            return RegoBoolean.Of(text[0] is 't' or 'T');
+        }
+
+        if (JsonNumber().IsMatch(text))
+        {
+            return RegoNumber.Parse(text);
+        }
+
+        if (YamlInteger().Match(text) is { Success: true } integer)
+        {
+            var digits = integer.Groups["digits"].Value;
+            var value = integer.Groups["base"].Value switch
+            {
+                "0x" => BigInteger.Parse("0" + digits, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture),
+                "0o" => digits.Aggregate(BigInteger.Zero, (acc, d) => (acc * 8) + (d - '0')),
+                _ => BigInteger.Parse(digits, CultureInfo.InvariantCulture),
+            };
+            return RegoNumber.Parse((text.StartsWith('-') ? -value : value).ToString(CultureInfo.InvariantCulture));
+        }
+
+        if (YamlFloat().Match(text) is { Success: true } real)
+        {
+            var whole = real.Groups["int"].Value.TrimStart('0');
+            var fraction = real.Groups["frac"].Value;
+            var literal = (whole.Length == 0 ? "0" : whole) + (fraction.Length == 0 ? string.Empty : "." + fraction);
+            return RegoNumber.Parse((text.StartsWith('-') ? "-" : string.Empty) + literal + real.Groups["exp"].Value);
+        }
+
+        return YamlSpecialFloat().IsMatch(text)
+            ? throw new InvalidDataException($"'{text}' at {scalar.Start} has no JSON representation")
+            : new RegoString(text);
+    }
+
+    [GeneratedRegex(@"^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][-+]?[0-9]+)?$", RegexOptions.CultureInvariant)]
+    private static partial Regex JsonNumber();
+
+    [GeneratedRegex(@"^[-+]?(?:(?<base>0x)(?<digits>[0-9a-fA-F]+)|(?<base>0o)(?<digits>[0-7]+)|(?<digits>[0-9]+))$", RegexOptions.CultureInvariant)]
+    private static partial Regex YamlInteger();
+
+    [GeneratedRegex(@"^[-+]?(?=\.?[0-9])(?<int>[0-9]*)(?:\.(?<frac>[0-9]*))?(?<exp>[eE][-+]?[0-9]+)?$", RegexOptions.CultureInvariant)]
+    private static partial Regex YamlFloat();
+
+    [GeneratedRegex(@"^(?:[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN))$", RegexOptions.CultureInvariant)]
+    private static partial Regex YamlSpecialFloat();
+}

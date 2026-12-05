@@ -9,6 +9,7 @@ namespace OpaNet.Rego;
 using System.Diagnostics;
 using System.Text.Json;
 using OpaNet.Rego.Ast;
+using OpaNet.Rego.Bundles;
 using OpaNet.Rego.Compiler;
 using OpaNet.Rego.Compiler.Pipeline;
 using OpaNet.Rego.Compiler.Types;
@@ -29,7 +30,7 @@ public sealed class RegoEngineBuilder
 {
     private const string InvalidRegoVersionCode = "opanet_invalid_rego_version";
 
-    private readonly Dictionary<string, string> modules = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (string Text, RegoVersion? Version)> modules = new(StringComparer.Ordinal);
     private readonly List<(string Reference, string Json)> schemas = [];
     private readonly List<Action<IBuiltinRegistryBuilder>> builtinConfigurations = [];
     private RegoObject data = RegoObject.Empty;
@@ -94,11 +95,36 @@ public sealed class RegoEngineBuilder
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         ArgumentNullException.ThrowIfNull(text);
-        if (!this.modules.TryAdd(path, text))
+        this.AddModuleCore(path, text, null);
+        return this;
+    }
+
+    /// <summary>
+    /// Adds a bundle read by <see cref="BundleReader"/>: each module is compiled at its
+    /// <see cref="BundleModule.EffectiveVersion"/> (not the builder's version), and the bundle's data is merged into
+    /// the base documents.
+    /// </summary>
+    /// <param name="bundle">The bundle.</param>
+    /// <returns>This builder.</returns>
+    /// <exception cref="ArgumentException">A module path was already added, or the bundle's data conflicts with data added earlier.</exception>
+    public RegoEngineBuilder AddBundle(Bundle bundle)
+    {
+        ArgumentNullException.ThrowIfNull(bundle);
+        var merged = Merge(this.data, bundle.Data, "data");
+        foreach (var module in bundle.Modules)
         {
-            throw new ArgumentException($"A module named '{path}' was already added.", nameof(path));
+            if (this.modules.ContainsKey(module.Path))
+            {
+                throw new ArgumentException($"A module named '{module.Path}' was already added.", nameof(bundle));
+            }
         }
 
+        foreach (var module in bundle.Modules)
+        {
+            this.AddModuleCore(module.Path, module.Text, module.EffectiveVersion);
+        }
+
+        this.data = merged;
         return this;
     }
 
@@ -210,6 +236,14 @@ public sealed class RegoEngineBuilder
         return target;
     }
 
+    private void AddModuleCore(string path, string text, RegoVersion? moduleVersion)
+    {
+        if (!this.modules.TryAdd(path, (text, moduleVersion)))
+        {
+            throw new ArgumentException($"A module named '{path}' was already added.", nameof(path));
+        }
+    }
+
     private RegoEngine BuildCore()
     {
         var builder = BuiltinRegistry.CreateBuilder()
@@ -231,9 +265,9 @@ public sealed class RegoEngineBuilder
 
         var parsed = new Dictionary<string, Module>(StringComparer.Ordinal);
         var errors = new List<Diagnostic>();
-        foreach (var (path, text) in this.modules)
+        foreach (var (path, (text, moduleVersion)) in this.modules)
         {
-            var tree = Parser.Instance.Parse(SourceText.From(text, path), new ParserOptions(this.version));
+            var tree = Parser.Instance.Parse(SourceText.From(text, path), new ParserOptions(moduleVersion ?? this.version));
             var (module, diagnostics) = AstLowerer.Lower(tree);
             var moduleErrors = diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
             errors.AddRange(moduleErrors);
