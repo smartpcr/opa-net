@@ -157,7 +157,9 @@ public sealed class SkeletonBuiltinsSteps
     public void WhenScanV2()
     {
         var cases = this.v2Cases ?? throw new InvalidOperationException("No v2 cases were discovered.");
-        this.referenced = V2BuiltinScanner.ReferencedBuiltins(cases, Pipeline);
+        var scan = V2BuiltinScanner.Scan(cases, Pipeline);
+        this.referenced = scan.Names;
+        this.output.WriteLine($"v2 modules skipped (expected parse errors)={scan.SkippedModules}");
         this.output.WriteLine($"v2 builtins: {string.Join(", ", this.referenced)}");
     }
 
@@ -188,4 +190,134 @@ public sealed class SkeletonBuiltinsSteps
 
         V2BuiltinScanner.ReferencedBuiltins([synthetic], Pipeline).Where(n => !DefaultBuiltins.Registry.Contains(n)).Should().Equal(name);
     }
+}
+
+/// <summary>
+/// The v2 coverage scan: the builtins each case's compiled modules require, plus every builtin its modules and query
+/// call or name as a <c>with</c> mock: the query as written and, when it compiles, as rewritten (compiler-generated
+/// calls included). Every module must parse unless the case expects <see cref="DiagnosticCodes.ParseError"/>, so a
+/// parser regression cannot silently drop a module's calls from the scan.
+/// </summary>
+file static class V2BuiltinScanner
+{
+    public static SortedSet<string> ReferencedBuiltins(IEnumerable<ConformanceCase> cases, CompilerPipeline pipeline) =>
+        Scan(cases, pipeline).Names;
+
+    public static (SortedSet<string> Names, int SkippedModules) Scan(IEnumerable<ConformanceCase> cases, CompilerPipeline pipeline)
+    {
+        var catalog = Capabilities.Opa_1_23_0.Catalog;
+        var names = new SortedSet<string>(StringComparer.Ordinal);
+        var skipped = 0;
+        foreach (var testCase in cases)
+        {
+            var modules = new Dictionary<string, Module>(StringComparer.Ordinal);
+            for (var i = 0; i < testCase.Modules.Count; i++)
+            {
+                var name = $"test-{i}.rego";
+                var (module, diagnostics) = Parse(testCase.Modules[i], name);
+                var errors = diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
+                if (module is null || errors.Count > 0)
+                {
+                    testCase.WantErrorCode.Should().Be(
+                        DiagnosticCodes.ParseError,
+                        "module {0} of {1} must parse so its calls are checked: {2}",
+                        name,
+                        testCase.Id,
+                        string.Join("; ", errors));
+                    skipped++;
+                    continue;
+                }
+
+                modules[name] = module;
+                CollectCalls(module, catalog, names);
+            }
+
+            var compiled = pipeline.Compile(modules);
+            names.UnionWith(compiled.RequiredCapabilities?.Builtins ?? []);
+
+            var query = Parse($"package __v2q\n\n__r if {{\n{testCase.Query}\n}}\n", "query.rego").Module?.Rules.SingleOrDefault()?.Body;
+            query.Should().NotBeNull("the query of {0} must parse so its calls are checked", testCase.Id);
+            CollectCalls(query!, catalog, names);
+            if (compiled.Success && new QueryCompiler(compiled).Compile(query!) is { Query: { } rewritten })
+            {
+                CollectCalls(rewritten, catalog, names);
+            }
+        }
+
+        return (names, skipped);
+    }
+
+    private static (Module? Module, IReadOnlyList<Diagnostic> Diagnostics) Parse(string text, string name) =>
+        AstLowerer.Lower(Parser.Instance.Parse(SourceText.From(text, name), new ParserOptions(RegoVersion.V1)));
+
+    private static void CollectCalls(object node, BuiltinCatalog catalog, ISet<string> names)
+    {
+        if (node is Expr { FromAssignment: true })
+        {
+            names.Add("assign");
+        }
+
+        var call = node switch
+        {
+            CallTerms ct => ct.Terms,
+            Call c => c.Terms,
+            _ => null,
+        };
+        if (call is [{ Value: Ref op }, ..] && RefName(op) is { } called && catalog.Contains(called))
+        {
+            names.Add(called);
+        }
+
+        // A function mock names builtins without calling them: `with count as crypto.sha256` needs both.
+        if (node is With with)
+        {
+            foreach (var term in new[] { with.Target, with.Value })
+            {
+                if (term.Value switch { Ref r => RefName(r), Var v => v.Name, _ => null } is { } replaced && catalog.Contains(replaced))
+                {
+                    names.Add(replaced);
+                }
+            }
+        }
+
+        IEnumerable<object?> children = node switch
+        {
+            Module m => m.Rules,
+            Rule r => [r.Head, r.Body, r.Else],
+            Head h => [.. h.Args, h.Key, h.Value],
+            Body b => b.Exprs,
+            Expr e => [e.Terms, .. e.With],
+            With w => [w.Target, w.Value],
+            Term t => [t.Value],
+            CallTerms ct => ct.Terms,
+            Call c => c.Terms,
+            Ref r => r.Terms,
+            ArrayValue a => a.Elements,
+            SetValue s => s.Elements,
+            ObjectValue o => o.Items.SelectMany(item => new[] { item.Key, item.Value }),
+            ArrayComprehension ac => [ac.Term, ac.Body],
+            SetComprehension sc => [sc.Term, sc.Body],
+            ObjectComprehension oc => [oc.Key, oc.Value, oc.Body],
+            Every ev => [ev.Key, ev.Value, ev.Domain, ev.Body],
+            SomeDecl sd => sd.Symbols,
+            Not n => [n.Body],
+            LogicalAnd la => [la.Lhs, la.Rhs],
+            LogicalOr lo => [lo.Lhs, lo.Rhs],
+            TemplateString ts => ts.Parts,
+            _ => [],
+        };
+        foreach (var child in children)
+        {
+            if (child is not null)
+            {
+                CollectCalls(child, catalog, names);
+            }
+        }
+    }
+
+    // A builtin operator ref is a var followed by string segments, e.g. internal.member_2.
+    private static string? RefName(Ref op) =>
+        op.Terms[0].Value is Var && op.Terms.Skip(1).All(t => t.Value is StringValue)
+            ? string.Join('.', op.Terms.Select(t => t.Value is Var v ? v.Name : ((StringValue)t.Value).Value))
+            : null;
 }
