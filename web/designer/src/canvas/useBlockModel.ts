@@ -28,7 +28,7 @@ export function useBlockModel(connection: BlockModelConnection | undefined, uri:
 
   const snapshot = useSyncExternalStore(source?.subscribe ?? noSubscription, source?.getSnapshot ?? (() => EMPTY));
   return useMemo(
-    () => ({ ...snapshot, reload: () => source?.reload() ?? Promise.resolve(snapshot.model) }),
+    () => ({ ...snapshot, reload: () => source?.reload() ?? Promise.reject(new Error('No block model source.')) }),
     [snapshot, source],
   );
 }

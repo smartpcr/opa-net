@@ -94,18 +94,23 @@ export class BlockModelSource implements Disposable {
   /**
    * Fetches the model now, outside the coalescing of `refresh`, and resolves with the projection the canvas then
    * shows. The edit client uses it to re-resolve block ids before retrying a stale edit (architecture.md 4.4.2).
+   * A failed fetch is recorded on the snapshot's `error` and rejects, so no caller mistakes the old projection for
+   * a refreshed one.
    */
   async reload(): Promise<ModuleModel | undefined> {
     if (this.disposed) {
-      return undefined;
+      throw new Error('The block model source is disposed.');
     }
 
+    let model: ModuleModel;
     try {
-      this.accept(await this.connection.sendRequest<ModuleModel>(BLOCK_MODEL_METHOD, { textDocument: { uri: this.uri } }));
-    } catch {
-      // Keep the current projection; the caller re-resolves against it.
+      model = await this.connection.sendRequest<ModuleModel>(BLOCK_MODEL_METHOD, { textDocument: { uri: this.uri } });
+    } catch (error) {
+      this.set({ ...this.snapshot, error: error instanceof Error ? error.message : String(error) });
+      throw error;
     }
 
+    this.accept(model);
     return this.snapshot.model;
   }
 

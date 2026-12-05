@@ -8,9 +8,10 @@ import type { BlockEditResult, ModuleModel, TextEdit } from '../lsp/protocol';
 import { SchemaTree } from '../schema/SchemaTree';
 import { everyKindModel, FIXTURE_URI, span } from '../test/moduleModels';
 import { BlockCanvas } from './BlockCanvas';
-import { APPLY_BLOCK_EDIT_METHOD, BlockEditClient, DOCUMENT_CHANGED_MESSAGE } from './blockEditClient';
+import { APPLY_BLOCK_EDIT_METHOD, BlockEditClient, DOCUMENT_CHANGED_MESSAGE, NOT_SYNCED_MESSAGE, REFETCH_FAILED_MESSAGE } from './blockEditClient';
+import { BlockModelSource } from './blockModelSource';
 import { type CanvasDndDriver, CanvasDndProvider, DndIds } from './dnd/CanvasDnd';
-import { planDrop, scopeReason } from './interactions';
+import { insertRuleEdit, planDrop, RULE_LIST_ANCHOR, scopeReason } from './interactions';
 import { indexBlocks } from './model';
 import { Palette } from './Palette';
 import { useBlockEdits } from './useBlockEdits';
@@ -47,6 +48,8 @@ function deferred<T>() {
 /** The mocked LSP connection: `rego/blockModel` answers at once, each `rego/applyBlockEdit` waits for the test. */
 class MockLsp {
   model: ModuleModel = everyKindModel();
+  /** When set, `rego/blockModel` fails with it. */
+  modelError: Error | undefined;
   readonly requests: Array<{ method: string; params: unknown }> = [];
   readonly replies: Array<ReturnType<typeof deferred<BlockEditResult>>> = [];
   readonly whenDocumentSynced = vi.fn((_uri: string, _version: number) => Promise.resolve(true));
@@ -54,7 +57,7 @@ class MockLsp {
   sendRequest = <R,>(method: string, params?: unknown): Promise<R> => {
     this.requests.push({ method, params });
     if (method === 'rego/blockModel') {
-      return Promise.resolve(this.model as R);
+      return this.modelError === undefined ? Promise.resolve(this.model as R) : Promise.reject(this.modelError);
     }
 
     const reply = deferred<BlockEditResult>();
@@ -93,7 +96,7 @@ function Designer({
   const entry = selectedId === undefined ? undefined : indexBlocks(blockModel.model).get(selectedId);
   return (
     <CanvasDndProvider headless driverRef={driver} onDrop={edits.drop} check={edits.check}>
-      <Palette enabled />
+      <Palette enabled onInsertRule={(rule) => edits.submit(insertRuleEdit(rule, blockModel.model), RULE_LIST_ANCHOR)} />
       <SchemaTree roots={[{ path: 'input.user.name', type: 'string', children: [] }]} />
       <BlockCanvas model={blockModel.model} busy={edits.state.busy} feedback={edits.state.feedback} />
       <Inspector model={blockModel.model} entry={entry} onEdit={edits.submit} busy={edits.state.busy} feedback={edits.state.feedback} />
@@ -289,6 +292,85 @@ describe('canvas editing', () => {
     await act(settle);
     expect(lsp.edits()).toHaveLength(1);
   });
+
+  it('waits for didChange to be flushed before sending the edit', async () => {
+    const synced = deferred<boolean>();
+    lsp.whenDocumentSynced.mockReturnValueOnce(synced.promise);
+    await render();
+    await drag(DndIds.palette('compare'), DndIds.groupEnd('b3'));
+
+    expect(lsp.edits()).toEqual([]);
+    expect(container.querySelector('[data-canvas]')?.hasAttribute('data-busy')).toBe(true);
+    await act(async () => {
+      synced.resolve(true);
+      await settle();
+    });
+    expect(lsp.edits()).toHaveLength(1);
+  });
+
+  it('sends nothing and says so when didChange could not be flushed', async () => {
+    lsp.whenDocumentSynced.mockResolvedValueOnce(false);
+    await render();
+    await drag(DndIds.palette('compare'), DndIds.groupEnd('b3'));
+
+    expect(lsp.edits()).toEqual([]);
+    expect(doc.applied).toEqual([]);
+    expect(groupFeedback('b3')).toBe(NOT_SYNCED_MESSAGE);
+    expect(container.querySelector('[data-canvas]')?.hasAttribute('data-busy')).toBe(false);
+  });
+
+  it('stops without retrying when the refetch after a stale reply fails', async () => {
+    await render();
+    await drag(DndIds.palette('compare'), DndIds.groupEnd('b3'));
+    lsp.modelError = new Error('host unavailable');
+    doc.versionId = 8;
+    await reply(0, { kind: 'applied', version: 7, edits: [EDIT] });
+
+    expect(lsp.edits()).toHaveLength(1);
+    expect(doc.applied).toEqual([]);
+    expect(groupFeedback('b3')).toBe(`${REFETCH_FAILED_MESSAGE} (host unavailable)`);
+  });
+
+  it('palette rule click inserts one rule with a fresh name; a rejection shows on the rule list', async () => {
+    await render();
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-palette-rule="boolean"] button')?.click();
+      await settle();
+    });
+
+    expect(lsp.edits()).toEqual([{ uri: FIXTURE_URI, version: 7, op: 'insertRule', payload: { kind: 'boolean', name: 'new_rule' } }]);
+    await reply(0, { kind: 'rejected', version: 7, code: 'would_break_syntax', reason: 'No rule list here.' });
+    expect(container.querySelector('[data-drop-zone="rules"] [data-edit-feedback]')?.textContent).toBe('No rule list here.');
+    expect(lsp.edits()).toHaveLength(1);
+  });
+
+  it('inspector wrap sends one wrapInGroup for the block and its next sibling; a rejection shows in the inspector', async () => {
+    await render('b2');
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-edit="wrap-any"]')?.click();
+      await settle();
+    });
+
+    expect(lsp.edits()).toEqual([
+      { uri: FIXTURE_URI, version: 7, op: 'wrapInGroup', target: 'b2', payload: { ids: ['b2', 'b3'], groupKind: 'any', explicitBody: false } },
+    ]);
+    await reply(0, { kind: 'rejected', version: 7, code: 'unmodelled_target', reason: 'Cannot wrap these blocks.' });
+    expect(container.querySelector('fieldset [data-edit-feedback]')?.textContent).toBe('Cannot wrap these blocks.');
+    expect(doc.applied).toEqual([]);
+    expect(lsp.edits()).toHaveLength(1);
+  });
+});
+
+describe('BlockModelSource.reload', () => {
+  it('rejects and records the error instead of returning the old projection', async () => {
+    const lsp = new MockLsp();
+    const source = new BlockModelSource(lsp, FIXTURE_URI);
+    await expect(source.reload()).resolves.toEqual(lsp.model);
+    lsp.modelError = new Error('boom');
+
+    await expect(source.reload()).rejects.toThrow('boom');
+    expect(source.getSnapshot().error).toBe('boom');
+  });
 });
 
 /** A Monaco text model mock with Monaco's undo grouping: edits join the open stack element until `pushStackElement`. */
@@ -368,6 +450,7 @@ describe('one undo stop', () => {
       uri: FIXTURE_URI,
       connection,
       document: () => bridge.document(FIXTURE_URI),
+      flush: () => Promise.resolve(true),
       refetchModel: () => Promise.resolve(undefined),
     });
 

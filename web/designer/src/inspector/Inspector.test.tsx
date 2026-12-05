@@ -70,6 +70,28 @@ describe('Inspector', () => {
     container.remove();
   });
 
+  it('drops an unsubmitted operand draft when another block with an identical slot is selected', () => {
+    const model = everyKindModel();
+    const blocks = indexBlocks(model);
+    const b10 = blocks.get('b10')!.block as { right: unknown };
+    (blocks.get('b2')!.block as { right: unknown }).right = b10.right;
+    const onEdit = vi.fn();
+    const show = (id: string) => act(() => root.render(<Inspector model={model} entry={indexBlocks(model).get(id)} onEdit={onEdit} />));
+    const input = () => container.querySelector<HTMLInputElement>('[data-slot-input="right"]')!;
+
+    show('b2');
+    const pristine = input().value;
+    input().value = '"draft for b2"';
+    show('b10');
+
+    expect(input().value).toBe(pristine);
+    act(() => container.querySelector<HTMLButtonElement>('[data-slot-apply="right"]')?.click());
+    expect(onEdit).not.toHaveBeenCalledWith(
+      expect.objectContaining({ payload: expect.objectContaining({ operand: expect.objectContaining({ text: '"draft for b2"' }) }) }),
+      expect.anything(),
+    );
+  });
+
   it('shows a code rule text with "Edit in text editor" as its only action', () => {
     const model = everyKindModel();
     const onEditInText = vi.fn();

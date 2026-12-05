@@ -17,6 +17,10 @@ export const APPLY_BLOCK_EDIT_METHOD = 'rego/applyBlockEdit';
 
 export const DOCUMENT_CHANGED_MESSAGE = 'Document changed -- drop again';
 
+export const NOT_SYNCED_MESSAGE = 'The language server has not received the latest text -- drop again';
+
+export const REFETCH_FAILED_MESSAGE = 'Could not refresh the canvas -- drop again';
+
 /** The editor document the client applies to; `editorBridge.document(uri)` provides it over the Monaco model. */
 export interface EditableDocument {
   /** The model's version (`getVersionId()`, the LSP document version), or `undefined` when it is gone. */
@@ -29,9 +33,12 @@ export interface BlockEditClientOptions {
   uri: string;
   connection: { sendRequest<R>(method: string, params?: unknown): Promise<R> };
   document(): EditableDocument | undefined;
-  /** Resolves once `didChange` for `version` has been written (`LspConnection.whenDocumentSynced`). */
-  flush?(uri: string, version: number): Promise<unknown>;
-  /** Refetches `rego/blockModel` and resolves with the projection the canvas now shows. */
+  /**
+   * Resolves `true` once `didChange` for `version` has been written (`LspConnection.whenDocumentSynced`), `false` when
+   * it could not be (timeout, closed session). Nothing is sent unless it resolves `true`.
+   */
+  flush(uri: string, version: number): Promise<boolean>;
+  /** Refetches `rego/blockModel` and resolves with the projection the canvas now shows; rejects when the fetch fails. */
   refetchModel(): Promise<ModuleModel | undefined>;
 }
 
@@ -107,7 +114,15 @@ export class BlockEditClient {
       return first.outcome;
     }
 
-    const model = await this.options.refetchModel();
+    let model: ModuleModel | undefined;
+    try {
+      model = await this.options.refetchModel();
+    } catch (error) {
+      // Never re-resolve or retry against a projection that was not refreshed.
+      const detail = error instanceof Error ? error.message : String(error);
+      return { kind: 'dropped', reason: `${REFETCH_FAILED_MESSAGE} (${detail})` };
+    }
+
     if (!resolves(draft, model)) {
       return { kind: 'dropped', reason: DOCUMENT_CHANGED_MESSAGE };
     }
@@ -122,7 +137,10 @@ export class BlockEditClient {
       return { kind: 'done', outcome: { kind: 'dropped', reason: 'The document is not open in the editor.' } };
     }
 
-    await this.options.flush?.(this.options.uri, version);
+    if ((await this.options.flush(this.options.uri, version)) !== true) {
+      return { kind: 'done', outcome: { kind: 'dropped', reason: NOT_SYNCED_MESSAGE } };
+    }
+
     const request: BlockEdit = { uri: this.options.uri, version, ...draft };
     let reply: BlockEditResult;
     try {
@@ -137,7 +155,8 @@ export class BlockEditClient {
 
     if (reply.kind === 'rejected') {
       // Never retried; the model is refreshed so the canvas reflects what the server judged against.
-      void this.options.refetchModel();
+      // A failed refresh is already surfaced on the block model's error.
+      this.options.refetchModel().catch(() => undefined);
       return { kind: 'done', outcome: { kind: 'rejected', code: reply.code, reason: reply.reason } };
     }
 

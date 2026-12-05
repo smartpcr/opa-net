@@ -97,7 +97,7 @@ export function Inspector({ model, entry, onEditInText, onEdit, busy = false, fe
         ))}
       </dl>
       {editable && (
-        <BlockEditor model={model} entry={entry} onEdit={onEdit} busy={busy} feedback={feedback} focusSlot={focusSlot} />
+        <BlockEditor key={entry.block.id} model={model} entry={entry} onEdit={onEdit} busy={busy} feedback={feedback} focusSlot={focusSlot} />
       )}
       {code !== undefined && (
         <>
@@ -188,7 +188,7 @@ function BlockEditor({
       )}
       {operandSlots(block).map(([slot, operand]) =>
         operand.kind === 'code' ? null : (
-          <OperandEditor key={`${slot}:${operand.kind}:${operand.text}`} blockId={block.id} slot={slot} operand={operand} onEdit={onEdit} />
+          <OperandEditor key={`${block.id}:${slot}:${operand.kind}:${operand.text}`} blockId={block.id} slot={slot} operand={operand} onEdit={onEdit} />
         ),
       )}
       {'children' in block && canSetGroupKind(index, entry) && (

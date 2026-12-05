@@ -10,7 +10,7 @@ import { type BlockEditDraft, checkDrop, type DragSource, type DropCheck, type D
 
 export interface BlockEditConnection {
   sendRequest<R>(method: string, params?: unknown): Promise<R>;
-  whenDocumentSynced?(uri: string, version: number): Promise<unknown>;
+  whenDocumentSynced(uri: string, version: number): Promise<boolean>;
 }
 
 export interface BlockEdits {
@@ -43,7 +43,7 @@ export function useBlockEdits(
             uri,
             connection,
             document: () => latest.current.document(uri),
-            flush: (target, version) => connection.whenDocumentSynced?.(target, version) ?? Promise.resolve(),
+            flush: (target, version) => connection.whenDocumentSynced(target, version),
             refetchModel: () => latest.current.reload(),
           }),
     [connection, uri],
