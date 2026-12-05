@@ -271,3 +271,54 @@ body,
 .inspector-row dd {
   margin: 0;
 }
+.trace-fired {
+  border-color: #1a7f37;
+  box-shadow: inset 3px 0 0 #1a7f37;
+}
+
+.trace-failed {
+  border-color: #cf222e;
+  box-shadow: inset 3px 0 0 #cf222e;
+}
+
+.trace-not-reached {
+  border-style: dashed;
+  opacity: 0.7;
+}
+
+.run-form {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.run-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.run-query,
+.run-input,
+.run-result {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.run-button {
+  align-self: flex-start;
+}
+
+.run-result {
+  margin: 4px 0;
+}
+
+.run-error,
+.run-input-error,
+.run-disabled {
+  color: #cf222e;
+}
+
+.run-trace-summary,
+.run-note {
+  color: #656d76;
+}

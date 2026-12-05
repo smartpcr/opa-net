@@ -5,6 +5,7 @@
 
 import type { MouseEvent, ReactNode } from 'react';
 import type { BlockId, ConditionBlock, ModuleModel, Operand, RuleBlock } from '../lsp/protocol';
+import type { TraceState } from '../run/traceOverlay';
 import { isGroup, isModuleStale, isRuleInteractive, isRuleStale } from './model';
 
 export const STALE_BADGE = 'stale -- fix syntax errors';
@@ -25,6 +26,11 @@ export interface BlockCanvasProps {
   onSelect?: (id: BlockId) => void;
   /** "Edit in text editor" on the `code` card with this id. How Monaco reveals it is the selection controller's call. */
   onEditInText?: (id: BlockId) => void;
+  /**
+   * The run panel's trace overlay (S6 step 8). Applied only to fresh, modelled blocks: stale rules and `code` rules and
+   * conditions never show a trace state, even if the map names them.
+   */
+  overlay?: ReadonlyMap<BlockId, TraceState>;
 }
 
 interface Context {
@@ -33,11 +39,12 @@ interface Context {
   selectedId: BlockId | undefined;
   onSelect: (id: BlockId) => void;
   onEditInText: (id: BlockId) => void;
+  overlay: ReadonlyMap<BlockId, TraceState> | undefined;
 }
 
 const GROUP_LABEL = { all: 'All of', any: 'Any of', none: 'None of' } as const;
 
-export function BlockCanvas({ model, error, selectedId, onSelect, onEditInText }: BlockCanvasProps) {
+export function BlockCanvas({ model, error, selectedId, onSelect, onEditInText, overlay }: BlockCanvasProps) {
   if (model === undefined) {
     return (
       <p className="placeholder canvas-empty">
@@ -78,6 +85,7 @@ export function BlockCanvas({ model, error, selectedId, onSelect, onEditInText }
           selectedId={selectedId}
           onSelect={onSelect ?? noop}
           onEditInText={onEditInText ?? noop}
+          overlay={overlay}
         />
       ))}
     </div>
@@ -90,16 +98,18 @@ function RuleCard({
   selectedId,
   onSelect,
   onEditInText,
+  overlay,
 }: {
   model: ModuleModel;
   rule: RuleBlock;
   selectedId: BlockId | undefined;
   onSelect: (id: BlockId) => void;
   onEditInText: (id: BlockId) => void;
+  overlay: ReadonlyMap<BlockId, TraceState> | undefined;
 }) {
   const stale = isRuleStale(model, rule);
   const interactive = isRuleInteractive(model, rule);
-  const context: Context = { interactive, selectedId, onSelect, onEditInText };
+  const context: Context = { interactive, selectedId, onSelect, onEditInText, overlay };
   const classes = ['block', 'rule', `rule-${rule.kind}`];
   if (stale) {
     classes.push('rule-stale');
@@ -256,13 +266,21 @@ function DragHandle() {
 
 function blockAttributes(id: BlockId, kind: string, context: Context, classes: string[]) {
   const selected = context.selectedId === id;
+  // Only fresh, modelled blocks carry a trace state (3.6.3 rule 3); `code` conditions arrive here non-interactive.
+  const trace = context.interactive ? context.overlay?.get(id) : undefined;
   return {
-    className: [...classes, selected ? 'block-selected' : '', context.interactive ? '' : 'block-read-only']
+    className: [
+      ...classes,
+      selected ? 'block-selected' : '',
+      context.interactive ? '' : 'block-read-only',
+      trace === undefined ? '' : `trace-${trace}`,
+    ]
       .filter((name) => name.length > 0)
       .join(' '),
     'data-block-id': id,
     'data-block-kind': kind,
     'data-selected': selected ? 'true' : undefined,
+    'data-trace': trace,
     'aria-readonly': !context.interactive,
     onClick: (event: MouseEvent) => {
       event.stopPropagation();
