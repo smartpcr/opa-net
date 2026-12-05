@@ -252,12 +252,89 @@ public sealed class RegoEngineBuilder
             .WithSchemas(this.BuildSchemas())
             .WithTypeCheckAnnotations(true);
         var compiled = pipeline.Compile(parsed);
+
+        // OPA rego.New compiles with WithPathConflictsCheck(storage.NonEmpty(store)), which runs inside
+        // CheckRuleConflicts and stops compilation there, so later-stage errors are not reported alongside it.
+        var conflicts = compiled.ExecutedStages.Contains(StageNames.CheckRuleConflicts)
+            ? this.CheckPathConflicts(compiled.RuleTree)
+            : [];
+        if (conflicts.Count > 0)
+        {
+            var stoppedAtConflicts = compiled.ExecutedStages[^1] == StageNames.CheckRuleConflicts;
+            throw new RegoCompileException(stoppedAtConflicts ? [.. compiled.Errors, .. conflicts] : conflicts);
+        }
+
         if (!compiled.Success)
         {
             throw new RegoCompileException(compiled.Errors);
         }
 
         return new RegoEngine(compiled, registry, new InMemoryStore(this.data), this.services, this.version, resolved);
+    }
+
+    // conflicts.go CheckPathConflicts / checkDocumentConflicts: a rule may not define a path the base documents
+    // already hold.
+    private List<Diagnostic> CheckPathConflicts(RuleTreeNode? ruleTree)
+    {
+        var errors = new List<Diagnostic>();
+        if (ruleTree?.Child(new Var("data")) is not { } root)
+        {
+            return errors;
+        }
+
+        foreach (var child in root.Children.Values)
+        {
+            Check(child, []);
+        }
+
+        return errors;
+
+        void Check(RuleTreeNode node, List<string> parent)
+        {
+            if (node.Key is not StringValue key)
+            {
+                return;
+            }
+
+            List<string> path = [.. parent, key.Value];
+            if (node.Values.Count > 0 && this.DataPathNonEmpty(path))
+            {
+                errors.Add(Diagnostic.Error(
+                    DiagnosticCodes.CompileError,
+                    $"conflicting rule for data path {string.Join('/', path)} found",
+                    node.Values[0].Location));
+                return;
+            }
+
+            foreach (var next in node.Children.Values)
+            {
+                Check(next, path);
+            }
+        }
+    }
+
+    // storage.NonEmpty: the path holds a value, or its nearest existing ancestor is not an object.
+    private bool DataPathNonEmpty(List<string> path)
+    {
+        RegoValue current = this.data;
+        foreach (var segment in path)
+        {
+            RegoValue? next = current switch
+            {
+                RegoObject obj when obj.TryGetValue(new RegoString(segment), out var v) => v,
+                RegoObject => null,
+                RegoArray array when int.TryParse(segment, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var i) && i < array.Count => array[i],
+                _ => null,
+            };
+            if (next is null)
+            {
+                return current is not RegoObject;
+            }
+
+            current = next;
+        }
+
+        return true;
     }
 
     // OPA rego.New: SchemaRootRef types input; annotations refer to schema.<reference>.
