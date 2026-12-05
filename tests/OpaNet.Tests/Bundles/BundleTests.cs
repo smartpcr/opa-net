@@ -313,6 +313,68 @@ public sealed class BundleTests
         ((Action)(() => BundleWriter.ResolveInside(root, @"C:\x"))).Should().Throw<RegoBundleException>();
     }
 
+    [TestMethod]
+    public void WriteDirectory_RejectsLinkInsideDestination_AndWritesNothingThroughIt()
+    {
+        using var temp = new TempDirFixture();
+        var outside = Directory.CreateDirectory(temp.Combine("outside")).FullName;
+        Directory.CreateDirectory(temp.Combine("out"));
+        var link = Path.Combine(temp.Combine("out"), "authz");
+        CreateDirectoryLink(link, outside);
+        var bundle = BundleReader.Read(Files(("authz/p.rego", "package authz\n")));
+
+        try
+        {
+            ((Action)(() => BundleWriter.WriteDirectory(bundle, temp.Combine("out")))).Should().Throw<RegoBundleException>()
+                .WithMessage("*passes through a link*");
+            Directory.GetFileSystemEntries(outside).Should().BeEmpty();
+        }
+        finally
+        {
+            Directory.Delete(link);
+        }
+    }
+
+    [TestMethod]
+    public void WriteDirectory_AllowsLinkedDestinationRoot()
+    {
+        using var temp = new TempDirFixture();
+        var real = Directory.CreateDirectory(temp.Combine("real")).FullName;
+        var link = temp.Combine("out");
+        CreateDirectoryLink(link, real);
+        var bundle = BundleReader.Read(Files(("authz/p.rego", "package authz\n")));
+
+        try
+        {
+            BundleWriter.WriteDirectory(bundle, link);
+
+            File.Exists(Path.Combine(real, "authz", "p.rego")).Should().BeTrue();
+        }
+        finally
+        {
+            Directory.Delete(link);
+        }
+    }
+
+    // Windows junctions need no symlink privilege; elsewhere a directory symlink is the equivalent.
+    private static void CreateDirectoryLink(string link, string target)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Directory.CreateSymbolicLink(link, target);
+            return;
+        }
+
+        using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{target}\"")
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        })!;
+        process.WaitForExit();
+        process.ExitCode.Should().Be(0, process.StandardError.ReadToEnd());
+    }
+
     private static InMemoryBundleSource Files(params (string Path, string Text)[] files) =>
         new(files.Select(f => KeyValuePair.Create(f.Path, f.Text)));
 }

@@ -84,8 +84,29 @@ public static class BundleWriter
         foreach (var (path, content) in ToEntries(bundle))
         {
             var full = ResolveInside(root, path);
+            EnsureNoLinks(root, full, path);
             Directory.CreateDirectory(Path.GetDirectoryName(full)!);
             File.WriteAllBytes(full, content.ToArray());
+        }
+    }
+
+    /// <summary>
+    /// Rejects writing through a symbolic link, junction or other reparse point below <paramref name="root"/>, because
+    /// following one could place the file outside the output directory even though the path text stays inside it.
+    /// <paramref name="root"/> itself may be a link; the caller chose it.
+    /// </summary>
+    /// <exception cref="RegoBundleException">An existing entry between <paramref name="root"/> and the target is a link.</exception>
+    internal static void EnsureNoLinks(string root, string full, string path)
+    {
+        var rootTrimmed = Path.TrimEndingDirectorySeparator(root);
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        for (var current = full; current is not null && !string.Equals(Path.TrimEndingDirectorySeparator(current), rootTrimmed, comparison); current = Path.GetDirectoryName(current))
+        {
+            FileSystemInfo info = Directory.Exists(current) ? new DirectoryInfo(current) : new FileInfo(current);
+            if (info.Exists && (info.Attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                throw new RegoBundleException($"bundle file path '{path}' passes through a link in the output directory");
+            }
         }
     }
 

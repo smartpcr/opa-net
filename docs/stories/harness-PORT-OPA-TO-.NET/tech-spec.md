@@ -582,6 +582,7 @@ One `Diagnostic { code, message, location?, severity }` flows end to end (`archi
 | `eval_builtin_error` | `BuiltinException` thrown by a builtin | same as above |
 | `eval_cancel_error` | `CancellationToken` or `EvalOptions.Timeout` | `RegoEvalException` / exit 1 / -- / `408` |
 | `opanet_missing_builtins` | `Build()` with explicit capabilities naming unimplemented builtins | `RegoConfigurationException.MissingBuiltins` / exit 2 / -- / -- |
+| `opanet_invalid_bundle` | `OpaNet.Bundles` reader/writer: malformed `.manifest` (bad JSON, duplicate keys, invalid glob or version), data or package outside `roots`, invalid `data.json`/`data.yaml`, or a bundle path that escapes the root or passes through a link in the output directory | `RegoBundleException` / -- / -- / -- |
 | `opanet_invalid_rego_version` | V0 or unknown version requested (C-2) | `ArgumentOutOfRangeException` / exit 2 / -- / `400` |
 | `opanet_invalid_request` | Malformed JSON body or missing `query` | -- / -- / -- / `400` |
 | `opanet_body_too_large` | Body over 1 MiB (C-63) | -- / -- / -- / `413` |
