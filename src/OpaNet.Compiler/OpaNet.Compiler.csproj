@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\OpaNet.Syntax\OpaNet.Syntax.csproj" />
+    <PackageReference Include="JsonSchema.Net" />
   </ItemGroup>
 
   <ItemGroup>

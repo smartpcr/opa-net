@@ -30,4 +30,13 @@ internal static class Snapshot
 
         return snapshot;
     }
+
+    /// <summary>Returns an immutable copy of <paramref name="items"/>, which may contain <see langword="null"/> items.</summary>
+    /// <exception cref="ArgumentNullException">The sequence is <see langword="null"/>.</exception>
+    public static IReadOnlyList<T?> OfNullable<T>(IEnumerable<T?> items, string? paramName = null)
+        where T : class
+    {
+        ArgumentNullException.ThrowIfNull(items, paramName);
+        return items is ImmutableArray<T?> array ? array : ImmutableArray.CreateRange(items);
+    }
 }

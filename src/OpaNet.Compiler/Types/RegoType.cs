@@ -8,6 +8,8 @@
 // builtin declarations in capabilities.json, and their String() forms (the "type" text in builtin_metadata.json).
 namespace OpaNet.Rego.Compiler.Types;
 
+using OpaNet.Rego.Ast;
+
 /// <summary>
 /// A Rego static type (architecture.md 3.4), as declared for builtins in OPA's <c>capabilities.json</c>.
 /// Every type has structural equality, and <see cref="ToString"/> renders upstream's <c>types.Sprint</c> text.
@@ -124,10 +126,10 @@ public sealed record AnyType(IReadOnlyList<RegoType> Of) : RegoType
 /// </summary>
 /// <param name="Static">Positional element types.</param>
 /// <param name="Dynamic">Type of every element after the static prefix; <see langword="null"/> for a fixed-length array.</param>
-public sealed record ArrayType(IReadOnlyList<RegoType> Static, RegoType? Dynamic) : RegoType
+public sealed record ArrayType(IReadOnlyList<RegoType?> Static, RegoType? Dynamic) : RegoType
 {
     /// <summary>Gets the positional element types (an immutable snapshot).</summary>
-    public IReadOnlyList<RegoType> Static { get; init => field = Snapshot.Of(value); } = Snapshot.Of(Static, nameof(Static));
+    public IReadOnlyList<RegoType?> Static { get; init => field = Snapshot.OfNullable(value); } = Snapshot.OfNullable(Static, nameof(Static));
 
     /// <inheritdoc/>
     public bool Equals(ArrayType? other) =>
@@ -156,21 +158,40 @@ public sealed record ArrayType(IReadOnlyList<RegoType> Static, RegoType? Dynamic
 
 /// <summary>A set whose elements have type <paramref name="Of"/>.</summary>
 /// <param name="Of">Element type.</param>
-public sealed record SetType(RegoType Of) : RegoType
+public sealed record SetType(RegoType? Of) : RegoType
 {
     /// <inheritdoc/>
-    public override string ToString() => "set[" + Sprint(this.Of) + "]";
+    public override string ToString() => this.Of is null ? "set" : "set[" + Sprint(this.Of) + "]";
 }
 
 /// <summary>One statically known object property.</summary>
-/// <param name="Key">Property key.</param>
+/// <param name="Key">Property key: a constant scalar, as upstream keeps the JSON form of the key (string, number, ...).</param>
 /// <param name="Value">Property value type.</param>
-public sealed record StaticProperty(string Key, RegoType Value);
+public sealed record StaticProperty(AstValue Key, RegoType? Value)
+{
+    /// <summary>Initializes a new instance of the <see cref="StaticProperty"/> class with a string key.</summary>
+    /// <param name="key">Property key.</param>
+    /// <param name="value">Property value type.</param>
+    public StaticProperty(string key, RegoType? value)
+        : this(new StringValue(key), value)
+    {
+    }
+
+    /// <summary>Gets the key as upstream prints it with <c>%v</c>: strings unquoted, other scalars as JSON.</summary>
+    public string KeyText => this.Key is StringValue s ? s.Value : this.Key.ToString() ?? string.Empty;
+
+    /// <inheritdoc/>
+    public bool Equals(StaticProperty? other) =>
+        other is not null && AstComparer.Compare(this.Key, other.Key) == 0 && Equals(this.Value, other.Value);
+
+    /// <inheritdoc/>
+    public override int GetHashCode() => HashCode.Combine(AstValueKeyComparer.Instance.GetHashCode(this.Key), this.Value);
+}
 
 /// <summary>The key and value types of an object's dynamic (not statically known) properties.</summary>
 /// <param name="Key">Key type.</param>
 /// <param name="Value">Value type.</param>
-public sealed record DynamicProperty(RegoType Key, RegoType Value);
+public sealed record DynamicProperty(RegoType? Key, RegoType? Value);
 
 /// <summary>An object with statically known properties and, optionally, dynamic properties.</summary>
 /// <param name="Static">Statically known properties, in declaration order.</param>
@@ -193,7 +214,7 @@ public sealed record ObjectType(IReadOnlyList<StaticProperty> Static, DynamicPro
         var repr = "object";
         if (this.Static.Count > 0)
         {
-            repr += "<" + string.Join(", ", this.Static.Select(p => p.Key + ": " + Sprint(p.Value))) + ">";
+            repr += "<" + string.Join(", ", this.Static.Select(p => p.KeyText + ": " + Sprint(p.Value))) + ">";
         }
 
         if (this.Dynamic is not null)
@@ -209,10 +230,10 @@ public sealed record ObjectType(IReadOnlyList<StaticProperty> Static, DynamicPro
 /// <param name="Args">Positional argument types.</param>
 /// <param name="Result">Result type; <see langword="null"/> for a void function (e.g. <c>internal.print</c>).</param>
 /// <param name="Variadic">Type of any further arguments; <see langword="null"/> when the arity is fixed.</param>
-public sealed record FunctionType(IReadOnlyList<RegoType> Args, RegoType? Result, RegoType? Variadic = null) : RegoType
+public sealed record FunctionType(IReadOnlyList<RegoType?> Args, RegoType? Result, RegoType? Variadic = null) : RegoType
 {
     /// <summary>Gets the positional argument types (an immutable snapshot).</summary>
-    public IReadOnlyList<RegoType> Args { get; init => field = Snapshot.Of(value); } = Snapshot.Of(Args, nameof(Args));
+    public IReadOnlyList<RegoType?> Args { get; init => field = Snapshot.OfNullable(value); } = Snapshot.OfNullable(Args, nameof(Args));
 
     /// <inheritdoc/>
     public bool Equals(FunctionType? other) =>
@@ -238,4 +259,36 @@ public sealed record FunctionType(IReadOnlyList<RegoType> Args, RegoType? Result
 
     /// <inheritdoc/>
     public override string ToString() => this.ArgsToString() + " => " + Sprint(this.Result);
+}
+
+/// <summary>
+/// A recursive JSON schema definition (<c>types.Recursive</c>): a named reference back to a type that contains it,
+/// e.g. the <c>child</c> of <c>{"properties": {"child": {"$ref": "#"}}}</c>. It renders by name only and compares,
+/// selects and unifies as the type it wraps; equality is by identity, since the wrapped type may contain this one.
+/// </summary>
+public sealed record RecursiveType : RegoType
+{
+    /// <summary>Initializes a new instance of the <see cref="RecursiveType"/> class.</summary>
+    /// <param name="name">The <c>$ref</c>, e.g. <c>#/definitions/node</c>.</param>
+    /// <param name="type">The referenced type, or <see langword="null"/> until the definition is complete.</param>
+    public RecursiveType(string name, RegoType? type)
+    {
+        this.Name = name;
+        this.Type = type;
+    }
+
+    /// <summary>Gets the <c>$ref</c> naming the definition.</summary>
+    public string Name { get; }
+
+    /// <summary>Gets the referenced type (<c>Unwrap</c>); set once the definition it names is parsed.</summary>
+    public RegoType? Type { get; internal set; }
+
+    /// <inheritdoc/>
+    public bool Equals(RecursiveType? other) => ReferenceEquals(this, other);
+
+    /// <inheritdoc/>
+    public override int GetHashCode() => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this);
+
+    /// <inheritdoc/>
+    public override string ToString() => "recursive(" + this.Name + ")";
 }

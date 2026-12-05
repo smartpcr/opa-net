@@ -51,6 +51,19 @@ public sealed class CompilerPipeline
     public bool EnablePrintStatements { get; }
 
     /// <summary>
+    /// Gets the schemas (upstream <c>WithSchemas</c>): the one at <see cref="Types.SchemaSet.RootRef"/> types
+    /// <c>input</c>, and <c># METADATA</c> <c>schemas:</c> annotations refer to the others.
+    /// </summary>
+    public Types.SchemaSet? Schemas { get; private init; }
+
+    /// <summary>
+    /// Gets a value indicating whether <c>CheckTypes</c> applies <c>schemas:</c> annotations (upstream
+    /// <c>WithUseTypeCheckAnnotations</c>, off by default as in <c>NewCompiler</c>; <c>opa eval</c> and
+    /// <c>opa check</c> turn it on).
+    /// </summary>
+    public bool UseTypeCheckAnnotations { get; private init; }
+
+    /// <summary>
     /// Gets the upstream stages that are not ported yet and run as no-ops in the default pipeline, in upstream
     /// order. A stage listed here does not do what OPA's stage does; remove it from this list when it is ported.
     /// </summary>
@@ -64,7 +77,6 @@ public sealed class CompilerPipeline
         Pipeline.StageNames.CheckUnusedImports,
         Pipeline.StageNames.RewriteRegoMetadataCalls,
         Pipeline.StageNames.RewriteTestRulesForTracing,
-        Pipeline.StageNames.CheckTypes,
         Pipeline.StageNames.CheckUnsafeBuiltins,
         Pipeline.StageNames.CheckDeprecatedBuiltins,
     ];
@@ -83,19 +95,44 @@ public sealed class CompilerPipeline
     /// <summary>Returns a copy of this pipeline that stops after the stage named <paramref name="stageName"/>.</summary>
     /// <param name="stageName">An OPA stage name, e.g. <c>CheckTypes</c>.</param>
     /// <returns>The pipeline.</returns>
-    public CompilerPipeline StopAfter(string stageName) => new(this.Capabilities, this.stages, stageName, this.EnablePrintStatements);
+    public CompilerPipeline StopAfter(string stageName) => this.With(stageName, this.EnablePrintStatements);
 
     /// <summary>Returns a copy of this pipeline with print statements enabled or disabled.</summary>
     /// <param name="enabled">Whether <c>print</c> calls are kept.</param>
     /// <returns>The pipeline.</returns>
-    public CompilerPipeline WithPrintStatements(bool enabled) => new(this.Capabilities, this.stages, this.StopAfterStage, enabled);
+    public CompilerPipeline WithPrintStatements(bool enabled) => this.With(this.StopAfterStage, enabled);
+
+    /// <summary>Returns a copy of this pipeline that type-checks against <paramref name="schemas"/>.</summary>
+    /// <param name="schemas">The schemas, e.g. from <see cref="Types.SchemaSet.Load"/> for a <c>--schema</c> path.</param>
+    /// <returns>The pipeline.</returns>
+    public CompilerPipeline WithSchemas(Types.SchemaSet? schemas) =>
+        new(this.Capabilities, this.stages, this.StopAfterStage, this.EnablePrintStatements)
+        {
+            Schemas = schemas,
+            UseTypeCheckAnnotations = this.UseTypeCheckAnnotations,
+        };
+
+    /// <summary>Returns a copy of this pipeline that applies (or ignores) <c>schemas:</c> annotations.</summary>
+    /// <param name="enabled">Whether annotations type <c>input</c> and <c>data</c> paths.</param>
+    /// <returns>The pipeline.</returns>
+    public CompilerPipeline WithTypeCheckAnnotations(bool enabled) =>
+        new(this.Capabilities, this.stages, this.StopAfterStage, this.EnablePrintStatements)
+        {
+            Schemas = this.Schemas,
+            UseTypeCheckAnnotations = enabled,
+        };
 
     /// <summary>Compiles <paramref name="modules"/>.</summary>
     /// <param name="modules">The modules by name (file name).</param>
     /// <returns>The result; errors are sorted as upstream sorts them.</returns>
     public CompileResult Compile(IReadOnlyDictionary<string, Module> modules)
     {
-        var context = new CompilerContext(modules, this.Capabilities) { EnablePrintStatements = this.EnablePrintStatements };
+        var context = new CompilerContext(modules, this.Capabilities)
+        {
+            EnablePrintStatements = this.EnablePrintStatements,
+            Schemas = this.Schemas,
+            UseTypeCheckAnnotations = this.UseTypeCheckAnnotations,
+        };
         foreach (var stage in this.stages)
         {
             stage.Run(context);
@@ -109,6 +146,13 @@ public sealed class CompilerPipeline
 
         return new CompileResult(context, context.SortedErrors());
     }
+
+    private CompilerPipeline With(string? stopAfter, bool enablePrintStatements) =>
+        new(this.Capabilities, this.stages, stopAfter, enablePrintStatements)
+        {
+            Schemas = this.Schemas,
+            UseTypeCheckAnnotations = this.UseTypeCheckAnnotations,
+        };
 
     // compile.go NewCompiler. Stages not ported yet are named no-op placeholders (see PlaceholderStages), so
     // StopAfter and stage-order assertions already see the full upstream list.
@@ -144,6 +188,7 @@ public sealed class CompilerPipeline
             [Pipeline.StageNames.RewriteWithValues] = ExprTermsStages.RewriteWithValues,
             [Pipeline.StageNames.RewriteEquals] = ExprTermsStages.RewriteEquals,
             [Pipeline.StageNames.RewriteDynamicTerms] = ExprTermsStages.RewriteDynamicTerms,
+            [Pipeline.StageNames.CheckTypes] = TypeCheckStage.Stage,
             [Pipeline.StageNames.BuildRuleIndices] = IndexingStages.BuildRuleIndices,
             [Pipeline.StageNames.BuildComprehensionIndices] = IndexingStages.BuildComprehensionIndices,
         };

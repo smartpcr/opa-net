@@ -26,12 +26,19 @@ public sealed record Diagnostic(string Code, string Message, Location? Location,
         new(code, message, location, DiagnosticSeverity.Error, span);
 
     /// <summary>
+    /// Gets the detail lines OPA's <c>ast.ErrorDetails.Lines()</c> attaches (e.g. a type error's <c>left  : ...</c>
+    /// and <c>right : ...</c>); empty when there are none.
+    /// </summary>
+    public IReadOnlyList<string> Details { get; init; } = []; // additive
+
+    /// <summary>
     /// Formats the diagnostic as OPA's <c>ast.Error.Error()</c> does: <c>file:row: code: message</c> when the
-    /// location has a file, <c>row:col: code: message</c> when it does not, and <c>code: message</c> without one.
+    /// location has a file, <c>row:col: code: message</c> when it does not, and <c>code: message</c> without one,
+    /// followed by each detail line on its own tab-indented line.
     /// </summary>
     public override string ToString()
     {
-        var message = this.Code + ": " + this.Message;
+        var message = this.Code + ": " + this.Message + string.Concat(this.Details.Select(d => "\n\t" + d));
         if (this.Location is not { } location)
         {
             return message;
