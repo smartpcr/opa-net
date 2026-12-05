@@ -62,6 +62,7 @@ Feature: IntelliSense Features
             }
             """
         And its syntax diagnostics report an error inside rule 1 only
+        And the compile debounce elapses and the compile publishDiagnostics for the document has arrived
         When completion is requested at the cursor inside rule 2
         Then the completion items include "broken" and "allow"
         And the completion items include "count" and "concat"
