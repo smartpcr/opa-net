@@ -14,7 +14,7 @@ using OpaNet.Rego.Runtime;
 /// data?: object, input?: any, query: string, regoVersion?: 1 | 2, trace?: "off" | "notes" | "full", timeoutMs?: int }</c>.
 /// </summary>
 /// <param name="WorkspaceId">The workspace whose saved <c>.rego</c> files are compiled, if any.</param>
-/// <param name="Modules">Unsaved buffers; a module with the path of a saved file replaces it.</param>
+/// <param name="Modules">Unsaved buffers, keyed by <see cref="CanonicalModulePath"/>; one with the path of a saved file replaces it.</param>
 /// <param name="Data">The base document, an object; <see langword="null"/> when absent.</param>
 /// <param name="Input">The input value; <see langword="null"/> when absent (a JSON <c>null</c> is <see cref="RegoNull"/>).</param>
 /// <param name="Query">The query text.</param>
@@ -31,6 +31,30 @@ internal sealed record EvalRequest(
     TraceLevel Trace,
     int? TimeoutMs) : IDisposable
 {
+    /// <summary>The deepest JSON nesting accepted anywhere in the body; deeper bodies are <c>400 opanet_invalid_request</c>.</summary>
+    public const int MaxJsonDepth = 256;
+
+    private static readonly JsonDocumentOptions JsonOptions = new() { MaxDepth = MaxJsonDepth };
+
+    /// <summary>
+    /// Returns the module name of an unsaved buffer: the workspace-normalized path when <paramref name="path"/> is a
+    /// valid workspace path (so <c>./p.rego</c> and <c>p.rego</c> are the same buffer and overlay the same saved file),
+    /// otherwise <paramref name="path"/> unchanged, because unsaved buffers are never written.
+    /// </summary>
+    /// <param name="path">The raw path.</param>
+    /// <returns>The canonical module name.</returns>
+    public static string CanonicalModulePath(string path)
+    {
+        try
+        {
+            return WorkspacePaths.NormalizeFilePath(path);
+        }
+        catch (WorkspacePathException)
+        {
+            return path;
+        }
+    }
+
     /// <summary>Parses and validates a request body.</summary>
     /// <param name="body">The UTF-8 JSON body.</param>
     /// <returns>The request.</returns>
@@ -40,7 +64,7 @@ internal sealed record EvalRequest(
         JsonDocument document;
         try
         {
-            document = JsonDocument.Parse(body, new JsonDocumentOptions { MaxDepth = 1_000 });
+            document = JsonDocument.Parse(body, JsonOptions);
         }
         catch (JsonException ex)
         {
@@ -69,7 +93,8 @@ internal sealed record EvalRequest(
                     throw Invalid("'data' must be a JSON object.");
                 }
 
-                data = JsonDocument.Parse(d.GetRawText());
+                // Same limit as the outer parse: a nested value is always shallower than the body that held it.
+                data = JsonDocument.Parse(d.GetRawText(), JsonOptions);
             }
 
             return new EvalRequest(
@@ -121,12 +146,13 @@ internal sealed record EvalRequest(
                 throw Invalid("Each entry of 'modules' must be { path: string, text: string } with a non-empty path.");
             }
 
-            if (!seen.Add(path.GetString()!))
+            var canonical = CanonicalModulePath(path.GetString()!);
+            if (!seen.Add(canonical))
             {
-                throw Invalid($"'modules' names '{path.GetString()}' more than once.");
+                throw Invalid($"'modules' names '{canonical}' more than once (as '{path.GetString()}').");
             }
 
-            modules.Add((path.GetString()!, text.GetString()!));
+            modules.Add((canonical, text.GetString()!));
         }
 
         return modules;

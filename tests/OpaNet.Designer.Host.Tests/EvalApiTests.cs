@@ -88,6 +88,111 @@ public sealed class EvalApiTests
     }
 
     [TestMethod]
+    [DataRow("package p\n\nx := __slot_3__ if { __slot_3__ := 1 }\n", "x")]
+    [DataRow("package p\n\nx contains __slot_1__ if { some __slot_1__ in [1, 2] }\n", "x")]
+    public async Task Eval_BoundSlot_StillReturns422UnsafeVar(string policy, string rule)
+    {
+        await using var factory = new DesignerHostFactory();
+        using var client = factory.CreateClient();
+
+        using var response = await client.PostAsJsonAsync("/api/v1/eval", new
+        {
+            query = $"data.p.{rule}",
+            modules = new[] { new { path = "p.rego", text = policy } },
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        using var body = await ReadJsonAsync(response);
+        var errors = body.RootElement.GetProperty("errors").EnumerateArray().ToList();
+        errors.Should().NotBeEmpty().And.OnlyContain(e => e.GetProperty("code").GetString() == "rego_unsafe_var_error");
+        errors[0].GetProperty("location").GetProperty("file").GetString().Should().Be("p.rego");
+    }
+
+    [TestMethod]
+    public async Task Eval_SlotTextInStringOrComment_IsNotASlot()
+    {
+        await using var factory = new DesignerHostFactory();
+        using var client = factory.CreateClient();
+
+        using var response = await client.PostAsJsonAsync("/api/v1/eval", new
+        {
+            query = "data.p.x",
+            modules = new[] { new { path = "p.rego", text = "package p\n\n# __slot_1__ is reserved\nx := \"__slot_2__\"\n" } },
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var body = await ReadJsonAsync(response);
+        body.RootElement.GetProperty("results")[0].GetString().Should().Be("__slot_2__");
+    }
+
+    [TestMethod]
+    public async Task Eval_DuplicateCanonicalModulePaths_Returns400()
+    {
+        await using var factory = new DesignerHostFactory();
+        using var client = factory.CreateClient();
+
+        using var response = await client.PostAsJsonAsync("/api/v1/eval", new
+        {
+            query = "data.p.x",
+            modules = new[]
+            {
+                new { path = "p.rego", text = "package p\n\nx := 1\n" },
+                new { path = "./p.rego", text = "package p\n\nx := 2\n" },
+            },
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using var body = await ReadJsonAsync(response);
+        body.RootElement.GetProperty("code").GetString().Should().Be("opanet_invalid_request");
+    }
+
+    [TestMethod]
+    public async Task Eval_NonCanonicalModulePath_OverlaysTheSavedFile()
+    {
+        var store = new InMemoryWorkspaceStore();
+        await store.WriteAsync("w", "lib/p.rego", "package p\n\nx := 1\n", null, CancellationToken.None);
+        await using var factory = new DesignerHostFactory(configureTestServices: s => s.AddSingleton<IWorkspaceStore>(store));
+        using var client = factory.CreateClient();
+
+        using var response = await client.PostAsJsonAsync("/api/v1/eval", new
+        {
+            workspaceId = "w",
+            query = "data.p.x",
+            modules = new[] { new { path = "./lib\\p.rego", text = "package p\n\nx := 2\n" } },
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var body = await ReadJsonAsync(response);
+        body.RootElement.GetProperty("results")[0].GetInt32().Should().Be(2);
+    }
+
+    [TestMethod]
+    [DataRow(70, HttpStatusCode.OK)]
+    [DataRow(EvalRequest.MaxJsonDepth - 2, HttpStatusCode.OK)]
+    [DataRow(EvalRequest.MaxJsonDepth + 10, HttpStatusCode.BadRequest)]
+    public async Task Eval_NestedData_IsAcceptedUpToTheDepthLimit(int depth, HttpStatusCode expected)
+    {
+        await using var factory = new DesignerHostFactory();
+        using var client = factory.CreateClient();
+        var data = string.Concat(Enumerable.Repeat("{\"a\":", depth)) + "1" + new string('}', depth);
+
+        using var response = await client.PostAsync(
+            "/api/v1/eval",
+            new StringContent($"{{\"query\":\"true\",\"data\":{data}}}", Encoding.UTF8, "application/json"));
+
+        response.StatusCode.Should().Be(expected);
+        using var body = await ReadJsonAsync(response);
+        if (expected == HttpStatusCode.BadRequest)
+        {
+            body.RootElement.GetProperty("code").GetString().Should().Be("opanet_invalid_request");
+        }
+        else
+        {
+            body.RootElement.GetProperty("results")[0].GetBoolean().Should().BeTrue();
+        }
+    }
+
+    [TestMethod]
     public async Task Eval_PolicyErrorAtEvalTime_Returns200WithError()
     {
         await using var factory = new DesignerHostFactory();

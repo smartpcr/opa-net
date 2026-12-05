@@ -111,6 +111,8 @@ internal static class EvalEndpoints
                 return ApiResults.Error(StatusCodes.Status400BadRequest, ex.Code, ex.Message);
             }
 
+            // Reserved `__slot_<n>__` placeholders block evaluation even when bound (architecture.md 3.6.3, C-53).
+            var slots = SlotGuard.Find(modules, request.Query, request.RegoVersion);
             PreparedQuery prepared;
             try
             {
@@ -135,16 +137,12 @@ internal static class EvalEndpoints
             }
             catch (RegoCompileException ex)
             {
-                return new JsonBody(StatusCodes.Status422UnprocessableEntity, w =>
-                {
-                    w.WriteStartArray("errors");
-                    foreach (var error in ex.Errors)
-                    {
-                        WriteDiagnostic(w, error);
-                    }
+                return CompileErrors(SlotGuard.Merge(ex.Errors, slots));
+            }
 
-                    w.WriteEndArray();
-                });
+            if (slots.Count > 0)
+            {
+                return CompileErrors(slots);
             }
 
             var timeout = TimeSpan.FromMilliseconds(Math.Min(request.TimeoutMs ?? settings.DefaultEvalTimeoutMs, settings.MaxEvalTimeoutMs));
@@ -198,26 +196,13 @@ internal static class EvalEndpoints
             }
         }
 
-        // Unsaved buffers win over the saved file of the same path (S6 note).
+        // Unsaved buffers (already canonical) win over the saved file of the same path (S6 note).
         foreach (var (path, text) in request.Modules)
         {
-            modules[NormalizeModulePath(path)] = text;
+            modules[path] = text;
         }
 
         return modules;
-    }
-
-    // Unsaved buffers are never written, so a path that is not a valid workspace path is kept as the module name.
-    private static string NormalizeModulePath(string path)
-    {
-        try
-        {
-            return WorkspacePaths.NormalizeFilePath(path);
-        }
-        catch (WorkspacePathException)
-        {
-            return path;
-        }
     }
 
     private static void WriteResultSet(Utf8JsonWriter w, ResultSet resultSet, TimeSpan duration)
@@ -307,6 +292,18 @@ internal static class EvalEndpoints
 
         w.WriteEndObject();
     }
+
+    private static JsonBody CompileErrors(IEnumerable<Diagnostic> errors) =>
+        new(StatusCodes.Status422UnprocessableEntity, w =>
+        {
+            w.WriteStartArray("errors");
+            foreach (var error in errors)
+            {
+                WriteDiagnostic(w, error);
+            }
+
+            w.WriteEndArray();
+        });
 
     private static void WriteDiagnostic(Utf8JsonWriter w, Diagnostic diagnostic)
     {
