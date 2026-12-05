@@ -1,0 +1,241 @@
+// -----------------------------------------------------------------------
+// <copyright file="BlockEditPlanner.Printer.cs" company="Microsoft Corp.">
+//     Copyright (c) Microsoft Corp. All rights reserved.
+// </copyright>
+// -----------------------------------------------------------------------
+
+namespace OpaNet.Rego.LanguageServer.Blocks;
+
+using System.Text.RegularExpressions;
+using OpaNet.Rego.LanguageServer.Protocol;
+using OpaNet.Rego.Syntax;
+
+/// <content>Printing of synthesised conditions and rules (tech-spec 7.2.2, 7.2.3) and the syntax layout of groups.</content>
+public sealed partial class BlockEditPlanner
+{
+    // Where printed text lands: a body statement, an `and` / `or` operand, or the operand of `not`.
+    private enum Context
+    {
+        Statement,
+        And,
+        Or,
+        Not,
+    }
+
+    [GeneratedRegex(@"__slot_(\d+)__", RegexOptions.CultureInvariant)]
+    private static partial Regex SlotPattern();
+
+    [GeneratedRegex(@"^[\s;]*(?:\b(?:and|or)\b)?[\s;]*$", RegexOptions.CultureInvariant)]
+    private static partial Regex PureSeparator();
+
+    // How a group's children are laid out: statements of a braced body, a chain joined by `and` / `or`, or the single
+    // operand of `not (...)`.
+    private sealed record Layout(SyntaxNode Node, SyntaxNode? Statements, string Keyword, bool Negated);
+
+    /// <content>Printing and syntax lookup for one request.</content>
+    private sealed partial class Request
+    {
+        // A fresh `__slot_<n>__` above every slot already in the document (C-53).
+        private string Slot()
+        {
+            this.nextSlot ??= SlotPattern().Matches(this.text.Text).Select(m => int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)).DefaultIfEmpty(0).Max() + 1;
+            return $"__slot_{this.nextSlot++}__";
+        }
+
+        private string Placeholder() => $"{this.Slot()} == {this.Slot()}";
+
+        private string Print(OperandInput operand) => operand.Kind == OperandKind.Empty ? this.Slot() : operand.Text!;
+
+        private string Print(NewCondition condition, Context context, string indent)
+        {
+            switch (condition)
+            {
+                case NewCompare compare:
+                    return $"{this.Print(compare.Left)} {compare.Op} {this.Print(compare.Right)}";
+                case NewCall call:
+                    return $"{call.Name}({string.Join(", ", call.Args.Select(this.Print))})";
+                case NewAssign assign:
+                    return $"{assign.Name} := {this.Print(assign.Value)}";
+                case NewIterate { Form: IterateForm.Some } some:
+                    return $"some {string.Join(", ", some.Vars)} in {this.Print(some.Domain)}";
+                case NewIterate every:
+                    var head = $"every {string.Join(", ", every.Vars)} in {this.Print(every.Domain)}";
+                    return $"{head} {this.Block(every.Body, indent)}";
+                case NewGroup { Kind: GroupKind.None } none:
+                    return $"not {this.Block(none.Children, indent)}";
+                case NewGroup group:
+                    var children = group.Children.ToList();
+                    while (children.Count < 2)
+                    {
+                        children.Add(new NewCompare("==", new OperandInput(OperandKind.Empty, null), new OperandInput(OperandKind.Empty, null)));
+                    }
+
+                    var operand = group.Kind == GroupKind.All ? Context.And : Context.Or;
+                    var parts = children.Select(c => group.ExplicitBody ? $"{{ {this.Print(c, Context.Statement, indent)} }}" : this.Print(c, operand, indent));
+                    var joined = string.Join(group.Kind == GroupKind.All ? " and " : " or ", parts);
+                    return NeedsParens(group.Kind, context) ? $"({joined})" : joined;
+                default:
+                    throw Invalid("Unknown condition.");
+            }
+        }
+
+        // `{`, one condition per line one level deeper, `}`; an empty body gets one placeholder (tech-spec 7.2.2).
+        private string Block(IReadOnlyList<NewCondition> body, string indent)
+        {
+            var inner = indent + this.IndentUnit();
+            var lines = body.Count == 0 ? [this.Placeholder()] : body.Select(c => this.Print(c, Context.Statement, inner)).ToList();
+            return $"{{\n{string.Join("\n", lines.Select(l => inner + l))}\n{indent}}}";
+        }
+
+        private static bool NeedsParens(GroupKind kind, Context context) =>
+            context == Context.Not || (kind == GroupKind.Any && context == Context.And);
+
+        // tech-spec 7.2.3: every rule in v2 syntax with a placeholder body.
+        private string Print(NewRule rule) => rule.Kind switch
+        {
+            RuleKind.Boolean => $"{rule.Name} if {this.Placeholder()}",
+            RuleKind.Value => $"{rule.Name} := {this.Slot()} if {this.Placeholder()}",
+            RuleKind.Set => $"{rule.Name} contains {this.Slot()} if {this.Placeholder()}",
+            RuleKind.Object => $"{rule.Name}[{this.Slot()}] := {this.Slot()} if {this.Placeholder()}",
+            RuleKind.Function => $"{rule.Name}({string.Join(", ", rule.Args)}) := {this.Slot()} if {this.Placeholder()}",
+            _ => $"default {rule.Name} := false",
+        };
+
+        // An existing condition's source text, made safe for its new context.
+        private string Adapt(ConditionBlock block, string source, Context context) =>
+            block is GroupBlock { ExplicitBody: false, Kind: GroupKind.All or GroupKind.Any } group && group.Children.Count > 1 &&
+            !source.StartsWith('(') && NeedsParens(group.Kind, context)
+                ? $"({source})"
+                : source;
+
+        // An existing group's children re-joined as `kind` (setGroupKind, wrapInGroup; e2e P6-26).
+        private string PrintGroup(GroupKind kind, bool explicitBody, IReadOnlyList<(ConditionBlock Block, string Text)> items, Context context, bool parenthesised)
+        {
+            if (kind == GroupKind.None)
+            {
+                if (explicitBody)
+                {
+                    var binds = items.Any(i => Binds(i.Block));
+                    return $"not {{ {string.Join(binds ? "; " : " and ", items.Select(i => binds ? i.Text : this.Adapt(i.Block, i.Text, Context.And)))} }}";
+                }
+
+                return items.Count == 1 ? $"not {this.Adapt(items[0].Block, items[0].Text, Context.Not)}"
+                    : $"not ({string.Join(" and ", items.Select(i => this.Adapt(i.Block, i.Text, Context.And)))})";
+            }
+
+            var keyword = kind == GroupKind.All ? " and " : " or ";
+            var operand = kind == GroupKind.All ? Context.And : Context.Or;
+            var joined = string.Join(keyword, items.Select(i => explicitBody ? $"{{ {i.Text} }}" : this.Adapt(i.Block, i.Text, operand)));
+            return items.Count > 1 && !parenthesised && NeedsParens(kind, context) ? $"({joined})" : joined;
+        }
+
+        private static bool Binds(ConditionBlock block) => block is AssignBlock or IterateBlock;
+
+        private TextSpan SpanOf(Range range) => TextSpan.FromBounds(
+            this.text.GetOffset(new LinePosition(range.Start.Line, range.Start.Character)),
+            this.text.GetOffset(new LinePosition(range.End.Line, range.End.Character)));
+
+        // The deepest node whose span is exactly `span`.
+        private SyntaxNode Innermost(TextSpan span)
+        {
+            SyntaxNode? found = null;
+            var node = this.tree.Root;
+            while (node is not null)
+            {
+                if (node.Span == span)
+                {
+                    found = node;
+                }
+
+                node = node.ChildNodes().FirstOrDefault(c => c.Span.Contains(span) && (!c.Span.IsEmpty || span.IsEmpty));
+            }
+
+            return found ?? throw Invalid("The block no longer matches the text.");
+        }
+
+        // A condition's node including the parentheses that wrap exactly it.
+        private SyntaxNode Outer(ConditionBlock block)
+        {
+            var node = this.Innermost(this.SpanOf(block.Range));
+            while (node.Parent is { Kind: SyntaxKind.ParenthesizedExpression } parens)
+            {
+                node = parens;
+            }
+
+            return node;
+        }
+
+        private SyntaxNode RuleNode(RuleBlock rule) =>
+            this.Innermost(this.SpanOf(rule.Range)).Ancestors().Prepend(this.Innermost(this.SpanOf(rule.Range))).First(n => n.Kind == SyntaxKind.Rule);
+
+        private Layout LayoutOf(GroupBlock group, Entry entry)
+        {
+            var node = entry.IsRuleBody
+                ? this.RuleNode(entry.Rule).ChildNodes().First(n => n.Kind == SyntaxKind.RuleBody).ChildNodes().First()
+                : this.Innermost(this.SpanOf(group.Range));
+            var statements = node.Kind == SyntaxKind.BracedBody ? node
+                : node.Kind == SyntaxKind.NotExpression && node.ChildNodes().FirstOrDefault() is { Kind: SyntaxKind.BracedBody } body ? body
+                : null;
+            return new Layout(node, statements, group.Kind == GroupKind.Any ? "or" : "and", statements is null && group.Kind == GroupKind.None);
+        }
+
+        // The context a child of `group` (whose outer node is `child`) is printed in.
+        private Context ContextOf(GroupBlock group, Entry entry, SyntaxNode child)
+        {
+            var layout = this.LayoutOf(group, entry);
+            if (layout.Negated)
+            {
+                return group.Children.Count == 1 ? Context.Not : Context.And;
+            }
+
+            if (layout.Statements is { } body)
+            {
+                return StatementOf(child, body).Span == child.Span ? Context.Statement : Context.And;
+            }
+
+            return entry.IsRuleBody && group.Children.Count == 1 ? Context.Statement
+                : group.Kind == GroupKind.Any ? Context.Or
+                : Context.And;
+        }
+
+        // The body literal (a child of the body's query) that holds `node`.
+        private static SyntaxNode StatementOf(SyntaxNode node, SyntaxNode body)
+        {
+            var query = body.ChildNodes().First(n => n.Kind == SyntaxKind.Query);
+            return node.Ancestors().Prepend(node).First(n => n.Parent is { } p && p.Span == query.Span && p.Kind == SyntaxKind.Query);
+        }
+
+        private static List<SyntaxNode> Statements(SyntaxNode body) =>
+            [.. body.ChildNodes().First(n => n.Kind == SyntaxKind.Query).ChildNodes()];
+
+        private string IndentAt(int offset)
+        {
+            var line = this.text.GetLineSpan(this.text.GetLineIndex(offset));
+            var end = line.Start;
+            while (end < line.End && this.text[end] is ' ' or '\t')
+            {
+                end++;
+            }
+
+            return this.text.ToString(TextSpan.FromBounds(line.Start, end));
+        }
+
+        // The document's indentation unit: the leading whitespace of its first indented line, else a tab (opa fmt).
+        private string IndentUnit()
+        {
+            for (var i = 0; i < this.text.LineCount; i++)
+            {
+                if (this.IndentAt(this.text.GetLineSpan(i).Start) is { Length: > 0 } indent)
+                {
+                    return indent;
+                }
+            }
+
+            return "\t";
+        }
+
+        private bool SameLine(int a, int b) => this.text.GetLineIndex(a) == this.text.GetLineIndex(b);
+
+        private bool IsPure(int start, int end) => start <= end && PureSeparator().IsMatch(this.text.ToString(TextSpan.FromBounds(start, end)));
+    }
+}

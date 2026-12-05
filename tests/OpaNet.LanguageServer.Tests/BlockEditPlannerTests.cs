@@ -1,0 +1,294 @@
+// -----------------------------------------------------------------------
+// <copyright file="BlockEditPlannerTests.cs" company="Microsoft Corp.">
+//     Copyright (c) Microsoft Corp. All rights reserved.
+// </copyright>
+// -----------------------------------------------------------------------
+
+namespace OpaNet.LanguageServer.Tests;
+
+using System.Diagnostics.Metrics;
+using System.Text.Json;
+using FluentAssertions;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using OpaNet.Rego;
+using OpaNet.Rego.Compiler;
+using OpaNet.Rego.LanguageServer;
+using OpaNet.Rego.LanguageServer.Blocks;
+using OpaNet.Rego.LanguageServer.Documents;
+using OpaNet.Rego.LanguageServer.Protocol;
+using OpaNet.Rego.Syntax;
+using StreamJsonRpc;
+using StreamJsonRpc.Protocol;
+
+/// <summary><c>BlockEditPlanner</c> and <c>rego/applyBlockEdit</c> (architecture.md 3.6.3, S4, S5; tech-spec 7.2).</summary>
+[TestClass]
+public sealed class BlockEditPlannerTests
+{
+    private const string Uri = "file:///workspace/roles.rego";
+
+    private const string Roles =
+        "package roles\n\nimport rego.v2\n\nallow if {\n    input.user.role == \"admin\"\n    input.method == \"GET\" or input.method == \"HEAD\"\n}\n\n" +
+        "audit if not { input.user.internal }\n";
+
+    private const string StaleMatrix = Roles +
+        "\nreview if {\n    input.user.role == \"auditor\"\n    input.method == \"GET\" or input.method == \"POST\"\n}\n";
+
+    private const string Compare = """{ "kind": "compare", "op": "==", "left": { "kind": "ref", "text": "input.user.role" }, "right": { "kind": "empty" } }""";
+
+    [TestMethod]
+    public void S4_InsertIntoTheBody_WritesOneCompareWithASlot()
+    {
+        var document = Open(Roles, version: 7);
+        var body = Model(document).Rules[0].Body!;
+
+        var result = Plan(document, BlockEditOp.Insert, parent: body.Id, index: 2, payload: Compare);
+
+        result.Version.Should().Be(7);
+        result.Should().BeOfType<AppliedBlockEdit>().Which.Edits.Should().ContainSingle().Which.NewText.Should().Contain("input.user.role == __slot_1__");
+        var after = Apply(document, result);
+        after.Should().StartWith(Roles[..Roles.IndexOf("\n}", StringComparison.Ordinal)]).And.EndWith(Roles[Roles.IndexOf("\n}", StringComparison.Ordinal)..]);
+        var added = Model(Open(after, 8)).Rules[0].Body!.Children.Should().HaveCount(3).And.Subject.Last().Should().BeOfType<CompareBlock>().Which;
+        added.Left.Text.Should().Be("input.user.role");
+        added.Right.Kind.Should().Be(OperandKind.Empty);
+
+        // E2E-P6-21: filling the slot replaces only the placeholder.
+        var filled = Open(after, 8);
+        var slotted = (CompareBlock)Model(filled).Rules[0].Body!.Children[2];
+        var fill = Plan(filled, BlockEditOp.SetOperand, target: slotted.Id, payload: """{ "slot": "right", "operand": { "kind": "literal", "text": "\"auditor\"" } }""");
+        Apply(filled, fill).Should().Be(after.Replace("__slot_1__", "\"auditor\"", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    [DataRow("""{ "kind": "iterate", "form": "some", "vars": ["x"], "domain": { "kind": "ref", "text": "input.items" } }""")]
+    [DataRow("""{ "kind": "assign", "name": "x", "value": { "kind": "literal", "text": "1" } }""")]
+    [DataRow("""{ "kind": "group", "groupKind": "all", "explicitBody": false, "children": [{ "kind": "assign", "name": "x" }] }""")]
+    public void S5_ABinderIntoANonExplicitAny_IsRejectedWithAReason(string payload)
+    {
+        var document = Open(Roles);
+        var any = Model(document).Rules[0].Body!.Children[1];
+
+        var rejected = Plan(document, BlockEditOp.Insert, parent: any.Id, payload: payload).Should().BeOfType<RejectedBlockEdit>().Which;
+
+        rejected.Code.Should().Be(BlockEditRejectionCodes.ScopeBindingInOperand);
+        rejected.Reason.Should().Contain("not visible outside it");
+    }
+
+    [TestMethod]
+    public void S5_TheSameIterateInAnExplicitBody_Applies()
+    {
+        var document = Open("package p\n\nallow if { input.a == 1 } or input.b == 2\n");
+        var any = (GroupBlock)Model(document).Rules[0].Body!.Children[0];
+
+        var result = Plan(document, BlockEditOp.Insert, parent: any.Children[0].Id,
+            payload: """{ "kind": "iterate", "form": "some", "vars": ["x"], "domain": { "kind": "ref", "text": "input.items" } }""");
+
+        var explicitBody = (GroupBlock)((GroupBlock)Model(Open(Apply(document, result), 2)).Rules[0].Body!.Children[0]).Children[0];
+        explicitBody.ExplicitBody.Should().BeTrue();
+        explicitBody.Children.Should().HaveCount(2).And.Subject.Last().Should().BeOfType<IterateBlock>();
+    }
+
+    [TestMethod]
+    public void StaleRule_RejectsEveryIdThatLandsInIt_WhileAFreshRuleStaysEditable()
+    {
+        var v1 = Open(StaleMatrix);
+        var model = Model(v1);
+        var (allow, review) = (model.Rules[0].Body!, model.Rules[2].Body!);
+        var a32 = (GroupBlock)review.Children[1];
+        var (g1, c11, c13) = (allow.Id, allow.Children[0].Id, ((GroupBlock)allow.Children[1]).Children[0].Id);
+        var (r3, g3, c31, c33, c34) = (model.Rules[2].Id, review.Id, review.Children[0].Id, a32.Children[0].Id, a32.Children[1].Id);
+        var v2 = Remember(v1).WithChanges(2, [new TextDocumentContentChangeEvent(Range(13, 51, 13, 51), " ==")]);
+        Model(v2).StaleRuleIds.Should().Equal(r3);
+
+        var rows = new (BlockEditOp Op, string? Target, string? Parent, int? Index, string Payload, string Stale)[]
+        {
+            (BlockEditOp.Insert, null, g3, 0, Compare, g3),
+            (BlockEditOp.Insert, null, a32.Id, 1, Compare, a32.Id),
+            (BlockEditOp.Move, c31, g1, 0, "{}", c31),
+            (BlockEditOp.Move, c11, a32.Id, 0, "{}", a32.Id),
+            (BlockEditOp.Move, c33, a32.Id, 1, "{}", c33),
+            (BlockEditOp.Delete, c34, null, null, "{}", c34),
+            (BlockEditOp.Delete, r3, null, null, "{}", r3),
+            (BlockEditOp.SetGroupKind, a32.Id, null, null, """{ "kind": "all" }""", a32.Id),
+            (BlockEditOp.SetOperator, c31, null, null, """{ "op": "!=" }""", c31),
+            (BlockEditOp.SetOperand, c33, null, null, """{ "slot": "right", "operand": { "kind": "literal", "text": "\"PUT\"" } }""", c33),
+            (BlockEditOp.WrapInGroup, c31, null, null, $$"""{ "ids": ["{{c31}}", "{{a32.Id}}"], "groupKind": "any", "explicitBody": false }""", c31),
+            (BlockEditOp.WrapInGroup, c11, null, null, $$"""{ "ids": ["{{c11}}", "{{c33}}"], "groupKind": "any", "explicitBody": false }""", c33),
+        };
+        foreach (var row in rows)
+        {
+            var rejected = Plan(v2, row.Op, row.Target, row.Parent, row.Index, row.Payload).Should().BeOfType<RejectedBlockEdit>().Which;
+            rejected.Code.Should().Be(BlockEditRejectionCodes.StaleTarget, $"{row.Op} {row.Target ?? row.Parent}");
+            rejected.Reason.Should().Contain(row.Stale);
+        }
+
+        var fresh = Plan(v2, BlockEditOp.SetOperator, target: c13, payload: """{ "op": "!=" }""");
+        fresh.Should().BeOfType<AppliedBlockEdit>().Which.Edits.Should().ContainSingle().Which.NewText.Should().Be("!=");
+        Apply(v2, fresh).Should().Be(v2.SourceText.ToString().Replace("method == \"GET\" or input.method == \"HEAD\"", "method != \"GET\" or input.method == \"HEAD\"", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    [DataRow(0, 0, 0, 7, "pack")]
+    [DataRow(2, 12, 2, 14, "")]
+    public void ModuleError_RejectsWithStaleModelBeforeAnyOtherCheck(int line, int start, int endLine, int end, string replacement)
+    {
+        var v1 = Open(StaleMatrix);
+        var g1 = Model(v1).Rules[0].Body!.Id;
+        var v2 = Remember(v1).WithChanges(2, [new TextDocumentContentChangeEvent(Range(line, start, endLine, end), replacement)]);
+
+        Plan(v2, BlockEditOp.InsertRule, payload: """{ "kind": "boolean", "name": "deny" }""").Should().BeOfType<RejectedBlockEdit>().Which.Code.Should().Be(BlockEditRejectionCodes.StaleModel);
+        Plan(v2, BlockEditOp.Insert, parent: g1, index: 0, payload: Compare).Should().BeOfType<RejectedBlockEdit>().Which.Code.Should().Be(BlockEditRejectionCodes.StaleModel);
+        Plan(v2, BlockEditOp.Delete, target: "b999").Should().BeOfType<RejectedBlockEdit>().Which.Code.Should().Be(BlockEditRejectionCodes.StaleModel);
+    }
+
+    [TestMethod]
+    public void TypedRejections_LeaveTheTextUntouched()
+    {
+        var document = Open("package p\n\nallow if {\n    input.a\n    input.b == 1\n}\n");
+        var body = Model(document).Rules[0].Body!;
+
+        Code(Plan(document, BlockEditOp.SetOperand, target: body.Children[0].Id, payload: """{ "slot": "left", "operand": { "kind": "ref", "text": "input.x" } }"""))
+            .Should().Be(BlockEditRejectionCodes.UnmodelledTarget);
+        Code(Plan(document, BlockEditOp.Delete, target: "b999")).Should().Be(BlockEditRejectionCodes.UnknownBlock);
+        Code(Plan(document, BlockEditOp.Insert, target: body.Children[1].Id, parent: body.Id, payload: Compare)).Should().Be(BlockEditRejectionCodes.InvalidPayload);
+        Code(Plan(document, BlockEditOp.Insert, parent: body.Id, payload: """{ "kind": "call", "name": "no_such_function" }""")).Should().Be(BlockEditRejectionCodes.InvalidPayload);
+        Code(Plan(document, BlockEditOp.SetOperand, target: body.Children[1].Id, payload: """{ "slot": "right", "operand": { "kind": "literal", "text": "1 +" } }"""))
+            .Should().Be(BlockEditRejectionCodes.InvalidPayload);
+    }
+
+    [TestMethod]
+    public void AnOperandThatParsesAloneButBreaksInPlace_IsRejectedWouldBreakSyntax()
+    {
+        var document = Open("package p\n\nallow if { input.a == 1 }\n");
+        var compare = Model(document).Rules[0].Body!.Children[0];
+
+        var rejected = Plan(document, BlockEditOp.SetOperand, target: compare.Id, payload: """{ "slot": "left", "operand": { "kind": "ref", "text": "input.x # note" } }""");
+
+        Code(rejected).Should().Be(BlockEditRejectionCodes.WouldBreakSyntax);
+    }
+
+    [TestMethod]
+    [DataRow("package p\n\nallow if {\n    input.method == \"GET\" or input.method == \"HEAD\"\n}\n", "all", "input.method == \"GET\" and input.method == \"HEAD\"")]
+    [DataRow("package p\n\nallow if {\n    input.a and input.b or input.c\n}\n", "none", "not { input.a and input.b } or input.c")]
+    [DataRow("package p\n\naudit if not { input.user.internal }\n", "all", "audit if input.user.internal")]
+    public void SetGroupKind_RewritesTheGroupsOperators(string text, string kind, string expected)
+    {
+        var document = Open(text);
+        var group = Model(document).Rules[0].Body!.Children[0] is GroupBlock { Kind: GroupKind.Any } any && kind == "none" ? any.Children[0] : Model(document).Rules[0].Body!.Children[0];
+
+        Apply(document, Plan(document, BlockEditOp.SetGroupKind, target: group.Id, payload: $$"""{ "kind": "{{kind}}" }""")).Should().Contain(expected);
+    }
+
+    [TestMethod]
+    public void NoOpEdits_ReturnNoChanges()
+    {
+        var document = Open(Roles);
+        var body = Model(document).Rules[0].Body!;
+
+        Plan(document, BlockEditOp.SetOperator, target: body.Children[0].Id, payload: """{ "op": "==" }""").Should().BeOfType<AppliedBlockEdit>().Which.Edits.Should().BeEmpty();
+        Plan(document, BlockEditOp.Move, target: body.Children[0].Id, parent: body.Id, index: 0).Should().BeOfType<AppliedBlockEdit>().Which.Edits.Should().BeEmpty();
+    }
+
+    [TestMethod]
+    public void StructuralOps_EditOnlyTheAffectedText()
+    {
+        var document = Open(Roles);
+        var model = Model(document);
+        var body = model.Rules[0].Body!;
+        var any = (GroupBlock)body.Children[1];
+
+        Apply(document, Plan(document, BlockEditOp.Delete, target: body.Children[0].Id))
+            .Should().Be(Roles.Replace("    input.user.role == \"admin\"\n", string.Empty, StringComparison.Ordinal));
+        Apply(document, Plan(document, BlockEditOp.Move, target: body.Children[1].Id, parent: body.Id, index: 0))
+            .Should().Contain("allow if {\n    input.method == \"GET\" or input.method == \"HEAD\"\n    input.user.role == \"admin\"\n}");
+        Apply(document, Plan(document, BlockEditOp.Delete, target: any.Children[1].Id)).Should().Contain("    input.method == \"GET\"\n}");
+        Apply(document, Plan(document, BlockEditOp.Delete, target: model.Rules[1].Id)).Should().Be(Roles[..Roles.IndexOf("\n\naudit", StringComparison.Ordinal)] + "\n");
+        Apply(document, Plan(document, BlockEditOp.WrapInGroup, target: body.Children[0].Id,
+            payload: $$"""{ "ids": ["{{body.Children[0].Id}}", "{{any.Id}}"], "groupKind": "any", "explicitBody": false }"""))
+            .Should().Contain("allow if {\n    input.user.role == \"admin\" or input.method == \"GET\" or input.method == \"HEAD\"\n}");
+
+        var appended = Apply(document, Plan(document, BlockEditOp.InsertRule, payload: """{ "kind": "value", "name": "level" }"""));
+        appended.Should().Be(Roles.TrimEnd('\n') + "\n\nlevel := __slot_1__ if __slot_2__ == __slot_3__\n");
+        Model(Open(appended, 2)).Rules.Should().HaveCount(3).And.Subject.Last().Kind.Should().Be(RuleKind.Value);
+        Apply(document, Plan(document, BlockEditOp.InsertRule, index: 0, payload: """{ "kind": "function", "name": "f", "args": ["x"] }"""))
+            .Should().Contain("import rego.v2\n\nf(x) := __slot_1__ if __slot_2__ == __slot_3__\n\nallow if {");
+    }
+
+    [TestMethod]
+    public void InsertedGroupsAndBinders_ParseWithTheIntendedStructure()
+    {
+        var document = Open("package p\n\nallow if input.a == 1\n");
+        var body = Model(document).Rules[0].Body!;
+
+        var any = Apply(document, Plan(document, BlockEditOp.Insert, parent: body.Id, payload: """{ "kind": "group", "groupKind": "any", "explicitBody": false }"""));
+        any.Should().Contain("allow if input.a == 1 and (__slot_1__ == __slot_2__ or __slot_3__ == __slot_4__)");
+        var binder = Apply(document, Plan(document, BlockEditOp.Insert, parent: body.Id, payload: """{ "kind": "assign", "name": "x" }"""));
+        Model(Open(binder, 2)).Rules[0].Body!.Children.Select(c => c.GetConditionKind()).Should().Equal("compare", "assign");
+        var call = Apply(document, Plan(document, BlockEditOp.Insert, parent: body.Id, index: 0, payload: """{ "kind": "call", "name": "startswith" }"""));
+        call.Should().Contain("allow if startswith(__slot_1__, __slot_2__) and input.a == 1");
+    }
+
+    [TestMethod]
+    public async Task ApplyBlockEditRequest_PlansPurelyCountsRejectionsAndRejectsStaleVersions()
+    {
+        await using var harness = LspTestHarness.Create();
+        var rejections = new List<string?>();
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, l) =>
+        {
+            if (ReferenceEquals(instrument.Meter, harness.Meter) && instrument.Name == LanguageServerMetrics.BlockEditRejections)
+            {
+                l.EnableMeasurementEvents(instrument);
+            }
+        };
+        listener.SetMeasurementEventCallback<long>((_, _, tags, _) => rejections.Add(tags[0].Value as string));
+        listener.Start();
+        await harness.InitializeAsync();
+        await harness.OpenAsync(Uri, Roles, version: 7);
+        var model = await harness.RequestAsync<JsonElement>("rego/blockModel", new BlockModelParams(new TextDocumentIdentifier(Uri)));
+        var body = model.GetProperty("rules")[0].GetProperty("body");
+
+        var applied = await harness.RequestAsync<JsonElement>("rego/applyBlockEdit", Edit(BlockEditOp.Insert, 7, parent: body.GetProperty("id").GetString(), index: 2, payload: Compare));
+        applied.GetProperty("kind").GetString().Should().Be("applied");
+        applied.GetProperty("version").GetInt32().Should().Be(7);
+        var again = await harness.RequestAsync<JsonElement>("rego/blockModel", new BlockModelParams(new TextDocumentIdentifier(Uri)));
+        again.GetProperty("rules")[0].GetProperty("body").GetProperty("children").GetArrayLength().Should().Be(2);
+
+        var rejected = await harness.RequestAsync<JsonElement>("rego/applyBlockEdit", Edit(BlockEditOp.Delete, 7, target: "b999"));
+        rejected.GetProperty("code").GetString().Should().Be(BlockEditRejectionCodes.UnknownBlock);
+        rejections.Should().Equal(BlockEditRejectionCodes.UnknownBlock);
+
+        var act = () => harness.RequestAsync<JsonElement>("rego/applyBlockEdit", Edit(BlockEditOp.Delete, 6, target: "b999"));
+        (await act.Should().ThrowAsync<RemoteRpcException>()).Which.ErrorCode.Should().Be((JsonRpcErrorCode)LspErrorCodes.ContentModified);
+    }
+
+    private static ParserOptions Options => new(RegoVersion.V2);
+
+    private static DocumentState Open(string text, int version = 1) => DocumentState.Create(Uri, version, text, Options);
+
+    private static ModuleModel Model(DocumentState document) => new BlockProjector().Project(document).Model;
+
+    private static DocumentState Remember(DocumentState state)
+    {
+        var projection = new BlockProjector().Project(state);
+        return state with { IdMap = projection.IdMap, LastGoodRules = projection.LastGoodRules };
+    }
+
+    private static BlockEdit Edit(BlockEditOp op, int version, string? target = null, string? parent = null, int? index = null, string payload = "{}") =>
+        new(Uri, version, op, target, parent, index, JsonDocument.Parse(payload).RootElement.Clone());
+
+    private static BlockEditResult Plan(DocumentState document, BlockEditOp op, string? target = null, string? parent = null, int? index = null, string payload = "{}") =>
+        new BlockEditPlanner(builtins: BuiltinCatalog.Opa_1_23_0).Plan(document, Edit(op, document.Version, target, parent, index, payload));
+
+    private static string Code(BlockEditResult result) => result.Should().BeOfType<RejectedBlockEdit>().Which.Code;
+
+    private static string Apply(DocumentState document, BlockEditResult result)
+    {
+        var text = document.SourceText;
+        int Offset(Position p) => text.GetOffset(new LinePosition(p.Line, p.Character));
+        return text.WithChanges(result.Should().BeOfType<AppliedBlockEdit>().Which.Edits
+            .Select(e => new TextChange(TextSpan.FromBounds(Offset(e.Range.Start), Offset(e.Range.End)), e.NewText))).ToString();
+    }
+
+    private static Rego.LanguageServer.Protocol.Range Range(int startLine, int startCharacter, int endLine, int endCharacter) =>
+        new(new Position(startLine, startCharacter), new Position(endLine, endCharacter));
+}

@@ -20,7 +20,11 @@ public sealed class LanguageServerMetrics
     /// <summary>The edit-to-compile-diagnostics histogram, in milliseconds.</summary>
     public const string DiagnosticsLag = "opanet.lsp.diagnostics.lag";
 
+    /// <summary>The <c>rego/applyBlockEdit</c> rejection counter, tagged <c>code</c> (architecture.md 3.6.3).</summary>
+    public const string BlockEditRejections = "opanet.blockedit.rejections";
+
     private readonly Histogram<double> requestDuration;
+    private readonly Counter<long> blockEditRejections;
     private readonly Histogram<double> diagnosticsLag;
 
     /// <summary>Initializes a new instance of the <see cref="LanguageServerMetrics"/> class.</summary>
@@ -31,7 +35,13 @@ public sealed class LanguageServerMetrics
         this.requestDuration = meter.CreateHistogram<double>(RequestDuration, "ms", "Time an LSP handler took.");
         this.diagnosticsLag = meter.CreateHistogram<double>(
             DiagnosticsLag, "ms", "Time from the first unanalyzed edit to the published compile diagnostics.");
+        this.blockEditRejections = meter.CreateCounter<long>(BlockEditRejections, description: "Block edits the planner rejected.");
     }
+
+    /// <summary>Counts one rejected block edit.</summary>
+    /// <param name="code">The rejection code.</param>
+    public void RecordBlockEditRejection(string code) =>
+        this.blockEditRejections.Add(1, new KeyValuePair<string, object?>("code", code));
 
     /// <summary>Records one handler run.</summary>
     /// <param name="method">The LSP method.</param>

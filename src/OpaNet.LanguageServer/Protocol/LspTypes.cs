@@ -150,6 +150,9 @@ public static class LspErrorCodes
 
     /// <summary>A request arrived before <c>initialize</c>.</summary>
     public const int ServerNotInitialized = -32002;
+
+    /// <summary>The request names a document version that is no longer current (LSP <c>ContentModified</c>).</summary>
+    public const int ContentModified = -32801;
 }
 
 /// <summary>The serializer options of the LSP wire format.</summary>
