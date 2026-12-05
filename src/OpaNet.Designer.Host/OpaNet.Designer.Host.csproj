@@ -3,6 +3,8 @@
   <PropertyGroup>
     <!-- Explicit override: Directory.Build.props would otherwise give Windows legs net462;net10.0 (C-20). -->
     <TargetFrameworks>net10.0</TargetFrameworks>
+    <!-- Also singular, so the host is not a cross-targeting outer build and `dotnet publish` needs no -f (Stage 8.1). -->
+    <TargetFramework>net10.0</TargetFramework>
     <OutputType>Exe</OutputType>
     <RootNamespace>OpaNet.Rego.Designer</RootNamespace>
     <IsPackable>false</IsPackable>
@@ -23,5 +25,32 @@
   <ItemGroup>
     <InternalsVisibleTo Include="OpaNet.Designer.Host.Tests" />
   </ItemGroup>
+
+  <!--
+    Opt-in designer bundle (Stage 8.1): `dotnet publish src/OpaNet.Designer.Host -c Release -p:BuildDesigner=true -o artifacts/designer-host`
+    runs `npm ci` + `npm run build` in web/designer, which emits into this project's wwwroot. It runs during the build
+    half of publish, before static web assets are discovered, so the freshly built files are published under wwwroot.
+    Without the flag the build never invokes npm and serves whatever wwwroot holds (git-ignored build output).
+  -->
+  <PropertyGroup>
+    <DesignerSourceDir>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..', 'web', 'designer'))</DesignerSourceDir>
+  </PropertyGroup>
+
+  <Target Name="BuildDesignerAssets" Condition="'$(BuildDesigner)' == 'true'" BeforeTargets="ResolveProjectStaticWebAssets">
+    <Error Condition="!Exists('$(DesignerSourceDir)package-lock.json')" Text="BuildDesigner=true but $(DesignerSourceDir)package-lock.json was not found." />
+    <Exec Command="npm ci" WorkingDirectory="$(DesignerSourceDir)" />
+    <Exec Command="npm run build" WorkingDirectory="$(DesignerSourceDir)" />
+    <Error Condition="!Exists('$(MSBuildProjectDirectory)\wwwroot\index.html')" Text="npm run build did not produce wwwroot\index.html." />
+
+    <!-- Content was evaluated before the bundle existed (or held a previous build); re-read wwwroot. -->
+    <ItemGroup>
+      <Content Remove="wwwroot\**" />
+      <Content Include="wwwroot\**" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="RejectDesignerWithoutBuild" Condition="'$(BuildDesigner)' == 'true' And '$(NoBuild)' == 'true'" BeforeTargets="Publish">
+    <Error Text="BuildDesigner=true needs the build half of publish; remove --no-build." />
+  </Target>
 
 </Project>

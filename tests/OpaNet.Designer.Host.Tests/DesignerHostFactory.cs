@@ -43,6 +43,10 @@ public sealed class DesignerHostFactory : WebApplicationFactory<Program>
         if (this.webRootPath is not null)
         {
             builder.UseWebRoot(this.webRootPath);
+
+            // In Development the host also overlays the project's wwwroot through the static web assets manifest; once
+            // the designer bundle is built there, it would shadow the test's own root. Point the manifest elsewhere.
+            builder.UseSetting(WebHostDefaults.StaticWebAssetsKey, Path.Combine(this.webRootPath, "no.staticwebassets.runtime.json"));
         }
 
         if (this.configureTestServices is not null)

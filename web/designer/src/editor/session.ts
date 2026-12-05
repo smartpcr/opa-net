@@ -1,0 +1,148 @@
+// Editor adapter session (C-29: `editor/` is the only module that touches monaco-languageclient and
+// @typefox/monaco-editor-react). This file stays free of static Monaco imports so it loads in jsdom; the Monaco
+// language client is loaded on demand from `./monacoClient`.
+
+import { type ClientChannel, LspConnection, type OpenDocument, type SocketFactory } from '../lsp/connection';
+import type { Disposable } from '../lsp/jsonrpc';
+
+export const REGO_LANGUAGE_ID = 'rego';
+
+/** The designer only emits Rego v2 (brief "Design consequences"; architecture.md 4.4.1). */
+export const DEFAULT_REGO_VERSION = 2;
+
+export interface RegoInitializationOptions {
+  workspaceId: string;
+  defaultRegoVersion: 2;
+}
+
+/** The minimal view of a Monaco text model the adapter needs; `monaco.editor.ITextModel` satisfies it. */
+export interface TextModelLike {
+  readonly uri: { toString(): string };
+  getLanguageId(): string;
+  getVersionId(): number;
+  getValue(): string;
+  isDisposed?(): boolean;
+}
+
+/** The LSP document URI of a workspace file. */
+export function documentUri(workspaceId: string, path: string): string {
+  const segments = [workspaceId, ...path.split('/')].filter((segment) => segment.length > 0);
+  return `file:///workspaces/${segments.map(encodeURIComponent).join('/')}`;
+}
+
+export function buildInitializationOptions(workspaceId: string): RegoInitializationOptions {
+  return { workspaceId, defaultRegoVersion: DEFAULT_REGO_VERSION };
+}
+
+export function buildInitializeParams(workspaceId: string): object {
+  return {
+    processId: null,
+    clientInfo: { name: 'opanet-designer' },
+    rootUri: documentUri(workspaceId, ''),
+    capabilities: {
+      textDocument: {
+        synchronization: { dynamicRegistration: false, didSave: false },
+        publishDiagnostics: { relatedInformation: true },
+        completion: { completionItem: { snippetSupport: true } },
+        hover: { contentFormat: ['markdown', 'plaintext'] },
+        signatureHelp: {},
+        definition: {},
+        references: {},
+        rename: {},
+        formatting: {},
+        documentSymbol: { hierarchicalDocumentSymbolSupport: true },
+        semanticTokens: { requests: { full: true }, tokenTypes: [], tokenModifiers: [], formats: ['relative'] },
+        codeAction: {},
+      },
+    },
+    initializationOptions: buildInitializationOptions(workspaceId),
+  };
+}
+
+/** The Rego documents to replay after a reconnect: every live Rego model with its current text and version. */
+export function documentsFromModels(models: readonly TextModelLike[]): OpenDocument[] {
+  return models
+    .filter((model) => model.getLanguageId() === REGO_LANGUAGE_ID && !(model.isDisposed?.() ?? false))
+    .map((model) => ({
+      uri: model.uri.toString(),
+      languageId: REGO_LANGUAGE_ID,
+      version: model.getVersionId(),
+      text: model.getValue(),
+    }));
+}
+
+export type LanguageClientStarter = (channel: ClientChannel) => Promise<Disposable>;
+
+export interface EditorSessionOptions {
+  workspaceId: string;
+  url: string;
+  /** The live Monaco models; defaults to none until the editor registers its model source. */
+  models?: () => readonly TextModelLike[];
+  socketFactory?: SocketFactory;
+  reconnectDelayMs?: (attempt: number) => number;
+  /** Starts the Monaco language client on a channel; `false` runs without one (tests, canvas-only). */
+  languageClient?: LanguageClientStarter | false;
+}
+
+/** One designer session: the shared `/lsp` connection plus the Monaco language client multiplexed onto it. */
+export class EditorSession implements Disposable {
+  readonly workspaceId: string;
+  readonly connection: LspConnection;
+  private readonly options: EditorSessionOptions;
+  private modelSource: () => readonly TextModelLike[];
+  private client: Disposable | undefined;
+  private clientStarting = false;
+  private disposed = false;
+
+  constructor(options: EditorSessionOptions) {
+    this.options = options;
+    this.workspaceId = options.workspaceId;
+    this.modelSource = options.models ?? (() => []);
+    this.connection = new LspConnection({
+      url: options.url,
+      initializeParams: () => buildInitializeParams(options.workspaceId),
+      documents: () => documentsFromModels(this.modelSource()),
+      socketFactory: options.socketFactory,
+      reconnectDelayMs: options.reconnectDelayMs,
+    });
+  }
+
+  /** Points replay at the editor's models once Monaco is up. */
+  setModelSource(models: () => readonly TextModelLike[]): void {
+    this.modelSource = models;
+  }
+
+  /** Connects; the first frame on the socket is `initialize`. Resolves with the server's `InitializeResult`. */
+  start(): Promise<unknown> {
+    return this.connection.start();
+  }
+
+  /** Attaches the Monaco language client once the monaco-vscode API is initialised; idempotent. */
+  async startLanguageClient(): Promise<void> {
+    await this.connection.start();
+    const starter = this.options.languageClient ?? defaultLanguageClient;
+    if (starter === false || this.disposed || this.clientStarting) {
+      return;
+    }
+
+    this.clientStarting = true;
+    const client = await starter(this.connection.createChannel());
+    if (this.disposed) {
+      client.dispose();
+    } else {
+      this.client = client;
+    }
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.client?.dispose();
+    this.client = undefined;
+    this.connection.dispose();
+  }
+}
+
+async function defaultLanguageClient(channel: ClientChannel): Promise<Disposable> {
+  const { startMonacoLanguageClient } = await import('./monacoClient');
+  return startMonacoLanguageClient(channel);
+}

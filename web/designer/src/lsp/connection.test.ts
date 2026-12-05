@@ -1,0 +1,76 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { LspConnection } from './connection';
+import type { Message, RequestMessage } from './jsonrpc';
+import { flush, MockSocket } from '../test/mockSocket';
+
+function connect(): LspConnection {
+  return new LspConnection({
+    url: 'ws://localhost/lsp',
+    initializeParams: () => ({ initializationOptions: { workspaceId: 'w', defaultRegoVersion: 2 } }),
+    documents: () => [],
+    socketFactory: (url) => new MockSocket(url),
+    reconnectDelayMs: () => 0,
+  });
+}
+
+describe('LspConnection', () => {
+  let connection: LspConnection;
+
+  beforeEach(() => {
+    MockSocket.reset();
+    connection = connect();
+  });
+  afterEach(() => connection.dispose());
+
+  it('shares one session between a client channel and direct requests', async () => {
+    const started = connection.start();
+    const socket = MockSocket.latest();
+    await socket.acceptInitialize({ capabilities: { completionProvider: {} } });
+    await started;
+
+    const channel = connection.createChannel();
+    const received: Message[] = [];
+    channel.onMessage((message) => received.push(message));
+
+    // The channel's own handshake never reaches the server.
+    channel.send({ jsonrpc: '2.0', id: 0, method: 'initialize', params: {} });
+    channel.send({ jsonrpc: '2.0', method: 'initialized', params: {} });
+    await flush();
+    expect(received).toEqual([{ jsonrpc: '2.0', id: 0, result: { capabilities: { completionProvider: {} } } }]);
+    expect(socket.sent.filter((m) => 'method' in m && m.method === 'initialize')).toHaveLength(1);
+
+    // Both callers use id 1 locally; the wire ids differ and replies are routed back by them.
+    channel.send({ jsonrpc: '2.0', id: 1, method: 'textDocument/hover', params: {} });
+    const blockModel = connection.sendRequest('rego/blockModel', { uri: 'file:///a.rego' });
+    const hover = socket.request('textDocument/hover');
+    const model = socket.request('rego/blockModel');
+    expect(hover.id).not.toBe(model.id);
+
+    socket.receive({ jsonrpc: '2.0', id: model.id, result: { rules: [] } });
+    socket.receive({ jsonrpc: '2.0', id: hover.id, result: { contents: 'x' } });
+    await expect(blockModel).resolves.toEqual({ rules: [] });
+    await flush();
+    expect(received.at(-1)).toEqual({ jsonrpc: '2.0', id: 1, result: { contents: 'x' } });
+  });
+
+  it('fails in-flight requests on a dropped session and does not reconnect after a normal close', async () => {
+    const started = connection.start();
+    await MockSocket.latest().acceptInitialize();
+    await started;
+
+    const pending = connection.sendRequest('rego/blockModel', {});
+    MockSocket.latest().serverClose(1011);
+    await expect(pending).rejects.toThrow('code 1011');
+    expect(connection.state).toBe('reconnecting');
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const second = MockSocket.latest();
+    await second.acceptInitialize();
+    expect(connection.state).toBe('ready');
+    expect((second.sent[0] as RequestMessage).method).toBe('initialize');
+
+    second.serverClose(1000);
+    expect(connection.state).toBe('closed');
+    expect(MockSocket.instances).toHaveLength(2);
+  });
+});
