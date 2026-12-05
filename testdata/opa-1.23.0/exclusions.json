@@ -1,12 +1,12 @@
 [
   {
     "case": "refheads/test-generic-refs.yaml#refheads/general, multiple result-set entries",
-    "reason": "general ref-head rule enumeration yields result-set rows in key order instead of upstream rule order; tracked as follow-up 4.6-FU-3 (implementation-plan.md, Stage 4.6)",
+    "reason": "general ref-head rule enumeration yields the same result-set rows as upstream but in key order instead of upstream rule order; tracked as follow-up 4.6-FU-3 (implementation-plan.md, Stage 4.6)",
     "owner": "runtime-and-facade"
   },
   {
     "case": "refheads/test-generic-refs.yaml#refheads/general, overlapping rule, deep injection into other rule object value, conflict",
-    "reason": "object key conflict across overlapping ref-head / partial object rules is not detected (upstream eval_conflict_error); tracked as follow-up 4.6-FU-4 (implementation-plan.md, Stage 4.6)",
+    "reason": "object key conflict across overlapping ref-head / partial object rules is not detected (upstream eval_conflict_error), so a wrong merged value is returned; tracked as follow-up 4.6-FU-4 (implementation-plan.md, Stage 4.6)",
     "owner": "runtime-and-facade"
   },
   {
