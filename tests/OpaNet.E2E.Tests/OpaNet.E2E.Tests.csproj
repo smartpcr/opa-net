@@ -22,9 +22,13 @@
     <Compile Include="..\Steps\**\*.cs" Link="Steps\%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
-  <!-- Stage 3.3: JSON schema fixtures next to the Gherkin, read as "schemas/<file name>" (no file-system I/O). -->
+  <!--
+    Stage 3.3: JSON schema fixtures next to the compiler Gherkin, read as "schemas/<file name>" (no file-system I/O).
+    Scoped to the single compiler\schemas folder so the flat logical name stays unique; a fixture folder for
+    another feature area must get its own item with a distinct LogicalName prefix.
+  -->
   <ItemGroup>
-    <EmbeddedResource Include="..\Features\**\schemas\*.schema.json" LogicalName="schemas/%(Filename)%(Extension)" Link="Features\%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\Features\harness-PORT-OPA-TO-.NET\compiler\schemas\*.schema.json" LogicalName="schemas/%(Filename)%(Extension)" Link="Features\harness-PORT-OPA-TO-.NET\compiler\schemas\%(Filename)%(Extension)" />
   </ItemGroup>
 
   <!--
