@@ -14,8 +14,17 @@ public sealed class LanguageServerMetrics
     /// <summary>The default meter name.</summary>
     public const string MeterName = "OpaNet.Rego.LanguageServer";
 
-    /// <summary>The handler-duration histogram, in milliseconds, tagged <c>method</c>.</summary>
+    /// <summary>
+    /// The handler-duration histogram, in milliseconds, tagged <c>method</c> and <c>outcome</c>
+    /// (<see cref="OutcomeOk"/> or <see cref="OutcomeError"/>; architecture.md 1.1.1).
+    /// </summary>
     public const string RequestDuration = "opanet.lsp.request.duration";
+
+    /// <summary>The <c>outcome</c> of a handler that returned normally.</summary>
+    public const string OutcomeOk = "ok";
+
+    /// <summary>The <c>outcome</c> of a handler that failed, so its request got a JSON-RPC error.</summary>
+    public const string OutcomeError = "error";
 
     /// <summary>The edit-to-compile-diagnostics histogram, in milliseconds.</summary>
     public const string DiagnosticsLag = "opanet.lsp.diagnostics.lag";
@@ -46,8 +55,12 @@ public sealed class LanguageServerMetrics
     /// <summary>Records one handler run.</summary>
     /// <param name="method">The LSP method.</param>
     /// <param name="elapsed">The duration.</param>
-    public void RecordRequest(string method, TimeSpan elapsed) =>
-        this.requestDuration.Record(elapsed.TotalMilliseconds, new KeyValuePair<string, object?>("method", method));
+    /// <param name="failed">Whether the handler failed.</param>
+    public void RecordRequest(string method, TimeSpan elapsed, bool failed) =>
+        this.requestDuration.Record(
+            elapsed.TotalMilliseconds,
+            new KeyValuePair<string, object?>("method", method),
+            new KeyValuePair<string, object?>("outcome", failed ? OutcomeError : OutcomeOk));
 
     /// <summary>Records one compile publication.</summary>
     /// <param name="lag">The lag.</param>

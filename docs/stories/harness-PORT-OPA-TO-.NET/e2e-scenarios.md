@@ -1205,9 +1205,10 @@ Covers: `OpaNet.Designer.Host`, the ASP.NET Core process that serves the web edi
 
 - **Scenario:** E2E-P7-06 A faulted session is closed with 1011; others continue  `@A15a @designer-host @gate`
   - **Given** two open `/lsp` sessions A and B
-  - **When** session A is driven into a session fault (test hook corrupts its `DocumentState`)
+  - **When** session A is driven into a session fault (test hook: a `ConfigureTestServices` extension method reports a corrupt `DocumentState` by throwing `SessionFaultException`, which calls `LanguageServerSession.Fault`; a second row sends a non-JSON-RPC frame)
   - **Then** A's socket closes with status 1011
   - **And** B still answers `textDocument/hover`, and `POST /api/v1/eval` still returns 200
+  - **And** a client that drops without a close frame is logged as a disconnect, not a session fault, and no 1011 close is attempted
 
 - **Scenario:** E2E-P7-07 Session limit  `@A15a @designer-host @gate`
   - **Given** 16 open `/lsp` sessions

@@ -252,6 +252,10 @@ public sealed class RegoEngineBuilder
             .AddNetBuiltins()
             .AddGraphQLBuiltins()
             .AddJsonSchemaBuiltins();
+
+    private RegoEngine BuildCore()
+    {
+        var builder = CreateDefaultRegistryBuilder();
         foreach (var configure in this.builtinConfigurations)
         {
             configure(builder);
