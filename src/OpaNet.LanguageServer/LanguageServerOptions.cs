@@ -35,7 +35,7 @@ public sealed class LanguageServerOptions
     /// <summary>
     /// Gets extra JSON-RPC targets the session registers next to its own methods, before it starts listening. A host
     /// uses them for host-specific methods; their exceptions become JSON-RPC errors for that request only
-    /// (architecture.md 1.1.1).
+    /// (architecture.md 1.1.1), except <see cref="SessionFaultException"/>, which also faults the session.
     /// </summary>
     public IReadOnlyList<object> AdditionalTargets { get; init; } = [];
 }

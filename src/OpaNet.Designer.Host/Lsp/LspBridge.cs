@@ -16,8 +16,9 @@ using StreamJsonRpc;
 /// <summary>
 /// <c>GET /lsp</c> (architecture.md 4.4, 4.5): upgrades to a WebSocket and runs one <see cref="LanguageServerSession"/>
 /// over it with StreamJsonRpc's <see cref="WebSocketMessageHandler"/>, one JSON-RPC message per frame. At most
-/// <see cref="LspSessionLimiter.MaxSessions"/> sessions run at once; a session that faults is closed with 1011
-/// (architecture.md 1.1.1).
+/// <see cref="LspSessionLimiter.MaxSessions"/> sessions run at once; a session that faults (protocol failure or
+/// <see cref="LanguageServerSession.Fault"/>) is closed with 1011 (architecture.md 1.1.1). A client that drops without
+/// a close frame is a disconnect, not a fault.
 /// </summary>
 internal static class LspBridge
 {
@@ -95,6 +96,7 @@ internal static class LspBridge
         WebSocket socket, IWorkspaceLoader loader, LanguageServerOptions options, ILogger logger, CancellationToken aborted)
     {
         Exception? fault = null;
+        var disconnected = false;
         var session = LanguageServerSession.Start(
             new WebSocketMessageHandler(socket, LanguageServerSession.CreateMessageFormatter()), loader, options);
         try
@@ -104,10 +106,17 @@ internal static class LspBridge
         catch (OperationCanceledException) when (aborted.IsCancellationRequested)
         {
             // The client went away without a close handshake; there is nobody left to tell.
+            disconnected = true;
+        }
+        catch (Exception ex) when (IsDisconnect(ex, socket))
+        {
+            disconnected = true;
+            logger.LogDebug(ex, "LSP client disconnected without a close handshake.");
         }
         catch (Exception ex)
         {
-            // A transport or protocol failure ends this session only (architecture.md 1.1.1, session fault).
+            // A protocol failure, or a SessionFaultException / LanguageServerSession.Fault (for example a corrupt
+            // DocumentState), ends this session only (architecture.md 1.1.1, session fault).
             fault = ex;
             logger.LogWarning(ex, "LSP session faulted; closing its WebSocket with 1011.");
         }
@@ -116,7 +125,27 @@ internal static class LspBridge
             await session.DisposeAsync();
         }
 
-        await CloseAsync(socket, fault);
+        if (!disconnected)
+        {
+            await CloseAsync(socket, fault);
+        }
+    }
+
+    // A peer that drops without a close frame is a disconnect, not a session fault: nobody is left to receive 1011.
+    // Kestrel reports the drop as ConnectionLostException or WebSocketException on a socket that is no longer Open;
+    // an IOException means the underlying stream ended (TestServer reports a drop that way, its socket still Open).
+    private static bool IsDisconnect(Exception ex, WebSocket socket)
+    {
+        for (var current = ex; current is not null; current = current.InnerException)
+        {
+            if (current is IOException
+                || (current is ConnectionLostException or WebSocketException && socket.State is not WebSocketState.Open))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static async Task CloseAsync(WebSocket socket, Exception? fault)
@@ -134,7 +163,7 @@ internal static class LspBridge
         {
             await socket.CloseOutputAsync(status, description, timeout.Token);
         }
-        catch (Exception ex) when (ex is WebSocketException or OperationCanceledException or ObjectDisposedException)
+        catch (Exception ex) when (ex is WebSocketException or IOException or OperationCanceledException or ObjectDisposedException)
         {
             // The peer is already gone.
         }
