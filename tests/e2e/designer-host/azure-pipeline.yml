@@ -1,6 +1,6 @@
 # Azure Pipelines twin of .github/workflows/e2e-designer-host.yml.
 # Story harness:PORT-OPA-TO-.NET, Phase 7 "Designer Host" (Stage 7.1 Host Endpoints and LSP Bridge,
-# Stage 7.2 Workspace Store and Eval API).
+# Stage 7.2 Workspace Store and Eval API, Stage 7.3 Host Observability and Kill Switches).
 # Microsoft-hosted agents only: no lab pool, Key Vault or secrets are needed (D11, e2e-scenarios.md section 0.1).
 trigger:
   branches:
