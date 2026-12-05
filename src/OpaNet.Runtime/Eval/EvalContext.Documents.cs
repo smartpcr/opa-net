@@ -259,7 +259,7 @@ internal sealed partial class EvalContext
             RegoValue? value = complete ? this.EvalComplete(regular) : this.EvalPartial(regular, nodeDepth);
             if (value is null && rules.FirstOrDefault(r => r.Default) is { } defaultRule)
             {
-                value = this.EvalFirst(new(StringComparer.Ordinal), defaultRule.Head.Value ?? TrueTerm);
+                value = this.EvalDefaultRule(defaultRule);
             }
 
             this.cache.Documents[node] = value;
@@ -274,12 +274,28 @@ internal sealed partial class EvalContext
     private IReadOnlyList<Term> ExtraTerms(Rule rule, int nodeDepth) =>
         this.evaluator.Policy.Context.RuleRef(rule).Terms.Skip(nodeDepth).ToList();
 
+    // OPA evalVirtualComplete.evalValue / evalFunc.evalValue: the default rule runs as a traced rule query (Enter/Exit
+    // on `default ...`) like any other rule. Its arguments are wildcards, so they are not unified.
+    private RegoValue? EvalDefaultRule(Rule rule)
+    {
+        var frame = new Dictionary<string, RegoValue>(StringComparer.Ordinal);
+        var head = rule.Head.Value ?? TrueTerm;
+        RegoValue? value = null;
+        this.EvalTracedQuery(frame, rule, kk => this.EvalBody(frame, rule.Body.Exprs, 0, kk), () => this.EvalTerm(frame, head, v =>
+        {
+            value = v;
+            return true;
+        }));
+        return value;
+    }
+
     private RegoValue? EvalComplete(List<Rule> rules)
     {
         // OPA evalVirtualComplete early exit (index.go resultMayEarlyExit): when every rule and else branch has the same
         // constant head value, the first rule that holds decides the document and the remaining rules are skipped.
         // Rules with differing heads are all evaluated so conflicting outputs are still detected.
         var rulesetEarlyExit = this.AgreeOnConstantHead(rules);
+        this.TraceIndex(rules, rulesetEarlyExit);
         RegoValue? value = null;
         foreach (var rule in rules)
         {
@@ -336,7 +352,7 @@ internal sealed partial class EvalContext
         var head = rule.Head.Value ?? TrueTerm;
         var earlyExit = IsConstant(head);
         RegoValue? value = null;
-        this.EvalBody(frame, rule.Body.Exprs, 0, () => this.EvalTerm(frame, head, v =>
+        this.EvalTracedQuery(frame, rule, kk => this.EvalBody(frame, rule.Body.Exprs, 0, kk), () => this.EvalTerm(frame, head, v =>
         {
             if (value is not null && value != v)
             {
@@ -354,13 +370,14 @@ internal sealed partial class EvalContext
         RegoValue acc = rules.Count > 0 && rules[0].Head.Kind == RuleKind.MultiValue && this.ExtraTerms(rules[0], nodeDepth).Count == 0
             ? RegoSet.Empty
             : RegoObject.Empty;
+        this.TraceIndex(rules, false);
         foreach (var rule in rules)
         {
             this.RuleEvaluations++;
             var frame = new Dictionary<string, RegoValue>(StringComparer.Ordinal);
             var extra = this.ExtraTerms(rule, nodeDepth);
             var multi = rule.Head.Kind == RuleKind.MultiValue;
-            this.EvalBody(frame, rule.Body.Exprs, 0, () => this.EvalTerms(frame, extra, 0, new RegoValue[extra.Count], keys =>
+            this.EvalTracedQuery(frame, rule, kk => this.EvalBody(frame, rule.Body.Exprs, 0, kk), () => this.EvalTerms(frame, extra, 0, new RegoValue[extra.Count], keys =>
                 this.EvalTerm(frame, multi ? rule.Head.Key! : rule.Head.Value ?? TrueTerm, v =>
                 {
                     acc = Insert(acc, keys, v, multi, rule.Location);
@@ -400,6 +417,11 @@ internal sealed partial class EvalContext
         try
         {
             RegoValue? result = null;
+            if (this.Tracing)
+            {
+                this.TraceIndex(node.Values.Where(r => !r.Default).ToList(), false);
+            }
+
             foreach (var rule in node.Values.Where(r => !r.Default))
             {
                 for (var current = rule; current is not null; current = current.Else)
@@ -410,7 +432,7 @@ internal sealed partial class EvalContext
                     var earlyExit = IsConstant(head);
                     RegoValue? value = null;
                     var rule1 = current;
-                    this.UnifyValues(frame, current.Head.Args, args, 0, () => this.EvalBody(frame, rule1.Body.Exprs, 0, () =>
+                    this.EvalTracedQuery(frame, rule1, kk => this.UnifyValues(frame, rule1.Head.Args, args, 0, () => this.EvalBody(frame, rule1.Body.Exprs, 0, kk)), () =>
                         this.EvalTerm(frame, head, v =>
                         {
                             if (value is not null && value != v)
@@ -420,7 +442,7 @@ internal sealed partial class EvalContext
 
                             value = v;
                             return earlyExit;
-                        })));
+                        }));
                     if (value is null)
                     {
                         continue;
@@ -438,7 +460,7 @@ internal sealed partial class EvalContext
 
             if (result is null && node.Values.FirstOrDefault(r => r.Default) is { } defaultRule)
             {
-                result = this.EvalFirst(new(StringComparer.Ordinal), defaultRule.Head.Value ?? TrueTerm);
+                result = this.EvalDefaultRule(defaultRule);
             }
 
             return result;
