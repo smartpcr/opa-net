@@ -153,6 +153,84 @@ public sealed class RuleIndexTests
         index.Lookup(new InputResolver(Obj(("subject", new StringValue("bob"))), data)).Rules.Should().ContainSingle().Which.Should().BeSameAs(rules[1]);
         index.Lookup(new InputResolver(Obj(("subject", new StringValue("carol"))), data)).Rules.Should().BeEmpty();
         index.Lookup(new UnknownResolver()).Rules.Should().HaveCount(2);
+        index.AllRules(null).EarlyExit.Should().BeFalse("the rules disagree on their value");
+    }
+
+    [TestMethod]
+    public void CollectionKeyIndexing_RulesAgreeOnValue_SkipMembershipUnlessEveryCandidateIsEvaluated()
+    {
+        var (result, index) = Compile(
+            "package p\n" +
+            "allow if data.groups.g1[input.subject]\n" +
+            "allow if data.groups.g2[input.subject]\n",
+            "allow");
+        var rules = Rules(result, "allow");
+        var data = Obj(("groups", Obj(("g1", Obj(("alice", new BooleanValue(true)))), ("g2", Obj(("bob", new BooleanValue(true)))))));
+        var alice = Obj(("subject", new StringValue("alice")));
+
+        // Both rules produce `true`, so evaluation stops at the first that holds: asking the collections is wasted.
+        var lookup = index.Lookup(new InputResolver(alice, data));
+        lookup.Rules.Should().Equal(rules[0], rules[1]);
+        lookup.EarlyExit.Should().BeTrue();
+        index.Lookup(new InputResolver(alice, data, everyCandidateEvaluated: false)).Rules.Should().HaveCount(2);
+        index.AllRules(null).EarlyExit.Should().BeTrue();
+
+        index.Lookup(new InputResolver(alice, data, everyCandidateEvaluated: true)).Rules.Should().ContainSingle().Which.Should().BeSameAs(rules[0]);
+        index.Lookup(new InputResolver(Obj(("subject", new StringValue("carol"))), data, everyCandidateEvaluated: true)).Rules.Should().BeEmpty();
+    }
+
+    [TestMethod]
+    public void FunctionOperandIndexing_ArgEqualsValue_IsIndexedAsArgsN()
+    {
+        // args[0] and input.y tie on rule count, so Sorted() falls back to locations, and args[0] has none.
+        var (result, index) = Compile(
+            "package p\n" +
+            "f(x) := 1 if { x == \"a\"; input.y == \"q\" }\n" +
+            "f(x) := 2 if { x == \"b\"; input.y == \"r\" }\n",
+            "f");
+        var rules = Rules(result, "f");
+        InputResolver Call(string arg, string y) => new(Obj(("y", new StringValue(y))), args: Arr(arg));
+
+        index.Lookup(Call("a", "q")).Rules.Should().ContainSingle().Which.Should().BeSameAs(rules[0]);
+        index.Lookup(Call("b", "r")).Rules.Should().ContainSingle().Which.Should().BeSameAs(rules[1]);
+        index.Lookup(Call("b", "q")).Rules.Should().BeEmpty();
+        index.Lookup(Call("c", "q")).Rules.Should().BeEmpty();
+        index.Lookup(new UnknownResolver()).Rules.Should().HaveCount(2);
+    }
+
+    [TestMethod]
+    public void WildcardRefIndexing_ElementEqualsValue_RequiresTheValueInTheCollection()
+    {
+        var (result, index) = Compile(
+            "package p\n" +
+            "allow if input.xs[_] == \"v\"\n" +
+            "allow if input.method == \"POST\"\n",
+            "allow");
+        var rules = Rules(result, "allow");
+        InputResolver Xs(AstValue xs, string method = "GET") => new(Obj(("xs", xs), ("method", new StringValue(method))));
+
+        index.Lookup(Xs(Arr("a", "v"))).Rules.Should().ContainSingle().Which.Should().BeSameAs(rules[0]);
+        index.Lookup(Xs(new SetValue([new Term(new StringValue("v"))]))).Rules.Should().ContainSingle().Which.Should().BeSameAs(rules[0]);
+        index.Lookup(Xs(Obj(("k", new StringValue("v"))))).Rules.Should().ContainSingle().Which.Should().BeSameAs(rules[0]);
+        index.Lookup(Xs(Obj(("v", new StringValue("k"))))).Rules.Should().BeEmpty("an object's keys are not its elements");
+        index.Lookup(Xs(Arr("a"))).Rules.Should().BeEmpty();
+        index.Lookup(Xs(Arr("v"), "POST")).Rules.Should().Equal(rules[0], rules[1]);
+    }
+
+    [TestMethod]
+    public void BuildRuleIndices_GeneralRef_IndexesEveryRuleInItsExtentTogether()
+    {
+        var result = Compile(
+            "package p\n" +
+            "b.c[x].e := 1 if some x in [\"k\"]\n" +
+            "b.c.d := 2\n" +
+            "b.c.d2.e[x] := 3 if some x in [\"k\"]\n");
+
+        var index = result.RuleIndex(Path("b", "c"));
+        index.Should().NotBeNull();
+        index!.AllRules(null).Rules.Select(r => r.Head.Value!.Value.ToString()).Should().BeEquivalentTo("1", "2", "3");
+        result.RuleIndex(Path("b", "c", "d")).Should().BeNull();
+        result.RuleIndex(Path("b", "c", "d2", "e")).Should().BeNull();
     }
 
     [TestMethod]
@@ -160,6 +238,8 @@ public sealed class RuleIndexTests
     {
         var random = new Random(20250123);
         string?[] domain = ["x", "y", "z", null];
+        string[] args = ["x", "y", "z"];
+        string[]?[] xss = [null, [], ["x"], ["y", "z"]];
 
         // 2^6 combinations of `or` alternatives: past the 32-path cap, which falls back to the unconditional indices.
         var wide = new Cond.And([.. Enumerable.Range(0, 6).Select(i =>
@@ -167,22 +247,27 @@ public sealed class RuleIndexTests
         for (var policy = 0; policy < 40; policy++)
         {
             var conds = Enumerable.Range(0, 6).Select(_ => Cond.Generate(random, 3)).Append(wide).ToList();
-            var source = "package p\nimport rego.v2\n" + string.Concat(conds.Select(c => $"allow if {c.Rego()}\n"));
-            var (result, index) = Compile(source, "allow");
-            var rules = Rules(result, "allow");
+            var source = "package p\nimport rego.v2\n" + string.Concat(conds.Select(c => $"f(c) if {c.Rego()}\n"));
+            var (result, index) = Compile(source, "f");
+            var rules = Rules(result, "f");
 
             foreach (var a in domain)
             {
                 foreach (var b in domain)
                 {
-                    var input = new Dictionary<string, string?> { ["a"] = a, ["b"] = b };
-                    var fields = input.Where(f => f.Value is not null).Select(f => (f.Key, f.Value!)).ToArray();
-                    var candidates = index.Lookup(Input(fields)).Rules;
-                    for (var i = 0; i < conds.Count; i++)
+                    foreach (var c in args)
                     {
-                        if (conds[i].Holds(input))
+                        foreach (var xs in xss)
                         {
-                            candidates.Should().Contain(rules[i], $"`{conds[i].Rego()}` holds for a={a ?? "<undefined>"}, b={b ?? "<undefined>"}");
+                            var env = new Cond.Env(new Dictionary<string, string?> { ["a"] = a, ["b"] = b, ["c"] = c }, xs);
+                            var candidates = index.Lookup(env.Resolver()).Rules;
+                            for (var i = 0; i < conds.Count; i++)
+                            {
+                                if (conds[i].Holds(env))
+                                {
+                                    candidates.Should().Contain(rules[i], $"`{conds[i].Rego()}` holds for {env}");
+                                }
+                            }
                         }
                     }
                 }
@@ -242,8 +327,8 @@ public sealed class RuleIndexTests
     private static List<Rule> Rules(CompileResult result, string rule) =>
         result.RuleTree!.Find(Path(rule).Terms)!.Values.Where(r => !r.Default).ToList();
 
-    private static Ref Path(string rule) =>
-        new([new Term(new Var("data")), new Term(new StringValue("p")), new Term(new StringValue(rule))]);
+    private static Ref Path(params string[] segments) =>
+        new([new Term(new Var("data")), new Term(new StringValue("p")), .. segments.Select(s => new Term(new StringValue(s)))]);
 
     private static InputResolver Input(params (string Key, string Value)[] fields) =>
         new(Obj([.. fields.Select(f => (f.Key, (AstValue)new StringValue(f.Value)))]));
@@ -251,9 +336,17 @@ public sealed class RuleIndexTests
     private static ObjectValue Obj(params (string Key, AstValue Value)[] fields) =>
         new([.. fields.Select(f => new ObjectItem(new Term(new StringValue(f.Key)), new Term(f.Value)))]);
 
-    /// <summary>Resolves <c>input.*</c> and <c>data.*</c> refs against objects; anything else is undefined.</summary>
-    private sealed class InputResolver(ObjectValue input, ObjectValue? data = null) : IValueResolver
+    private static ArrayValue Arr(params string[] elements) => new([.. elements.Select(e => new Term(new StringValue(e)))]);
+
+    /// <summary>
+    /// Resolves <c>input.*</c>, <c>data.*</c> and <c>args[n]</c> refs against values; anything else is undefined.
+    /// <paramref name="everyCandidateEvaluated"/> set implements <see cref="IIndexEveryCandidateEvaluated"/>.
+    /// </summary>
+    private sealed class InputResolver(ObjectValue input, ObjectValue? data = null, ArrayValue? args = null, bool? everyCandidateEvaluated = null)
+        : IValueResolver, IIndexEveryCandidateEvaluated
     {
+        public bool IndexEveryCandidateEvaluated => everyCandidateEvaluated ?? false;
+
         public bool TryResolve(Ref reference, out AstValue? value)
         {
             value = null;
@@ -261,22 +354,18 @@ public sealed class RuleIndexTests
             {
                 Var { Name: "input" } => input,
                 Var { Name: "data" } => data,
+                Var { Name: "args" } => args,
                 _ => null,
             };
-            if (current is null)
-            {
-                return true;
-            }
 
             foreach (var term in reference.Terms.Skip(1))
             {
-                var item = (current as ObjectValue)?.Items.FirstOrDefault(i => RegoText.Equal(i.Key.Value, term.Value));
-                if (item is null)
+                current = current switch
                 {
-                    return true;
-                }
-
-                current = item.Value.Value;
+                    ObjectValue o => o.Items.FirstOrDefault(i => RegoText.Equal(i.Key.Value, term.Value))?.Value.Value,
+                    ArrayValue a when term.Value is NumberValue n && int.TryParse(n.Text, out var i) && i >= 0 && i < a.Elements.Count => a.Elements[i].Value,
+                    _ => null,
+                };
             }
 
             value = current;
@@ -284,16 +373,20 @@ public sealed class RuleIndexTests
         }
     }
 
-    /// <summary>A generated rule body condition over input.a and input.b, and an oracle for it independent of OPA.</summary>
+    /// <summary>
+    /// A generated function body condition over input.a, input.b, input.xs and the operand c, and an oracle for it
+    /// independent of OPA.
+    /// </summary>
     private abstract record Cond
     {
         private static readonly string[] Values = ["x", "y", "z"];
+        private static readonly string[] Fields = ["a", "b", "c"];
 
         public static Cond Generate(Random random, int depth)
         {
             if (depth == 0 || random.Next(3) == 0)
             {
-                return new Leaf(random.Next(5), random.Next(2) == 0 ? "a" : "b", Values[random.Next(Values.Length)]);
+                return new Leaf(random.Next(6), Fields[random.Next(Fields.Length)], Values[random.Next(Values.Length)]);
             }
 
             var ops = Enumerable.Range(0, 2 + random.Next(2)).Select(_ => Generate(random, depth - 1)).ToList();
@@ -302,49 +395,74 @@ public sealed class RuleIndexTests
 
         public abstract string Rego();
 
-        public abstract bool Holds(Dictionary<string, string?> input);
+        public abstract bool Holds(Env env);
 
         // A braced body is an operand already, and cannot be parenthesised.
-        protected static string Wrap(Cond c) => c is Leaf { Kind: 3 } ? c.Rego() : $"({c.Rego()})";
+        protected static string Wrap(Cond c) => c is Leaf { Kind: 3 or 5 } ? c.Rego() : $"({c.Rego()})";
+
+        /// <summary>The input fields (c is the function operand, always defined) and input.xs, an array.</summary>
+        public sealed record Env(Dictionary<string, string?> Fields, string[]? Xs)
+        {
+            public InputResolver Resolver()
+            {
+                var input = this.Fields.Where(f => f.Key != "c" && f.Value is not null).Select(f => (f.Key, (AstValue)new StringValue(f.Value!)));
+                if (this.Xs is not null)
+                {
+                    input = input.Append(("xs", Arr(this.Xs)));
+                }
+
+                return new InputResolver(Obj([.. input]), args: Arr(this.Fields["c"]!));
+            }
+
+            public override string ToString() =>
+                string.Join(", ", this.Fields.Select(f => $"{f.Key}={f.Value ?? "<undefined>"}")) +
+                $", xs={(this.Xs is null ? "<undefined>" : $"[{string.Join(", ", this.Xs)}]")}";
+        }
 
         /// <summary>
         /// Kind 0: `input.f == v`; 1: `input.f in {v, w}`; 2: `input.f != v` and 4: `count(input.f) == 1` (neither
-        /// indexable on a value); 3: `some e in {v, w}; input.f == e` (iteration over a literal).
+        /// indexable on a value); 3: `some e in {v, w}; input.f == e` (iteration over a literal); 5: `input.xs[_] == v`, braced because a bare operand cannot hold the wildcard var.
+        /// Field c is the operand itself, indexed as args[0].
         /// </summary>
         public sealed record Leaf(int Kind, string Field, string Value) : Cond
         {
             private string Next => Values[(Array.IndexOf(Values, this.Value) + 1) % Values.Length];
 
+            private string Operand => this.Field == "c" ? "c" : $"input.{this.Field}";
+
             public override string Rego() => this.Kind switch
             {
-                0 => $"input.{this.Field} == \"{this.Value}\"",
-                1 => $"input.{this.Field} in {{\"{this.Value}\", \"{this.Next}\"}}",
-                2 => $"input.{this.Field} != \"{this.Value}\"",
-                3 => $"{{ some e in {{\"{this.Value}\", \"{this.Next}\"}}; input.{this.Field} == e }}",
-                _ => $"count(input.{this.Field}) == 1",
+                0 => $"{this.Operand} == \"{this.Value}\"",
+                1 => $"{this.Operand} in {{\"{this.Value}\", \"{this.Next}\"}}",
+                2 => $"{this.Operand} != \"{this.Value}\"",
+                3 => $"{{ some e in {{\"{this.Value}\", \"{this.Next}\"}}; {this.Operand} == e }}",
+                5 => $"{{ input.xs[_] == \"{this.Value}\" }}",
+                _ => $"count({this.Operand}) == 1",
             };
 
-            public override bool Holds(Dictionary<string, string?> input) => input[this.Field] is { } v && this.Kind switch
-            {
-                0 => v == this.Value,
-                1 or 3 => v == this.Value || v == this.Next,
-                2 => v != this.Value,
-                _ => true,
-            };
+            public override bool Holds(Env env) => this.Kind == 5
+                ? env.Xs?.Contains(this.Value) == true
+                : env.Fields[this.Field] is { } v && this.Kind switch
+                {
+                    0 => v == this.Value,
+                    1 or 3 => v == this.Value || v == this.Next,
+                    2 => v != this.Value,
+                    _ => true,
+                };
         }
 
         public sealed record And(List<Cond> Ops) : Cond
         {
             public override string Rego() => string.Join(" and ", this.Ops.Select(Wrap));
 
-            public override bool Holds(Dictionary<string, string?> input) => this.Ops.All(o => o.Holds(input));
+            public override bool Holds(Env env) => this.Ops.All(o => o.Holds(env));
         }
 
         public sealed record Or(List<Cond> Ops) : Cond
         {
             public override string Rego() => string.Join(" or ", this.Ops.Select(Wrap));
 
-            public override bool Holds(Dictionary<string, string?> input) => this.Ops.Any(o => o.Holds(input));
+            public override bool Holds(Env env) => this.Ops.Any(o => o.Holds(env));
         }
     }
 
