@@ -26,4 +26,4 @@ services:
         read_only: true
     tmpfs:
       - /work:uid=1000,gid=1000,mode=0700,size=6g,exec
-      - /e2e-fs:uid=1000,gid=1000,mode=0700,size=1g
+      - /e2e-fs:uid=1000,gid=1000,mode=0700,size=2g
