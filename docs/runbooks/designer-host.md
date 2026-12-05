@@ -40,8 +40,11 @@ A `Telemetry:OtlpEndpoint` that is not an absolute URI stops the host at startup
 | `/api/v1/eval` non-policy error rate | `http.server` spans of `POST /api/v1/eval` with a 5xx status other than `503 opanet_eval_disabled`, over all such spans | < 0.5 % of requests | `Designer:EvalEnabled=false` |
 | Network builtins in designer | calls to `http.send`, `net.lookup_ip_addr`, `opa.runtime` from `/api/v1/eval` | 0 calls unless enabled | `Designer:AllowNetworkBuiltins` (default `false`) |
 
-The network-builtin SLO is enforced structurally: with the default, those builtins are removed from the eval engine,
-so a policy calling them fails to compile (`422`, undefined function) and cannot run.
+The network-builtin SLO holds structurally in this release. No implementation of `http.send`, `net.lookup_ip_addr` or
+`opa.runtime` ships yet (the skeleton builtin set excludes them, and `AddNetBuiltins` registers nothing; tech-spec
+C-61). So a policy calling them fails to compile (`422`, undefined function) whatever the switch says. The guard runs
+anyway: with the default, the host removes those names after every engine customization, so a future registration
+cannot reach `/api/v1/eval` unless an operator opts in.
 
 Supporting signals:
 
@@ -62,7 +65,7 @@ state, so turning a switch back needs no data migration.
 | --- | --- | --- | --- |
 | `Designer:CanvasEnabled` | `true` | `false`: `initialize` reports `capabilities.experimental.canvasEnabled: false` so the designer falls back to the text editor; `rego/blockModel` and `rego/applyBlockEdit` fail with JSON-RPC error `-32803` (RequestFailed) | Each new `/lsp` session; an open session keeps its value until the designer reconnects (page reload) |
 | `Designer:EvalEnabled` | `true` | `false`: `POST /api/v1/eval` returns `503 { "code": "opanet_eval_disabled" }`; the LSP keeps serving | Next request |
-| `Designer:AllowNetworkBuiltins` | `false` | `true`: `http.send`, `net.lookup_ip_addr` and `opa.runtime` are available to `/api/v1/eval` | Next request |
+| `Designer:AllowNetworkBuiltins` | `false` | `true`: the host stops removing `http.send`, `net.lookup_ip_addr` and `opa.runtime` from the eval engine. **No-op in this release:** none of them is implemented or registered (tech-spec C-61), so calls still fail to compile. It only takes effect once a later release, or an embedder's engine customization, registers them | Next request |
 
 The host reads the switches per request or per session, so an edit to a reloadable source (`appsettings.json`, which
 ASP.NET Core watches by default) applies without a restart. Environment variables and command-line arguments are read
@@ -74,8 +77,9 @@ When to pull a switch:
   `Designer:CanvasEnabled=false`. Users keep editing text; Monaco buffers are unaffected.
 - `/api/v1/eval` non-policy error rate over 0.5 %, or eval driving the host out of memory: set
   `Designer:EvalEnabled=false`.
-- Any network builtin call that was not intentionally enabled: confirm `Designer:AllowNetworkBuiltins` is `false` and
-  look for an override in the environment or on the command line.
+- Any network builtin call that was not intentionally enabled (possible only once an implementation is registered):
+  confirm `Designer:AllowNetworkBuiltins` is `false` and look for an override in the environment or on the command
+  line.
 
 ## 4. Restart recovery
 
