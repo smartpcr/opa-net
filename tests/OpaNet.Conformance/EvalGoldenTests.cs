@@ -86,7 +86,15 @@ public sealed class EvalGoldenTests
                 gotValue.Should().Be(wantValue, $"{name}: expected {RegoJson.ToJsonString(wantValue)} got {RegoJson.ToJsonString(gotValue)}");
             }
 
-            (expected[r]!["bindings"]?.AsObject().Count ?? 0).Should().Be(result.Results[r].Bindings.Count);
+            var wantBindings = expected[r]!["bindings"]?.AsObject() ?? new JsonObject();
+            var gotBindings = result.Results[r].Bindings;
+            gotBindings.Keys.Should().BeEquivalentTo(wantBindings.Select(b => b.Key), $"{name}: result {r} binding names");
+            foreach (var (key, node) in wantBindings)
+            {
+                var gotValue = RegoJson.Parse(RegoJson.ToJsonString(gotBindings[key]));
+                var wantValue = RegoJson.Parse(node!.ToJsonString());
+                gotValue.Should().Be(wantValue, $"{name}: binding {key} expected {RegoJson.ToJsonString(wantValue)} got {RegoJson.ToJsonString(gotValue)}");
+            }
         }
     }
 
