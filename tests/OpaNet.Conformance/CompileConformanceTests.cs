@@ -98,6 +98,46 @@ public sealed class CompileConformanceTests
     }
 
     [TestMethod]
+    public void V2CompileErrorCases_EachMatchesWantErrorCodeAndWantError()
+    {
+        // Stage 3.4 / E2E-P3-10: every discovered `import rego.v2` case asserting a compile-time error must pass on
+        // both code and text; none may be excluded. OPA 1.23.0's v2 cases assert none, so the count is pinned at 0
+        // and a re-vendored corpus that adds some must update it deliberately.
+        const int ExpectedV2CompileErrorCaseCount = 0;
+        var v2Files = ConformanceSummary.DiscoverV2Files(ConformanceCorpus.Cases).ToHashSet(StringComparer.Ordinal);
+        v2Files.Should().NotBeEmpty("the embedded corpus has modules importing rego.v2");
+        var v2Cases = ConformanceCorpus.Cases.Where(c => v2Files.Contains(c.File)).ToList();
+        var errorCases = v2Cases.Where(c => c.WantErrorCode is { } code && CompileTimeCodes.Contains(code)).ToList();
+
+        var failures = errorCases
+            .Select(c => (Case: c, Result: Classify(c)))
+            .Where(x => x.Result.Outcome is not ("error_text_pass" or "code_pass") || (x.Case.WantError is not null && x.Result.Outcome != "error_text_pass"))
+            .Select(x => $"{x.Case.Id}: {x.Result.Outcome} {x.Result.Failure}")
+            .ToList();
+
+        // The gate is not vacuous: the v2 modules really are compiled at V2 and every v2 case that expects no
+        // compile error compiles cleanly.
+        var v2Modules = v2Cases.SelectMany(c => c.Modules).Where(m => m.Contains("import rego.v2", StringComparison.Ordinal)).ToList();
+        v2Modules.Should().NotBeEmpty();
+        v2Modules.Select(m => AstLowerer.Lower(Parser.Instance.Parse(SourceText.From(m, "v2.rego"), new ParserOptions(RegoVersion.V1))).Module?.RegoVersion)
+            .Should().OnlyContain(v => v == RegoVersion.V2);
+        var unclean = v2Cases.Except(errorCases)
+            .Where(c => c.Modules.Count > 0 && c.WantErrorCode != DiagnosticCodes.ParseError && !ConformanceCorpus.Exclusions.ContainsKey(c.Id))
+            .Select(c => (Case: c, Result: Compile(c)))
+            .Where(x => !x.Result.Success)
+            .Select(x => $"{x.Case.Id}: {x.Result.Errors[0].Code} {x.Result.Errors[0].Message}")
+            .ToList();
+
+        this.TestContext.WriteLine($"conformance.v2_file_count={v2Files.Count} conformance.v2_case_count={v2Cases.Count} conformance.v2_compile_error_case_count={errorCases.Count}");
+        failures.Should().BeEmpty();
+        unclean.Should().BeEmpty();
+        errorCases.Should().HaveCount(
+            ExpectedV2CompileErrorCaseCount,
+            "the v2 compile-error case count is pinned for OPA 1.23.0. Cases: {0}",
+            string.Join(", ", errorCases.Select(c => $"{c.Id}={c.WantErrorCode}")));
+    }
+
+    [TestMethod]
     public void Classify_CaseExpectingACompileError_ComparesCodeAndText()
     {
         var unsafeVar = Case("package x\n\np if { x > 1 }\n", DiagnosticCodes.UnsafeVarError, "1 error occurred: test-0.rego:3: rego_unsafe_var_error: var x is unsafe");

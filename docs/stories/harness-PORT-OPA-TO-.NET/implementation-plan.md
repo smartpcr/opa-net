@@ -260,7 +260,7 @@ versions only (C-22), and follows .editorconfig (this. qualification, usings ins
 
 ### Test Scenarios
 - [ ] Scenario: per-module negation rewrite -- Given identical text `deny if not count(input.user.roles) > 0` in module A (`import rego.v2`) and module B (V1), When compiled together, Then A's compiled body contains the implicit-body wrapper and B's does not [proof: in-process; deps: none]
-- [ ] Scenario: no outward binding -- Given `p if { x := 1 or true; x > 0 }` at V2, When compiled, Then `rego_unsafe_var_error` for `x` is raised [proof: in-process; deps: none]
+- [ ] Scenario: no outward binding -- Given `p if { { x := 1 } or true; x > 0 }` at V2, When compiled, Then `rego_unsafe_var_error` for `x` is raised (the brace-less `x := 1 or true` is rejected earlier, as upstream does, with `rego_compile_error` "cannot assign vars inside implicit or operand") [proof: in-process; deps: none]
 - [ ] Scenario: v2 compile cases -- Given every discovered `import rego.v2` corpus case asserting a compile error, When compiled, Then each matches `want_error_code` and `want_error` [proof: in-process; deps: embedded corpus]
 
 ## Stage 3.5: Rule Indexing

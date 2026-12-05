@@ -218,6 +218,41 @@ internal static class RegoText
 
     private static string FormatBody(Body body) => string.Join("; ", body.Exprs.Select(FormatExpr));
 
+    // A not over several expressions (the expansion of a composite one) or written with braces prints its body in
+    // braces, so the implicit-body wrapper is visible: `not { eq(...); gt(...) }`. A single and/or (or with) operand is
+    // parenthesized, as policy.go notBodyNeedsParens does.
+    private static string FormatNot(Not n)
+    {
+        if (n.ExplicitBody || n.Body.Exprs.Count != 1)
+        {
+            return $"not {{ {FormatBody(n.Body)} }}";
+        }
+
+        var e = n.Body.Exprs[0];
+        return e.With.Count > 0 || e.Terms is LogicalAnd or LogicalOr ? $"not ({FormatBody(n.Body)})" : "not " + FormatBody(n.Body);
+    }
+
+    // policy.go formatBinaryLogical / formatLogicalOperand / logicalOperandNeedsParens.
+    private static string FormatLogical(string op, Body lhs, Body rhs, bool explicitLhs, bool explicitRhs) =>
+        FormatOperand(lhs, explicitLhs, op, false) + " " + op + " " + FormatOperand(rhs, explicitRhs, op, true);
+
+    private static string FormatOperand(Body body, bool explicitBody, string parentOp, bool rhs)
+    {
+        if (explicitBody || body.Exprs.Count != 1)
+        {
+            return $"{{ {FormatBody(body)} }}";
+        }
+
+        var e = body.Exprs[0];
+        var parens = e.With.Count > 0 || e.Terms switch
+        {
+            LogicalOr => parentOp == "and" || rhs,
+            LogicalAnd => parentOp == "and" && rhs,
+            _ => false,
+        };
+        return parens ? $"({FormatBody(body)})" : FormatBody(body);
+    }
+
     /// <summary>Renders an expression approximately as upstream's <c>Expr.String()</c>.</summary>
     public static string FormatExpr(Expr expr)
     {
@@ -225,7 +260,9 @@ internal static class RegoText
         {
             Term t => Format(t),
             CallTerms c => Format(new Call(c.Terms)),
-            Not n => "not " + FormatBody(n.Body),
+            Not n => FormatNot(n),
+            LogicalAnd a => FormatLogical("and", a.Lhs, a.Rhs, a.ExplicitLhs, a.ExplicitRhs),
+            LogicalOr o => FormatLogical("or", o.Lhs, o.Rhs, o.ExplicitLhs, o.ExplicitRhs),
             SomeDecl s => "some " + string.Join(", ", s.Symbols.Select(Format)),
             Every ev => $"every {(ev.Key is null ? string.Empty : Format(ev.Key) + ", ")}{Format(ev.Value)} in {Format(ev.Domain)} {{ {FormatBody(ev.Body)} }}",
             _ => expr.Terms.ToString() ?? string.Empty,

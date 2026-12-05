@@ -11,7 +11,10 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using OpaNet.Rego.Compiler;
 using OpaNet.Rego.Compiler.Pipeline;
 
-/// <summary>Stage 3.2: the pipeline runs OPA's stages, named as upstream names them, in upstream order (C-10).</summary>
+/// <summary>
+/// Stage 3.2: the pipeline runs OPA's stages, named as upstream names them, in upstream order (C-10); Stage 3.4 adds
+/// <c>RewriteNegationV2</c> directly after <c>ResolveRefs</c>.
+/// </summary>
 [TestClass]
 public sealed class StageOrderTests
 {
@@ -56,13 +59,18 @@ public sealed class StageOrderTests
         "BuildRequiredCapabilities",
     ];
 
+    // Stage 3.4: OpaNet's v2 `not` stage (C-6) runs directly after ResolveRefs; it has no upstream StageID.
+    private static readonly string[] DefaultStages = [UpstreamStages[0], "RewriteNegationV2", .. UpstreamStages[1..]];
+
     [TestMethod]
-    public void DefaultPipeline_StageNames_EqualTheUpstreamListInOrder()
+    public void DefaultPipeline_StageNames_EqualTheUpstreamListInOrder_WithRewriteNegationV2AfterResolveRefs()
     {
         var pipeline = CompilerPipeline.CreateDefault(Capabilities.Opa_1_23_0);
 
-        pipeline.StageNames.Should().Equal(UpstreamStages);
+        pipeline.StageNames.Should().Equal(DefaultStages);
+        pipeline.StageNames.Where(n => n != "RewriteNegationV2").Should().Equal(UpstreamStages);
         StageNames.Upstream.Should().Equal(UpstreamStages);
+        StageNames.Default.Should().Equal(DefaultStages);
     }
 
     [TestMethod]
@@ -72,6 +80,6 @@ public sealed class StageOrderTests
             .Compile(PipelineTestModules.Parse("package x\n\np := 1\n"));
 
         result.Errors.Should().BeEmpty();
-        result.ExecutedStages.Should().Equal(UpstreamStages);
+        result.ExecutedStages.Should().Equal(DefaultStages);
     }
 }

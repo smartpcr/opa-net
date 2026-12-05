@@ -521,9 +521,10 @@ Covers: ported compiler stages in upstream order, the v2 `not` rewrite as a per-
   - **And** B's compiled body does not
 
 - **Scenario:** E2E-P3-08 Variables bound in an `or` operand do not leak  `@A3 @in-process @gate`
-  - **Given** `p if { x := 1 or true; x > 0 }` at V2
+  - **Given** `p if { { x := 1 } or true; x > 0 }` at V2
   - **When** compiled
   - **Then** `rego_unsafe_var_error` for `x` is raised
+  - **And** the brace-less `p if { x := 1 or true; x > 0 }` is rejected earlier with `rego_compile_error` "cannot assign vars inside implicit or operand", matching upstream
 
 - **Scenario:** E2E-P3-09 Variables bound in an explicit body stay inside it  `@A3 @in-process @gate`
   - **Given** `p if { x := input.n; x > 1 } or input.force` at V2

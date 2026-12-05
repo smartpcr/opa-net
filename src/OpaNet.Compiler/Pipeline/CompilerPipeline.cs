@@ -163,6 +163,7 @@ public sealed class CompilerPipeline
         var ported = new Dictionary<string, ICompilerStage>(StringComparer.Ordinal)
         {
             [Pipeline.StageNames.ResolveRefs] = new ResolveRefsStage(),
+            [Pipeline.StageNames.RewriteNegationV2] = NegationV2Stage.Stage,
             [Pipeline.StageNames.CheckKeywordOverrides] = ModuleStages.CheckKeywordOverrides,
             [Pipeline.StageNames.CheckDuplicateImports] = ModuleStages.CheckDuplicateImports,
             [Pipeline.StageNames.RemoveImports] = ModuleStages.RemoveImports,
@@ -194,8 +195,8 @@ public sealed class CompilerPipeline
 
         // Every upstream stage must be either ported or an explicitly listed placeholder, never both or neither.
         var placeholders = new HashSet<string>(PlaceholderStages, StringComparer.Ordinal);
-        var mismatched = Pipeline.StageNames.Upstream.Where(n => ported.ContainsKey(n) == placeholders.Contains(n))
-            .Concat(placeholders.Where(n => !Pipeline.StageNames.Upstream.Contains(n)))
+        var mismatched = Pipeline.StageNames.Default.Where(n => ported.ContainsKey(n) == placeholders.Contains(n))
+            .Concat(placeholders.Where(n => !Pipeline.StageNames.Default.Contains(n)))
             .ToList();
         if (mismatched.Count > 0)
         {
@@ -203,7 +204,7 @@ public sealed class CompilerPipeline
                 $"Compiler stages must be either ported or listed in PlaceholderStages: {string.Join(", ", mismatched)}.");
         }
 
-        return Pipeline.StageNames.Upstream.Select(name =>
+        return Pipeline.StageNames.Default.Select(name =>
             ported.TryGetValue(name, out var stage) ? stage : new CompilerStage(name, static _ => { }));
     }
 }
