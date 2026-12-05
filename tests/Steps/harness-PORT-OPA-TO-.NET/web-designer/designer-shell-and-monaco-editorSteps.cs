@@ -18,7 +18,8 @@ using Reqnroll;
 /// <summary>
 /// Step definitions for <c>designer-shell-and-monaco-editor.feature</c> (Stage 8.1). The three in-process scenarios
 /// copy a QA-owned Vitest spec from <c>tests/Features/.../web-designer/vitest</c> into
-/// <c>web/designer/src/__forge_e2e__/&lt;run&gt;/</c>, run it with Vitest + jsdom (the browser globals <c>WebSocket</c>
+/// <c>web/designer/src/__forge_e2e__/&lt;run&gt;/</c> (excluded from <c>tsc</c> and the default Vitest run; the steps
+/// opt in through <c>FORGE_E2E_SPEC</c>), run it with Vitest + jsdom (the browser globals <c>WebSocket</c>
 /// and <c>fetch</c> stubbed, so the designer's production defaults run), and assert the JSON the spec recorded. The
 /// publish scenario runs the real <c>dotnet publish ... -p:BuildDesigner=true</c> and repeats the CI assertion step
 /// over the output on the local file system.
@@ -426,13 +427,11 @@ public sealed class DesignerShellAndMonacoEditorSteps
         var run = Guid.NewGuid().ToString("N")[..8];
         var e2eRoot = Path.Combine(DesignerDir, "src", E2eFolderName);
         var stage = Path.Combine(e2eRoot, run);
+        var stagedSpec = $"src/{E2eFolderName}/{run}/{spec}";
         var scratch = Path.Combine(Path.GetTempPath(), $"opanet-e2e-designer-{run}");
-        Directory.CreateDirectory(stage);
         Directory.CreateDirectory(scratch);
         try
         {
-            File.Copy(Path.Combine(SpecSourceDir, "harness.ts"), Path.Combine(stage, "harness.ts"));
-            File.Copy(Path.Combine(SpecSourceDir, spec), Path.Combine(stage, spec));
             var inputFile = Path.Combine(scratch, "input.json");
             var observationFile = Path.Combine(scratch, "observation.json");
             var reportFile = Path.Combine(scratch, "report.json");
@@ -442,14 +441,24 @@ public sealed class DesignerShellAndMonacoEditorSteps
             await NodeGate.WaitAsync();
             try
             {
+                // Staging happens under the gate, so every other entry is a leftover of a killed or timed-out run.
+                // tsconfig and vite.config exclude src/__forge_e2e__, so leftovers cannot break `npm test`/`npm run build`,
+                // but they are removed here before this run stages its own copy.
+                this.PurgeStaleStages(e2eRoot);
+                Directory.CreateDirectory(stage);
+                File.Copy(Path.Combine(SpecSourceDir, "harness.ts"), Path.Combine(stage, "harness.ts"));
+                File.Copy(Path.Combine(SpecSourceDir, spec), Path.Combine(stage, spec));
+
                 var vitest = Path.Combine(DesignerDir, "node_modules", "vitest", "vitest.mjs");
                 File.Exists(vitest).Should().BeTrue("node_modules must be restored before a spec runs");
                 result = await RunAsync(
                     "node",
-                    [vitest, "run", $"src/{E2eFolderName}/{run}/{spec}", "--reporter=json", $"--outputFile={reportFile}"],
+                    [vitest, "run", stagedSpec, "--reporter=json", $"--outputFile={reportFile}"],
                     DesignerDir,
                     env =>
                     {
+                        // vite.config only collects src/__forge_e2e__ when FORGE_E2E_SPEC names the staged file.
+                        env["FORGE_E2E_SPEC"] = stagedSpec;
                         env["FORGE_E2E_INPUT"] = inputFile;
                         env["FORGE_E2E_OBSERVATIONS"] = observationFile;
                         env["CI"] = "true";
@@ -458,6 +467,7 @@ public sealed class DesignerShellAndMonacoEditorSteps
             }
             finally
             {
+                this.RemoveStage(stage, e2eRoot);
                 NodeGate.Release();
             }
 
@@ -482,13 +492,39 @@ public sealed class DesignerShellAndMonacoEditorSteps
         }
         finally
         {
-            TryDelete(stage);
-            if (Directory.Exists(e2eRoot) && !Directory.EnumerateFileSystemEntries(e2eRoot).Any())
-            {
-                TryDelete(e2eRoot);
-            }
-
             TryDelete(scratch);
+        }
+    }
+
+    private void PurgeStaleStages(string e2eRoot)
+    {
+        if (!Directory.Exists(e2eRoot))
+        {
+            return;
+        }
+
+        foreach (var stale in Directory.EnumerateDirectories(e2eRoot))
+        {
+            this.output.WriteLine($"removing stale staged spec folder {stale}");
+            TryDelete(stale).Should().BeTrue("a stale staged spec folder {0} must be removable before staging", stale);
+        }
+
+        foreach (var stale in Directory.EnumerateFiles(e2eRoot))
+        {
+            File.Delete(stale);
+        }
+    }
+
+    private void RemoveStage(string stage, string e2eRoot)
+    {
+        if (!TryDelete(stage))
+        {
+            this.output.WriteLine($"WARNING: could not remove staged specs at {stage}; the next run purges it.");
+        }
+
+        if (Directory.Exists(e2eRoot) && !Directory.EnumerateFileSystemEntries(e2eRoot).Any())
+        {
+            TryDelete(e2eRoot);
         }
     }
 
@@ -561,7 +597,7 @@ public sealed class DesignerShellAndMonacoEditorSteps
         }
     }
 
-    private static void TryDelete(string dir)
+    private static bool TryDelete(string dir)
     {
         try
         {
@@ -569,12 +605,16 @@ public sealed class DesignerShellAndMonacoEditorSteps
             {
                 Directory.Delete(dir, recursive: true);
             }
+
+            return true;
         }
         catch (IOException)
         {
+            return false;
         }
         catch (UnauthorizedAccessException)
         {
+            return false;
         }
     }
 
