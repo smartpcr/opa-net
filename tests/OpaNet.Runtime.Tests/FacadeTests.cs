@@ -128,6 +128,67 @@ public sealed class FacadeTests
     }
 
     [TestMethod]
+    public void Prepare_UnsafeVar_ReportsLocationRelativeToQueryText()
+    {
+        var engine = new RegoEngineBuilder().AddModule("authz.rego", AuthzPolicy).Build();
+
+        var error = engine.Invoking(e => e.Prepare("x > 1")).Should().Throw<RegoCompileException>().Which;
+
+        var diagnostic = error.Errors.Should().ContainSingle().Which;
+        diagnostic.Code.Should().Be("rego_unsafe_var_error");
+        diagnostic.Location.Should().BeEquivalentTo(new { File = "query", Row = 1, Col = 1, Offset = 0 });
+        diagnostic.ToString().Should().Be("query:1: rego_unsafe_var_error: var x is unsafe");
+    }
+
+    [TestMethod]
+    public void Prepare_ErrorOnLaterLine_KeepsCallerRowColumnAndOffset()
+    {
+        var engine = new RegoEngineBuilder().AddModule("authz.rego", AuthzPolicy).Build();
+
+        var error = engine.Invoking(e => e.Prepare("true\n  y > 2")).Should().Throw<RegoCompileException>().Which;
+
+        error.Errors.Should().ContainSingle().Which.Location.Should()
+            .BeEquivalentTo(new { Row = 2, Col = 3, Offset = 7, Text = "y > 2" });
+    }
+
+    [TestMethod]
+    public async Task Prepare_EvalErrorLocation_IsRelativeToQueryText()
+    {
+        var query = new RegoEngineBuilder().AddModule("authz.rego", AuthzPolicy).Build()
+            .Prepare("x := json.unmarshal(input.text)");
+
+        var act = () => query.EvaluateAsync(RegoJson.Parse("""{"text":"{"}"""), new EvalOptions { StrictBuiltinErrors = true });
+
+        var error = (await act.Should().ThrowAsync<RegoEvalException>()).Which;
+        error.Location.Should().BeEquivalentTo(new { File = "query", Row = 1 });
+        error.Location!.Offset.Should().BeLessThan("x := json.unmarshal(input.text)".Length);
+    }
+
+    [TestMethod]
+    public void AddSchema_InputSchema_RejectsRefsTheSchemaRulesOut()
+    {
+        using var schema = JsonDocument.Parse("""{"type":"object","properties":{"user":{"type":"string"}}}""");
+        const string Policy = "package p\n\nadmin if input.user.admin\n";
+
+        new RegoEngineBuilder().AddModule("p.rego", Policy).Invoking(b => b.Build()).Should().NotThrow();
+        var error = new RegoEngineBuilder().AddSchema("input", schema).AddModule("p.rego", Policy)
+            .Invoking(b => b.Build()).Should().Throw<RegoCompileException>().Which;
+
+        error.Errors.Should().Contain(e => e.Code == "rego_type_error" && e.Location!.Row == 3);
+    }
+
+    [TestMethod]
+    public void AddSchema_InvalidSchema_SurfacesAsCompileException()
+    {
+        using var schema = JsonDocument.Parse("""{"type":12}""");
+        var builder = new RegoEngineBuilder().AddSchema("input", schema).AddModule("authz.rego", AuthzPolicy);
+
+        var error = builder.Invoking(b => b.Build()).Should().Throw<RegoCompileException>().Which;
+
+        error.Errors.Should().ContainSingle().Which.Code.Should().Be("rego_type_error");
+    }
+
+    [TestMethod]
     public async Task A18_Telemetry_EmitsContractedSpansAndMetrics()
     {
         var activities = new List<Activity>();

@@ -23,6 +23,8 @@ public sealed class RegoEngine
     private const string QueryPrefix = "package __q\n__r if {\n";
     private const string QuerySuffix = "\n}\n";
 
+    private static readonly QueryLocations Locations = new(QueryFile, QueryPrefix);
+
     private readonly BuiltinRegistry builtins;
     private readonly IStore store;
     private readonly BuiltinServices services;
@@ -59,7 +61,7 @@ public sealed class RegoEngine
             SourceText.From(QueryPrefix + query + QuerySuffix, QueryFile),
             new ParserOptions(this.DefaultRegoVersion));
         var (wrapper, diagnostics) = AstLowerer.Lower(tree);
-        var errors = diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
+        var errors = diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(Locations.Map).ToList();
         if (errors.Count > 0)
         {
             throw new RegoCompileException(errors);
@@ -70,7 +72,9 @@ public sealed class RegoEngine
             throw new RegoCompileException([Diagnostic.Error(DiagnosticCodes.ParseError, "query must be a rule body")]);
         }
 
-        var compiled = new QueryCompiler(this.Policy).Compile(rule.Body);
+        // Locations are rebased onto the caller's query before compiling, so compile errors, eval errors and
+        // expression locations all refer to the query text rather than the wrapper module.
+        var compiled = new QueryCompiler(this.Policy).Compile(Locations.Map(rule.Body));
         if (!compiled.Success)
         {
             throw new RegoCompileException(compiled.Errors);
