@@ -50,6 +50,6 @@ describe('Inspector', () => {
     const buttons = container.querySelectorAll('button');
     expect([...buttons].map((button) => button.textContent)).toEqual(['Edit in text editor']);
     act(() => buttons[0]?.click());
-    expect(onEditInText).toHaveBeenCalledExactlyOnceWith(model.rules[6]?.range);
+    expect(onEditInText).toHaveBeenCalledExactlyOnceWith('r7');
   });
 });

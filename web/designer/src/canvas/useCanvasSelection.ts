@@ -1,11 +1,12 @@
 // Selection sync both ways (S3 step 11, architecture.md 3.6.3 rule 3): a Monaco cursor move selects the innermost
 // fresh block under it, and clicking a fresh block reveals its range in Monaco. Stale rules, `code` rules and `code`
-// conditions never take part: their ranges are untrusted or unmodelled.
+// conditions never take part: their ranges are untrusted or unmodelled. "Edit in text editor" on a `code` card reveals
+// its range, but only scrolls (no selection, no focus) when the owning rule is stale.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Disposable } from '../lsp/jsonrpc';
 import type { BlockId, ModuleModel, Position, Range } from '../lsp/protocol';
-import { blockIdAt, indexBlocks, isBlockInteractive } from './model';
+import { blockIdAt, indexBlocks, isBlockInteractive, isRuleStale } from './model';
 
 /** The editor side of the sync; `editor/editorBridge.ts`'s `EditorBridge` implements it over Monaco. */
 export interface SelectionEditor {
@@ -17,8 +18,11 @@ export interface CanvasSelection {
   selectedId: BlockId | undefined;
   /** Canvas click: select the block; reveal it in Monaco only when it is interactive. */
   select(id: BlockId): void;
-  /** "Edit in text editor" on a `code` card: reveal and focus, without selecting a block. */
-  editInText(range: Range): void;
+  /**
+   * "Edit in text editor" on a `code` card: select its range in Monaco and focus it, without selecting a block. In a
+   * stale rule (or a stale module) the range is untrusted, so Monaco only scrolls to its start and keeps focus away.
+   */
+  editInText(id: BlockId): void;
 }
 
 export function useCanvasSelection(
@@ -83,12 +87,22 @@ export function useCanvasSelection(
   );
 
   const editInText = useCallback(
-    (range: Range) => {
-      if (uri !== undefined) {
+    (id: BlockId) => {
+      const entry = index.get(id);
+      if (entry === undefined || model === undefined || uri === undefined) {
+        return;
+      }
+
+      const { range } = entry.block;
+      if (isRuleStale(model, entry.rule)) {
+        // A stale range may cover unrelated current text; selecting and focusing it would let the next keystroke
+        // replace that text. Only scroll there, with an empty selection and no focus.
+        editor?.reveal(uri, { start: range.start, end: range.start });
+      } else {
         editor?.reveal(uri, range, true);
       }
     },
-    [editor, uri],
+    [editor, index, model, uri],
   );
 
   return { selectedId, select, editInText };

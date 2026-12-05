@@ -72,7 +72,7 @@ describe('BlockCanvas', () => {
     const edit = block('r7')?.querySelector<HTMLButtonElement>('.code-edit');
     expect(edit?.textContent).toBe(EDIT_IN_TEXT_EDITOR);
     act(() => edit?.click());
-    expect(onEditInText).toHaveBeenCalledExactlyOnceWith(model.rules[6]?.range);
+    expect(onEditInText).toHaveBeenCalledExactlyOnceWith('r7');
   });
 
   it('greys a stale rule with a badge and no drag or drop markers, while other rules stay interactive', () => {

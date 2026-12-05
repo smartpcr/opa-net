@@ -4,12 +4,12 @@
 import type { ReactNode } from 'react';
 import { EDIT_IN_TEXT_EDITOR, OperandView } from '../canvas/BlockCanvas';
 import { type IndexedBlock, isBlockInteractive, isRuleStale } from '../canvas/model';
-import type { ModuleModel, Operand, Range, RuleBlock } from '../lsp/protocol';
+import type { BlockId, ModuleModel, Operand, RuleBlock } from '../lsp/protocol';
 
 export interface InspectorProps {
   model: ModuleModel | undefined;
   entry: IndexedBlock | undefined;
-  onEditInText?: (range: Range) => void;
+  onEditInText?: (id: BlockId) => void;
 }
 
 export function Inspector({ model, entry, onEditInText }: InspectorProps) {
@@ -20,7 +20,7 @@ export function Inspector({ model, entry, onEditInText }: InspectorProps) {
   const { block } = entry;
   const readOnly = !isBlockInteractive(model, entry);
   const rows: Array<[string, ReactNode]> = [['Kind', block.kind]];
-  let code: { text: string; range: Range } | undefined;
+  let code: { text: string } | undefined;
 
   if (entry.isRule) {
     const rule = block as RuleBlock;
@@ -30,7 +30,7 @@ export function Inspector({ model, entry, onEditInText }: InspectorProps) {
     }
 
     if (rule.kind === 'code') {
-      code = { text: rule.text ?? '', range: rule.range };
+      code = { text: rule.text ?? '' };
     }
   } else {
     const condition = entry.block as Exclude<IndexedBlock['block'], RuleBlock>;
@@ -57,7 +57,7 @@ export function Inspector({ model, entry, onEditInText }: InspectorProps) {
         rows.push(...operandRows('Value', condition.value));
         break;
       case 'code':
-        code = { text: condition.text, range: condition.range };
+        code = { text: condition.text };
         break;
     }
   }
@@ -75,7 +75,7 @@ export function Inspector({ model, entry, onEditInText }: InspectorProps) {
       {code !== undefined && (
         <>
           <pre className="code-text inspector-code">{code.text}</pre>
-          <button type="button" className="code-edit" onClick={() => onEditInText?.(code.range)}>
+          <button type="button" className="code-edit" onClick={() => onEditInText?.(block.id)}>
             {EDIT_IN_TEXT_EDITOR}
           </button>
         </>

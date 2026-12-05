@@ -118,6 +118,27 @@ describe('canvas selection sync', () => {
     expect(editor.focus).toHaveBeenCalledTimes(1);
   });
 
+  it('only scrolls to a code card in a stale rule or a stale module, without selecting its untrusted range or focusing', () => {
+    // r7 (the `code` rule) is stale: its cached range may now cover unrelated text.
+    act(() => root.render(<Harness bridge={bridge} model={everyKindModel({ staleScope: 'rules', staleRuleIds: ['r7'], stale: true })} />));
+    act(() => block('r7')?.querySelector<HTMLButtonElement>('.code-edit')?.click());
+    expect(editor.setSelection).toHaveBeenCalledExactlyOnceWith({ startLineNumber: 30, startColumn: 1, endLineNumber: 30, endColumn: 1 });
+    expect(editor.revealRangeInCenterIfOutsideViewport).toHaveBeenCalledTimes(1);
+    expect(editor.focus).not.toHaveBeenCalled();
+
+    // A `code` condition (b12) inside a rule that is stale because the whole module is.
+    act(() => root.render(<Harness bridge={bridge} model={everyKindModel({ version: 4, staleScope: 'module', stale: true })} />));
+    act(() => block('b12')?.querySelector<HTMLButtonElement>('.code-edit')?.click());
+    expect(editor.setSelection).toHaveBeenLastCalledWith({ startLineNumber: 13, startColumn: 3, endLineNumber: 13, endColumn: 3 });
+    expect(editor.focus).not.toHaveBeenCalled();
+
+    // The same condition in a fresh rule selects its whole range and focuses Monaco.
+    act(() => root.render(<Harness bridge={bridge} model={everyKindModel({ version: 5 })} />));
+    act(() => block('b12')?.querySelector<HTMLButtonElement>('.code-edit')?.click());
+    expect(editor.setSelection).toHaveBeenLastCalledWith({ startLineNumber: 13, startColumn: 3, endLineNumber: 13, endColumn: 37 });
+    expect(editor.focus).toHaveBeenCalledTimes(1);
+  });
+
   it('maps a cursor that moved before the first model once the model arrives, and remaps it on refresh', () => {
     act(() => root.render(<Harness bridge={bridge} model={undefined} />));
     // LSP (3, 5) is inside allow's first compare b2.

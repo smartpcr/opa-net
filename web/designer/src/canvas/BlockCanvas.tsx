@@ -4,7 +4,7 @@
 // rule 3), and `staleScope = module` makes the whole canvas read-only behind a banner.
 
 import type { MouseEvent, ReactNode } from 'react';
-import type { BlockId, ConditionBlock, ModuleModel, Operand, Range, RuleBlock } from '../lsp/protocol';
+import type { BlockId, ConditionBlock, ModuleModel, Operand, RuleBlock } from '../lsp/protocol';
 import { isGroup, isModuleStale, isRuleInteractive, isRuleStale } from './model';
 
 export const STALE_BADGE = 'stale -- fix syntax errors';
@@ -23,8 +23,8 @@ export interface BlockCanvasProps {
   selectedId?: BlockId;
   /** A block was clicked. Whether that also reveals it in Monaco is the selection controller's decision. */
   onSelect?: (id: BlockId) => void;
-  /** "Edit in text editor" on a `code` card: reveal `range` in Monaco and focus it. */
-  onEditInText?: (range: Range) => void;
+  /** "Edit in text editor" on the `code` card with this id. How Monaco reveals it is the selection controller's call. */
+  onEditInText?: (id: BlockId) => void;
 }
 
 interface Context {
@@ -32,7 +32,7 @@ interface Context {
   interactive: boolean;
   selectedId: BlockId | undefined;
   onSelect: (id: BlockId) => void;
-  onEditInText: (range: Range) => void;
+  onEditInText: (id: BlockId) => void;
 }
 
 const GROUP_LABEL = { all: 'All of', any: 'Any of', none: 'None of' } as const;
@@ -95,7 +95,7 @@ function RuleCard({
   rule: RuleBlock;
   selectedId: BlockId | undefined;
   onSelect: (id: BlockId) => void;
-  onEditInText: (range: Range) => void;
+  onEditInText: (id: BlockId) => void;
 }) {
   const stale = isRuleStale(model, rule);
   const interactive = isRuleInteractive(model, rule);
@@ -122,7 +122,7 @@ function RuleCard({
         )}
       </header>
       {rule.kind === 'code' ? (
-        <CodeCard text={rule.text ?? ''} range={rule.range} onEditInText={onEditInText} />
+        <CodeCard id={rule.id} text={rule.text ?? ''} onEditInText={onEditInText} />
       ) : (
         rule.body !== null && <Condition block={rule.body} context={context} />
       )}
@@ -135,7 +135,7 @@ function Condition({ block, context }: { block: ConditionBlock; context: Context
     // A code condition is never a drag source or drop target, even inside a fresh rule.
     return (
       <div {...blockAttributes(block.id, block.kind, { ...context, interactive: false }, ['block', 'condition'])}>
-        <CodeCard text={block.text} range={block.range} onEditInText={context.onEditInText} />
+        <CodeCard id={block.id} text={block.text} onEditInText={context.onEditInText} />
       </div>
     );
   }
@@ -228,7 +228,7 @@ export function OperandView({ operand }: { operand: Operand }) {
   );
 }
 
-function CodeCard({ text, range, onEditInText }: { text: string; range: Range; onEditInText: (range: Range) => void }) {
+function CodeCard({ id, text, onEditInText }: { id: BlockId; text: string; onEditInText: (id: BlockId) => void }) {
   return (
     <div className="code-card" data-code-card="">
       <pre className="code-text">{text}</pre>
@@ -237,7 +237,7 @@ function CodeCard({ text, range, onEditInText }: { text: string; range: Range; o
         className="code-edit"
         onClick={(event) => {
           event.stopPropagation();
-          onEditInText(range);
+          onEditInText(id);
         }}
       >
         {EDIT_IN_TEXT_EDITOR}
