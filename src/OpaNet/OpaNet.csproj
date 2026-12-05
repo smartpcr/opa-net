@@ -13,6 +13,10 @@
     <ProjectReference Include="..\OpaNet.Compiler\OpaNet.Compiler.csproj" />
     <ProjectReference Include="..\OpaNet.Runtime\OpaNet.Runtime.csproj" />
     <ProjectReference Include="..\OpaNet.Bundles\OpaNet.Bundles.csproj" />
+    <ProjectReference Include="..\OpaNet.Builtins.Crypto\OpaNet.Builtins.Crypto.csproj" />
+    <ProjectReference Include="..\OpaNet.Builtins.GraphQL\OpaNet.Builtins.GraphQL.csproj" />
+    <ProjectReference Include="..\OpaNet.Builtins.JsonSchema\OpaNet.Builtins.JsonSchema.csproj" />
+    <ProjectReference Include="..\OpaNet.Builtins.Net\OpaNet.Builtins.Net.csproj" />
   </ItemGroup>
 
 </Project>

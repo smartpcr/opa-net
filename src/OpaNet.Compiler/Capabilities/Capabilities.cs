@@ -51,6 +51,13 @@ public sealed class Capabilities : IEquatable<Capabilities>
     /// </summary>
     public static Capabilities Opa_1_23_0 => Opa1230.Value;
 
+    /// <summary>
+    /// Gets the sentinel that asks <c>RegoEngineBuilder.Build</c> for the supported profile (D12, C-12): it is
+    /// replaced, by reference identity, with <see cref="CreateSupported"/> over the configured builtin registry. The
+    /// sentinel itself declares no builtins and no features; do not compile against it directly.
+    /// </summary>
+    public static Capabilities Supported { get; } = new([], [], [], allowNet: null);
+
     /// <summary>Gets the builtins, in file order (sorted by name for upstream files).</summary>
     public IReadOnlyList<BuiltinDescriptor> Builtins { get; }
 
