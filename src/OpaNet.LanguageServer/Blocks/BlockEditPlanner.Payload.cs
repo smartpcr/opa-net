@@ -204,11 +204,18 @@ public sealed partial class BlockEditPlanner
         }
 
         // A single term at the module's baseline: `__t := <text>` parses cleanly as exactly one rule without a body.
+        // The term must also carry no comment: the printer splices it inline, so `input.x # ` would comment out the rest
+        // of the condition and still leave valid Rego with a different meaning.
         private bool IsTerm(string term)
         {
             var probe = Parser.ParseText($"package __probe\n__t := {term}\n", this.tree.Options);
             var rules = probe.Root.ChildNodes().Where(n => n.Kind == SyntaxKind.Rule).ToList();
-            return !probe.ContainsErrors && rules is [var rule] && rule.ChildNodes().All(n => n.Kind == SyntaxKind.RuleHead);
+            return !probe.ContainsErrors
+                && rules is [var rule]
+                && rule.ChildNodes().All(n => n.Kind == SyntaxKind.RuleHead)
+                && !probe.Root.DescendantTokens()
+                    .SelectMany(t => t.LeadingTrivia.Concat(t.TrailingTrivia))
+                    .Any(t => t.Kind == SyntaxKind.CommentTrivia);
         }
 
         private NewRule ReadRule(JsonElement element)
