@@ -199,6 +199,53 @@ public sealed class BlockEditPlannerTests
     }
 
     [TestMethod]
+    public void ABinderInsertedOrMovedIntoAParenthesisedAndChain_RewritesTheLiteralAndKeepsTheRequestedIndex()
+    {
+        var inline = Open("package p\n\nallow if { (input.a == 1 and input.b == 2) }\n");
+        Model(inline).Rules[0].Body!.Children.Should().HaveCount(2, "the projector flattens the parenthesised chain into the body");
+        var inserted = Apply(inline, Plan(inline, BlockEditOp.Insert, parent: Model(inline).Rules[0].Body!.Id, index: 1,
+            payload: """{ "kind": "assign", "name": "x", "value": { "kind": "literal", "text": "1" } }"""));
+        inserted.Should().Be("package p\n\nallow if { input.a == 1; x := 1; input.b == 2 }\n");
+
+        var lines = Open("package p\n\nallow if {\n    (input.a == 1 and # why b\n        input.b == 2)\n    x := 1\n}\n");
+        var body = Model(lines).Rules[0].Body!;
+        var moved = Apply(lines, Plan(lines, BlockEditOp.Move, target: body.Children[2].Id, parent: body.Id, index: 0));
+        moved.Should().Be("package p\n\nallow if {\n    x := 1\n    input.a == 1 # why b\n        input.b == 2\n}\n");
+
+        foreach (var (text, kinds) in new[] { (inserted, new[] { "compare", "assign", "compare" }), (moved, ["assign", "compare", "compare"]) })
+        {
+            Model(Open(text, 2)).Rules[0].Body!.Children.Select(c => c.GetConditionKind()).Should().Equal(kinds);
+        }
+    }
+
+    [TestMethod]
+    public void MovingAStatement_KeepsItsTrailingComment()
+    {
+        var document = Open("package p\n\nallow if {\n    input.a == 1 # keep this explanation\n    input.b == 2 or input.c == 3\n}\n");
+        var body = Model(document).Rules[0].Body!;
+
+        Apply(document, Plan(document, BlockEditOp.Move, target: body.Children[0].Id, parent: body.Id, index: 1))
+            .Should().Be("package p\n\nallow if {\n    input.b == 2 or input.c == 3\n    input.a == 1 # keep this explanation\n}\n", "the comment travels with its statement");
+        Apply(document, Plan(document, BlockEditOp.Move, target: body.Children[0].Id, parent: body.Children[1].Id, index: 0))
+            .Should().Be("package p\n\nallow if {\n    # keep this explanation\n    input.a == 1 or input.b == 2 or input.c == 3\n}\n", "inside a chain the comment stays on its line");
+    }
+
+    [TestMethod]
+    public void GroupRewrites_KeepTheCommentsBetweenTheChildren()
+    {
+        var any = Open("package p\n\nallow if {\n    input.a == 1 or # keep this explanation\n    input.b == 2\n}\n");
+        Apply(any, Plan(any, BlockEditOp.SetGroupKind, target: Model(any).Rules[0].Body!.Children[0].Id, payload: """{ "kind": "all" }"""))
+            .Should().Be("package p\n\nallow if {\n    input.a == 1 and # keep this explanation\n    input.b == 2\n}\n");
+
+        var statements = Open("package p\n\nallow if {\n    input.a == 1\n    # keep this explanation\n    input.b == 2\n}\n");
+        var body = Model(statements).Rules[0].Body!;
+        var wrapped = Apply(statements, Plan(statements, BlockEditOp.WrapInGroup, target: body.Children[0].Id,
+            payload: $$"""{ "ids": ["{{body.Children[0].Id}}", "{{body.Children[1].Id}}"], "groupKind": "any", "explicitBody": false }"""));
+        wrapped.Should().Be("package p\n\nallow if {\n    input.a == 1 or # keep this explanation\n    input.b == 2\n}\n");
+        Model(Open(wrapped, 2)).Rules[0].Body!.Children.Should().ContainSingle().Which.Should().BeOfType<GroupBlock>().Which.Kind.Should().Be(GroupKind.Any);
+    }
+
+    [TestMethod]
     public void DeletingAStatement_KeepsTheCommentsOfItsNeighbours()
     {
         var document = Open("package p\n\nallow if {\n    input.a == 1 # about a\n    # keep for input.b\n    input.b == 2\n}\n");
@@ -214,6 +261,11 @@ public sealed class BlockEditPlannerTests
 
         Apply(document, Plan(document, BlockEditOp.Insert, parent: Model(document).Rules[0].Body!.Id, payload: Compare))
             .Should().Contain("input.a == 1 and input.user.role == __slot_1000000000000000000000__");
+
+        // `\d` would match U+0661 (ARABIC-INDIC DIGIT ONE), which no invariant number parser accepts.
+        var unicode = Open("package p\n\n# __slot_\u0661__\nallow if input.a == 1\n");
+        Apply(unicode, Plan(unicode, BlockEditOp.Insert, parent: Model(unicode).Rules[0].Body!.Id, payload: Compare))
+            .Should().Contain("input.a == 1 and input.user.role == __slot_1__");
     }
 
     [TestMethod]

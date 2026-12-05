@@ -18,6 +18,8 @@ public sealed partial class BlockEditPlanner
         // A removal not yet emitted (move): a rewrite whose region holds it absorbs it instead.
         private TextChange? pending;
         private bool pendingAbsorbed;
+        private string? carried;
+        private TextChange? carriedRemoval;
 
         private IReadOnlyList<TextChange> Insert()
         {
@@ -60,6 +62,20 @@ public sealed partial class BlockEditPlanner
             this.CheckScope(block, BlockScopeRules.ContainerOf(destination, destinationEntry.IsRuleBody), destination.Kind);
             var moved = this.text.ToString(this.Outer(block).Span);
             this.pending = this.Removal(block, source, sourceEntry);
+            if (this.TrailingComment(this.Outer(block)) is { } comment && this.pending.Value.Span.Contains(comment.Span))
+            {
+                // The removal takes the statement's line with its comment. Until a placement carries the comment
+                // along (Carry), the removal leaves it on a line of its own.
+                this.carried = comment.Text;
+                this.carriedRemoval = this.pending;
+                var line = this.text.GetLineIndex(comment.Span.Start);
+                this.pending = this.pending.Value with
+                {
+                    NewText = this.IndentAt(comment.Span.Start) + comment.Text +
+                        this.text.ToString(TextSpan.FromBounds(this.text.GetLineSpan(line).End, this.pending.Value.Span.End)),
+                };
+            }
+
             var placed = this.PlaceIn(destination, destinationEntry, siblings, at, Binds(block), (context, _) => this.Adapt(block, moved, context));
             return this.pendingAbsorbed ? placed : [.. placed, this.pending.Value];
         }
@@ -95,9 +111,9 @@ public sealed partial class BlockEditPlanner
             var node = this.Innermost(this.SpanOf(group.Range));
             var parent = (GroupBlock)entry.Parent!;
             var context = this.ContextOf(parent, this.index[parent.Id], this.Outer(group));
-            var items = group.Children.Select(c => (c, this.text.ToString(this.Outer(c).Span))).ToList();
+            var items = group.Children.Select(c => (c, this.Outer(c).Span, this.text.ToString(this.Outer(c).Span))).ToList();
             var parenthesised = node.Parent?.Kind == SyntaxKind.ParenthesizedExpression;
-            return [new TextChange(node.Span, this.PrintGroup(kind, explicitBody, items, context, parenthesised))];
+            return [new TextChange(node.Span, this.PrintGroup(kind, explicitBody, node.Span, items, context, parenthesised))];
         }
 
         private IReadOnlyList<TextChange> SetOperator()
@@ -197,8 +213,9 @@ public sealed partial class BlockEditPlanner
             this.CheckChildren(children, kind, explicitBody);
             var (first, last) = (this.Outer(children[0]), this.Outer(children[^1]));
             var context = this.ContextOf(parent, parentEntry, first);
-            var items = children.Select(c => (c, this.text.ToString(this.Outer(c).Span))).ToList();
-            return [new TextChange(TextSpan.FromBounds(first.Span.Start, last.Span.End), this.PrintGroup(kind, explicitBody, items, context, false))];
+            var items = children.Select(c => (c, this.Outer(c).Span, this.text.ToString(this.Outer(c).Span))).ToList();
+            var whole = TextSpan.FromBounds(first.Span.Start, last.Span.End);
+            return [new TextChange(whole, this.PrintGroup(kind, explicitBody, whole, items, context, false))];
         }
 
         private (GroupBlock Group, Entry Entry) Group(string id) =>

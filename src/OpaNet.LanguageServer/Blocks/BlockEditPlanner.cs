@@ -304,7 +304,7 @@ public sealed partial class BlockEditPlanner
                     foreach (var format in Formatter.FormatRange(edited, region).Where(f => region.Contains(f.Span)).OrderByDescending(f => f.Span.Start))
                     {
                         var at = format.Span.Start - region.Start;
-                        newText = newText[..at] + format.NewText + newText[(at + format.Span.Length)..];
+                        newText = newText[..at] + KeepIndentation(newText.Substring(at, format.Span.Length), format.NewText) + newText[(at + format.Span.Length)..];
                     }
                 }
 
@@ -314,6 +314,25 @@ public sealed partial class BlockEditPlanner
 
             var reparsed = Parser.Instance.Parse(this.text.WithChanges(polished), this.tree.Options);
             return reparsed.ContainsErrors ? ordered : polished;
+        }
+
+        // The formatted text with the indentation of the planner's lines: the planner indents from the surrounding
+        // source, and opa fmt's tab continuation indent would mix with a document indented by spaces.
+        private static string KeepIndentation(string original, string formatted)
+        {
+            var before = original.Split('\n');
+            var after = formatted.Split('\n');
+            if (before.Length != after.Length)
+            {
+                return formatted;
+            }
+
+            for (var i = 1; i < after.Length; i++)
+            {
+                after[i] = before[i][..(before[i].Length - before[i].TrimStart(' ', '\t').Length)] + after[i].TrimStart(' ', '\t');
+            }
+
+            return string.Join('\n', after);
         }
 
         private static JsonElement? Property(JsonElement element, string name) =>

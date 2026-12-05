@@ -22,7 +22,8 @@ public sealed partial class BlockEditPlanner
         Not,
     }
 
-    [GeneratedRegex(@"__slot_(\d+)__", RegexOptions.CultureInvariant)]
+    // ASCII digits only: `\d` also matches other Unicode digits, which the invariant number parser rejects.
+    [GeneratedRegex(@"__slot_([0-9]+)__", RegexOptions.CultureInvariant)]
     private static partial Regex SlotPattern();
 
     [GeneratedRegex(@"^[\s;]*(?:\b(?:and|or)\b)?[\s;]*$", RegexOptions.CultureInvariant)]
@@ -111,26 +112,75 @@ public sealed partial class BlockEditPlanner
                 ? $"({source})"
                 : source;
 
-        // An existing group's children re-joined as `kind` (setGroupKind, wrapInGroup; e2e P6-26).
-        private string PrintGroup(GroupKind kind, bool explicitBody, IReadOnlyList<(ConditionBlock Block, string Text)> items, Context context, bool parenthesised)
+        // An existing group's children re-joined as `kind` (setGroupKind, wrapInGroup; e2e P6-26). `whole` is the text
+        // being replaced: every comment in it outside the children is kept.
+        private string PrintGroup(
+            GroupKind kind, bool explicitBody, TextSpan whole, IReadOnlyList<(ConditionBlock Block, TextSpan Span, string Text)> items, Context context, bool parenthesised)
         {
+            List<(TextSpan? Span, string Text)> Each(Func<(ConditionBlock Block, TextSpan Span, string Text), string> text) =>
+                [.. items.Select(i => ((TextSpan?)i.Span, text(i)))];
+
             if (kind == GroupKind.None)
             {
                 if (explicitBody)
                 {
                     var binds = items.Any(i => Binds(i.Block));
-                    return $"not {{ {string.Join(binds ? "; " : " and ", items.Select(i => binds ? i.Text : this.Adapt(i.Block, i.Text, Context.And)))} }}";
+                    var body = this.JoinKeepingComments(whole, Each(i => binds ? i.Text : this.Adapt(i.Block, i.Text, Context.And)), binds ? "; " : " and ");
+                    return $"not {{ {body} }}";
                 }
 
-                return items.Count == 1 ? $"not {this.Adapt(items[0].Block, items[0].Text, Context.Not)}"
-                    : $"not ({string.Join(" and ", items.Select(i => this.Adapt(i.Block, i.Text, Context.And)))})";
+                return items.Count == 1 ? $"not {this.JoinKeepingComments(whole, Each(i => this.Adapt(i.Block, i.Text, Context.Not)), string.Empty)}"
+                    : $"not ({this.JoinKeepingComments(whole, Each(i => this.Adapt(i.Block, i.Text, Context.And)), " and ")})";
             }
 
             var keyword = kind == GroupKind.All ? " and " : " or ";
             var operand = kind == GroupKind.All ? Context.And : Context.Or;
-            var joined = string.Join(keyword, items.Select(i => explicitBody ? $"{{ {i.Text} }}" : this.Adapt(i.Block, i.Text, operand)));
+            var joined = this.JoinKeepingComments(whole, Each(i => explicitBody ? $"{{ {i.Text} }}" : this.Adapt(i.Block, i.Text, operand)), keyword);
             return items.Count > 1 && !parenthesised && NeedsParens(kind, context) ? $"({joined})" : joined;
         }
+
+        // `items` joined by `separator`, keeping every comment of `whole` that lies outside the items (lossless trivia):
+        // a comment between two items ends the separator's line, one before the first or after the last keeps its side.
+        // An item without a span is new text and has no comments of its own.
+        private string JoinKeepingComments(TextSpan whole, IReadOnlyList<(TextSpan? Span, string Text)> items, string separator)
+        {
+            var builder = new System.Text.StringBuilder();
+            int? previousEnd = null;
+            foreach (var (span, itemText) in items)
+            {
+                var comments = span is { } s ? this.CommentsIn(previousEnd ?? whole.Start, s.Start) : [];
+                if (builder.Length > 0 || previousEnd is not null)
+                {
+                    builder.Append(comments.Count == 0 ? separator : separator.TrimEnd());
+                }
+
+                if (comments.Count > 0)
+                {
+                    var indent = this.IndentAt(span!.Value.Start);
+                    builder.Append(builder.Length > 0 ? " " : string.Empty).AppendJoin("\n" + indent, comments).Append('\n').Append(indent);
+                }
+
+                builder.Append(itemText);
+                previousEnd = span?.End ?? previousEnd;
+            }
+
+            var trailing = this.CommentsIn(previousEnd ?? whole.Start, whole.End);
+            if (trailing.Count > 0)
+            {
+                var indent = this.IndentAt(whole.End);
+                builder.Append(' ').AppendJoin("\n" + indent, trailing).Append('\n').Append(indent);
+            }
+
+            return builder.ToString();
+        }
+
+        private List<string> CommentsIn(int start, int end) =>
+            [.. this.tree.Root.DescendantTokens()
+                .SelectMany(t => t.LeadingTrivia.Concat(t.TrailingTrivia))
+                .Where(t => t.Kind == SyntaxKind.CommentTrivia && t.Span.Start >= start && t.Span.End <= end)
+                .DistinctBy(t => t.Span.Start)
+                .OrderBy(t => t.Span.Start)
+                .Select(t => t.Text.TrimEnd())];
 
         private static bool Binds(ConditionBlock block) => block is AssignBlock or IterateBlock;
 

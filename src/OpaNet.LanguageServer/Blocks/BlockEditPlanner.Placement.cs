@@ -80,29 +80,75 @@ public sealed partial class BlockEditPlanner
 
                 if (literal.Span.Start != node.Span.Start)
                 {
-                    // A binder cannot sit inside the `and` chain `a and b`; a body is a conjunction, so the chain splits
-                    // into statements around it (`a; x := 1; b`) and the requested child order holds.
-                    var previous = at > 0 ? this.Outer(anchors[at - 1]) : null;
-                    if (previous is null || previous.Span.Start < literal.Span.Start || !this.IsPure(previous.Span.End, node.Span.Start))
+                    // A binder cannot sit inside the `and` chain `a and b` or `(a and b)`; a body is a conjunction, so
+                    // the literal is rewritten as one statement per chain member (`a; x := 1; b`), keeping the requested
+                    // child order and every comment between the members.
+                    var chainIndent = this.IndentAt(literal.Span.Start);
+                    var lineBased = !this.SameLine(open, literal.Span.Start);
+                    List<(TextSpan? Span, string Text)> members = [];
+                    for (var i = 0; i < anchors.Count; i++)
                     {
-                        throw Invalid($"A binding cannot be written between the conditions of '{this.Slice(literal.Span)}'.");
+                        var member = this.Outer(anchors[i]);
+                        if (i == at)
+                        {
+                            members.Add((null, print(Context.Statement, chainIndent) + this.Carry(lineBased)));
+                        }
+
+                        if (StatementOf(member, body).Span == literal.Span)
+                        {
+                            members.Add((member.Span, this.Slice(member.Span)));
+                        }
                     }
 
-                    var chainIndent = this.IndentAt(literal.Span.Start);
-                    var split = this.SameLine(open, literal.Span.Start) ? "; " : "\n" + chainIndent;
-                    return new TextChange(
-                        TextSpan.FromBounds(previous.Span.End, node.Span.Start), split + print(Context.Statement, chainIndent) + split);
+                    return this.Rewrite(literal.Span, this.JoinKeepingComments(literal.Span, members, lineBased ? "\n" + chainIndent : "; "));
                 }
 
                 var indent = this.IndentAt(literal.Span.Start);
-                var separator = this.SameLine(open, literal.Span.Start) ? "; " : "\n" + indent;
-                return new TextChange(new TextSpan(literal.Span.Start, 0), print(Context.Statement, indent) + separator);
+                var sameLine = this.SameLine(open, literal.Span.Start);
+                var separator = sameLine ? "; " : "\n" + indent;
+                return new TextChange(new TextSpan(literal.Span.Start, 0), print(Context.Statement, indent) + this.Carry(!sameLine) + separator);
             }
 
             var last = StatementOf(this.Outer(anchors[^1]), body);
             var lastIndent = this.IndentAt(last.Span.Start);
+            if (!this.SameLine(open, last.Span.Start))
+            {
+                // After the last statement's own trailing comment, so that comment stays with it.
+                var lineEnd = this.text.GetLineSpan(this.text.GetLineIndex(last.Span.End)).End;
+                var rest = this.text.ToString(TextSpan.FromBounds(last.Span.End, lineEnd)).TrimStart();
+                if (rest.Length == 0 || rest[0] == '#')
+                {
+                    return new TextChange(new TextSpan(lineEnd, 0), "\n" + lastIndent + print(Context.Statement, lastIndent) + this.Carry(true));
+                }
+            }
+
             var lastSeparator = this.SameLine(open, last.Span.Start) ? "; " : "\n" + lastIndent;
             return new TextChange(new TextSpan(last.Span.End, 0), lastSeparator + print(Context.Statement, lastIndent));
+        }
+
+        // A moved statement's trailing comment travels with it when it lands on its own line; otherwise the removal
+        // leaves the comment where it was (see Move).
+        private string Carry(bool lineBased)
+        {
+            if (!lineBased || this.carried is not { } comment)
+            {
+                return string.Empty;
+            }
+
+            this.pending = this.carriedRemoval;
+            this.carried = null;
+            return " " + comment;
+        }
+
+        // The comment that ends the line `node` ends on, when only whitespace separates them.
+        private (string Text, TextSpan Span)? TrailingComment(SyntaxNode node)
+        {
+            var lineEnd = this.text.GetLineSpan(this.text.GetLineIndex(node.Span.End)).End;
+            var rest = this.text.ToString(TextSpan.FromBounds(node.Span.End, lineEnd));
+            var start = rest.Length - rest.TrimStart().Length;
+            return rest.TrimStart().StartsWith('#')
+                ? (rest.Trim(), TextSpan.FromBounds(node.Span.End + start, lineEnd))
+                : null;
         }
 
         // Takes `block` out of `group`, with exactly one separator; the last child leaves a placeholder (no empty bodies).
