@@ -320,6 +320,7 @@ describe('run panel and trace overlay (S6)', () => {
     expect(problems).toHaveLength(1);
     expect(problems[0]?.textContent).toContain('rego_unsafe_var_error');
     expect(problems[0]?.textContent).toContain(`${PATH}:4:3`);
+    expect(problems[0]?.querySelector('.problem-source')?.textContent).toBe('(last run)');
     expect(container.querySelector('[data-run-result]')).toBeNull();
     expect(container.querySelector('[data-run-panel]')?.textContent).toContain(COMPILE_FAILED_TEXT);
     expect(container.querySelector('[data-trace]')).toBeNull();

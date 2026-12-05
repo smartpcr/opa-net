@@ -62,6 +62,12 @@ export function ProblemsPanel({ connection, runErrors = [] }: ProblemsPanelProps
           className={`problem problem-${error.severity === 'warning' ? 'warning' : 'error'}`}
           data-problem-source="run"
         >
+          <span
+            className="problem-source"
+            title="Reported by the last Run; it stays until the next Run, even if the code has changed since."
+          >
+            (last run)
+          </span>{' '}
           <DiagnosticLine diagnostic={error} />
         </li>
       ))}
