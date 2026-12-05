@@ -387,13 +387,21 @@ function Feedback({ anchor, feedback, verdict }: { anchor: string; feedback: Blo
 
 function blockAttributes(id: BlockId, kind: string, context: Context, classes: string[]) {
   const selected = context.selectedId === id;
+  // Only fresh, modelled blocks carry a trace state (3.6.3 rule 3); `code` conditions arrive here non-interactive.
+  const trace = context.interactive ? context.overlay?.get(id) : undefined;
   return {
-    className: [...classes, selected ? 'block-selected' : '', context.interactive ? '' : 'block-read-only']
+    className: [
+      ...classes,
+      selected ? 'block-selected' : '',
+      context.interactive ? '' : 'block-read-only',
+      trace === undefined ? '' : `trace-${trace}`,
+    ]
       .filter((name) => name.length > 0)
       .join(' '),
     'data-block-id': id,
     'data-block-kind': kind,
     'data-selected': selected ? 'true' : undefined,
+    'data-trace': trace,
     'aria-readonly': !context.interactive,
     onClick: (event: MouseEvent) => {
       event.stopPropagation();

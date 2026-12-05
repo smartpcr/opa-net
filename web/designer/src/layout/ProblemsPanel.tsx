@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { LspConnection } from '../lsp/connection';
+import type { EvalDiagnostic } from '../run/api';
+import { DiagnosticLine } from '../run/RunPanel';
 
 export interface Diagnostic {
   range: { start: { line: number; character: number } };
@@ -40,7 +42,7 @@ export function ProblemsPanel({
   }, [connection]);
 
   const problems = [...byUri].flatMap(([uri, diagnostics]) => diagnostics.map((diagnostic) => ({ uri, diagnostic })));
-  if (problems.length === 0) {
+  if (problems.length === 0 && runErrors.length === 0) {
     return <p className="problems-empty">No problems.</p>;
   }
 
@@ -57,6 +59,21 @@ export function ProblemsPanel({
           </span>{' '}
           {diagnostic.code !== undefined && <code className="problem-code">{diagnostic.code}</code>}{' '}
           <span className="problem-message">{diagnostic.message}</span>
+        </li>
+      ))}
+      {runErrors.map((error, index) => (
+        <li
+          key={`run:${index}`}
+          className={`problem problem-${error.severity === 'warning' ? 'warning' : 'error'}`}
+          data-problem-source="run"
+        >
+          <span
+            className="problem-source"
+            title="Reported by the last Run; it stays until the next Run, even if the code has changed since."
+          >
+            (last run)
+          </span>{' '}
+          <DiagnosticLine diagnostic={error} />
         </li>
       ))}
     </ul>

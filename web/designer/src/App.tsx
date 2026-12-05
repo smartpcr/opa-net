@@ -14,6 +14,9 @@ import { DesignerLayout, Panel } from './layout/DesignerLayout';
 import { type Diagnostic, ProblemsPanel } from './layout/ProblemsPanel';
 import type { BlockId } from './lsp/protocol';
 import { type ConnectionState, lspUrl } from './lsp/connection';
+import { RunController, runTargetOf } from './run/runController';
+import { RunPanel } from './run/RunPanel';
+import { useRunView } from './run/useRunView';
 import { SchemaTree, useSchemaTree } from './schema/SchemaTree';
 import { WorkspaceApi } from './workspace/api';
 import { FileList } from './workspace/FileList';
@@ -113,6 +116,14 @@ export function App() {
     [uri, blockModel.model, selection],
   );
 
+  const runController = useMemo(() => new RunController(), []);
+  const runDocument = useMemo(
+    () => (activePath === undefined || uri === undefined ? undefined : { path: activePath, uri, buffer: active?.buffer }),
+    [activePath, uri, active?.buffer],
+  );
+  const { overlay, overlayNotice, runErrors } = useRunView(runController, runDocument, blockModel);
+  const versionOf = (path: string) => (path === activePath && uri !== undefined ? bridge.documentVersion(uri) : undefined);
+
   const editor =
     session === undefined || active === undefined || active.buffer === undefined ? (
       <p className="placeholder">Open a file from the file list.</p>
@@ -189,7 +200,6 @@ export function App() {
           <Panel title="Problems">
             <ProblemsPanel connection={session?.connection} onSelect={onProblem} />
           </Panel>
-          <Panel title="Run" />
         </>
       }
       status={

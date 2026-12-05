@@ -120,6 +120,12 @@ export class EditorBridge implements Disposable {
     return toLspPosition(position);
   }
 
+  /** The editor's document version (the LSP version a `ModuleModel` reports) of `uri`, if the editor shows it. */
+  documentVersion(uri: string): number | undefined {
+    const model = this.editor?.getModel();
+    return model == null || model.uri.toString() !== uri ? undefined : model.getVersionId?.();
+  }
+
   /**
    * Selects and scrolls to `range` in the editor when it shows `uri`. Returns whether the range was revealed.
    * The cursor move this causes is not reported to `onCursorChange` listeners.
