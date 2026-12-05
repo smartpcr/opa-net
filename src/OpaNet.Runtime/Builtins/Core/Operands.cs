@@ -82,7 +82,7 @@ internal static class Operands
     /// <summary>OPA <c>BigIntOperand</c>: an integral number (<c>4.0</c> qualifies).</summary>
     public static BigInteger Integer(RegoValue value, int position)
     {
-        var number = value as RegoNumber ?? throw TypeError(position, value, "integer number");
+        var number = value as RegoNumber ?? throw TypeError(position, value, "integer");
         return TryGetInteger(number, out var integer)
             ? integer
             : throw Error(position, "must be integer number but got floating-point number");
