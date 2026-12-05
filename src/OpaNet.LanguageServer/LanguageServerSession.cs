@@ -15,6 +15,7 @@ using OpaNet.Rego.LanguageServer.Documents;
 using OpaNet.Rego.LanguageServer.Protocol;
 using OpaNet.Rego.Syntax;
 using StreamJsonRpc;
+using StreamJsonRpc.Protocol;
 
 /// <summary>
 /// One LSP session over any JSON-RPC transport (architecture.md 2.7, 4.4): the host supplies the message handler
@@ -40,6 +41,7 @@ public sealed class LanguageServerSession : IAsyncDisposable
     private long generation;
     private DateTimeOffset? firstPendingChange;
     private string? lastChangedUri;
+    private bool initializeStarted;
     private bool shutdownRequested;
 
     private LanguageServerSession(IJsonRpcMessageHandler transport, IWorkspaceLoader loader, LanguageServerOptions options)
@@ -135,11 +137,49 @@ public sealed class LanguageServerSession : IAsyncDisposable
             },
         };
 
-        var content = await this.loader.LoadAsync(initOptions?.WorkspaceId, cancellationToken).ConfigureAwait(true);
-        var workspace = new Workspace(initOptions?.WorkspaceId, content, this.options.Capabilities, version);
-        var analyzer = new WorkspaceAnalyzer(workspace);
+        // LSP allows one initialize per connection and no requests after shutdown; a second initialize would replace
+        // the analyzer and drop every open document and its saved baseline. The flag is claimed before the workspace
+        // load awaits so a concurrent second initialize is rejected too.
         lock (this.gate)
         {
+            if (this.shutdownRequested)
+            {
+                throw InvalidRequest("The server is shutting down.");
+            }
+
+            if (this.initializeStarted)
+            {
+                throw InvalidRequest("The server is already initialized.");
+            }
+
+            this.initializeStarted = true;
+        }
+
+        WorkspaceAnalyzer analyzer;
+        try
+        {
+            var content = await this.loader.LoadAsync(initOptions?.WorkspaceId, cancellationToken).ConfigureAwait(true);
+            var workspace = new Workspace(initOptions?.WorkspaceId, content, this.options.Capabilities, version);
+            analyzer = new WorkspaceAnalyzer(workspace);
+        }
+        catch
+        {
+            // Nothing was installed, so the client may retry initialize.
+            lock (this.gate)
+            {
+                this.initializeStarted = false;
+            }
+
+            throw;
+        }
+
+        lock (this.gate)
+        {
+            if (this.shutdownRequested)
+            {
+                throw InvalidRequest("The server is shutting down.");
+            }
+
             this.analyzer = analyzer;
             this.documents = new DocumentStore(analyzer.ParserOptions);
         }
@@ -307,6 +347,9 @@ public sealed class LanguageServerSession : IAsyncDisposable
         return null;
     });
 
+    private static LocalRpcException InvalidRequest(string message) =>
+        new(message) { ErrorCode = (int)JsonRpcErrorCode.InvalidRequest };
+
     private DocumentStore RequireDocuments() =>
         this.documents ?? throw new LocalRpcException("The server is not initialized.") { ErrorCode = LspErrorCodes.ServerNotInitialized };
 
@@ -402,6 +445,16 @@ public sealed class LanguageServerSession : IAsyncDisposable
         {
             lock (session.gate)
             {
+                if (session.shutdownRequested)
+                {
+                    throw InvalidRequest("The server is already shutting down.");
+                }
+
+                if (session.documents is null)
+                {
+                    throw new LocalRpcException("The server is not initialized.") { ErrorCode = LspErrorCodes.ServerNotInitialized };
+                }
+
                 session.shutdownRequested = true;
                 session.pendingCompile?.Dispose();
                 session.pendingCompile = null;
