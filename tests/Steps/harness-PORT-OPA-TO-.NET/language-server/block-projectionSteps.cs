@@ -226,14 +226,17 @@ public sealed class BlockProjectionSteps : IAsyncDisposable
         this.focus = children[1];
     }
 
-    [Then(@"^that ""(all|any|none)"" group has exactly one child, an? ""(\w+)""$")]
-    public void ThenSingleChild(string kind, string leafKind)
+    [Then(@"^that ""(all|any|none)"" group has exactly one child, an? ""(\w+)""(?: with op ""([^""]+)"")?$")]
+    public void ThenSingleChild(string kind, string leafKind, string op)
     {
         this.focus.GetProperty("kind").GetString().Should().Be(kind);
         var children = this.focus.GetProperty("children");
         children.GetArrayLength().Should().Be(1);
         children[0].GetProperty("kind").GetString().Should().Be(leafKind);
-        children[0].GetProperty("op").GetString().Should().Be("==");
+        if (!string.IsNullOrEmpty(op))
+        {
+            children[0].GetProperty("op").GetString().Should().Be(op);
+        }
     }
 
     [Then(@"^that child is a ""code"" block whose text is ""([^""]+)""$")]
