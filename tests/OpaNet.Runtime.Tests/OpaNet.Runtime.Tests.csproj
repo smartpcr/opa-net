@@ -15,6 +15,8 @@
     <ProjectReference Include="..\..\src\OpaNet.Builtins.Net\OpaNet.Builtins.Net.csproj" />
     <ProjectReference Include="..\..\src\OpaNet.Runtime\OpaNet.Runtime.csproj" />
     <ProjectReference Include="..\OpaNet.TestFixtures\OpaNet.TestFixtures.csproj" />
+    <!-- Stage 9.2: BenchmarkSmokeTests invokes each [Benchmark] method once (E2E-P9-12). -->
+    <ProjectReference Include="..\OpaNet.Benchmarks\OpaNet.Benchmarks.csproj" />
   </ItemGroup>
 
   <ItemGroup>

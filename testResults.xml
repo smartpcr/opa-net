@@ -1,0 +1,42 @@
+﻿<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<test-results xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="nunit_schema_2.5.xsd" name="Pester" total="13" errors="0" failures="0" not-run="0" inconclusive="0" ignored="0" skipped="0" invalid="0" date="2026-12-05" time="13:15:01">
+  <environment user-domain="REDMOND" cwd="E:\work\github\opa-net\.worktree\stage-9.2-packaging-benchmarks-and-docs" os-version="10.0.28000" clr-version="10.0.15" platform="Microsoft Windows 11 Enterprise|C:\WINDOWS|\Device\Harddisk0\Partition3" user="xiaodoli" machine-name="XD003" nunit-version="2.5.8.0" />
+  <culture-info current-culture="en-US" current-uiculture="en-US" />
+  <test-suite type="TestFixture" name="Pester" executed="True" result="Success" success="True" time="20.8625" asserts="0" description="Pester">
+    <results>
+      <test-suite type="TestFixture" name="E:\work\github\opa-net\.worktree\stage-9.2-packaging-benchmarks-and-docs\scripts\tests\vendor-opa.Tests.ps1" executed="True" result="Success" success="True" time="13.7043" asserts="0" description="E:\work\github\opa-net\.worktree\stage-9.2-packaging-benchmarks-and-docs\scripts\tests\vendor-opa.Tests.ps1">
+        <results>
+          <test-suite type="TestFixture" name="vendor-opa.ps1" executed="True" result="Success" success="True" time="12.8015" asserts="0" description="vendor-opa.ps1">
+            <results>
+              <test-case description="vendors the committed bytes of a clean checkout" name="vendor-opa.ps1.vendors the committed bytes of a clean checkout" time="3.8122" asserts="0" success="True" result="Success" executed="True" />
+              <test-case description="refuses a modified tracked corpus file and writes nothing" name="vendor-opa.ps1.refuses a modified tracked corpus file and writes nothing" time="2.4338" asserts="0" success="True" result="Success" executed="True" />
+              <test-case description="refuses an untracked corpus file" name="vendor-opa.ps1.refuses an untracked corpus file" time="2.0291" asserts="0" success="True" result="Success" executed="True" />
+              <test-case description="refuses a modified verbatim file" name="vendor-opa.ps1.refuses a modified verbatim file" time="2.1385" asserts="0" success="True" result="Success" executed="True" />
+              <test-case description="refuses a checkout that is not the pinned commit" name="vendor-opa.ps1.refuses a checkout that is not the pinned commit" time="2.3361" asserts="0" success="True" result="Success" executed="True" />
+            </results>
+          </test-suite>
+        </results>
+      </test-suite>
+      <test-suite type="TestFixture" name="E:\work\github\opa-net\.worktree\stage-9.2-packaging-benchmarks-and-docs\scripts\tests\verify-packages.Tests.ps1" executed="True" result="Success" success="True" time="7.1581" asserts="0" description="E:\work\github\opa-net\.worktree\stage-9.2-packaging-benchmarks-and-docs\scripts\tests\verify-packages.Tests.ps1">
+        <results>
+          <test-suite type="TestFixture" name="verify-packages.ps1" executed="True" result="Success" success="True" time="7.0348" asserts="0" description="verify-packages.ps1">
+            <results>
+              <test-case description="passes a library and a tool package whose Command attributes appear in any order" name="verify-packages.ps1.passes a library and a tool package whose Command attributes appear in any order" time="0.8758" asserts="0" success="True" result="Success" executed="True" />
+              <test-case description="fails a library package with no assembly" name="verify-packages.ps1.fails a library package with no assembly" time="0.7567" asserts="0" success="True" result="Success" executed="True" />
+              <test-case description="fails a tool package with no assembly" name="verify-packages.ps1.fails a tool package with no assembly" time="1.0444" asserts="0" success="True" result="Success" executed="True" />
+              <test-case description="fails when an expected package is missing or an unexpected one is present" name="verify-packages.ps1.fails when an expected package is missing or an unexpected one is present" time="1.1435" asserts="0" success="True" result="Success" executed="True" />
+              <test-case description="fails an empty packages directory" name="verify-packages.ps1.fails an empty packages directory" time="0.6897" asserts="0" success="True" result="Success" executed="True" />
+              <test-suite type="ParameterizedTest" name="verify-packages.ps1.fails a tool package whose command is &lt;Case&gt;" executed="True" result="Success" success="True" time="2.5203" asserts="0" description="fails a tool package whose command is &lt;Case&gt;">
+                <results>
+                  <test-case description="fails a tool package whose command is named differently" name="verify-packages.ps1.fails a tool package whose command is named differently" time="0.7647" asserts="0" success="True" result="Success" executed="True" />
+                  <test-case description="fails a tool package whose command is run by another runner" name="verify-packages.ps1.fails a tool package whose command is run by another runner" time="0.9649" asserts="0" success="True" result="Success" executed="True" />
+                  <test-case description="fails a tool package whose command is pointing at another entry point" name="verify-packages.ps1.fails a tool package whose command is pointing at another entry point" time="0.7907" asserts="0" success="True" result="Success" executed="True" />
+                </results>
+              </test-suite>
+            </results>
+          </test-suite>
+        </results>
+      </test-suite>
+    </results>
+  </test-suite>
+</test-results>

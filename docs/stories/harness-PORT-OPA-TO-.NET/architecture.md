@@ -121,7 +121,7 @@ The LSP session and the evaluation API run in the **same host process**. Isolati
 | `web/designer` | npm package | SPA: canvas, Monaco editor, palette, schema tree, inspector, problems, run panel | Host endpoints only | no (bundled into host `wwwroot`) |
 | `tests/OpaNet.Syntax.Tests`, `.Compiler.Tests`, `.Runtime.Tests`, `.LanguageServer.Tests`, `.Designer.Host.Tests`, `.Cli.Tests` | MSTest | Unit and component tests per project | project under test | no |
 | `tests/OpaNet.Conformance` | MSTest | Runs vendored OPA YAML cases; compares against committed `opa` 1.23.0 goldens | OpaNet, Syntax | no |
-| `tests/OpaNet.Benchmarks` | console | BenchmarkDotNet (0.13.5 pinned) | OpaNet | no |
+| `tests/OpaNet.Benchmarks` | console | BenchmarkDotNet (0.15.8, bumped from 0.13.5 per tech-spec R-12) | OpaNet | no |
 | `testdata/opa-1.23.0/` | data | Vendored `v1/test/cases/testdata/v1/**` (Apache-2.0, with NOTICE), `capabilities.json`, `builtin_metadata.json`, `goldens/**` | -- | no |
 
 ---

@@ -7,6 +7,7 @@
 namespace OpaNet.Syntax.Tests;
 
 using System.Reflection;
+using System.Text.RegularExpressions;
 using FluentAssertions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using OpaNet.TestFixtures;
@@ -21,6 +22,22 @@ public sealed class WorkflowGuardTests
 {
     private const string PushCommand = "dotnet nuget push";
     private const string PublishGate = "vars.OPANET_PUBLISH_ENABLED == 'true'";
+
+    // architecture.md 1.2: every packable library plus the OpaNet.Cli tool package (command opanet).
+    private static readonly string[] PackageIds =
+    [
+        "OpaNet.Syntax",
+        "OpaNet.Compiler",
+        "OpaNet.Runtime",
+        "OpaNet.Builtins.Crypto",
+        "OpaNet.Builtins.Net",
+        "OpaNet.Builtins.GraphQL",
+        "OpaNet.Builtins.JsonSchema",
+        "OpaNet.Bundles",
+        "OpaNet",
+        "OpaNet.LanguageServer",
+        "OpaNet.Cli",
+    ];
 
     public static IEnumerable<object[]> WorkflowResources =>
     [
@@ -46,6 +63,26 @@ public sealed class WorkflowGuardTests
             condition.Should().NotBeNull($"step '{step.Name}' in {resourceName} pushes packages and must have an 'if:'");
             condition.Should().Contain(PublishGate, $"step '{step.Name}' in {resourceName} must be gated on publication approval");
         }
+    }
+
+    [TestMethod]
+    [DynamicData(nameof(WorkflowResources))]
+    public void PackStep_PacksEveryPackableProject_AndVerifiesEachPackage(string resourceName)
+    {
+        var steps = SplitSteps(EmbeddedResources.ReadText(Assembly.GetExecutingAssembly(), resourceName)).ToList();
+
+        var packSteps = steps.Where(s => s.Body.Contains("dotnet pack", StringComparison.Ordinal)).ToList();
+        packSteps.Should().ContainSingle($"{resourceName} packs in one step");
+        var packed = Regex.Matches(packSteps[0].Body, @"src/(?<id>[A-Za-z.]+)/\k<id>\.csproj")
+            .Select(m => m.Groups["id"].Value)
+            .ToList();
+        packed.Should().HaveCountGreaterThan(1, "the pack step must pack more than one project");
+        packed.Should().BeEquivalentTo(PackageIds, $"{resourceName} packs each packable project of architecture.md 1.2 plus OpaNet.Cli");
+
+        var verify = steps.Where(s => s.Body.Contains("scripts/verify-packages.ps1", StringComparison.Ordinal)).ToList();
+        verify.Should().ContainSingle($"{resourceName} verifies the packed set with scripts/verify-packages.ps1");
+        var expected = Regex.Match(verify[0].Body, @"-ExpectedPackageId\s+(?<ids>[A-Za-z.,]+)").Groups["ids"].Value;
+        expected.Split(',').Should().BeEquivalentTo(PackageIds, "verify-packages.ps1 must expect exactly the packed set");
     }
 
     [TestMethod]
