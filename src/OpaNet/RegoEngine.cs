@@ -6,6 +6,7 @@
 
 namespace OpaNet.Rego;
 
+using System.Text;
 using OpaNet.Rego.Ast;
 using OpaNet.Rego.Compiler;
 using OpaNet.Rego.Compiler.Pipeline;
@@ -20,7 +21,8 @@ public sealed class RegoEngine
 {
     // The query is parsed as the body of a rule so it gets the module grammar of the engine's Rego version.
     private const string QueryFile = "query";
-    private const string QueryPrefix = "package __q\n__r if {\n";
+    private const string QueryRule = "__r";
+    private const string QueryPrefix = "package __q\n" + QueryRule + " if {\n";
     private const string QuerySuffix = "\n}\n";
 
     private static readonly QueryLocations Locations = new(QueryFile, QueryPrefix);
@@ -67,7 +69,9 @@ public sealed class RegoEngine
             throw new RegoCompileException(errors);
         }
 
-        if (wrapper is not { Rules: [var rule] })
+        // Query text that closes the wrapper's braces could otherwise add an else clause or move expressions out
+        // of the body (e.g. "false } else { true"); OPA's ast.ParseBody rejects such input as a parse error.
+        if (wrapper is not { Rules: [{ Else: null, Head.Name: QueryRule } rule] } || !WithinQuery(rule.Body, query))
         {
             throw new RegoCompileException([Diagnostic.Error(DiagnosticCodes.ParseError, "query must be a rule body")]);
         }
@@ -82,5 +86,14 @@ public sealed class RegoEngine
 
         var evaluator = new Evaluator(this.Policy, this.builtins, this.store, this.services);
         return new PreparedQuery(query, this.Policy, compiled, evaluator);
+    }
+
+    // Location offsets are UTF-8 byte offsets into the wrapper module; the prefix is ASCII.
+    private static bool WithinQuery(Body body, string query)
+    {
+        var start = QueryPrefix.Length;
+        var end = start + Encoding.UTF8.GetByteCount(query);
+        return body.Exprs.All(e => e.Location is not { } l
+            || (l.Offset >= start && l.Offset + Encoding.UTF8.GetByteCount(l.Text) <= end));
     }
 }
