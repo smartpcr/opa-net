@@ -688,6 +688,8 @@ Not added in this story because no code in the walking skeleton consumes them (s
 | `monaco-languageclient` | 10.7.0 | LSP client (brief mandates v10) | 11.0.3 exists; staying on 10.x per the brief. Depends on `@codingame/monaco-vscode-*` `^25.1.2` |
 | `@typefox/monaco-editor-react` | 7.7.0 | React wrapper | Last line built on `@codingame/monaco-vscode-*` 25.x, matching `monaco-languageclient` 10.7.0; 8.x requires `monaco-languageclient` 11 |
 | `@codingame/monaco-vscode-api` (and the `*-service-override` packages it pulls in) | 25.1.2 | Monaco runtime | Declared explicitly so the lockfile cannot drift to a 25.x minor that the two packages above were not released against |
+| `@codingame/monaco-vscode-editor-api` | 25.1.2 | Monaco `editor` namespace (models, Monarch registration) | Peer of `@typefox/monaco-editor-react` 7.7.0; imported only by the `editor/` adapter (C-29); same 25.1.2 line as above |
+| `@types/react`, `@types/react-dom` | 19.3.3, 19.3.0 | Type declarations for `strict` TSX (C-28) | Dev-only; React 19 ships no bundled typings |
 | `@dnd-kit/react` | 0.5.3 | Canvas drag-and-drop | Pre-1.0 (R-17); peer `react ^19` |
 | `vitest` | 5.1.2 | Unit tests (A16) | Peer `vite ^8.0.0` |
 | `jsdom` | 31.0.1 | Vitest DOM | -- |
