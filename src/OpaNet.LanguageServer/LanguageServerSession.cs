@@ -169,6 +169,26 @@ public sealed class LanguageServerSession : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Handles a notification that could not be applied: the server's text has diverged from the editor's, so later
+    /// incremental edits would land on the wrong buffer. Tells the client and drops the document (clearing its
+    /// diagnostics) so the editor's next <c>didOpen</c> resynchronizes it.
+    /// </summary>
+    private void OnDocumentDesynchronized(string method, string uri, int? version, Exception error)
+    {
+        var at = version is { } v ? $" version {v}" : string.Empty;
+        lock (this.gate)
+        {
+            this.Enqueue(
+                "window/logMessage",
+                new LogMessageParams(1, $"opanet: {method} for '{uri}'{at} failed: {error.Message} The document was dropped; reopen it to resynchronize."));
+            if (this.documents?.Close(uri) == true)
+            {
+                this.OnDocumentClosed(uri);
+            }
+        }
+    }
+
     // Callers hold the gate.
     private void ScheduleCompileLocked()
     {
@@ -406,21 +426,46 @@ public sealed class LanguageServerSession : IAsyncDisposable
         [JsonRpcMethod("textDocument/didChange", UseSingleObjectParameterDeserialization = true)]
         public void DidChange(DidChangeTextDocumentParams request) => session.Measure("textDocument/didChange", () =>
         {
-            if (!session.shutdownRequested)
+            if (session.shutdownRequested)
             {
-                session.OnDocumentChanged(session.RequireDocuments().Change(request.TextDocument, request.ContentChanges));
+                return;
             }
+
+            DocumentState changed;
+            try
+            {
+                changed = session.RequireDocuments().Change(request.TextDocument, request.ContentChanges);
+            }
+            catch (Exception ex) when (IsDesync(ex))
+            {
+                session.OnDocumentDesynchronized("textDocument/didChange", request.TextDocument.Uri, request.TextDocument.Version, ex);
+                return;
+            }
+
+            session.OnDocumentChanged(changed);
         });
 
         [JsonRpcMethod("textDocument/didSave", UseSingleObjectParameterDeserialization = true)]
         public void DidSave(DidSaveTextDocumentParams request) => session.Measure("textDocument/didSave", () =>
         {
-            if (!session.shutdownRequested)
+            if (session.shutdownRequested)
             {
-                var saved = session.RequireDocuments().Save(request.TextDocument.Uri, request.Text);
-                session.analyzer?.Save(saved);
-                session.OnDocumentChanged(saved);
+                return;
             }
+
+            DocumentState saved;
+            try
+            {
+                saved = session.RequireDocuments().Save(request.TextDocument.Uri, request.Text);
+            }
+            catch (Exception ex) when (IsDesync(ex))
+            {
+                session.OnDocumentDesynchronized("textDocument/didSave", request.TextDocument.Uri, null, ex);
+                return;
+            }
+
+            session.analyzer?.Save(saved);
+            session.OnDocumentChanged(saved);
         });
 
         [JsonRpcMethod("textDocument/didClose", UseSingleObjectParameterDeserialization = true)]
@@ -431,5 +476,9 @@ public sealed class LanguageServerSession : IAsyncDisposable
                 session.OnDocumentClosed(request.TextDocument.Uri);
             }
         });
+
+        // An unknown URI or an edit that does not fit the server's text means the server's copy no longer matches the
+        // editor's.
+        private static bool IsDesync(Exception ex) => ex is KeyNotFoundException or ArgumentException;
     }
 }
