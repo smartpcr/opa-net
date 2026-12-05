@@ -12,4 +12,8 @@
     <ProjectReference Include="..\OpaNet.Compiler\OpaNet.Compiler.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <PackageReference Include="NodaTime" />
+  </ItemGroup>
+
 </Project>
