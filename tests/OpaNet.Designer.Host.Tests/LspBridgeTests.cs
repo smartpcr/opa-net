@@ -7,6 +7,7 @@
 namespace OpaNet.Designer.Host.Tests;
 
 using System.Collections.Concurrent;
+using System.Diagnostics.Metrics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.WebSockets;
@@ -18,6 +19,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using OpaNet.Rego.Designer.Lsp;
 using OpaNet.Rego.LanguageServer;
+using OpaNet.Rego.LanguageServer.Analysis;
 using OpaNet.Rego.LanguageServer.Protocol;
 using StreamJsonRpc;
 
@@ -65,11 +67,33 @@ public sealed class LspBridgeTests
         inserted.GetProperty("op").GetString().Should().Be("==");
         inserted.GetProperty("left").GetProperty("text").GetString().Should().Be("input.user.role");
         inserted.GetProperty("right").GetProperty("kind").GetString().Should().Be("empty");
+
+        var published = await client.WaitForDiagnosticsAsync(Uri, p => p.Version == 8 && p.Diagnostics.Count > 0);
+        published.Diagnostics.Should().Contain(d => d.Message == DiagnosticMapper.EmptySlotMessage, "diagnostics {0}", JsonSerializer.Serialize(published, LspJson.Options));
     }
 
     [TestMethod]
     public async Task ThrowingHandler_FailsOneRequest_AndTheSessionKeepsServing()
     {
+        var outcomes = new ConcurrentQueue<string?>();
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, l) =>
+        {
+            if (instrument.Meter.Name == LanguageServerMetrics.MeterName && instrument.Name == LanguageServerMetrics.RequestDuration)
+            {
+                l.EnableMeasurementEvents(instrument);
+            }
+        };
+        listener.SetMeasurementEventCallback<double>((_, _, tags, _) =>
+        {
+            // Other tests' sessions share the meter name; keep only this test's method.
+            if (Tag(tags, "method") as string == ThrowingTarget.Method)
+            {
+                outcomes.Enqueue(Tag(tags, "outcome") as string);
+            }
+        });
+        listener.Start();
+
         await using var factory = new DesignerHostFactory(
             configureTestServices: services => services.AddSingleton(new LspExtensionTarget(new ThrowingTarget())));
         await using var client = await LspSocketClient.ConnectAsync(factory);
@@ -82,6 +106,7 @@ public sealed class LspBridgeTests
         var hover = await client.RequestAsync("textDocument/hover", new TextDocumentPositionParams(new TextDocumentIdentifier(Uri), new Position(5, 6)));
         hover.ValueKind.Should().Be(JsonValueKind.Object, "hover over 'input' answers on the same session: {0}", hover.GetRawText());
         client.Socket.State.Should().Be(WebSocketState.Open);
+        outcomes.Should().Equal([LanguageServerMetrics.OutcomeError], "opanet.lsp.request.duration records the failed request once");
     }
 
     [TestMethod]
@@ -173,6 +198,19 @@ public sealed class LspBridgeTests
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         factory.Services.GetRequiredService<LspSessionLimiter>().Active.Should().Be(0);
+    }
+
+    private static object? Tag(ReadOnlySpan<KeyValuePair<string, object?>> tags, string key)
+    {
+        foreach (var tag in tags)
+        {
+            if (tag.Key == key)
+            {
+                return tag.Value;
+            }
+        }
+
+        return null;
     }
 
     private static async Task WaitUntilAsync(Func<bool> condition)

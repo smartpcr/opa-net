@@ -14,17 +14,21 @@ using StreamJsonRpc;
 
 /// <summary>
 /// A JSON-RPC client on a <c>/lsp</c> WebSocket, framed as the designer frames it: one message per WebSocket message
-/// (<see cref="WebSocketMessageHandler"/>). Server notifications are ignored.
+/// (<see cref="WebSocketMessageHandler"/>). <c>textDocument/publishDiagnostics</c> notifications are collected; other
+/// server notifications are ignored.
 /// </summary>
 internal sealed class LspSocketClient : IAsyncDisposable
 {
     /// <summary>The longest a test waits for one exchange.</summary>
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
 
+    private readonly DiagnosticsSink diagnostics = new();
+
     private LspSocketClient(WebSocket socket)
     {
         this.Socket = socket;
         this.Rpc = new JsonRpc(new WebSocketMessageHandler(socket, LanguageServerSession.CreateMessageFormatter()));
+        this.Rpc.AddLocalRpcTarget(this.diagnostics);
         this.Rpc.StartListening();
     }
 
@@ -55,6 +59,25 @@ internal sealed class LspSocketClient : IAsyncDisposable
         return (await this.Rpc.InvokeWithParameterObjectAsync<JsonElement>(method, request, cts.Token)).Clone();
     }
 
+    /// <summary>Waits for the first <c>publishDiagnostics</c> for <paramref name="uri"/> that matches <paramref name="match"/>.</summary>
+    /// <param name="uri">The document.</param>
+    /// <param name="match">The condition on the published parameters.</param>
+    /// <returns>The matching publication.</returns>
+    public async Task<PublishDiagnosticsParams> WaitForDiagnosticsAsync(string uri, Func<PublishDiagnosticsParams, bool> match)
+    {
+        using var cts = new CancellationTokenSource(Timeout);
+        while (true)
+        {
+            var arrived = this.diagnostics.Arrived;
+            if (this.diagnostics.Published.FirstOrDefault(p => p.Uri == uri && match(p)) is { } found)
+            {
+                return found;
+            }
+
+            await arrived.WaitAsync(cts.Token);
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
         using var cts = new CancellationTokenSource(Timeout);
@@ -74,5 +97,50 @@ internal sealed class LspSocketClient : IAsyncDisposable
 
         this.Rpc.Dispose();
         this.Socket.Dispose();
+    }
+
+    /// <summary>Records every <c>textDocument/publishDiagnostics</c> the server sends.</summary>
+    private sealed class DiagnosticsSink
+    {
+        private readonly object gate = new();
+        private readonly List<PublishDiagnosticsParams> published = [];
+        private TaskCompletionSource arrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public IReadOnlyList<PublishDiagnosticsParams> Published
+        {
+            get
+            {
+                lock (this.gate)
+                {
+                    return [.. this.published];
+                }
+            }
+        }
+
+        // Completes on the next publication; read it before Published so no publication is missed.
+        public Task Arrived
+        {
+            get
+            {
+                lock (this.gate)
+                {
+                    return this.arrived.Task;
+                }
+            }
+        }
+
+        [JsonRpcMethod("textDocument/publishDiagnostics", UseSingleObjectParameterDeserialization = true)]
+        public void OnPublishDiagnostics(PublishDiagnosticsParams request)
+        {
+            TaskCompletionSource signal;
+            lock (this.gate)
+            {
+                this.published.Add(request);
+                signal = this.arrived;
+                this.arrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+
+            signal.SetResult();
+        }
     }
 }

@@ -620,7 +620,7 @@ The engine emits through `System.Diagnostics` only; the host wires OpenTelemetry
 | Compile latency | `opanet.compile.duration` | histogram ms; `outcome`=ok/error, `rego_version` | Compiler |
 | Eval latency | `opanet.eval.duration` | histogram ms; `outcome`=ok/undefined/error/cancelled | Runtime |
 | Builtin errors | `opanet.builtin.errors` | counter; `builtin` | Runtime |
-| LSP request latency | `opanet.lsp.request.duration` | histogram ms; `method` | LanguageServer |
+| LSP request latency | `opanet.lsp.request.duration` | histogram ms; `method`, `outcome` (`ok`/`error`) | LanguageServer |
 | Diagnostics freshness | `opanet.lsp.diagnostics.lag` | histogram ms from `didChange` to compile diagnostics | LanguageServer |
 | Block edit rejections | `opanet.blockedit.rejections` | counter; `code` | LanguageServer |
 | Active sessions | `opanet.lsp.sessions.active` | up-down counter | Host |
