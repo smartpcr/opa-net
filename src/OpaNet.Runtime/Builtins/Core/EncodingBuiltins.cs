@@ -120,17 +120,7 @@ internal static class EncodingBuiltins
         sb.Append('"');
     }
 
-    private static RegoValue Unmarshal(string text)
-    {
-        try
-        {
-            return RegoJson.Parse(text);
-        }
-        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
-        {
-            throw new BuiltinException(ex.Message);
-        }
-    }
+    private static RegoValue Unmarshal(string text) => GoJson.Unmarshal(text);
 
     // base64.go StdEncoding.DecodeString: quanta of four symbols, '\r' and '\n' skipped, strict '=' padding.
     private static byte[] Base64Decode(byte[] src)

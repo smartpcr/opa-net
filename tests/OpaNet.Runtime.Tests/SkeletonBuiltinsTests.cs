@@ -89,6 +89,8 @@ public sealed class SkeletonBuiltinsTests
     [DataRow("`%x|%X|%.1x|%x|%#x|%#.0x|%x`, [1.5, -1.5, 1.96875, 0.0, 1.0, 1.0, 5e-324]",
              "0x1.8p+00|-0X1.8P+00|0x1.0p+01|0x0p+00|0x1.0000p+00|0x1.p+00|0x1p-1074")]
     [DataRow("`%10.2x|%-12X|%+x`, [3.0, 0.1, 1e300]", "0x1.80p+01|0X1.999999999999AP-04|+0x1.7e43c8800759cp+996")]
+    [DataRow("`%v|%d|%v|%v|%d`, [1e30 + 1, 1e30 + 1, 2.5 * 2, 1e30, 1.0]",
+             "1000000000000000000000000000001|1000000000000000000000000000001|5|1e+30|%!d(float64=1)")]
     public void Sprintf_MatchesGoFmt(string operands, string expected)
     {
         var set = Evaluate($"x := sprintf({operands})");
@@ -123,7 +125,20 @@ public sealed class SkeletonBuiltinsTests
     [DataRow("object.remove({}, input.s)", "eval_type_error", "object.remove: operand 2 must be one of {object, set, array} but got string")]
     [DataRow("object.union({}, input.n)", "eval_type_error", "object.union: operand 2 must be object but got number")]
     [DataRow("json.unmarshal(input.n)", "eval_type_error", "json.unmarshal: operand 1 must be string but got number")]
-    [DataRow("json.unmarshal(\"[1,\")", "eval_builtin_error", null)]
+    [DataRow("json.unmarshal(\"[1,\")", "eval_builtin_error", "json.unmarshal: unexpected EOF")]
+    [DataRow("json.unmarshal(\"x\")", "eval_builtin_error", "json.unmarshal: invalid character 'x' looking for beginning of value")]
+    [DataRow("json.unmarshal(\" \")", "eval_builtin_error", "json.unmarshal: EOF")]
+    [DataRow("json.unmarshal(\"{\\\"a\\\" 1}\")", "eval_builtin_error", "json.unmarshal: invalid character '1' after object key")]
+    [DataRow("json.unmarshal(\"{\\\"a\\\":1,}\")", "eval_builtin_error", "json.unmarshal: invalid character '}' looking for beginning of object key string")]
+    [DataRow("json.unmarshal(\"[1 2]\")", "eval_builtin_error", "json.unmarshal: invalid character '2' after array element")]
+    [DataRow("json.unmarshal(\"trux\")", "eval_builtin_error", "json.unmarshal: invalid character 'x' in literal true (expecting 'e')")]
+    [DataRow("json.unmarshal(\"1.e\")", "eval_builtin_error", "json.unmarshal: invalid character 'e' after decimal point in numeric literal")]
+    [DataRow("json.unmarshal(\"01\")", "eval_builtin_error", "json.unmarshal: error: invalid character '1' after top-level value")]
+    [DataRow("json.unmarshal(\"[1]]\")", "eval_builtin_error", "json.unmarshal: invalid character ']' looking for beginning of value")]
+    [DataRow("json.unmarshal(\"\\\"\\\\x\\\"\")", "eval_builtin_error", "json.unmarshal: invalid character 'x' in string escape code")]
+    [DataRow("json.unmarshal(\"\\\"\\\\u12g4\\\"\")", "eval_builtin_error", "json.unmarshal: invalid character 'g' in \\u hexadecimal character escape")]
+    [DataRow("json.unmarshal(\"\\\"a\\tb\\\"\")", "eval_builtin_error", "json.unmarshal: invalid character '\\t' in string literal")]
+    [DataRow("json.unmarshal(\"\u00e9\")", "eval_builtin_error", "json.unmarshal: invalid character '\u00c3' looking for beginning of value")]
     [DataRow("base64.decode(\"aGVsbG8\")", "eval_builtin_error", "base64.decode: illegal base64 data at input byte 4")]
     [DataRow("base64.decode(\"aGVsbA=\")", "eval_builtin_error", "base64.decode: illegal base64 data at input byte 7")]
     [DataRow("base64.decode(\"aGVsbG8=x\")", "eval_builtin_error", "base64.decode: illegal base64 data at input byte 8")]
@@ -181,6 +196,8 @@ public sealed class SkeletonBuiltinsTests
     [TestMethod]
     [DataRow("json.unmarshal(\"12345678901234567890\") + 1", "12345678901234567891")]
     [DataRow("json.unmarshal(\"[{\\\"foo\\\":[1,2,3]}, 1e400]\")", "[{\"foo\":[1,2,3]},1e400]")]
+    [DataRow("[json.unmarshal(\"\\\"\\\\ud800\\\"\"), json.unmarshal(\"\\\"\\\\ud83d\\\\ude00\\\\u00e9\\\"\"), json.unmarshal(\"1 null\"), json.unmarshal(\"{\\\"a\\\":1,\\\"a\\\":2}\")]",
+             "[\"\uFFFD\",\"\U0001F600\u00e9\",1,{\"a\":2}]")]
     [DataRow("[base64.encode(\"subjects?_d\"), base64.encode(\"\u65e5\u672c\"), base64.encode(\"\"), base64.decode(\"aGVs\\nbG8=\"), base64.decode(\"aGVsbA==\"), base64.decode(\"5pel5pys\")]",
              "[\"c3ViamVjdHM/X2Q=\",\"5pel5pys\",\"\",\"hello\",\"hell\",\"\u65e5\u672c\"]")]
     public void Encoding(string query, string expected) => Json(query).Should().Be(RegoJson.ToJsonString(RegoJson.Parse(expected)));
@@ -206,16 +223,89 @@ public sealed class SkeletonBuiltinsTests
     public void MaxOfEmpty_IsUndefined() => Evaluate("x := max([])").IsUndefined.Should().BeTrue();
 
     [TestMethod]
-    public void SupportedProfile_MatchesRegistry()
+    public void SupportedProfile_HasEverySkeletonBuiltin()
     {
+        // architecture.md 2.3.1 "Skeleton builtin set registered by OpaNet.Runtime", enumerated here independently.
+        string[] skeleton =
+        [
+            "assign", "eq", "equal", "neq", "lt", "lte", "gt", "gte", "internal.member_2", "internal.member_3",
+            "plus", "minus", "mul", "div", "rem", "abs", "round", "ceil", "floor", "numbers.range", "to_number", "format_int",
+            "count", "sum", "product", "max", "min", "sort",
+            "and", "or", "intersection", "union",
+            "concat", "contains", "startswith", "endswith", "lower", "upper", "split", "trim_space", "replace", "indexof", "substring", "sprintf",
+            "is_string", "is_number", "is_boolean", "is_array", "is_set", "is_object", "is_null", "type_name",
+            "array.concat", "array.slice", "object.get", "object.keys", "object.remove", "object.union", "object.filter",
+            "json.marshal", "json.unmarshal", "base64.encode", "base64.decode",
+            "walk", "print", "internal.print", "trace", "internal.template_string",
+        ];
         var registry = DefaultBuiltins.Registry;
         var supported = Capabilities.CreateSupported(registry.Names);
 
+        skeleton.Should().HaveCount(68).And.OnlyHaveUniqueItems();
+        skeleton.Where(name => !registry.Contains(name)).Should().BeEmpty();
+        skeleton.Where(name => !supported.ContainsBuiltin(name)).Should().BeEmpty();
         registry.Invoking(r => r.ValidateAgainst(supported)).Should().NotThrow();
-        supported.ContainsBuiltin("numbers.range").Should().BeTrue();
-        supported.ContainsBuiltin("internal.member_3").Should().BeTrue();
         supported.ContainsBuiltin("crypto.sha256").Should().BeFalse();
         registry.Names.Should().OnlyContain(name => Capabilities.Opa_1_23_0.ContainsBuiltin(name));
+    }
+
+    [TestMethod]
+    [DataRow("[x | walk({\"a\": [1, {2}]}, x)]",
+             "[[[],{\"a\":[1,[2]]}],[[\"a\"],[1,[2]]],[[\"a\",0],1],[[\"a\",1],[2]],[[\"a\",1,2],2]]")]
+    [DataRow("[p | walk({\"b\": 1, \"a\": {\"c\": 2}}, [p, _])]", "[[],[\"a\"],[\"a\",\"c\"],[\"b\"]]")]
+    [DataRow("{v | walk({\"a\": {\"b\": 1}, \"c\": {\"b\": 2}}, [[_, \"b\"], v])}", "[1,2]")]
+    [DataRow("[v | walk({\"a\": {\"b\": 1}}, [[\"a\", \"b\"], v])]", "[1]")]
+    [DataRow("[x | walk(\"s\", x)]", "[[[],\"s\"]]")]
+    public void Walk_EnumeratesPathsAndValues(string query, string expected) => Json(query).Should().Be(RegoJson.ToJsonString(RegoJson.Parse(expected)));
+
+    [TestMethod]
+    public void Print_WritesToTheInjectedSink()
+    {
+        var sink = new CapturingSink();
+        var services = Services with { PrintSink = sink };
+
+        var set = Evaluate("xs := [1, 2]; print(\"a\", 1.5, input.missing, {1, 2}, null); y := xs[_]; print(y); x := 1", services: services, printStatements: true);
+
+        set.IsUndefined.Should().BeFalse();
+        sink.Lines.Should().Equal("a 1.5 <undefined> {1, 2} null", "1", "2");
+    }
+
+    [TestMethod]
+    public void Print_WithoutASink_IsDefinedAndSilent()
+    {
+        Evaluate("print(\"a\"); x := 1", printStatements: true).Results.Single().Bindings["x"].Should().Be(RegoNumber.FromInt64(1));
+        Evaluate("print(\"a\"); x := 1").Results.Single().Bindings["x"].Should().Be(RegoNumber.FromInt64(1));
+    }
+
+    [TestMethod]
+    public void PrintBuiltins_InvokedDirectly_FormatOperands()
+    {
+        var sink = new CapturingSink();
+        var context = new BuiltinContext(Services with { PrintSink = sink });
+        DefaultBuiltins.Registry.TryGet("print", out var print).Should().BeTrue();
+        DefaultBuiltins.Registry.TryGet("internal.print", out var internalPrint).Should().BeTrue();
+
+        print!.Invoke(context, [new RegoString("a"), RegoNumber.FromInt64(2), new RegoSet([RegoNull.Instance])]).Should().Be(RegoBoolean.True);
+        internalPrint!.Invoke(context, [new RegoArray([new RegoSet([new RegoString("x"), new RegoString("y")]), RegoSet.Empty])]);
+
+        sink.Lines.Should().Equal("a 2 {null}", "x <undefined>", "y <undefined>");
+    }
+
+    [TestMethod]
+    public void Trace_RecordsNoteEvents()
+    {
+        var notes = Evaluate("x := trace(\"hello\"); trace(\"world\")", new EvalOptions { Trace = TraceLevel.Notes });
+        notes.Results.Single().Bindings["x"].Should().Be(RegoBoolean.True);
+        notes.Trace!.Select(e => (e.Op, e.Message)).Should().Equal((TraceOp.Note, "hello"), (TraceOp.Note, "world"));
+        notes.Trace!.Should().OnlyContain(e => e.Location != null);
+
+        var off = Evaluate("x := trace(\"hello\")");
+        off.Results.Single().Bindings["x"].Should().Be(RegoBoolean.True);
+        off.Trace.Should().BeNull();
+
+        var capped = Evaluate("trace(\"a\"); trace(\"b\"); x := 1", new EvalOptions { Trace = TraceLevel.Notes, MaxTraceEvents = 1 });
+        capped.Trace!.Select(e => e.Message).Should().Equal("a");
+        capped.TraceTruncated.Should().BeTrue();
     }
 
     // Expectations go through the same serializer: it prints sets as arrays and 21+ digit numbers in exponent form.
@@ -226,13 +316,21 @@ public sealed class SkeletonBuiltinsTests
         return RegoJson.ToJsonString(set.Results.Single().Bindings["x"]);
     }
 
-    private static ResultSet Evaluate(string query, EvalOptions? options = null, RegoValue? input = null)
+    private static ResultSet Evaluate(string query, EvalOptions? options = null, RegoValue? input = null,
+                                      BuiltinServices? services = null, bool printStatements = false)
     {
-        var compiled = CompilerPipeline.CreateDefault(Capabilities.Opa_1_23_0).Compile(new Dictionary<string, Module>());
+        var compiled = CompilerPipeline.CreateDefault(Capabilities.Opa_1_23_0).WithPrintStatements(printStatements).Compile(new Dictionary<string, Module>());
         var (wrapper, diagnostics) = AstLowerer.Lower(Parser.ParseText($"package __q\n\n__r if {{ {query} }}\n"));
         diagnostics.Should().BeEmpty();
         var compiledQuery = new QueryCompiler(compiled).Compile(wrapper!.Rules.Single().Body);
         compiledQuery.Errors.Should().BeEmpty();
-        return new Evaluator(compiled, DefaultBuiltins.Registry, new InMemoryStore(), Services).Evaluate(compiledQuery, input, options);
+        return new Evaluator(compiled, DefaultBuiltins.Registry, new InMemoryStore(), services ?? Services).Evaluate(compiledQuery, input, options);
+    }
+
+    private sealed class CapturingSink : IPrintSink
+    {
+        public List<string> Lines { get; } = [];
+
+        public void Print(Location? location, string message) => this.Lines.Add(message);
     }
 }

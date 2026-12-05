@@ -17,8 +17,10 @@ using NodaTime;
 /// <param name="Random">The random source.</param>
 /// <param name="HttpHandler">The handler for <c>http.send</c>; <see langword="null"/> disables outbound HTTP.</param>
 /// <param name="DnsResolver">The resolver for <c>net.lookup_ip_addr</c>; <see langword="null"/> disables DNS.</param>
+/// <param name="PrintSink">The receiver of <c>print</c> output; <see langword="null"/> discards it.</param>
 public sealed record BuiltinServices(IClock Clock, IRandom Random,
-                                     HttpMessageHandler? HttpHandler = null, IDnsResolver? DnsResolver = null)
+                                     HttpMessageHandler? HttpHandler = null, IDnsResolver? DnsResolver = null,
+                                     IPrintSink? PrintSink = null) // additive
 {
     /// <summary>Gets the defaults: <see cref="SystemClock.Instance"/>, <see cref="SystemRandom"/>, no network.</summary>
     public static BuiltinServices Default { get; } = new(SystemClock.Instance, SystemRandom.Instance);

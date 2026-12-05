@@ -153,7 +153,7 @@ internal static class StringBuiltins
             args.Add(value switch
             {
                 RegoString s => s.Value,
-                RegoNumber n => NumberArg(n.ToString()!),
+                RegoNumber n => NumberArg(n),
                 _ => TermString(value),
             });
         }
@@ -161,8 +161,16 @@ internal static class StringBuiltins
         return new RegoString(GoFmt.Sprintf(format, args));
     }
 
-    private static object NumberArg(string text)
+    // OPA arithmetic (builtins.FloatToNumber) prints an integral result as integer text, so a computed number with no
+    // literal text is classed by its exact value; BigDecimal.ToString would print large ones in exponent form.
+    private static object NumberArg(RegoNumber number)
     {
+        if (number.RawText is null && Operands.TryGetInteger(number, out var integer))
+        {
+            return integer >= long.MinValue && integer <= long.MaxValue ? (long)integer : integer;
+        }
+
+        var text = number.ToString()!;
         if (text.AsSpan().IndexOfAny(".eE") >= 0)
         {
             return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && double.IsFinite(d) ? d : text;

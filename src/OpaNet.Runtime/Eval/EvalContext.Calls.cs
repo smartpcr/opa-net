@@ -65,6 +65,13 @@ internal sealed partial class EvalContext
         var inputs = arity >= 0 && arity < operands ? arity : operands;
         var output = inputs < operands ? terms[inputs + 1] : null;
         var args = terms.Skip(1).Take(inputs).ToList();
+        if (this.IsRelation(name))
+        {
+            return this.EvalTerms(frame, args, 0, new RegoValue[inputs], values =>
+                this.InvokeRelation(name, values, location).Any(result =>
+                    output is null ? !IsFalse(result) && k() : this.UnifyValue(frame, output, result, k)));
+        }
+
         return this.EvalTerms(frame, args, 0, new RegoValue[inputs], values =>
             this.Invoke(name, values, location) is { } result
             && (output is null ? !IsFalse(result) && k() : this.UnifyValue(frame, output, result, k)));
@@ -74,8 +81,30 @@ internal sealed partial class EvalContext
     {
         var name = RefName(terms[0]) ?? throw Internal(location, "unsupported call operator");
         var args = terms.Skip(1).ToList();
+        if (this.IsRelation(name))
+        {
+            return this.EvalTerms(frame, args, 0, new RegoValue[args.Count], values => this.InvokeRelation(name, values, location).Any(k));
+        }
+
         return this.EvalTerms(frame, args, 0, new RegoValue[args.Count], values =>
             this.Invoke(name, values, location) is { } result && k(result));
+    }
+
+    // A relation builtin (e.g. walk) not replaced by a mock or shadowed by a user function.
+    private bool IsRelation(string name) =>
+        !this.mocks.ContainsKey(name) && this.FunctionNode(name) is null
+        && this.evaluator.Builtins.TryGet(name, out var builtin) && builtin is IRelationBuiltin;
+
+    // Results are collected inside the builtin error handling, then enumerated; a failed call has none.
+    private IReadOnlyList<RegoValue> InvokeRelation(string name, RegoValue[] args, Location? location)
+    {
+        IReadOnlyList<RegoValue> results = [];
+        this.InvokeBuiltin(name, args, location, (builtin, context) =>
+        {
+            results = ((IRelationBuiltin)builtin).Enumerate(context, args).ToList();
+            return RegoBoolean.True;
+        });
+        return results;
     }
 
     private RegoValue? Invoke(string name, RegoValue[] args, Location? location)
@@ -109,7 +138,8 @@ internal sealed partial class EvalContext
         return this.InvokeBuiltin(name, args, location);
     }
 
-    private RegoValue? InvokeBuiltin(string name, RegoValue[] args, Location? location)
+    private RegoValue? InvokeBuiltin(string name, RegoValue[] args, Location? location,
+                                     Func<IBuiltinImplementation, BuiltinContext, RegoValue?>? call = null)
     {
         if (this.token.IsCancellationRequested)
         {
@@ -125,7 +155,8 @@ internal sealed partial class EvalContext
         RegoValue? result;
         try
         {
-            result = builtin.Invoke(this.builtinContext.WithCallSite(location), args);
+            var context = this.builtinContext.WithCallSite(location);
+            result = call is null ? builtin.Invoke(context, args) : call(builtin, context);
         }
         catch (OperationCanceledException ex) when (this.token.IsCancellationRequested)
         {
