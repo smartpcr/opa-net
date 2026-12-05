@@ -304,6 +304,55 @@ public sealed class IntelliSenseTests
     }
 
     [TestMethod]
+    public async Task Hover_OnInputInsideARuleWithASchemaAnnotation_ShowsTheAnnotatedType()
+    {
+        await using var harness = LspTestHarness.Create();
+        await harness.InitializeAsync();
+        const string Text = "package p\n\n# METADATA\n# schemas: [{input.user: {type: object, properties: {role: {type: string}}}}]\nallow if input.user.role == \"admin\"\n\ndeny if input.user.name == \"x\"\n";
+        await harness.OpenAsync(Uri, Text);
+
+        var annotated = await HoverAsync(harness, Text, "allow if input.user.ro");
+        var outside = await HoverAsync(harness, Text, "deny if input.user.na");
+
+        annotated!.Contents.Value.Should().Be("```rego\ninput.user.role: string\n```", "the rule-scoped annotation types input.user");
+        outside!.Contents.Value.Should().Be("```rego\ninput.user.name: any\n```", "the annotation does not reach another rule");
+    }
+
+    [TestMethod]
+    public async Task HoverAndSignatureHelp_ResolveAnImportAlias()
+    {
+        await using var harness = LspTestHarness.Create();
+        await harness.InitializeAsync();
+        await harness.OpenAsync("file:///workspace/test/lib.rego", "package lib\n\nadd(a, b) := a + b\n");
+        const string Text = "package p\n\nimport data.lib.add as plus\n\ny := plus(1, 2)\n\nx := plus(1, \n";
+        await harness.OpenAsync(Uri, Text);
+
+        var hover = await HoverAsync(harness, Text, "y := plu");
+        var help = await SignatureHelpAsync(harness, Text, "x := plus(1, ");
+
+        hover!.Contents.Value.Should().Be("```rego\nplus: (number, number) => number\n```");
+        help!.Signatures.Single().Label.Should().Be("plus(a, b) => number");
+        help.ActiveParameter.Should().Be(1);
+    }
+
+    [TestMethod]
+    public async Task SignatureHelp_SkipsWhitespaceBeforeTheParenthesisAndCommentsInTheArguments()
+    {
+        await using var harness = LspTestHarness.Create();
+        await harness.InitializeAsync();
+        const string Text = "package p\n\nx := concat (\",\", \n\ny := sprintf(\"%v\", # count(\n  []\n";
+        await harness.OpenAsync(Uri, Text);
+
+        var spaced = await SignatureHelpAsync(harness, Text, "concat (\",\", ");
+        var commented = await SignatureHelpAsync(harness, Text, "  []");
+
+        spaced!.Signatures.Single().Label.Should().StartWith("concat(");
+        spaced.ActiveParameter.Should().Be(1);
+        commented!.Signatures.Single().Label.Should().StartWith("sprintf(", "the `count(` is in a comment");
+        commented.ActiveParameter.Should().Be(1);
+    }
+
+    [TestMethod]
     public async Task SchemaTree_ListsInputFromTheSchemaAndDataFromTheWorkspace()
     {
         await using var harness = LspTestHarness.Create();

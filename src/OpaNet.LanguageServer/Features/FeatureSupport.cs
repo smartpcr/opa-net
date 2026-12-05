@@ -6,8 +6,10 @@
 
 namespace OpaNet.Rego.LanguageServer.Features;
 
+using System.Globalization;
 using OpaNet.Rego.Ast;
 using OpaNet.Rego.Compiler;
+using OpaNet.Rego.Compiler.Pipeline;
 using OpaNet.Rego.Compiler.Types;
 using OpaNet.Rego.LanguageServer.Analysis;
 using OpaNet.Rego.LanguageServer.Protocol;
@@ -82,6 +84,29 @@ internal static class SyntaxQueries
             .Where(r => r is not null)
             .Select(r => (IReadOnlyList<string>)[.. r!.DescendantTokens().Where(t => t.Kind == SyntaxKind.IdentifierToken).Select(t => t.Text)]);
 
+    /// <summary>
+    /// Returns every import with the name it binds: the <c>as</c> alias, else the last path segment
+    /// (<c>import data.lib.add as plus</c> binds <c>plus</c> to <c>["data", "lib", "add"]</c>).
+    /// </summary>
+    public static IEnumerable<(IReadOnlyList<string> Path, string Name)> ImportBindings(SyntaxTree tree)
+    {
+        foreach (var declaration in tree.Root.ChildNodes().Where(n => n.Kind == SyntaxKind.ImportDeclaration))
+        {
+            var terms = declaration.ChildNodes().Where(c => c.Kind is SyntaxKind.Ref or SyntaxKind.Variable).ToList();
+            if (terms.Count == 0)
+            {
+                continue;
+            }
+
+            IReadOnlyList<string> path = [.. terms[0].DescendantTokens().Where(t => t.Kind == SyntaxKind.IdentifierToken).Select(t => t.Text)];
+            var alias = terms.Count > 1 ? Compact(terms[1].ToString()) : null;
+            if (path.Count > 0)
+            {
+                yield return (path, string.IsNullOrEmpty(alias) ? path[^1] : alias);
+            }
+        }
+    }
+
     /// <summary>Returns whether <paramref name="offset"/> lies inside a comment or a string literal.</summary>
     public static bool InCommentOrString(SyntaxTree tree, int offset)
     {
@@ -155,6 +180,50 @@ internal static class SchemaTypes
 
     /// <summary>Returns the type of <paramref name="key"/> in <paramref name="type"/>, or <see langword="null"/>.</summary>
     public static RegoType? Select(RegoType? type, string key) => type is null ? null : RegoTypes.Select(type, new StringValue(key));
+
+    /// <summary>
+    /// Returns the type of <c>input</c> inside the rule of <paramref name="module"/> at <paramref name="offset"/>: the
+    /// workspace input type with the <c>input</c> entries of the <c>schemas</c> annotations in scope of that rule put
+    /// over it, outermost scope first (subpackages, package, document, rule), as <c>CheckTypes</c> does. Outside a
+    /// rule, the workspace input type.
+    /// </summary>
+    public static RegoType? InputTypeAt(SchemaSet? schemas, IReadOnlyList<Module> modules, Module? module, int offset)
+    {
+        var type = InputType(schemas);
+        var rule = module?.Rules.FirstOrDefault(r => r.Location is { } l && offset >= l.Offset && offset <= l.Offset + l.Text.Length);
+        var name = modules.Select((m, i) => (Module: m, Name: i.ToString(CultureInfo.InvariantCulture))).FirstOrDefault(n => ReferenceEquals(n.Module, module)).Name;
+        if (module is null || rule is null || name is null
+            || AnnotationSet.Build(modules.Select((m, i) => (i.ToString(CultureInfo.InvariantCulture), m))).Set is not { } set)
+        {
+            return type;
+        }
+
+        var scopes = set.GetSubpackagesScope(module.Package.Path)
+            .Append(set.GetPackageScope(module.Package))
+            .Append(set.GetDocumentScope(AnnotationSet.RulePath(module.Package, rule)))
+            .Concat(set.GetRuleScope(name, rule));
+        foreach (var binding in scopes.OfType<Annotations>().SelectMany(a => a.Schemas))
+        {
+            var terms = binding.Path.Terms;
+            if (terms[0].Value is not Var { Name: "input" } || terms.Skip(1).Any(t => t.Value is not StringValue))
+            {
+                continue;
+            }
+
+            try
+            {
+                if ((binding.Schema is { } reference ? schemas?.Get(reference) : binding.Definition) is { } schema)
+                {
+                    type = Override([.. terms.Skip(1).Select(t => ((StringValue)t.Value).Value)], type, SchemaSet.LoadType(schema));
+                }
+            }
+            catch (SchemaException)
+            {
+            }
+        }
+
+        return type;
+    }
 
     /// <summary>Returns the static properties of an object type (or of every object in an <c>any</c>), first wins.</summary>
     public static IReadOnlyList<(string Key, RegoType? Type)> Properties(RegoType? type)
@@ -260,6 +329,29 @@ internal static class SchemaTypes
     /// <summary>Returns <c>data.&lt;segments&gt;</c> as a ref.</summary>
     public static Ref DataRef(IEnumerable<string> segments) =>
         new([new Term(new Var("data")), .. segments.Select(s => new Term(new StringValue(s)))]);
+
+    // check.go override: puts `value` at `path` within object type `type`, keeping its other properties.
+    private static RegoType Override(IReadOnlyList<string> path, RegoType? type, RegoType value)
+    {
+        if (path.Count == 0)
+        {
+            return value;
+        }
+
+        var rest = path.Skip(1).ToList();
+        if (RegoTypes.UnwrapRecursive(type) is not ObjectType obj)
+        {
+            return RegoTypes.NewObject([new StaticProperty(new StringValue(path[0]), Override(rest, null, value))], null);
+        }
+
+        var props = obj.Static.Select(p => p.Key is StringValue s && s.Value == path[0] ? p with { Value = Override(rest, p.Value, value) } : p).ToList();
+        if (!obj.Static.Any(p => p.Key is StringValue s && s.Value == path[0]))
+        {
+            props.Add(new StaticProperty(new StringValue(path[0]), Override(rest, null, value)));
+        }
+
+        return RegoTypes.NewObject(props, obj.Dynamic);
+    }
 }
 
 /// <summary>Resolves names to builtins of the workspace profile and to rules of the workspace.</summary>
@@ -295,7 +387,7 @@ internal static class Symbols
 
     /// <summary>
     /// Resolves a reference to a path under <c>data</c>: <c>data.a.b</c>; a rule name of the document's package
-    /// (from its tree or another module of the package); or the last segment of a <c>data</c> import.
+    /// (from its tree or another module of the package); or the name a <c>data</c> import binds (its alias or last segment).
     /// </summary>
     public static IReadOnlyList<string>? DataPath(SyntaxTree tree, IReadOnlyList<Module> modules, IReadOnlyList<string> segments)
     {
@@ -312,8 +404,8 @@ internal static class Symbols
             return [.. package, .. segments];
         }
 
-        var import = SyntaxQueries.Imports(tree).FirstOrDefault(i => i.Count > 1 && i[0] == "data" && i[^1] == segments[0]);
-        return import is null ? null : [.. import.Skip(1), .. segments.Skip(1)];
+        var import = SyntaxQueries.ImportBindings(tree).FirstOrDefault(i => i.Path.Count > 1 && i.Path[0] == "data" && i.Name == segments[0]);
+        return import.Path is null ? null : [.. import.Path.Skip(1), .. segments.Skip(1)];
     }
 
     /// <summary>Returns the rules whose package and head path (up to its first non-string term) is <paramref name="path"/>.</summary>

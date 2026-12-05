@@ -1,0 +1,6 @@
+[
+{"file":"valid.rego","at":"after 'add_up(1, '","result":{"signatures":[{"label":"add_up(a, b) => number","parameters":[{"label":"a"},{"label":"b"}]}],"activeSignature":0,"activeParameter":1}},
+{"file":"valid.rego","at":"after 'concat(\",\",'","result":{"signatures":[{"label":"concat(delimiter: string, collection: any<array[string], set[string]>) => string","documentation":{"kind":"markdown","value":"Joins a set or array of strings with a delimiter."},"parameters":[{"label":"delimiter: string","documentation":{"kind":"markdown","value":"string to use as a delimiter"}},{"label":"collection: any<array[string], set[string]>","documentation":{"kind":"markdown","value":"strings to join"}}]}],"activeSignature":0,"activeParameter":1}},
+{"file":"broken.rego","at":"after 'count(input.user.te'","result":{"signatures":[{"label":"count(collection: any<string, array[any], object[any: any], set[any]>) => number","documentation":{"kind":"markdown","value":"Count takes a collection or string and returns the number of elements (or characters) in it."},"parameters":[{"label":"collection: any<string, array[any], object[any: any], set[any]>","documentation":{"kind":"markdown","value":"the set/array/object/string to be counted"}}]}],"activeSignature":0,"activeParameter":0}},
+{"file":"broken.rego","at":"after 'limit  :=  3'","result":null}
+]

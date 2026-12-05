@@ -57,7 +57,7 @@ internal static class CompletionProvider
             switch (path[0])
             {
                 case "input":
-                    AddInputMembers(segment, SchemaTypes.InputType(workspace.Schemas), path);
+                    AddInputMembers(segment, SchemaTypes.InputTypeAt(workspace.Schemas, modules, document.Module, offset), path);
                     break;
                 case "data":
                     AddDataMembers(segment, WorkspacePaths(document, modules), path);

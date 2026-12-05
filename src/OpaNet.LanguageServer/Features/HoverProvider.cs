@@ -65,7 +65,7 @@ internal static class HoverProvider
         var segments = word.Split('.');
         if (segments[0] == "input")
         {
-            var type = segments.Skip(1).Aggregate(SchemaTypes.InputType(workspace.Schemas), SchemaTypes.Select);
+            var type = segments.Skip(1).Aggregate(SchemaTypes.InputTypeAt(workspace.Schemas, modules, document.Module, offset), SchemaTypes.Select);
             return new Hover(Markdown($"{word}: {SchemaTypes.Describe(type)}", null), range);
         }
 
@@ -114,7 +114,7 @@ internal static class SignatureHelpProvider
     public static SignatureHelp? Help(DocumentState document, int offset, Workspace workspace, IReadOnlyList<Module> modules, TypeEnv? types)
     {
         var tree = document.SyntaxTree;
-        if (SyntaxQueries.InCommentOrString(tree, offset) || FindCall(tree.Source.Text, offset) is not { } call)
+        if (SyntaxQueries.InCommentOrString(tree, offset) || FindCall(Lexer.Lex(tree.Source, tree.Options.Baseline).Tokens, offset) is not { } call)
         {
             return null;
         }
@@ -134,60 +134,65 @@ internal static class SignatureHelpProvider
             : new SignatureHelp([signature], 0, signature.Parameters.Count == 0 ? 0 : Math.Min(call.Argument, signature.Parameters.Count - 1));
     }
 
-    // Scans back from the cursor for the unclosed `(` of a call, counting the commas between it and the cursor that
-    // are not nested in brackets; string literals are skipped. A `[` or `{` left open is a literal argument.
-    private static (string Name, int Argument)? FindCall(string text, int offset)
+    // Walks the tokens before the cursor back to the unclosed `(` of a call, counting the commas between it and the
+    // cursor that are not nested in brackets. Working on tokens skips comments, whitespace and string contents, so
+    // `f (` is a call and a `(` in a comment is not. A `[` or `{` left open is a literal argument.
+    private static (string Name, int Argument)? FindCall(IReadOnlyList<LexerToken> tokens, int offset)
     {
         var depth = 0;
         var commas = 0;
-        for (var i = offset - 1; i >= Math.Max(0, offset - MaxScan); i--)
+        for (var i = tokens.Count - 1; i >= 0 && tokens[i].Span.Start >= offset - MaxScan; i--)
         {
-            switch (text[i])
+            if (tokens[i].Span.Start >= offset)
             {
-                case '"' or '`':
-                    var quote = text[i];
-                    i--;
-                    while (i >= 0 && !(text[i] == quote && (quote == '`' || i == 0 || text[i - 1] != '\\')))
-                    {
-                        i--;
-                    }
+                continue;
+            }
 
-                    break;
-                case ')' or ']' or '}':
+            switch (tokens[i].Kind)
+            {
+                case SyntaxKind.CloseParenToken or SyntaxKind.CloseBracketToken or SyntaxKind.CloseBraceToken:
                     depth++;
                     break;
-                case '[' or '{' when depth == 0:
+                case SyntaxKind.OpenBracketToken or SyntaxKind.OpenBraceToken when depth == 0:
                     commas = 0;
                     break;
-                case '[' or '{':
+                case SyntaxKind.OpenBracketToken or SyntaxKind.OpenBraceToken:
                     depth--;
                     break;
-                case '(' when depth > 0:
+                case SyntaxKind.OpenParenToken when depth > 0:
                     depth--;
                     break;
-                case '(':
-                    var nameEnd = i;
-                    var nameStart = nameEnd;
-                    while (nameStart > 0 && (char.IsAsciiLetterOrDigit(text[nameStart - 1]) || text[nameStart - 1] is '_' or '.'))
-                    {
-                        nameStart--;
-                    }
-
-                    var name = text[nameStart..nameEnd];
-                    if (name.Length > 0 && !char.IsAsciiDigit(name[0]))
+                case SyntaxKind.OpenParenToken:
+                    if (CallName(tokens, i) is { } name)
                     {
                         return (name, commas);
                     }
 
                     commas = 0;
                     break;
-                case ',' when depth == 0:
+                case SyntaxKind.CommaToken when depth == 0:
                     commas++;
                     break;
             }
         }
 
         return null;
+    }
+
+    // The dotted name (`a.b.c`) whose tokens end right before the `(` at `paren`, or null.
+    private static string? CallName(IReadOnlyList<LexerToken> tokens, int paren)
+    {
+        var parts = new List<string>();
+        for (var j = paren - 1; j >= 0 && tokens[j].Kind == SyntaxKind.IdentifierToken; j -= 2)
+        {
+            parts.Insert(0, tokens[j].Text);
+            if (j == 0 || tokens[j - 1].Kind != SyntaxKind.DotToken)
+            {
+                break;
+            }
+        }
+
+        return parts.Count == 0 ? null : string.Join('.', parts);
     }
 
     private static SignatureInformation? UserSignature(SyntaxTree tree, string name, IReadOnlyList<string> path, IReadOnlyList<Module> modules, TypeEnv? types)
