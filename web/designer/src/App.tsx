@@ -9,9 +9,9 @@ import { Inspector } from './inspector/Inspector';
 import { DesignerLayout, Panel } from './layout/DesignerLayout';
 import { ProblemsPanel } from './layout/ProblemsPanel';
 import { type ConnectionState, lspUrl } from './lsp/connection';
-import { RunController, runTargetOf } from './run/runController';
+import { RunController } from './run/runController';
 import { RunPanel } from './run/RunPanel';
-import { useRunView } from './run/useRunView';
+import { useRunWiring } from './run/useRunWiring';
 import { SchemaTree, useSchemaTree } from './schema/SchemaTree';
 import { WorkspaceApi } from './workspace/api';
 import { FileList } from './workspace/FileList';
@@ -94,12 +94,7 @@ export function App() {
   const blockIndex = useMemo(() => indexBlocks(blockModel.model), [blockModel.model]);
 
   const runController = useMemo(() => new RunController(), []);
-  const runDocument = useMemo(
-    () => (activePath === undefined || uri === undefined ? undefined : { path: activePath, uri, buffer: active?.buffer }),
-    [activePath, uri, active?.buffer],
-  );
-  const { overlay, overlayNotice, runErrors } = useRunView(runController, runDocument, blockModel);
-  const versionOf = (path: string) => (path === activePath && uri !== undefined ? bridge.documentVersion(uri) : undefined);
+  const { overlay, overlayNotice, runErrors, run } = useRunWiring(store, runController, bridge, uri, blockModel);
 
   const editor =
     session === undefined || active === undefined || active.buffer === undefined ? (
@@ -166,11 +161,7 @@ export function App() {
             <ProblemsPanel connection={session?.connection} runErrors={runErrors} />
           </Panel>
           <Panel title="Run">
-            <RunPanel
-              controller={runController}
-              onRun={() => void runController.run(runTargetOf(store.getSnapshot(), versionOf))}
-              overlayNotice={overlayNotice}
-            />
+            <RunPanel controller={runController} onRun={run} overlayNotice={overlayNotice} />
           </Panel>
         </>
       }

@@ -1,9 +1,9 @@
 // E2E-P8-17 / -18 / -19 (422 row): the run wiring of App.tsx (WorkspaceStore -> RunController/EvalApi over a mocked
-// fetch -> useRunView -> ProblemsPanel, RunPanel and BlockCanvas, with the document version read through the real
-// EditorBridge) rendered in jsdom over the QA authz.rego fixture. The user types the query and input and clicks Run once
+// fetch -> the shared useRunWiring hook -> ProblemsPanel, RunPanel and BlockCanvas, with the document version read
+// through the real EditorBridge) rendered in jsdom over the QA authz.rego fixture. The user types the query and input and clicks Run once
 // per queued eval response; after each run the spec records the eval request it sent, the trace locations it served,
 // and a DOM census of the run panel, the Problems panel and every canvas block for the Reqnroll steps to assert.
-import { act, useMemo, useSyncExternalStore } from 'react';
+import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { it } from 'vitest';
 import { BlockCanvas } from '../../canvas/BlockCanvas';
@@ -12,9 +12,9 @@ import { type CodeEditorLike, EditorBridge } from '../../editor/editorBridge';
 import { ProblemsPanel } from '../../layout/ProblemsPanel';
 import type { Range } from '../../lsp/protocol';
 import { EVAL_URL, EvalApi, type EvalLocation, type TraceEvent } from '../../run/api';
-import { RunController, runTargetOf } from '../../run/runController';
+import { RunController } from '../../run/runController';
 import { RunPanel } from '../../run/RunPanel';
-import { useRunView } from '../../run/useRunView';
+import { useRunWiring } from '../../run/useRunWiring';
 import { WorkspaceApi } from '../../workspace/api';
 import { WorkspaceStore } from '../../workspace/store';
 import { AUTHZ_PATH, AUTHZ_TEXT, AUTHZ_URI, AUTHZ_VERSION, authzModel, blocksOf, rangeContains, SAVED_TEXT, sliceOf } from './authz-run-fixture';
@@ -54,22 +54,17 @@ class VersionedEditor implements CodeEditorLike {
   focus(): void {}
 }
 
-/** App.tsx's run wiring, verbatim in shape: the active document, useRunView, and the three panels it feeds. */
+/**
+ * App.tsx's run wiring through the same production hook (useRunWiring: active document, useRunView, editor version,
+ * Run action), feeding the three panels exactly as App.tsx passes its results to them.
+ */
 function RunDesigner(props: { store: WorkspaceStore; controller: RunController; bridge: EditorBridge; blockModel: BlockModelSnapshot }) {
   const { store, controller, bridge, blockModel } = props;
-  const workspace = useSyncExternalStore(store.subscribe, store.getSnapshot);
-  const activePath = workspace.activePath;
-  const active = activePath === undefined ? undefined : store.file(activePath);
-  const runDocument = useMemo(
-    () => (activePath === undefined ? undefined : { path: activePath, uri: AUTHZ_URI, buffer: active?.buffer }),
-    [activePath, active?.buffer],
-  );
-  const { overlay, overlayNotice, runErrors } = useRunView(controller, runDocument, blockModel);
-  const versionOf = (path: string) => (path === activePath ? bridge.documentVersion(AUTHZ_URI) : undefined);
+  const { overlay, overlayNotice, runErrors, run } = useRunWiring(store, controller, bridge, AUTHZ_URI, blockModel);
   return (
     <>
       <ProblemsPanel connection={undefined} runErrors={runErrors} />
-      <RunPanel controller={controller} onRun={() => void controller.run(runTargetOf(store.getSnapshot(), versionOf))} overlayNotice={overlayNotice} />
+      <RunPanel controller={controller} onRun={run} overlayNotice={overlayNotice} />
       <BlockCanvas model={blockModel.model} overlay={overlay} />
     </>
   );

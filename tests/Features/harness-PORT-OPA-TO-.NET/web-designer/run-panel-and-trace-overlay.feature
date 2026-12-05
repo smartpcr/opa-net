@@ -5,8 +5,10 @@ Feature: Run panel and trace overlay
     `ModuleModel` ranges and marks fresh, modelled blocks fired / failed / not-reached; stale rules and `code` rules
     never carry an overlay state; a `422 { errors }` lands in the Problems panel and no result is shown.
     The scenarios run the QA-owned Vitest + jsdom spec web-designer/vitest/run-overlay.e2e.test.tsx, which renders
-    App.tsx's run wiring (WorkspaceStore, RunController + EvalApi over a mocked fetch, useRunView, ProblemsPanel,
-    RunPanel, BlockCanvas; the document version is read through the real EditorBridge) and types the query and input
+    App.tsx's run wiring through the production useRunWiring hook that App.tsx itself calls (WorkspaceStore,
+    RunController + EvalApi over a mocked fetch, active document, useRunView, editor version, Run action) feeding
+    ProblemsPanel, RunPanel and BlockCanvas the way App.tsx does (the document version is read through the real
+    EditorBridge) and types the query and input
     and clicks Run like a user. The fixture is the QA-owned authz.rego module (web-designer/vitest/authz-run-fixture.ts),
     whose ranges are located by snippet; trace locations carry the exact source text of the block they name:
       r1 allow (boolean) > b2 (all) > b3 `input.method == "GET"`, b4 `input.user.role == "admin"`,
