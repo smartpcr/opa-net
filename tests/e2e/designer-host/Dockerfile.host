@@ -1,0 +1,34 @@
+# syntax=docker/dockerfile:1
+# Designer host image for the Phase 7 "Designer Host" compose path (e2e-scenarios.md, Phase 7 Setup).
+# Build context is the repository root (tests/e2e/designer-host/docker-compose.yml). Everything is built inside the
+# image, so nothing is written to the repo.
+
+# ---- designer bundle -------------------------------------------------------------------------------------------
+FROM node:22-bookworm-slim AS web
+WORKDIR /web
+COPY web/designer/ ./
+# The designer package.json lands with the web designer stages; until then the host serves an empty web root.
+RUN if [ -f package.json ]; then npm ci && npm run build; fi \
+ && mkdir -p dist
+
+# ---- publish ---------------------------------------------------------------------------------------------------
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS publish
+WORKDIR /repo
+# The full checkout, .git included, so Nerdbank.GitVersioning can compute the version /healthz reports.
+COPY . .
+RUN dotnet publish src/OpaNet.Designer.Host/OpaNet.Designer.Host.csproj -c Release -o /app \
+ && mkdir -p /app/wwwroot
+COPY --from=web /web/dist/ /app/wwwroot/
+
+# ---- runtime ---------------------------------------------------------------------------------------------------
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+WORKDIR /app
+COPY --from=publish /app/ ./
+COPY tests/e2e/designer-host/host-entry.sh /usr/local/bin/host-entry.sh
+RUN chmod 0755 /usr/local/bin/host-entry.sh \
+ && mkdir -p /workspaces /run/opanet
+# Console logs stay in the default format, so the entry script can read the "Now listening on:" line.
+ENV DOTNET_NOLOGO=1 \
+    ASPNETCORE_HTTP_PORTS=
+USER 1000:1000
+ENTRYPOINT ["/usr/local/bin/host-entry.sh"]

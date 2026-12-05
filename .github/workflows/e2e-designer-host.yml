@@ -1,0 +1,60 @@
+# E2E for story harness:PORT-OPA-TO-.NET, Phase 7 "Designer Host" (Stage 7.1 Host Endpoints and LSP Bridge).
+# Two paths (e2e-scenarios.md section 0.1):
+#   - gate:    OPANET_DESIGNER_HOST_URL unset; every scenario runs the host in-process on DesignerHostFactory
+#              (WebApplicationFactory + TestServer, no socket, no docker).
+#   - compose: tests/e2e/designer-host/docker-compose.yml publishes the host on 127.0.0.1:0 and runs the
+#              @HostContract scenarios against it over a real socket.
+# No secrets are needed (no authentication by design, D11); nothing here publishes packages.
+name: E2E - Designer Host
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  e2e-gate:
+    name: e2e (${{ matrix.os }}, ${{ matrix.configuration }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        configuration: [Debug, Release]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Run e2e scenarios
+        run: dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj --configuration ${{ matrix.configuration }} --filter "Category=e2e&TestCategory=phase-designer-host" --logger trx --results-directory TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-designer-host-${{ matrix.os }}-${{ matrix.configuration }}
+          path: TestResults/*.trx
+
+  e2e-compose:
+    name: e2e-compose (designer-host)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run compose path
+        shell: pwsh
+        run: ./tests/e2e/run-compose.ps1 -Phase designer-host

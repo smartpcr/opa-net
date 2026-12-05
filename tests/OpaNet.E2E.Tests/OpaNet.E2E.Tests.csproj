@@ -15,6 +15,12 @@
     <PackageReference Include="Reqnroll.MsTest" />
     <!-- Stage 4.1: the evaluator scenarios inject a FakeClock (C-43: no real clock). -->
     <PackageReference Include="NodaTime.Testing" />
+    <!-- Stage 7.1: the designer host runs on TestServer (WebApplicationFactory, in-memory, no socket). -->
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
   <!-- Story-scoped Gherkin and step definitions live in tests/Features and tests/Steps. -->
@@ -84,6 +90,8 @@
     <ProjectReference Include="..\OpaNet.Conformance\OpaNet.Conformance.csproj" />
     <!-- Stage 6.3: the protocol.ts generator, run in memory against the committed file (C-55). -->
     <ProjectReference Include="..\..\tools\ProtocolGen\ProtocolGen.csproj" />
+    <!-- Stage 7.1: the designer host (/healthz, static designer bundle, /lsp WebSocket bridge). -->
+    <ProjectReference Include="..\..\src\OpaNet.Designer.Host\OpaNet.Designer.Host.csproj" />
   </ItemGroup>
 
   <!-- Stage 6.3: the committed, generated wire types, under the "lsp/" prefix of the other language-server resources. -->
