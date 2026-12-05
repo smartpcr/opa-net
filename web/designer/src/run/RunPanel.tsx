@@ -99,7 +99,9 @@ function Outcome({ outcome, overlayNotice }: { outcome: EvalOutcome; overlayNoti
             <DiagnosticLine diagnostic={outcome.error} />
           </div>
           <p data-run-result="">{NO_RESULTS_TEXT}</p>
-          <TraceSummary trace={outcome.trace} truncated={false} durationMs={outcome.durationMs} />
+          {/* The host's eval-error body is `{ results: [], error, durationMs }` with no trace, so the summary only
+              appears if a trace was actually sent. */}
+          {outcome.trace.length > 0 && <TraceSummary trace={outcome.trace} truncated={false} durationMs={outcome.durationMs} />}
           {overlayNotice !== undefined && <p className="run-note" data-overlay-notice="">{overlayNotice}</p>}
         </div>
       );

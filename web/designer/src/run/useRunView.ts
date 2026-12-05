@@ -50,7 +50,8 @@ export function useRunView(controller: RunController, document: ActiveDocument |
 
     const withheld = (notice: string) => ({ overlay: undefined, overlayNotice: notice });
     if (outcome.kind === 'evalError') {
-      return withheld(OVERLAY_NOTICE.evalError);
+      // The host sends no trace with an eval error; only a partial trace has block outcomes to call incomplete.
+      return outcome.trace.length > 0 ? withheld(OVERLAY_NOTICE.evalError) : { overlay: undefined, overlayNotice: undefined };
     }
 
     if (outcome.traceTruncated) {

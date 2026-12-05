@@ -325,7 +325,7 @@ describe('run panel and trace overlay (S6)', () => {
     expect(container.querySelector('[data-trace]')).toBeNull();
   });
 
-  it('shows an eval-time error next to the trace with empty results', async () => {
+  it('shows an eval-time error with empty results and no trace summary, matching the host body', async () => {
     const { controller } = await setUp(() =>
       json(200, { results: [], error: { code: 'eval_conflict_error', message: 'complete rules must not produce multiple outputs' }, durationMs: 2 }),
     );
@@ -335,6 +335,27 @@ describe('run panel and trace overlay (S6)', () => {
     expect(container.querySelector('[data-run-error]')?.textContent).toContain('eval_conflict_error');
     expect(container.querySelector('[data-run-result]')?.textContent).toBe(NO_RESULTS_TEXT);
     expect(container.querySelectorAll('[data-problem-source="run"]')).toHaveLength(0);
+    expect(container.querySelector('[data-trace]')).toBeNull();
+    expect(container.querySelector('[data-trace-summary]')).toBeNull();
+    expect(container.querySelector('[data-overlay-notice]')).toBeNull();
+  });
+
+  it('withholds the overlay of a partial trace sent with an eval-time error', async () => {
+    const model = everyKindModel();
+    const { controller } = await setUp(
+      () =>
+        json(200, {
+          results: [],
+          error: { code: 'eval_conflict_error', message: 'complete rules must not produce multiple outputs' },
+          trace: [event('enter', rangeOf(model, 'r1'))],
+          durationMs: 2,
+        }),
+      model,
+    );
+    act(() => controller.setQuery('data.authz.allow'));
+    await clickRun();
+
+    expect(container.querySelector('[data-trace-summary]')?.textContent).toContain('1 event');
     expect(container.querySelector('[data-trace]')).toBeNull();
     expect(container.querySelector('[data-overlay-notice]')?.textContent).toBe(OVERLAY_NOTICE.evalError);
   });
