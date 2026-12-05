@@ -10,6 +10,7 @@ using System.Net.WebSockets;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using OpaNet.Rego.Designer;
 
@@ -21,14 +22,20 @@ public sealed class DesignerHostFactory : WebApplicationFactory<Program>
 {
     private readonly string? webRootPath;
     private readonly Action<IServiceCollection>? configureTestServices;
+    private readonly IReadOnlyDictionary<string, string?>? settings;
 
     /// <summary>Initializes a new instance of the <see cref="DesignerHostFactory"/> class.</summary>
     /// <param name="webRootPath">The static-file root, or <see langword="null"/> for the project's <c>wwwroot</c>.</param>
     /// <param name="configureTestServices">Test-only service overrides, applied after the host's own registrations.</param>
-    public DesignerHostFactory(string? webRootPath = null, Action<IServiceCollection>? configureTestServices = null)
+    /// <param name="settings">In-memory configuration overrides, for example <c>Workspace:Root</c>.</param>
+    public DesignerHostFactory(
+        string? webRootPath = null,
+        Action<IServiceCollection>? configureTestServices = null,
+        IReadOnlyDictionary<string, string?>? settings = null)
     {
         this.webRootPath = webRootPath;
         this.configureTestServices = configureTestServices;
+        this.settings = settings;
     }
 
     /// <summary>Opens a WebSocket to <c>/lsp</c>; the upgrade is refused with an exception when the host returns non-101.</summary>
@@ -43,6 +50,11 @@ public sealed class DesignerHostFactory : WebApplicationFactory<Program>
         if (this.webRootPath is not null)
         {
             builder.UseWebRoot(this.webRootPath);
+        }
+
+        if (this.settings is not null)
+        {
+            builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(this.settings));
         }
 
         if (this.configureTestServices is not null)

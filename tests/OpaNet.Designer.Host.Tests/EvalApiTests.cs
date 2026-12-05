@@ -1,0 +1,224 @@
+// -----------------------------------------------------------------------
+// <copyright file="EvalApiTests.cs" company="Microsoft Corp.">
+//     Copyright (c) Microsoft Corp. All rights reserved.
+// </copyright>
+// -----------------------------------------------------------------------
+
+namespace OpaNet.Designer.Host.Tests;
+
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using OpaNet.Rego.Compiler;
+using OpaNet.Rego.Designer;
+using OpaNet.Rego.Designer.Eval;
+using OpaNet.Rego.Runtime;
+
+/// <summary>Stage 7.2 <c>POST /api/v1/eval</c> outcome mapping (tech-spec 7.1).</summary>
+[TestClass]
+public sealed class EvalApiTests
+{
+    private const string AuthzPolicy = "package authz\n\nallow if input.user.admin == true\n";
+
+    [TestMethod]
+    public async Task Eval_WithFullTrace_ReturnsResultsAndTrace()
+    {
+        await using var factory = new DesignerHostFactory();
+        using var client = factory.CreateClient();
+
+        using var response = await client.PostAsJsonAsync("/api/v1/eval", new
+        {
+            query = "data.authz.allow",
+            modules = new[] { new { path = "authz.rego", text = AuthzPolicy } },
+            input = new { user = new { admin = true } },
+            trace = "full",
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var body = await ReadJsonAsync(response);
+        body.RootElement.GetProperty("results")[0].GetBoolean().Should().BeTrue();
+        body.RootElement.GetProperty("trace").GetArrayLength().Should().BeGreaterThan(0);
+        body.RootElement.GetProperty("metrics").ValueKind.Should().Be(JsonValueKind.Object);
+        body.RootElement.TryGetProperty("durationMs", out _).Should().BeTrue();
+    }
+
+    [TestMethod]
+    public async Task Eval_UsesWorkspaceFilesAndUnsavedOverlay()
+    {
+        var store = new InMemoryWorkspaceStore();
+        await store.WriteAsync("w", "authz.rego", "package authz\n\nallow := false\n", null, CancellationToken.None);
+        await store.WriteAsync("w", "data.rego", "package lib\n\nname := \"saved\"\n", null, CancellationToken.None);
+        await using var factory = new DesignerHostFactory(configureTestServices: s => s.AddSingleton<IWorkspaceStore>(store));
+        using var client = factory.CreateClient();
+
+        using var response = await client.PostAsJsonAsync("/api/v1/eval", new
+        {
+            workspaceId = "w",
+            query = "[data.authz.allow, data.lib.name]",
+            modules = new[] { new { path = "authz.rego", text = "package authz\n\nallow := true\n" } },
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var body = await ReadJsonAsync(response);
+        body.RootElement.GetProperty("results")[0].GetRawText().Should().Be("[true,\"saved\"]");
+    }
+
+    [TestMethod]
+    public async Task Eval_ModuleWithSlot_Returns422UnsafeVar()
+    {
+        await using var factory = new DesignerHostFactory();
+        using var client = factory.CreateClient();
+
+        using var response = await client.PostAsJsonAsync("/api/v1/eval", new
+        {
+            query = "data.authz.allow",
+            modules = new[] { new { path = "authz.rego", text = "package authz\n\nallow if input.user.role == __slot_3__\n" } },
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        using var body = await ReadJsonAsync(response);
+        body.RootElement.GetProperty("errors").EnumerateArray()
+            .Select(e => e.GetProperty("code").GetString())
+            .Should().Contain("rego_unsafe_var_error");
+    }
+
+    [TestMethod]
+    public async Task Eval_PolicyErrorAtEvalTime_Returns200WithError()
+    {
+        await using var factory = new DesignerHostFactory();
+        using var client = factory.CreateClient();
+
+        using var response = await client.PostAsJsonAsync("/api/v1/eval", new
+        {
+            query = "data.p.x",
+            modules = new[] { new { path = "p.rego", text = "package p\n\nx := input.a\nx := input.b\n" } },
+            input = new { a = 1, b = 2 },
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var body = await ReadJsonAsync(response);
+        body.RootElement.GetProperty("results").GetArrayLength().Should().Be(0);
+        body.RootElement.GetProperty("error").GetProperty("code").GetString().Should().Be("eval_conflict_error");
+    }
+
+    [TestMethod]
+    public async Task Eval_BlockingBuiltin_TimesOutWhenFakeClockAdvances()
+    {
+        var time = new FakeTimeProvider();
+        var entered = new SemaphoreSlim(0);
+        var capabilities = WithBuiltin(Capabilities.Opa_1_23_0, BlockingBuiltin.BuiltinName);
+        await using var factory = new DesignerHostFactory(configureTestServices: s =>
+        {
+            s.AddSingleton<TimeProvider>(time);
+            s.AddSingleton(new EvalEngineCustomization(b =>
+                b.WithCapabilities(capabilities).ConfigureBuiltins(r => r.Add(new BlockingBuiltin(entered)))));
+        });
+        using var client = factory.CreateClient();
+
+        var pending = client.PostAsJsonAsync("/api/v1/eval", new
+        {
+            query = "data.t.allow",
+            modules = new[] { new { path = "t.rego", text = "package t\n\nallow if test.block()\n" } },
+            timeoutMs = 100,
+        });
+        (await entered.WaitAsync(TimeSpan.FromSeconds(30))).Should().BeTrue("the builtin must be reached before the clock moves");
+        time.Advance(TimeSpan.FromMilliseconds(99));
+        pending.IsCompleted.Should().BeFalse();
+        time.Advance(TimeSpan.FromMilliseconds(1));
+
+        using var response = await pending.WaitAsync(TimeSpan.FromSeconds(30));
+        response.StatusCode.Should().Be(HttpStatusCode.RequestTimeout);
+        using var body = await ReadJsonAsync(response);
+        body.RootElement.GetProperty("code").GetString().Should().Be("eval_cancel_error");
+    }
+
+    [TestMethod]
+    public async Task Eval_NetworkBuiltinsAreRemovedByTheDesignerProfile()
+    {
+        var builder = new OpaNet.Rego.RegoEngineBuilder().ConfigureBuiltins(r => r.Add(new NamedBuiltin("http.send")));
+        EvalEndpoints.ApplyDesignerProfile(builder, new DesignerOptions());
+        var allowed = new OpaNet.Rego.RegoEngineBuilder().ConfigureBuiltins(r => r.Add(new NamedBuiltin("http.send")));
+        EvalEndpoints.ApplyDesignerProfile(allowed, new DesignerOptions { AllowNetworkBuiltins = true });
+
+        var act = () => builder.AddModule("n.rego", "package n\n\nx := http.send({})\n").Build();
+        var actAllowed = () => allowed.AddModule("n.rego", "package n\n\nx := http.send({})\n").Build();
+
+        act.Should().Throw<OpaNet.Rego.RegoCompileException>();
+        actAllowed.Should().NotThrow();
+    }
+
+    [TestMethod]
+    [DataRow("{", "opanet_invalid_request")]
+    [DataRow("{\"modules\":[]}", "opanet_invalid_request")]
+    [DataRow("{\"query\":\"true\",\"trace\":\"loud\"}", "opanet_invalid_request")]
+    [DataRow("{\"query\":\"true\",\"regoVersion\":3}", "opanet_invalid_rego_version")]
+    public async Task Eval_InvalidRequest_Returns400(string json, string code)
+    {
+        await using var factory = new DesignerHostFactory();
+        using var client = factory.CreateClient();
+
+        using var response = await client.PostAsync("/api/v1/eval", new StringContent(json, Encoding.UTF8, "application/json"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using var body = await ReadJsonAsync(response);
+        body.RootElement.GetProperty("code").GetString().Should().Be(code);
+    }
+
+    [TestMethod]
+    public async Task Eval_BodyOverLimit_Returns413()
+    {
+        await using var factory = new DesignerHostFactory(settings: new Dictionary<string, string?> { ["Designer:MaxRequestBodyBytes"] = "64" });
+        using var client = factory.CreateClient();
+
+        using var response = await client.PostAsync(
+            "/api/v1/eval",
+            new StringContent($"{{\"query\":\"true\",\"input\":\"{new string('x', 200)}\"}}", Encoding.UTF8, "application/json"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.RequestEntityTooLarge);
+        using var body = await ReadJsonAsync(response);
+        body.RootElement.GetProperty("code").GetString().Should().Be("opanet_body_too_large");
+    }
+
+    internal static async Task<JsonDocument> ReadJsonAsync(HttpResponseMessage response)
+        => JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+
+    private static Capabilities WithBuiltin(Capabilities baseline, string name)
+    {
+        var json = JsonSerializer.Serialize(new
+        {
+            builtins = new[] { new { name, decl = new { type = "function", args = Array.Empty<object>(), result = new { type = "boolean" } } } },
+            features = baseline.Features,
+            future_keywords = baseline.FutureKeywords,
+        });
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(json));
+        return Capabilities.Load(stream);
+    }
+
+    // Test-only builtin that blocks until the evaluation is cancelled.
+    private sealed class BlockingBuiltin(SemaphoreSlim entered) : IBuiltinImplementation
+    {
+        public const string BuiltinName = "test.block";
+
+        public string Name => BuiltinName;
+
+        public RegoValue? Invoke(BuiltinContext context, ReadOnlySpan<RegoValue> args)
+        {
+            entered.Release();
+            context.CancellationToken.WaitHandle.WaitOne();
+            context.CancellationToken.ThrowIfCancellationRequested();
+            return RegoBoolean.True;
+        }
+    }
+
+    private sealed class NamedBuiltin(string name) : IBuiltinImplementation
+    {
+        public string Name => name;
+
+        public RegoValue? Invoke(BuiltinContext context, ReadOnlySpan<RegoValue> args) => RegoBoolean.True;
+    }
+}
