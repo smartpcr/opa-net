@@ -477,7 +477,7 @@ public sealed class LanguageServerSession : IAsyncDisposable
     private ModuleModel ProjectBlocks(string? uri)
     {
         var (document, analyzer) = this.RequireDocument(uri ?? string.Empty);
-        var projection = new BlockProjector(analyzer.LastTypeEnv, analyzer.Workspace.Capabilities.Catalog).Project(document);
+        var projection = new BlockProjector(analyzer.CurrentTypes(this.RequireDocuments().Snapshot()), analyzer.Workspace.Capabilities.Catalog).Project(document);
         this.RequireDocuments().SetProjection(document, projection);
         return projection.Model;
     }

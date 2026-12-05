@@ -77,6 +77,13 @@
     <ProjectReference Include="..\OpaNet.TestFixtures\OpaNet.TestFixtures.csproj" />
     <!-- Stage 1.3: the conformance harness (loader, comparer, summary) under test. -->
     <ProjectReference Include="..\OpaNet.Conformance\OpaNet.Conformance.csproj" />
+    <!-- Stage 6.3: the protocol.ts generator, run in memory against the committed file (C-55). -->
+    <ProjectReference Include="..\..\tools\ProtocolGen\ProtocolGen.csproj" />
+  </ItemGroup>
+
+  <!-- Stage 6.3: the committed, generated wire types, under the "lsp/" prefix of the other language-server resources. -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\web\designer\src\lsp\protocol.ts" LogicalName="lsp/Generated/protocol.ts" Link="LanguageServer\Generated\protocol.ts" />
   </ItemGroup>
 
   <!-- Committed workflow files, read as plain text (no YAML package at this stage, no file-system I/O). -->
