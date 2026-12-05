@@ -30,6 +30,8 @@
     <PackageVersion Include="Newtonsoft.Json" Version="13.0.3" />
     <PackageVersion Include="System.Text.Json" Version="9.0.7" />
     <PackageVersion Include="JsonSchema.Net" Version="9.7.1" />
+    <!-- JSON-RPC transport for the language server (tech-spec 7.3) -->
+    <PackageVersion Include="StreamJsonRpc" Version="2.26.150" />
     <!-- Time (tech-spec 7.3.1): IClock seam for time.* builtins and BuiltinContext (C-43) -->
     <PackageVersion Include="NodaTime" Version="3.3.7" />
     <PackageVersion Include="NodaTime.Testing" Version="3.3.7" />
