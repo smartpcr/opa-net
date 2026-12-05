@@ -2,6 +2,8 @@
 # Story harness:PORT-OPA-TO-.NET, Phase 9 "Release Hardening", Stage 9.1 "Playwright Browser Suite" (A17).
 # CI-only and never a required check (D10): both jobs set continueOnError. Microsoft-hosted agents only: no lab pool,
 # Key Vault or secrets are needed (e2e-scenarios.md section 0.1); nothing here publishes packages.
+# Stage 9.2 "Packaging Benchmarks and Docs" (E2E-P9-09..12, A5) runs in the browser job under the same phase filter:
+# `dotnet pack` into an agent-temp TempDirFixture, scripts/verify-packages.ps1 (pwsh), offline `dotnet tool install`.
 trigger:
   branches:
     include: [ main ]

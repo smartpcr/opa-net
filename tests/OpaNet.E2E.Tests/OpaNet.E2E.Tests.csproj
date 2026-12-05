@@ -96,6 +96,8 @@
     <ProjectReference Include="..\..\tools\ProtocolGen\ProtocolGen.csproj" />
     <!-- Stage 7.1: the designer host (/healthz, static designer bundle, /lsp WebSocket bridge). -->
     <ProjectReference Include="..\..\src\OpaNet.Designer.Host\OpaNet.Designer.Host.csproj" />
+    <!-- Stage 9.2: E2E-P9-12 invokes each [Benchmark] body of the BenchmarkDotNet suite once, in-process. -->
+    <ProjectReference Include="..\OpaNet.Benchmarks\OpaNet.Benchmarks.csproj" />
   </ItemGroup>
 
   <!-- Stage 6.3: the committed, generated wire types, under the "lsp/" prefix of the other language-server resources. -->
