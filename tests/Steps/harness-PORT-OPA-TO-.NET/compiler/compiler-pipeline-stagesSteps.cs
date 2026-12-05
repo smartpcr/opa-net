@@ -26,6 +26,11 @@ public sealed class CompilerPipelineStagesSteps
 {
     private const string RewriteNegationV2 = "RewriteNegationV2";
 
+    // Committed count of corpus cases whose want_error_code is compile-time. The pinned OPA 1.23.0 corpus asserts only
+    // eval_builtin_error, eval_type_error and eval_conflict_error, so this is 0. A corpus bump or a loader change that
+    // alters it must update this value deliberately.
+    private const int ExpectedCompileTimeCaseCount = 0;
+
     // The compiler (not the parser or the evaluator) raises these codes (architecture.md 2.3.1).
     private static readonly IReadOnlySet<string> CompileTimeCodes = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -225,6 +230,16 @@ public sealed class CompilerPipelineStagesSteps
         this.corpusCases = ConformanceCorpus.Cases
             .Where(c => c.WantErrorCode is { } code && CompileTimeCodes.Contains(code))
             .ToList();
+
+        // With an expected count of 0, a loader that stopped reading want_error_code would also yield 0; require the
+        // evaluation-time codes to still be loaded so the filter above is actually exercised.
+        ConformanceCorpus.Cases.Should().Contain(
+            c => c.WantErrorCode != null,
+            "the loader must surface want_error_code (OPA 1.23.0 asserts eval_* codes)");
+        this.corpusCases.Should().HaveCount(
+            ExpectedCompileTimeCaseCount,
+            "the compile-time case count is pinned for OPA 1.23.0; update ExpectedCompileTimeCaseCount when the corpus changes. Cases: {0}",
+            string.Join(", ", this.corpusCases.Select(c => $"{c.Id}={c.WantErrorCode}")));
     }
 
     [When(@"^each case is compiled directly through the default CompilerPipeline$")]
@@ -250,9 +265,10 @@ public sealed class CompilerPipelineStagesSteps
             exclusion.Owner.Should().NotBeNullOrWhiteSpace($"exclusion of {testCase.Id} needs an owner");
         }
 
-        // OPA 1.23.0's corpus asserts only evaluation-time codes, so this set may be empty at the pin; the control
-        // cases in the next step prove the classifier itself is live.
-        var accepted = new[] { "error_text_pass", "code_pass", "excluded", "skipped", ConformanceActual.UnsupportedBuiltinPrefix };
+        // The set is empty at the pin (see ExpectedCompileTimeCaseCount); the control cases in a later step prove the
+        // classifier itself is live. A corpus-skipped case is not accepted on its own: it must be listed in
+        // exclusions.json with a reason and an owner, so it is classified "excluded".
+        var accepted = new[] { "error_text_pass", "code_pass", "excluded", ConformanceActual.UnsupportedBuiltinPrefix };
         this.classified.Where(x => !accepted.Contains(x.Outcome)).Select(x => $"{x.Case.Id}: {x.Outcome}").Should().BeEmpty();
     }
 
