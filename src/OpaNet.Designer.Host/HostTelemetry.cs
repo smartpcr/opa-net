@@ -31,6 +31,14 @@ internal sealed class HostTelemetry
     /// <summary>The ASP.NET Core hosting source; listening to it makes the host continue an incoming <c>traceparent</c>.</summary>
     public const string AspNetCoreSourceName = "Microsoft.AspNetCore";
 
+    private const string TracesEndpointVariable = "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT";
+
+    private const string MetricsEndpointVariable = "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT";
+
+    private const string TracesPath = "v1/traces";
+
+    private const string MetricsPath = "v1/metrics";
+
     private readonly UpDownCounter<long> sessionsActive;
 
     /// <summary>Initializes a new instance of the <see cref="HostTelemetry"/> class.</summary>
@@ -51,46 +59,75 @@ internal sealed class HostTelemetry
     /// Registers <see cref="HostTelemetry"/> and OpenTelemetry tracing and metrics for the <c>OpaNet.Rego</c>, language
     /// server, host and ASP.NET Core (<c>http.server</c>) sources. Collection is always on, so <c>rego.eval</c> and
     /// <c>lsp.request</c> spans are recorded under the HTTP request or WebSocket upgrade they run in (its incoming
-    /// <c>traceparent</c> included); they are exported only when
-    /// <c>Telemetry:OtlpEndpoint</c> (or the standard <c>OTEL_EXPORTER_OTLP_ENDPOINT</c>) is set.
+    /// <c>traceparent</c> included). Each signal is exported only when <c>Telemetry:OtlpEndpoint</c>, the standard
+    /// <c>OTEL_EXPORTER_OTLP_ENDPOINT</c> or that signal's <c>OTEL_EXPORTER_OTLP_TRACES_ENDPOINT</c> /
+    /// <c>OTEL_EXPORTER_OTLP_METRICS_ENDPOINT</c> is set. A signal-specific variable takes precedence over
+    /// <c>Telemetry:OtlpEndpoint</c>, which is a base URL: with the <c>http/protobuf</c> protocol the signal path
+    /// (<c>v1/traces</c>, <c>v1/metrics</c>) is appended to it, as the exporter does for <c>OTEL_EXPORTER_OTLP_ENDPOINT</c>.
     /// </summary>
     /// <param name="builder">The application builder.</param>
     public static void Configure(WebApplicationBuilder builder)
     {
         builder.Services.AddSingleton<HostTelemetry>();
-        var endpoint = builder.Configuration[$"{SectionName}:OtlpEndpoint"];
-        var export = !string.IsNullOrWhiteSpace(endpoint)
-            || !string.IsNullOrWhiteSpace(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]);
+        var configuration = builder.Configuration;
+        var endpoint = configuration[$"{SectionName}:OtlpEndpoint"];
         if (!string.IsNullOrWhiteSpace(endpoint) && !Uri.TryCreate(endpoint, UriKind.Absolute, out _))
         {
             throw new InvalidOperationException($"{SectionName}:OtlpEndpoint '{endpoint}' is not an absolute URI.");
         }
 
-        void ConfigureOtlp(OtlpExporterOptions options)
-        {
-            if (!string.IsNullOrWhiteSpace(endpoint))
-            {
-                options.Endpoint = new Uri(endpoint);
-            }
-        }
+        var tracesOverride = !string.IsNullOrWhiteSpace(configuration[TracesEndpointVariable]);
+        var metricsOverride = !string.IsNullOrWhiteSpace(configuration[MetricsEndpointVariable]);
+        var (exportTraces, exportMetrics) = ExportedSignals(configuration);
 
         builder.Services.AddOpenTelemetry()
             .ConfigureResource(resource => resource.AddService("opanet-designer-host"))
             .WithTracing(tracing =>
             {
                 tracing.AddSource(RegoTelemetry.ActivitySourceName, LanguageServerMetrics.ActivitySourceName, AspNetCoreSourceName);
-                if (export)
+                if (exportTraces)
                 {
-                    tracing.AddOtlpExporter(ConfigureOtlp);
+                    tracing.AddOtlpExporter(options => ApplyEndpoint(options, tracesOverride ? null : endpoint, TracesPath));
                 }
             })
             .WithMetrics(metrics =>
             {
                 metrics.AddMeter(RegoTelemetry.MeterName, LanguageServerMetrics.MeterName, MeterName);
-                if (export)
+                if (exportMetrics)
                 {
-                    metrics.AddOtlpExporter(ConfigureOtlp);
+                    metrics.AddOtlpExporter(options => ApplyEndpoint(options, metricsOverride ? null : endpoint, MetricsPath));
                 }
             });
+    }
+
+    /// <summary>Decides which signals get an OTLP exporter: a signal is exported when any endpoint that applies to it is set.</summary>
+    /// <param name="configuration">The host configuration, including environment variables.</param>
+    /// <returns>Whether traces and metrics are exported.</returns>
+    internal static (bool Traces, bool Metrics) ExportedSignals(IConfiguration configuration)
+    {
+        var exportBase = !string.IsNullOrWhiteSpace(configuration[$"{SectionName}:OtlpEndpoint"])
+            || !string.IsNullOrWhiteSpace(configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]);
+        return (
+            exportBase || !string.IsNullOrWhiteSpace(configuration[TracesEndpointVariable]),
+            exportBase || !string.IsNullOrWhiteSpace(configuration[MetricsEndpointVariable]));
+    }
+
+    /// <summary>
+    /// Applies <c>Telemetry:OtlpEndpoint</c> to one signal's exporter. gRPC takes the base URL as is; <c>http/protobuf</c>
+    /// posts to the base URL plus the signal path, which the exporter only appends itself for the environment variable.
+    /// </summary>
+    /// <param name="options">The signal's exporter options, already bound from the environment.</param>
+    /// <param name="endpoint">The configured base endpoint, or <see langword="null"/> to keep the exporter's own.</param>
+    /// <param name="signalPath">The OTLP/HTTP signal path, such as <c>v1/traces</c>.</param>
+    internal static void ApplyEndpoint(OtlpExporterOptions options, string? endpoint, string signalPath)
+    {
+        if (string.IsNullOrWhiteSpace(endpoint))
+        {
+            return;
+        }
+
+        options.Endpoint = options.Protocol == OtlpExportProtocol.HttpProtobuf
+            ? new Uri(endpoint.TrimEnd('/') + "/" + signalPath)
+            : new Uri(endpoint);
     }
 }

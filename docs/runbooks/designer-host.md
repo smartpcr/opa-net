@@ -28,6 +28,11 @@ dotnet OpaNet.Designer.Host.dll --Telemetry:OtlpEndpoint http://127.0.0.1:4317
 OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4317 dotnet OpaNet.Designer.Host.dll
 ```
 
+Setting only `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` or `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` exports just that signal, to
+that exact URL; a signal-specific variable takes precedence over `Telemetry:OtlpEndpoint`. `Telemetry:OtlpEndpoint`
+is a base URL like `OTEL_EXPORTER_OTLP_ENDPOINT`: with `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` the host appends
+`/v1/traces` and `/v1/metrics` to it (for example `http://127.0.0.1:4318`); with gRPC (the default) it is used as is.
+
 A `Telemetry:OtlpEndpoint` that is not an absolute URI stops the host at startup. The OTel service name is
 `opanet-designer-host`.
 
