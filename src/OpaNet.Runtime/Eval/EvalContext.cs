@@ -32,6 +32,7 @@ internal sealed partial class EvalContext
     private ImmutableDictionary<string, Mock> mocks = ImmutableDictionary<string, Mock>.Empty;
     private EvalCache cache = new();
     private readonly Dictionary<Expr, RegoValue> captured = new(ReferenceEqualityComparer.Instance);
+    private bool captureMustBeTruthy;
     private int depth;
 
     public EvalContext(Evaluator evaluator, IStoreTransaction transaction, RegoValue? input, EvalOptions options,
@@ -55,10 +56,14 @@ internal sealed partial class EvalContext
     {
         var frame = new Dictionary<string, RegoValue>(StringComparer.Ordinal);
         var results = new List<Result>();
-        foreach (var expr in query.Exprs.Where(e => !e.Generated && !e.Negated && e.Terms is Term))
+        // OPA rego.go rewriteQueryToCaptureValue: a bare term, or a call to a non-void function given exactly its
+        // declared inputs, reports its value. With several expressions or iteration, a false value fails the query.
+        foreach (var expr in query.Exprs.Where(e => !e.Generated && !e.Negated && (e.Terms is Term || this.CapturesCallValue(e))))
         {
             this.captured[expr] = RegoBoolean.True;
         }
+
+        this.captureMustBeTruthy = query.Exprs.Count > 1 || this.HasIteration(query);
 
         this.EvalBody(frame, query.Exprs, 0, () =>
         {
@@ -82,6 +87,59 @@ internal sealed partial class EvalContext
         search(() => found = true);
         return found;
     }
+
+    private bool Capture(Expr expr, RegoValue value, Func<bool> k)
+    {
+        if (this.captureMustBeTruthy && IsFalse(value))
+        {
+            return false;
+        }
+
+        this.captured[expr] = value;
+        return k();
+    }
+
+    // OPA skips eq/assign and captures only when types.Arity(operator) == len(operands) and the result is not void.
+    private bool CapturesCallValue(Expr expr)
+    {
+        if (expr.Terms is not CallTerms call || RefName(call.Terms[0]) is not { } name || name is "eq" or "assign")
+        {
+            return false;
+        }
+
+        var operands = call.Terms.Count - 1;
+        if (this.FunctionNode(name) is { } node)
+        {
+            return node.Values[0].Head.Args.Count == operands;
+        }
+
+        return this.evaluator.Policy.Context.Capabilities.Catalog.TryGet(name, out var builtin)
+            && builtin.Decl.Result is not null && builtin.Decl.Args.Count == operands;
+    }
+
+    // OPA rego.go iteration: a ref with a var operand, or a relation builtin, outside comprehensions.
+    private bool HasIteration(object node) => node switch
+    {
+        Body body => body.Exprs.Any(this.HasIteration),
+        Expr expr => this.HasIteration(expr.Terms) || expr.With.Any(w => this.HasIteration(w.Target) || this.HasIteration(w.Value)),
+        CallTerms call => this.IsRelation(call.Terms[0]) || call.Terms.Any(this.HasIteration),
+        SomeDecl some => some.Symbols.Any(this.HasIteration),
+        Every every => (every.Key is { } key && this.HasIteration(key)) || this.HasIteration(every.Value)
+            || this.HasIteration(every.Domain) || this.HasIteration(every.Body),
+        Not not => this.HasIteration(not.Body),
+        LogicalAnd and => this.HasIteration(and.Lhs) || this.HasIteration(and.Rhs),
+        LogicalOr or => this.HasIteration(or.Lhs) || this.HasIteration(or.Rhs),
+        Term term => this.HasIteration(term.Value),
+        Ref r => r.Terms.Skip(1).Any(t => t.Value is Var) || r.Terms.Any(this.HasIteration),
+        Call c => this.IsRelation(c.Terms[0]) || c.Terms.Any(this.HasIteration),
+        ArrayValue a => a.Elements.Any(this.HasIteration),
+        SetValue s => s.Elements.Any(this.HasIteration),
+        ObjectValue o => o.Items.Any(i => this.HasIteration(i.Key) || this.HasIteration(i.Value)),
+        _ => false,
+    };
+
+    private bool IsRelation(Term op) =>
+        RefName(op) is { } name && this.evaluator.Policy.Context.Capabilities.Catalog.TryGet(name, out var builtin) && builtin.Relation;
 
     private Result CaptureResult(Dictionary<string, RegoValue> frame, Body query, IReadOnlyDictionary<string, string> rewritten)
     {
@@ -164,13 +222,10 @@ internal sealed partial class EvalContext
 
     private bool EvalExprPositive(Dictionary<string, RegoValue> frame, Expr expr, Func<bool> k) => expr.Terms switch
     {
-        Term term when this.captured.ContainsKey(expr) => this.EvalTerm(frame, term, v =>
-        {
-            // OPA rego.go rewriteQueryToCaptureValue: a top-level query term reports its value, even false.
-            this.captured[expr] = v;
-            return k();
-        }),
+        Term term when this.captured.ContainsKey(expr) => this.EvalTerm(frame, term, v => this.Capture(expr, v, k)),
         Term term => this.EvalTerm(frame, term, v => !IsFalse(v) && k()),
+        CallTerms call when this.captured.ContainsKey(expr) =>
+            this.EvalCallValue(frame, call.Terms, expr.Location, v => this.Capture(expr, v, k)),
         CallTerms call => this.EvalCall(frame, call.Terms, expr.Location, k),
         SomeDecl some => this.EvalSome(frame, some.Symbols, 0, expr.Location, k),
         Every every => this.EvalEvery(frame, every, k),
