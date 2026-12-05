@@ -1408,17 +1408,20 @@ Covers: the TypeScript single-page web editor (`web/designer`): Monaco text edit
 | 5. drag rule `audit` from the outline onto an operand slot | `setOperand` | payload `{ kind: "ref", text: "audit" }` |
 | 6. change a group's kind from "Any of" to "All of" in the inspector | `setGroupKind` | `target` = group id, payload `{ kind: "all" }` |
 
+  - **Status:** gate: `canvas-editing-interactions.feature`, "interaction mapping" (`vitest/canvas-editing.e2e.test.tsx` over the real `LspConnection`, `useBlockEdits`, headless `CanvasDndProvider`, `Palette`, `SchemaTree`, `BlockCanvas` and `Inspector` with a mocked LSP server). Each of the six gestures sends exactly one request at version 7, after the editor's version 7 reached the server, with the exact `op`/`parent`/`target`/`index`/payload and no text change.
 - **Scenario:** E2E-P8-10 Applied edits form one undo stop  `@A16 @in-process @gate`
   - **Given** an `applied` reply with three `TextEdit`s for the current version
   - **When** the edits are applied and Monaco undo is invoked once
   - **Then** the model text equals the pre-edit text
   - **And** redo restores the post-edit text
+  - **Status:** gate: `canvas-editing-interactions.feature`, "one undo stop" (Monaco text-model mock with Monaco's undo-stop grouping). Three replace edits land as one stop: a single undo restores the pre-reply text (keeping the user's earlier keystroke), and redo restores the edited text.
 
 - **Scenario:** E2E-P8-11 A stale reply is never applied to shifted text  `@A16 @in-process @gate`
   - **Given** a pending edit sent at version 7
   - **When** the user types (model now at version 8) before the reply `{ kind: "applied", version: 7 }` arrives
   - **Then** the edits are discarded, `rego/blockModel` is refetched, target ids are re-resolved and the edit is retried once
   - **And** if the retry is also stale, the gesture is dropped with the message "Document changed -- drop again" and the text is unchanged
+  - **Status:** gate: `canvas-editing-interactions.feature`, "stale reply discarded". A version-7 reply after typing to version 8 is not applied; one `rego/blockModel` fetch sits between request 1 and request 2, which repeats request 1 at version 8; a second stale reply drops the gesture with that message on the target group, no third request, busy cleared.
 
 - **Scenario:** E2E-P8-12 ContentModified triggers the same single retry  `@A16 @in-process @gate`
   - **Given** a pending edit
@@ -1429,12 +1432,14 @@ Covers: the TypeScript single-page web editor (`web/designer`): Monaco text edit
   - **Given** an edit awaiting its reply
   - **When** a second drop occurs
   - **Then** no second request is sent and the canvas shows the busy cursor
+  - **Status:** gate: `canvas-editing-interactions.feature`, "one edit in flight". A second drop while request 1 waits sends nothing; the canvas carries `data-busy`, `aria-busy="true"` and `canvas-busy`; the reply clears the busy state and applies.
 
 - **Scenario:** E2E-P8-14 Scope rejection is explained, not retried (S5)  `@A16 @S5 @in-process @gate`
   - **Given** an Iterate block hovering over a non-explicit "Any of" group
   - **When** the hover pre-validation runs, and the drop still reaches the server which replies `{ kind: "rejected", code: "scope_binding_in_operand", reason }`
   - **Then** the hover shows the not-allowed cursor using the generated scope-rule table
   - **And** the reason is displayed on the drop target, no text changes and no retry request is sent
+  - **Status:** gate: `canvas-editing-interactions.feature`, "rejection shown not retried". Hovering palette `some` over `b-allow-any`'s group marks the zone `blocked` with the scope reason; the released drop sends one `insert`; the `rejected` reply shows the reason with `data-edit-feedback="scope_binding_in_operand"` on `b-allow-any`, text and version unchanged, and no retry after 500 ms.
 
 - **Scenario:** E2E-P8-15 Clicking an "Empty slot" diagnostic focuses the slot  `@A16 @in-process @gate`
   - **Given** a Problems entry "Empty slot: choose a value" whose range matches an `empty` operand
