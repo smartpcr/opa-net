@@ -373,8 +373,22 @@ public sealed class CaseLifecycleTests
         var workspace = temp.Combine("case-workspace");
         var probe = new ProbeExtension(workspace);
         var observer = new RecordingObserver();
-        var context = RunContext.Create(new RunOptions { Observer = observer }, Composite.Compose(new OpaNetExtension(), probe));
+
+        // The in-process run must not journal into an outer gate's OPANET_ACCEPTANCE_JOURNAL (verify-acceptance-run.ps1).
+        var previousJournal = Environment.GetEnvironmentVariable(ExecutionJournal.Variable);
+        Environment.SetEnvironmentVariable(ExecutionJournal.Variable, null);
+        RunContext context;
+        try
+        {
+            context = RunContext.Create(new RunOptions { Observer = observer }, Composite.Compose(new OpaNetExtension(), probe));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(ExecutionJournal.Variable, previousJournal);
+        }
+
         var run = context.Extensions.Started.State(0).Should().BeOfType<AcceptanceRun>().Subject;
+        run.Journal.Should().BeNull();
         probe.Run = run;
         var suite = SuiteDocument.Load(FailingSuite).Value.Should().BeOfType<OrderedMap>().Subject;
         var session = SuiteSession.Open("in-memory/lifecycle.yml", suite, EmptySchema(), context);

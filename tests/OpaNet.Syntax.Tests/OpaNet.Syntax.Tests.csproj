@@ -19,10 +19,10 @@
     <ProjectReference Include="..\OpaNet.TestFixtures\OpaNet.TestFixtures.csproj" />
   </ItemGroup>
 
-  <!-- Workflow files embedded for WorkflowGuardTests (architecture.md 9.0 rule 5: no file-system I/O). -->
+  <!-- Workflow files embedded for WorkflowGuardTests (architecture.md 9.0 rule 5: no file-system I/O). Every workflow is
+       embedded so the OPANET_CAPTURE_BASELINES rule covers a newly added one too. -->
   <ItemGroup>
-    <EmbeddedResource Include="..\..\.github\workflows\build.yml" LogicalName="workflows/build.yml" Link="Workflows\build.yml" />
-    <EmbeddedResource Include="..\..\.github\workflows\release.yml" LogicalName="workflows/release.yml" Link="Workflows\release.yml" />
+    <EmbeddedResource Include="..\..\.github\workflows\*.yml" LogicalName="workflows/%(Filename)%(Extension)" Link="Workflows\%(Filename)%(Extension)" />
   </ItemGroup>
 
   <!-- Vendored OPA 1.23.0 corpus, capabilities and goldens (architecture.md 9.0 rule 5). -->
