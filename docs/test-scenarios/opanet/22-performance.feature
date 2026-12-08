@@ -1,4 +1,4 @@
-@opanet @ts_22
+@opanet @ts_22 @nonfunctional @performance
 Feature: Performance
   OpaNet acceptance scenarios for catalog TS-22. Coverage map: docs/test-scenarios/coverage-map.md
   Performance is measured, never gated (NG-8). Numbers come from tests/OpaNet.Benchmarks (BenchmarkDotNet) in the

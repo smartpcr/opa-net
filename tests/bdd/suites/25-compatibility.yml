@@ -8,6 +8,7 @@ description: >-
   to OpaNet, so not listed as cases: CPT-006 (it is not built with Go; the .NET SDK is pinned by global.json (C-21) and every
   assembly targets net10.0 only (E2E-P1-01)); CPT-007 (Rego v0 and the v0/v1 compatibility mode are excluded (C-2, D6); a
   v0 request fails with opanet_invalid_rego_version (E2E-P4-04, E2E-P5-07, PAR-CLI-21)).
+tags: [opanet, ts_25, nonfunctional, compatibility]
 defaults:
   timeoutSec: 600
 tests:

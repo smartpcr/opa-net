@@ -1,4 +1,4 @@
-@opanet @ts_24
+@opanet @ts_24 @nonfunctional @observability
 Feature: Observability
   OpaNet acceptance scenarios for catalog TS-24. Coverage map: docs/test-scenarios/coverage-map.md
   In scope: the engine's ActivitySource and Meter "OpaNet.Rego" (rego.compile, rego.eval, opanet.compile.duration,

@@ -1,4 +1,4 @@
-@opanet @ts_30
+@opanet @ts_30 @quality @fuzz-regression
 Feature: Fuzz and regression testing
   OpaNet acceptance scenarios for catalog TS-30. Coverage map: docs/test-scenarios/coverage-map.md
   Fuzz targets live in tests/OpaNet.Fuzz. Every target is seeded from a committed seeds.txt, uses System.Random(seed)

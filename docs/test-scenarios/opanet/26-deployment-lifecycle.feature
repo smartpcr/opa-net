@@ -1,4 +1,4 @@
-@opanet @ts_26
+@opanet @ts_26 @lifecycle @deployment
 Feature: Deployment lifecycle
   OpaNet acceptance scenarios for catalog TS-26. Coverage map: docs/test-scenarios/coverage-map.md
   OpaNet deploys as NuGet packages, the opanet .NET tool and the published designer host. Server and container

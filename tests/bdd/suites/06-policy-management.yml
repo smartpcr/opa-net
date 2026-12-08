@@ -5,6 +5,7 @@ description: >-
   OpaNet acceptance cases for OPA test catalog TS-06 (Policy management), generated from docs/test-scenarios/opanet/06-policy-management.feature:
   one case per catalog id. Tags give the catalog id, priority, OpaNet scenario ids, tier, gating, coverage status and the
   coverage-vote recommendation (cover, defer, merge, out; docs/parity/upstream-e2e-scenarios.md section 3).
+tags: [opanet, ts_06, management, policy-management]
 defaults:
   timeoutSec: 600
 tests:

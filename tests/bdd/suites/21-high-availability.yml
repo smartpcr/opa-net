@@ -8,6 +8,7 @@ description: >-
   to OpaNet, so not listed as cases: HA-013 (zones are infrastructure, no lab or cloud environment exists, and replicas share
   no state, so a zone loss is the loss of several replicas (HA-003, scope-gated)); HA-015 (OPA and OpaNet instances never
   communicate with each other, so a partition between them has no effect; partition from the control plane is HA-014).
+tags: [opanet, ts_21, nonfunctional, high-availability]
 defaults:
   timeoutSec: 600
 tests:

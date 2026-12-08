@@ -1,4 +1,4 @@
-@opanet @ts_19
+@opanet @ts_19 @nonfunctional @concurrency
 Feature: Concurrency
   OpaNet acceptance scenarios for catalog TS-19. Coverage map: docs/test-scenarios/coverage-map.md
   In OpaNet a RegoEngine and its PreparedQuery objects are immutable and shared across threads; an "update" is a

@@ -1,4 +1,4 @@
-@opanet @ts_03
+@opanet @ts_03 @rego @compiler
 Feature: Compiler
   OpaNet acceptance scenarios for catalog TS-03. Coverage map: docs/test-scenarios/coverage-map.md
   The compiler is OpaNet.Compiler (CompilerPipeline, stages in compile.go order at commit 7c0ba9d), reached by embedders

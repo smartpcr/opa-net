@@ -1,4 +1,4 @@
-@opanet @ts_23
+@opanet @ts_23 @nonfunctional @scalability
 Feature: Scalability
   OpaNet acceptance scenarios for catalog TS-23. Coverage map: docs/test-scenarios/coverage-map.md
   Scalability is measured, never gated (NG-8). OpaNet has no SLO, so each sweep reports a "knee" (the first level whose

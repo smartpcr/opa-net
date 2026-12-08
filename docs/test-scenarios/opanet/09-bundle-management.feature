@@ -1,4 +1,4 @@
-@opanet @ts_09
+@opanet @ts_09 @management @bundles
 Feature: Bundle management
   OpaNet acceptance scenarios for catalog TS-09. Coverage map: docs/test-scenarios/coverage-map.md
   Local bundle reading, writing, roots, signing and delta are in scope (OpaNet.Bundles, opanet build/eval -b).

@@ -1,4 +1,4 @@
-@opanet @ts_12
+@opanet @ts_12 @management @status-health
 Feature: Status reporting and health
   OpaNet acceptance scenarios for catalog TS-12. Coverage map: docs/test-scenarios/coverage-map.md
   Status reports and OPA's /health are excluded by D6 and run against the scope-gated OpaNet.Server (PG-25, PG-28),

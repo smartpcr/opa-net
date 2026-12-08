@@ -1,4 +1,4 @@
-@opanet @ts_04
+@opanet @ts_04 @rego @builtins
 Feature: Built-in functions
   OpaNet acceptance scenarios for catalog TS-04. Coverage map: docs/test-scenarios/coverage-map.md
   Builtins run through RegoEngineBuilder -> RegoEngine -> PreparedQuery with the default profile

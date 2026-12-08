@@ -1,4 +1,4 @@
-@opanet @ts_20
+@opanet @ts_20 @nonfunctional @reliability
 Feature: Reliability and fault injection
   OpaNet acceptance scenarios for catalog TS-20. Coverage map: docs/test-scenarios/coverage-map.md
   In scope: the engine and its injected seams (IClock, IDnsResolver, HttpMessageHandler, TimeProvider), CLI file writes,

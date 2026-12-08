@@ -1,4 +1,4 @@
-@opanet @ts_18
+@opanet @ts_18 @nonfunctional @security
 Feature: Security
   OpaNet acceptance scenarios for catalog TS-18. Coverage map: docs/test-scenarios/coverage-map.md
   In scope: engine limits, CLI file handling, bundle archives and signatures, the loopback designer host.

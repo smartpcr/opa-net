@@ -1,4 +1,4 @@
-@opanet @ts_15
+@opanet @ts_15 @embedding @wasm
 Feature: WebAssembly
   OpaNet acceptance scenarios for catalog TS-15. Coverage map: docs/test-scenarios/coverage-map.md
   Wasm is excluded by D6 and PD-4 recommends keeping it excluded, so every applicable scenario is scope-gated.

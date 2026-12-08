@@ -7,6 +7,7 @@ description: >-
   coverage-vote recommendation (cover, defer, merge, out; docs/parity/upstream-e2e-scenarios.md section 3). Not applicable
   to OpaNet, so not listed as cases: PAR-013 (Rego v0 is excluded (C-2, D6); a v0 request fails with opanet_invalid_rego_version
   (E2E-P4-04, E2E-P5-07) and v0-only syntax is rejected at V1 and V2 (PAR-LANG-11)).
+tags: [opanet, ts_02, rego, parser]
 defaults:
   timeoutSec: 600
 tests:

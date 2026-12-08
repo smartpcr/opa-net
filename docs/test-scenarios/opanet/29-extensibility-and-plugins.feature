@@ -1,4 +1,4 @@
-@opanet @ts_29
+@opanet @ts_29 @integration @extensibility
 Feature: Extensibility and plugins
   OpaNet acceptance scenarios for catalog TS-29. Coverage map: docs/test-scenarios/coverage-map.md
   In scope today: custom builtins (IBuiltinImplementation via ConfigureBuiltins), builtin plug-in packages and

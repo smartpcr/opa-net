@@ -1,4 +1,4 @@
-@opanet @ts_11
+@opanet @ts_11 @management @decision-logging
 Feature: Decision logging
   OpaNet acceptance scenarios for catalog TS-11. Coverage map: docs/test-scenarios/coverage-map.md
   Decision logs are excluded by D6. Unless a scenario says otherwise, it runs against the scope-gated OpaNet.Server

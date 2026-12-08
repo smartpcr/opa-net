@@ -1,4 +1,4 @@
-@opanet @ts_17
+@opanet @ts_17 @tooling @policy-testing
 Feature: Policy testing framework
   OpaNet acceptance scenarios for catalog TS-17. Coverage map: docs/test-scenarios/coverage-map.md
   The test runner is "opanet test" backed by RegoTestRunner (PG-19, deferred work in tech-spec section 4.1).

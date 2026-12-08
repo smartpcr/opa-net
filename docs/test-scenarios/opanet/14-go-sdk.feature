@@ -1,4 +1,4 @@
-@opanet @ts_14
+@opanet @ts_14 @embedding @sdk
 Feature: Go SDK (mapped to the OpaNet .NET embedding facade)
   OpaNet acceptance scenarios for catalog TS-14. Coverage map: docs/test-scenarios/coverage-map.md
   Go's v1/rego maps to RegoEngineBuilder -> RegoEngine -> PreparedQuery -> ResultSet with EvalOptions.

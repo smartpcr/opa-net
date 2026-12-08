@@ -1,4 +1,4 @@
-@opanet @ts_02
+@opanet @ts_02 @rego @parser
 Feature: Parser
   OpaNet acceptance scenarios for catalog TS-02. Coverage map: docs/test-scenarios/coverage-map.md
   The parser is OpaNet.Syntax (lossless tree with error nodes). Goldens come from the real opa 1.23.0 binary

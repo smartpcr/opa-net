@@ -1,4 +1,4 @@
-@opanet @ts_01
+@opanet @ts_01 @rego @language
 Feature: Rego language
   OpaNet acceptance scenarios for catalog TS-01. Coverage map: docs/test-scenarios/coverage-map.md
   Corpus-backed scenarios run the vendored OPA 1.23.0 cases through FacadeConformanceTarget on the gate

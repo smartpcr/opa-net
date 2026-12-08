@@ -7,6 +7,7 @@ description: >-
   coverage-vote recommendation (cover, defer, merge, out; docs/parity/upstream-e2e-scenarios.md section 3). Not applicable
   to OpaNet, so not listed as cases: CON-013 (Go's -race detector has no .NET counterpart; immutable values and the parallel
   stress scenarios of CON-001, CON-002, CON-005 and TS-13 STO-007/009 stand in for it).
+tags: [opanet, ts_19, nonfunctional, concurrency]
 defaults:
   timeoutSec: 600
 tests:

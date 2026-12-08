@@ -1,4 +1,4 @@
-@opanet @ts_10
+@opanet @ts_10 @management @discovery
 Feature: Discovery
   OpaNet acceptance scenarios for catalog TS-10. Coverage map: docs/test-scenarios/coverage-map.md
   Discovery is excluded by D6. Every scenario runs against the scope-gated OpaNet.Server (PG-25, PG-29), started as

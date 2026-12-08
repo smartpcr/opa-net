@@ -1,4 +1,4 @@
-@opanet @ts_13
+@opanet @ts_13 @management @storage
 Feature: Storage and transactions
   OpaNet acceptance scenarios for catalog TS-13. Coverage map: docs/test-scenarios/coverage-map.md
   OpaNet's store is InMemoryStore (OpaNet.Runtime): an immutable value tree, lock-free snapshot reads, one writer

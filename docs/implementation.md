@@ -51,3 +51,8 @@ refer to [e2e-scenarios.md](stories/harness-PORT-OPA-TO-.NET/e2e-scenarios.md).
 ## Operations
 
 See the [designer host runbook](runbooks/designer-host.md).
+
+## Acceptance suites
+
+The YAML acceptance suites (`tests/bdd`) and the plan to make them run, stage by stage with every test passing
+before a stage closes: [test-scenarios/implementation.md](test-scenarios/implementation.md).

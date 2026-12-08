@@ -7,6 +7,7 @@ description: >-
   coverage-vote recommendation (cover, defer, merge, out; docs/parity/upstream-e2e-scenarios.md section 3). Not applicable
   to OpaNet, so not listed as cases: WASM-021 (the JavaScript host is the separate npm-opa-wasm SDK; the .NET equivalent is
   the in-process engine); WASM-022 (the Go Wasm SDK is Go-only; the .NET equivalent is RegoEngineBuilder and PreparedQuery).
+tags: [opanet, ts_15, embedding, wasm]
 defaults:
   timeoutSec: 600
 tests:

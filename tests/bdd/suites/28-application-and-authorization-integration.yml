@@ -8,6 +8,7 @@ description: >-
   to OpaNet, so not listed as cases: AUTH-030 (Envoy ext_authz is served by opa-envoy-plugin, a separate Go product; an embedder
   can host the facade behind its own ext_authz service); AUTH-031 (service-mesh integration depends on opa-envoy-plugin, a
   separate Go product; the policy contract is AUTH-022).
+tags: [opanet, ts_28, integration, authorization]
 defaults:
   timeoutSec: 600
 tests:

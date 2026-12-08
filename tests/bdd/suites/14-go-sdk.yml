@@ -6,6 +6,7 @@ description: >-
   docs/test-scenarios/opanet/14-go-sdk.feature: one case per catalog id. Tags give the catalog id, priority, OpaNet scenario
   ids, tier, gating, coverage status and the coverage-vote recommendation (cover, defer, merge, out; docs/parity/upstream-e2e-scenarios.md
   section 3).
+tags: [opanet, ts_14, embedding, sdk]
 defaults:
   timeoutSec: 600
 tests:

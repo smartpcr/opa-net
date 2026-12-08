@@ -1,4 +1,4 @@
-@opanet @ts_21
+@opanet @ts_21 @nonfunctional @high-availability
 Feature: High availability
   OpaNet acceptance scenarios for catalog TS-21. Coverage map: docs/test-scenarios/coverage-map.md
   OpaNet is a library, a CLI and a single-user loopback designer host; replica fleets exist only if the server and

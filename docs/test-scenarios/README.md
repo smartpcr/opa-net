@@ -9,6 +9,7 @@ Acceptance scenarios for OpaNet, organised by the 30 categories of an imported O
 | [opanet/](opanet/) | OpaNet Gherkin, one feature per catalog category with the same file name. Every catalog id appears exactly once, tagged with its OpaNet scenario id, tier, gating and status. |
 | [catalog-scenarios.md](catalog-scenarios.md) | The 222 `PAR-*` scenarios added because of the catalog, in Given / When / Then / Cleanup form. |
 | [../../tests/bdd/](../../tests/bdd/README.md) | The same scenarios as YAML suites for the Suite Authoring extension, with the C# action binding skeleton. |
+| [implementation.md](implementation.md) | The plan to make the YAML suites run: test host, handlers, fixtures, goldens, CI, and which stage switches on each case. |
 
 Related pages:
 

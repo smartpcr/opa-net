@@ -7,6 +7,7 @@ description: >-
   coverage-vote recommendation (cover, defer, merge, out; docs/parity/upstream-e2e-scenarios.md section 3). Not applicable
   to OpaNet, so not listed as cases: SEC-030 (it ships NuGet packages and a dotnet tool, no container image; the Dockerfiles
   under tests/e2e are unpublished test fixtures (package scanning is SEC-029)).
+tags: [opanet, ts_18, nonfunctional, security]
 defaults:
   timeoutSec: 600
 tests:

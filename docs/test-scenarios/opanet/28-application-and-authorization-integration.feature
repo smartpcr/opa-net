@@ -1,4 +1,4 @@
-@opanet @ts_28
+@opanet @ts_28 @integration @authorization
 Feature: Application and authorization integration
   OpaNet acceptance scenarios for catalog TS-28. Coverage map: docs/test-scenarios/coverage-map.md
   Applications integrate through the embedding facade (RegoEngineBuilder -> RegoEngine -> PreparedQuery -> ResultSet).

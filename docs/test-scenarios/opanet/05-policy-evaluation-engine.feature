@@ -1,4 +1,4 @@
-@opanet @ts_05
+@opanet @ts_05 @rego @evaluation
 Feature: Policy evaluation engine
   OpaNet acceptance scenarios for catalog TS-05. Coverage map: docs/test-scenarios/coverage-map.md
   The engine is reached through RegoEngineBuilder -> RegoEngine -> PreparedQuery.EvaluateAsync -> ResultSet,

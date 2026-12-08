@@ -1,4 +1,4 @@
-@opanet @ts_27
+@opanet @ts_27 @integration @kubernetes
 Feature: Kubernetes integration
   OpaNet acceptance scenarios for catalog TS-27. Coverage map: docs/test-scenarios/coverage-map.md
   Kubernetes-style policies run through the .NET engine on AdmissionReview JSON fixtures from

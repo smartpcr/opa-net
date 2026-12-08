@@ -1,4 +1,4 @@
-@opanet @ts_07
+@opanet @ts_07 @management @data-management
 Feature: Data management
   OpaNet acceptance scenarios for catalog TS-07. Coverage map: docs/test-scenarios/coverage-map.md
   OPA's data API (/v1/data writes) belongs to the excluded server (D6, PG-25): those scenarios run against the

@@ -1,4 +1,4 @@
-@opanet @ts_08
+@opanet @ts_08 @api @rest-api
 Feature: REST API
   OpaNet acceptance scenarios for catalog TS-08. Coverage map: docs/test-scenarios/coverage-map.md
   OPA's REST API is excluded by D6. Every server step below runs against the scope-gated OpaNet.Server (PG-25),

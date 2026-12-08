@@ -5,6 +5,7 @@ description: >-
   OpaNet acceptance cases for OPA test catalog TS-03 (Compiler), generated from docs/test-scenarios/opanet/03-compiler.feature:
   one case per catalog id. Tags give the catalog id, priority, OpaNet scenario ids, tier, gating, coverage status and the
   coverage-vote recommendation (cover, defer, merge, out; docs/parity/upstream-e2e-scenarios.md section 3).
+tags: [opanet, ts_03, rego, compiler]
 defaults:
   timeoutSec: 600
 tests:

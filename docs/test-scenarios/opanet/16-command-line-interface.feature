@@ -1,4 +1,4 @@
-@opanet @ts_16
+@opanet @ts_16 @tooling @cli
 Feature: Command-line interface
   OpaNet acceptance scenarios for catalog TS-16. Coverage map: docs/test-scenarios/coverage-map.md
   The tool is "opanet" (package OpaNet.Cli). In-process scenarios run CliApp with captured stdout, stderr and exit

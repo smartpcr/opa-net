@@ -1,4 +1,4 @@
-@opanet @ts_25
+@opanet @ts_25 @nonfunctional @compatibility
 Feature: Compatibility
   OpaNet acceptance scenarios for catalog TS-25. Coverage map: docs/test-scenarios/coverage-map.md
   OpaNet pins upstream OPA v1.23.0 (C-1, PD-1): corpus, capabilities and goldens come from that tag, and a re-sync is one

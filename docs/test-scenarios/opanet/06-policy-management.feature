@@ -1,4 +1,4 @@
-@opanet @ts_06
+@opanet @ts_06 @management @policy-management
 Feature: Policy management
   OpaNet acceptance scenarios for catalog TS-06. Coverage map: docs/test-scenarios/coverage-map.md
   OpaNet has no REST policies API (scope-gated, PAR-SRV-04). Policies are managed as workspace files in the

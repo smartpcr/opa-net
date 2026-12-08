@@ -5,7 +5,8 @@ extension and its `suiterun` runtime ([bdd-code-extension](https://github.com/sm
 is the same layout and tooling the Update Service uses for its BVTs. Every step names an **action**; OpaNet's
 actions are declared in one catalog and implemented in C#.
 
-**Status: specified, not implemented.** The 691 cases are authored and lint clean. Every C# action handler is a
+**Status: specified, not implemented.** The plan to make them run, stage by stage, with every test passing before a
+stage closes, is [docs/test-scenarios/implementation.md](../../docs/test-scenarios/implementation.md). The 691 cases are authored and lint clean. Every C# action handler is a
 stub that throws `NotImplementedException`, so a real run fails at the first OpaNet step of every case. Lint,
 list and `--dry-run` work today.
 
@@ -30,6 +31,14 @@ feature files stay as the specification; **the YAML suites are what you edit fro
   decision changes.
 - The 12 catalog scenarios marked not applicable are not cases. Each suite's description lists them with the
   reason.
+
+## Suite tags
+
+Every suite carries `[opanet, ts_NN, <group>, <area>]`, derived from the catalog category it implements: `ts_NN` is
+the catalog category (as upstream tags its features), the group is one of `rego`, `management`, `api`, `embedding`,
+`tooling`, `nonfunctional`, `lifecycle`, `integration`, `quality`, and the area names the category (`language`,
+`security`, `kubernetes`, ...). Cases inherit their suite's tags, so `--tags nonfunctional` (or
+`TestCategory=nonfunctional` once the suites run as MSTest tests) selects a whole group.
 
 ## Case tags
 
