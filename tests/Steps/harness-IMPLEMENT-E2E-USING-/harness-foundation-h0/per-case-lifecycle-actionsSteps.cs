@@ -304,9 +304,16 @@ public sealed class PerCaseLifecycleActionsSteps
         var keys = this.CaseKeys();
         keys.Should().HaveCount(count).And.OnlyHaveUniqueItems();
         keys.Select(key => Acceptance.Get(key, "Suite")).Should().AllBeEquivalentTo(Suite);
-        keys.Select(key => (string)Acceptance.Get(key, "Case")!).Should().AllSatisfy(name => name.Should().StartWith(caseName));
         keys.Select(key => (int)Acceptance.Get(key, "ExamplesRow")!).Order()
             .Should().Equal(SplitList(rows).Select(int.Parse));
+
+        // The runtime expands each examples row's name as "<case> [n=<value>]", so every key carries exactly the name
+        // its own row was given, paired with that row's ExamplesRow.
+        keys.Should().AllSatisfy(key =>
+        {
+            var row = (int)Acceptance.Get(key, "ExamplesRow")!;
+            Acceptance.Get(key, "Case").Should().Be($"{caseName} [n={row}]");
+        });
     }
 
     [When("{string} runs a second time for examples row {int}")]
