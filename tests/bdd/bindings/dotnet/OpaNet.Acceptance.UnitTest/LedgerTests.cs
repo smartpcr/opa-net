@@ -105,9 +105,9 @@ public sealed class LedgerTests
     private static readonly (string Id, string Stage)[] SplitCases =
     [
         ("POL-006", "stage-h1"), ("POL-007", "stage-h1"), ("POL-012", "stage-h1"), ("SDK-014", "stage-h1"),
-        ("DAT-017", "stage-h3"), ("OBS-019", "stage-h3"), ("CMP-024", "stage-h3"),
+        ("DAT-017", "stage-h3"), ("OBS-019", "stage-h3"), ("CMP-024", "stage-h3"), ("BND-010", "stage-h3"),
         ("POL-001", "stage-h4"), ("POL-002", "stage-h4"), ("POL-004", "stage-h4"), ("POL-005", "stage-h4"),
-        ("POL-010", "stage-h4"), ("POL-011", "stage-h4"), ("DEP-016", "stage-h4"), ("BND-010", "stage-h4"),
+        ("POL-010", "stage-h4"), ("POL-011", "stage-h4"), ("DEP-016", "stage-h4"),
         ("WASM-013", "stage-h5"),
         ("BND-026", "stage-pg-21"), ("SEC-015", "stage-pg-21"),
     ];

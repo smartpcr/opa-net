@@ -13,7 +13,7 @@ Feature: harness_foundation_h0_ledger_tool_and_case_tagging
     TempDirFixture in the OS temp dir. The repo-tree scenarios read the checked-out tests/bdd and
     docs/test-scenarios/implementation.md, read-only.
     The plan's harness totals are the reconciled ledger of source-plan table 7.1: 29/58/39/40/14/10 before the H0 split
-    (ID-10) and 33/58/42/48/15/10 after it; the split remainders reconcile the two, and the first version of that table
+    (ID-10) and 33/58/43/47/15/10 after it; the split remainders reconcile the two, and the first version of that table
     (29/60/37/40/15/9) is proved to reconcile to the pre-split totals through the moves the source plan lists.
 
     @in-process @gate @ES-1.08
@@ -83,7 +83,7 @@ Feature: harness_foundation_h0_ledger_tool_and_case_tagging
         Given the checked-out suites "tests/bdd/suites/*.yml" and stage ledger "tests/bdd/stages.yaml"
         When the stage tags of every case are counted
         Then each stage's "owes" in the stage ledger equals the number of cases carrying its tag
-        And the harness stages H1 to H6 owe "33/58/42/48/15/10" after the split
+        And the harness stages H1 to H6 owe "33/58/43/47/15/10" after the split
         And those owes equal the H1 to H6 cells of the Total row of table 7.1 in "docs/test-scenarios/implementation.md"
         And the pre-split totals "29/58/39/40/14/10" reconcile to them through the split remainders of table 7.1:
             | cases                                       | was                                                         | now         |
@@ -92,9 +92,9 @@ Feature: harness_foundation_h0_ledger_tool_and_case_tagging
             | DAT-017                                     | stage-pg-25                                                 | stage-h3    |
             | OBS-019                                     | stage-pg-25                                                 | stage-h3    |
             | CMP-024                                     | stage-pg-32                                                 | stage-h3    |
+            | BND-010                                     | stage-pg-29                                                 | stage-h3    |
             | POL-001, POL-002, POL-004, POL-005, POL-010 | stage-pg-25, stage-pg-25, stage-pg-25, stage-pg-25, stage-pg-25 | stage-h4 |
             | POL-011                                     | stage-pg-25                                                 | stage-h4    |
-            | BND-010                                     | stage-pg-29                                                 | stage-h4    |
             | DEP-016                                     | stage-pg-29                                                 | stage-h4    |
             | WASM-013                                    | stage-pg-32                                                 | stage-h5    |
             | BND-026                                     | stage-pg-29                                                 | stage-pg-21 |

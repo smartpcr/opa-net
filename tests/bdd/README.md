@@ -103,7 +103,7 @@ H6 when it reads `testdata/integration/`. `report --stage` lists every action a 
 | [06-policy-management.yml](suites/06-policy-management.yml) | 24 | 123 | 11 | 0 | 1 | 12 | 0 |
 | [07-data-management.yml](suites/07-data-management.yml) | 19 | 80 | 2 | 0 | 0 | 17 | 0 |
 | [08-rest-api.yml](suites/08-rest-api.yml) | 33 | 119 | 1 | 0 | 0 | 32 | 0 |
-| [09-bundle-management.yml](suites/09-bundle-management.yml) | 37 | 233 | 21 | 0 | 0 | 16 | 0 |
+| [09-bundle-management.yml](suites/09-bundle-management.yml) | 37 | 229 | 21 | 0 | 0 | 16 | 0 |
 | [10-discovery.yml](suites/10-discovery.yml) | 15 | 55 | 0 | 0 | 0 | 15 | 0 |
 | [11-decision-logging.yml](suites/11-decision-logging.yml) | 22 | 76 | 0 | 0 | 0 | 22 | 0 |
 | [12-status-reporting-and-health.yml](suites/12-status-reporting-and-health.yml) | 14 | 69 | 1 | 0 | 0 | 13 | 0 |
@@ -125,7 +125,7 @@ H6 when it reads `testdata/integration/`. `report --stage` lists every action a 
 | [28-application-and-authorization-integration.yml](suites/28-application-and-authorization-integration.yml) | 33 | 252 | 12 | 18 | 0 | 3 | 2 |
 | [29-extensibility-and-plugins.yml](suites/29-extensibility-and-plugins.yml) | 18 | 83 | 2 | 1 | 0 | 15 | 0 |
 | [30-fuzz-and-regression-testing.yml](suites/30-fuzz-and-regression-testing.yml) | 20 | 124 | 16 | 2 | 0 | 2 | 0 |
-| **Total** | **709** | **3943** | **318** | **72** | **14** | **305** | **12** |
+| **Total** | **709** | **3939** | **318** | **72** | **14** | **305** | **12** |
 
 ## Authoring in VS Code
 

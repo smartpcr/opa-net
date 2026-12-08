@@ -40,7 +40,7 @@ stages:
     status: open
     closedIn: null
     needs: [stage-h1]
-    owes: 42
+    owes: 43
     provides: [cli.run, bundle.write, bundle.read, bundle.sign, bundle.applyDelta, fixture.keys, fixture.certificates,
       fixture.jwt, fixture.patchJson]
   - id: stage-h4
@@ -48,7 +48,7 @@ stages:
     status: open
     closedIn: null
     needs: [stage-h1]
-    owes: 48
+    owes: 47
     provides: [httpstub.start, httpstub.requests, httpstub.update, host.start, host.request, host.lsp, host.stop,
       telemetry.listen, telemetry.collect, engine.evalMany, store.create, store.transact, store.contend]
   - id: stage-h5

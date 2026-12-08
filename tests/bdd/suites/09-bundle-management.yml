@@ -592,66 +592,14 @@ tests:
             contains: 'manifest has overlapped roots: ''a'' and ''a/b'''
   - name: bnd-010-validate-bundle-revision
     description: >-
-      BND-010 Validate bundle revision. OpaNet scenario(s): E2E-P5-02, PAR-BND-06. The stub serves the archive through a route
-      bodyFile key (08/09 proposals: httpstub route bodyFile). Split under ID-10: the server bundle polling and status report
-      (PAR-CP-02, PAR-OBS-10) are the out case bnd-010-validate-bundle-revision-scope-gated.
-    tags: [BND-010, p0, E2E-P5-02, PAR-BND-06, loopback-http, local-fs, gate, planned, cover, pending, stage-h4]
+      BND-010 Validate bundle revision. OpaNet scenario(s): E2E-P5-02, PAR-BND-06. Locally, "opanet build --revision" sets
+      the manifest revision and BundleReader round-trips it. Split under ID-10: the server bundle polling, the published
+      revision and the status report (PAR-CP-02, PAR-OBS-10) are the out case bnd-010-validate-bundle-revision-scope-gated.
+    tags: [BND-010, p0, E2E-P5-02, PAR-BND-06, local-fs, gate, planned, cover, pending, stage-h3]
     steps:
-      - given: a loopback bundle service with active revision "r1"
+      - given: a workspace
         action: fixture.workspace
-      - and: bundle revision r1 is built
-        action: bundle.write
-        output: r1.tar.gz
-        files:
-          x/x.rego: 'package x
-
-
-            allow := true
-
-            '
-        manifest:
-          revision: r1
-          roots: [x]
-        captureAs: r1
-      - and: revision r2 is built
-        action: bundle.write
-        output: r2.tar.gz
-        files:
-          x/x.rego: 'package x
-
-
-            allow := true
-
-            '
-        manifest:
-          revision: r2
-          roots: [x]
-        captureAs: r2
-      - and: the loopback bundle service serves r1
-        action: httpstub.start
-        name: bundles
-        routes:
-          - method: GET
-            path: /bundles/main.tar.gz
-            status: 200
-            headers:
-              Content-Type: application/gzip
-            bodyFile: ${capture.r1.path}
-      - when: the service publishes revision "r2"
-        action: httpstub.update
-        name: bundles
-        routes:
-          - method: GET
-            path: /bundles/main.tar.gz
-            status: 200
-            headers:
-              Content-Type: application/gzip
-            bodyFile: ${capture.r2.path}
-        captureAs: published
-        asserts:
-          - var: published.ok
-            isTrue: true
-      - and: locally "opanet build --revision r2" writes a manifest whose revision is "r2"
+      - and: a policy directory with "package x" and "allow := true"
         action: fixture.writeFiles
         files:
           policy/x.rego: 'package x
@@ -660,14 +608,14 @@ tests:
             allow := true
 
             '
-      - and: the build runs
+      - when: locally "opanet build --revision r2" runs
         action: cli.run
         args: [build, -b, policy/, --revision, r2, -o, local.tar.gz]
         captureAs: localBuild
         asserts:
           - var: localBuild.exitCode
             equals: 0
-      - and: BundleReader reads it back
+      - then: BundleReader reads it back with a manifest whose revision is "r2"
         action: bundle.read
         path: local.tar.gz
         captureAs: local
