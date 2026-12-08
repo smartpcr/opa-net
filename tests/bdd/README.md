@@ -127,6 +127,29 @@ H6 when it reads `testdata/integration/`. `report --stage` lists every action a 
 | [30-fuzz-and-regression-testing.yml](suites/30-fuzz-and-regression-testing.yml) | 20 | 124 | 16 | 2 | 0 | 2 | 0 |
 | **Total** | **708** | **3934** | **317** | **72** | **14** | **305** | **12** |
 
+### The acceptance guard
+
+`AcceptanceGuardTests` in `OpaNet.Acceptance.UnitTest` runs on the gate and applies `GuardRules` to the committed
+catalog, `schema/suite.schema.json`, `suites/*.yml` and `stages.yaml`, all found through `RepoPath` (which walks up to
+`OpaNet.sln`). It fails when:
+
+- the catalog, the registered handlers and the schema's action enum do not list the same actions;
+- an `active` case uses an action that is not in `OpaNetActions.Implemented`, belongs to a stage that is not `closed`, or
+  uses an action whose provider stage is not `closed` (HC-26);
+- a `closed` harness stage still has a `pending` case (activation and closure land in one closing candidate);
+- `closedIn` is set without `closed` (or the reverse), or does not match `pr-<number>`;
+- a suite lacks the `case.begin`/`case.end` hooks or declares a suite-level `teardown` (AD-2);
+- an `active` case copies a `testdata/` fixture that is not in the checkout;
+- a `*IntegrationTests` class or `CiOnlyFilterCanaryTests` lacks `[TestCategory("ci-only")]`, or the generated
+  `OpaNet.Acceptance.MsTest` assembly carries `[Parallelize]` (AD-12);
+- `suiterun lint --binding-check --binding csharp --strict` reports any finding.
+
+Each run logs the pending and active case count per stage and attaches `acceptance-expected.json`
+(`opanet-acceptance-expected/v1`, built by `AcceptanceExpected.Build("gate")`): the selected ledger cases, one expected
+row per examples row, and the generated MSTest methods carrying `active` and `gate`, matched 1:1 per case. `headSha` is
+taken from `GITHUB_SHA` (on a pull request that is the merge commit). Handler unit tests check a handler's capture
+against its catalog entry with `CatalogShape.AssertMatches(action, capture)`.
+
 ## Authoring in VS Code
 
 1. Install the **Suite Authoring** extension at release 0.8.1 (the version of `Smartpcr.BddSuite` in

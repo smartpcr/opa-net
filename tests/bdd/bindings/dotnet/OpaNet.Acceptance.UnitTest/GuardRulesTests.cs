@@ -1,0 +1,207 @@
+// -----------------------------------------------------------------------
+// <copyright file="GuardRulesTests.cs" company="Microsoft Corp.">
+//     Copyright (c) Microsoft Corp. All rights reserved.
+// </copyright>
+// -----------------------------------------------------------------------
+
+namespace OpaNet.Acceptance.UnitTest;
+
+using FluentAssertions;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using OpaNet.Acceptance.Ledger;
+
+/// <summary>
+/// Stage 1.5: each guard rule over in-memory documents (in-process, C4a); no file is read. A consistent document set
+/// passes every rule, and each broken rule is reported with the case and the offending action, stage or path.
+/// </summary>
+[TestClass]
+public sealed class GuardRulesTests
+{
+    private const string Hooks = """
+        beforeEach:
+          - action: case.begin
+        afterEach:
+          - action: case.end
+
+        """;
+
+    private static readonly HashSet<string> LifecycleActions = new(StringComparer.Ordinal) { "case.begin", "case.end" };
+
+    [TestMethod]
+    public void AConsistentDocumentSet_PassesEveryRule()
+    {
+        var documents = Documents(
+            Stages(Stage("stage-h0", "closed", "pr-1", owes: 1, provides: "core.*, wait, case.begin, case.end")),
+            Suite("demo", Case("dem-001-noop", "DEM-001, p0, in-process, gate, existing, cover, stage-h0, active", "core.noop")));
+
+        GuardRules.Evaluate(documents).Should().BeEmpty();
+    }
+
+    [TestMethod]
+    public void AnActiveCaseReachingAStub_IsReportedWithItsIdAndAction()
+    {
+        var documents = Documents(
+            Stages(
+                Stage("stage-h0", "closed", "pr-1", owes: 0, provides: "core.*, wait, case.begin, case.end"),
+                Stage("stage-h4", "closed", "pr-2", owes: 1, needs: "stage-h0", provides: "server.start")),
+            Suite("demo", Case("srv-001-start", "SRV-001, p0, in-process, gate, existing, cover, stage-h4, active", "server.start")));
+
+        GuardRules.Evaluate(documents).Should().ContainSingle(e => e.Contains("SRV-001") && e.Contains("'server.start'") && e.Contains("OpaNetActions.Implemented"));
+    }
+
+    [TestMethod]
+    public void AnActiveCaseOfAnOpenStage_AndASuiteLevelTeardown_AreBothReported()
+    {
+        var documents = Documents(
+            Stages(
+                Stage("stage-h0", "closed", "pr-1", owes: 0, provides: "core.*, wait, case.begin, case.end"),
+                Stage("stage-h1", "open", null, owes: 1, needs: "stage-h0", provides: "engine.build")),
+            Suite("demo", Case("eng-001-build", "ENG-001, p0, in-process, gate, existing, cover, stage-h1, active", "core.noop"), teardown: true));
+
+        var errors = GuardRules.Evaluate(documents);
+
+        errors.Should().Contain(e => e.Contains("ENG-001") && e.Contains("belongs to stage-h1, which is not closed"));
+        errors.Should().Contain(e => e.StartsWith("demo: suite-level teardown is not allowed"));
+    }
+
+    [TestMethod]
+    public void AnActiveCaseWhoseProviderIsOpen_NamesTheActionAndTheProviderStage()
+    {
+        var stages = Stages(
+            Stage("stage-h3", "open", null, owes: 0, provides: "cli.run"),
+            Stage("stage-h4", "closed", "pr-7", owes: 1, provides: "core.*, wait, case.begin, case.end"));
+        var suite = Suite("demo", Case("cli-001-run", "CLI-001, p0, in-process, gate, existing, cover, stage-h4, active", "cli.run"));
+
+        GuardRules.ActiveProvidersClosed([suite.Ledger], stages)
+            .Should().ContainSingle().Which.Should().Contain("'cli.run' is provided by stage-h3, which is not closed (HC-26)");
+    }
+
+    [TestMethod]
+    public void AnActiveCaseCopyingAMissingFixture_NamesTheCaseAndThePath()
+    {
+        var steps = """
+                  - action: fixture.copy
+                    from: testdata/fuzz/parser/nosuch.txt
+                    to: seeds.txt
+                  - action: fixture.copy
+                    from: testdata/opa-1.23.0/cli/compile-errors/${row.set}
+                    to: set
+            """;
+        var suite = Suite("demo", Case("fuz-001-seeds", "FUZ-001, p0, in-process, gate, existing, cover, stage-h1, active", rawSteps: steps));
+        var files = new HashSet<string>(StringComparer.Ordinal) { "testdata/opa-1.23.0/cli/compile-errors/" };
+
+        GuardRules.ActiveFixtureCopiesExist([suite], files.Contains)
+            .Should().ContainSingle().Which.Should().Contain("FUZ-001").And.Contain("testdata/fuzz/parser/nosuch.txt");
+    }
+
+    [TestMethod]
+    public void AClosedHarnessStageWithAPendingCase_IsReported()
+    {
+        var stages = Stages(Stage("stage-h1", "closed", "pr-40", owes: 2, provides: "engine.build"));
+        var suite = Suite(
+            "demo",
+            Case("eng-001-on", "ENG-001, p0, in-process, gate, existing, cover, stage-h1, active", "engine.build") +
+            Case("eng-002-off", "ENG-002, p0, in-process, gate, existing, cover, stage-h1, pending", "engine.build"));
+
+        GuardRules.ClosedHarnessStagesHaveNoPendingCase([suite.Ledger], stages)
+            .Should().ContainSingle().Which.Should().Contain("stage-h1").And.Contain("ENG-002").And.Contain("pr-40");
+    }
+
+    [TestMethod]
+    [DataRow("closed", "pr-40", false)]
+    [DataRow("open", null, false)]
+    [DataRow("closed", null, true)]
+    [DataRow("closed", "PR-40", true)]
+    [DataRow("closed", "pr-", true)]
+    [DataRow("open", "pr-40", true)]
+    public void ClosedIn_MatchesPrNumber_IfAndOnlyIfTheStageIsClosed(string status, string? closedIn, bool violation)
+    {
+        var stages = Stages(Stage("stage-h1", status, closedIn, owes: 0, provides: "engine.build"));
+
+        GuardRules.ClosedInMatchesStatus(stages).Should().HaveCount(violation ? 1 : 0);
+    }
+
+    [TestMethod]
+    public void HooksMustOpenAndCloseTheCase()
+    {
+        var suite = GuardSuite.Parse("demo", """
+            suite: demo
+            beforeEach:
+              - action: core.noop
+            tests:
+              - name: dem-001-x
+                tags: [DEM-001, p0, in-process, gate, existing, cover, stage-h0, pending]
+                steps:
+                  - action: core.noop
+            """);
+
+        GuardRules.SuiteHooks([suite]).Should().Equal(
+            "demo: beforeEach must start with case.begin",
+            "demo: afterEach must end with case.end");
+    }
+
+    [TestMethod]
+    public void ActionSets_ReportAnActionMissingFromOneSet()
+    {
+        var all = new HashSet<string>(StringComparer.Ordinal) { "case.begin", "case.end" };
+        var schema = new HashSet<string>(StringComparer.Ordinal) { "case.begin" };
+
+        GuardRules.ActionSetsAgree(all, all, schema)
+            .Should().Equal("action 'case.end' is missing from the schema (catalog, registrations list it)");
+    }
+
+    [TestMethod]
+    public void IntegrationTestClasses_StayCiOnly()
+    {
+        var committed = GuardRules.TestClasses(typeof(GuardRulesTests).Assembly);
+        TestClassShape[] inMemory =
+        [
+            new("FooIntegrationTests", ["slow"]),
+            new("BarIntegrationTests", [GuardRules.CiOnly]),
+            new("CiOnlyFilterCanaryTests", [GuardRules.CiOnly]),
+            new("PlainTests", []),
+        ];
+
+        committed.Should().Contain(c => c.Name == "CiOnlyFilterCanaryTests");
+        GuardRules.CiOnlyClasses(committed).Should().BeEmpty();
+        GuardRules.CiOnlyClasses(inMemory).Should().ContainSingle().Which.Should().StartWith("FooIntegrationTests ");
+    }
+
+    [TestMethod]
+    public void AParallelizeAttribute_IsReported()
+    {
+        GuardRules.NoParallelize("Gen", ["System.Runtime.CompilerServices.CompilationRelaxationsAttribute"]).Should().BeEmpty();
+        GuardRules.NoParallelize("Gen", ["Microsoft.VisualStudio.TestTools.UnitTesting.ParallelizeAttribute"])
+            .Should().ContainSingle().Which.Should().Contain("AD-12");
+    }
+
+    private static GuardDocuments Documents(StageLedger stages, params GuardSuite[] suites) => new()
+    {
+        Suites = suites,
+        Stages = stages,
+        CatalogActions = LifecycleActions,
+        RegisteredActions = LifecycleActions,
+        SchemaActions = LifecycleActions,
+        ImplementedActions = LifecycleActions,
+        PathExists = _ => true,
+    };
+
+    private static StageLedger Stages(params string[] entries) => StageLedger.Parse("stages:\n" + string.Concat(entries));
+
+    private static string Stage(string id, string status, string? closedIn, int owes, string provides, string needs = "") => $"""
+          - id: {id}
+            kind: harness
+            status: {status}
+            closedIn: {closedIn ?? "null"}
+            needs: [{needs}]
+            owes: {owes}
+            provides: [{provides}]
+
+        """;
+
+    private static GuardSuite Suite(string name, string tests, bool teardown = false) =>
+        GuardSuite.Parse(name, $"suite: {name}\n{Hooks}{(teardown ? "teardown:\n  - action: core.noop\n" : string.Empty)}tests:\n{tests}");
+
+    private static string Case(string name, string tags, string? action = null, string? rawSteps = null) =>
+        $"  - name: {name}\n    tags: [{tags}]\n    steps:\n{(rawSteps is null ? $"      - action: {action}" : rawSteps)}\n";
+}
