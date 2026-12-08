@@ -22,7 +22,7 @@ against the tree and the packages. Facts marked **gap** change the design below.
 | F-2 | The runtime `Smartpcr.BddSuite` 0.8.1 exposes `IExtension.Start(options) -> RunState { State, Context, Redact }`, `ActionRequest { Step: OrderedMap, Ref: StepRef, State, Cancellation, Note() }`, `StepRef { Suite, Case, ExamplesRow, Phase, ... }`, `ActionException.Failed/AssertionFailed/Skipped/TimedOut`. | reflection over `lib/net10.0/Bdd.Suite.dll` | Run-scoped state hangs off `RunState.State`; a case is keyed by `StepRef`; handlers signal failure with `ActionException`, never with assertion libraries. |
 | F-3 | **gap**: the runtime already exports `Bdd.Suite.Execution.CaseContext`. | same | The source plan's per-case type `CaseContext` (ID-4) would collide in every handler file. It is named `AcceptanceCase` here (AD-3). |
 | F-4 | `Smartpcr.BddSuite.Testing` 0.8.1 **is published** on nuget.org (versions 0.7.5 ... 0.8.1); the local cache only had 0.8.0. | `api.nuget.org/v3-flatcontainer/smartpcr.bddsuite.testing/index.json` | Both packages pin 0.8.1 (AD-1); the source plan's "or pin both to 0.8.0" fallback is not needed. |
-| F-5 | **gap**: the Testing package documents MSTest 4 as its minimum (only because MSTest 3 misattributes a failed `[ClassCleanup]`); the repo pins `MSTest.TestFramework`/`TestAdapter` 3.6.4 and `Directory.Build.props` injects them into every `IsTestProject`. No suite has a suite-level `setup`, `teardown`, `beforeEach` or `afterEach` today. | `smartpcr.bddsuite.testing/0.8.0/README.md`; `Directory.Packages.props`; grep of `tests/bdd/suites` | AD-2: stay on 3.6.4 and forbid suite-level `teardown` by guard; per-case cleanup lives in `afterEach` (`[TestCleanup]`), which MSTest 3 reports correctly. Open question `mstest-version`. |
+| F-5 | **gap**: the Testing package documents MSTest 4 as its minimum (only because MSTest 3 misattributes a failed `[ClassCleanup]`); the repo pins `MSTest.TestFramework`/`TestAdapter` 3.6.4 and `Directory.Build.props` injects them into every `IsTestProject`. No suite has a suite-level `setup`, `teardown`, `beforeEach` or `afterEach` today. | `smartpcr.bddsuite.testing/0.8.0/README.md`; `Directory.Packages.props`; grep of `tests/bdd/suites` | AD-2: stay on 3.6.4 and forbid suite-level `teardown` by guard; per-case cleanup lives in `afterEach` (`[TestCleanup]`), which MSTest 3 reports correctly. Pinned by operator decision `mstest-version`. |
 | F-6 | **gap**: `TestHygieneTests`, which the source plan says "already scans test projects" (ID-6, H0 step 13), does not exist in code; it exists only as a scenario in the previous story's `e2e-scenarios.md`. | `rg -i hygiene` over `*.cs` | AD-9: H0 creates the scanner and the test; `repo.check check: testHygiene` reuses the same scanner. |
 | F-7 | **gap**: `CliApp.Run(string[] args, IConsole console, IFileSystemView files)` is the only entry point: no environment, no stdin, no `BuiltinServices`, no custom builtins, no `CancellationToken`. `cli.run` declares `env`, `stdin`, `services`, `customBuiltins`; `cli.start`/`cli.stop` need cancellation. | `src/OpaNet.Cli/CliApp.cs:38`; catalog `cli.*` | AD-10: an additive `CliApp.Run(string[] args, CliRunContext context)` overload (product code, owned by H3, cancellation completed by H5). |
 | F-8 | **gap**: 5 suites write `tags:` as a flow sequence wrapped over two lines (API-023, BND-010, CLI-003, SEC-024, CPT-014). | scan of `tests/bdd/suites/*.yml` | AD-6: the tagging tool edits by YAML node position, never by line regex. |
@@ -41,13 +41,13 @@ documents.
 | Id | Decision | Refines | Why |
 | --- | --- | --- | --- |
 | AD-1 | `Smartpcr.BddSuite` and `Smartpcr.BddSuite.Testing` are both pinned to **0.8.1** in `Directory.Packages.props`. | ID-1 | F-4. One release, one generator, one runtime. |
-| AD-2 | The generated tests run on the repository's **MSTest 3.6.4**. Suites may use `beforeEach`/`afterEach` and suite-level `setup`, but **not** suite-level `teardown`; `AcceptanceGuardTests` fails if one appears. All cleanup goes through `case.end` in `afterEach`. If the generated code does not compile or report correctly on 3.6.4 (verified in H0 step 2), the acceptance test project alone moves to MSTest 4 with a CPM `VersionOverride`. | ID-1, ID-4 | F-5. Avoids a repo-wide test framework upgrade inside a test-harness story; the only MSTest 4 benefit (teardown attribution) is designed out. |
+| AD-2 | **Operator-pinned (`mstest-version`)**: the generated tests run on the repository's **MSTest 3.6.4**, the version `Directory.Packages.props` already pins; no `VersionOverride`, no project-local or repo-wide MSTest upgrade. Suites may use `beforeEach`/`afterEach` and suite-level `setup`, but **not** suite-level `teardown`; `AcceptanceGuardTests` fails if one appears. All cleanup goes through `case.end` in `afterEach`. H0 step 2 verifies the generated code compiles and reports on 3.6.4. A failure there is resolved inside 3.6.4: generator configuration (`bddsuite.tests.yaml`), suite content, or an upstream `Smartpcr.BddSuite.Testing` fix pinned through AD-1. If none works, H0 stops and the blocker goes back to the operator as a new decision; changing the MSTest version is never part of a fix. | ID-1, ID-4 | F-5. Avoids a test-framework upgrade inside a test-harness story; the only MSTest 4 benefit (teardown attribution) is designed out. |
 | AD-3 | The per-case context type is **`AcceptanceCase`** (namespace `OpaNet.Acceptance.Hosting`). Source-plan prose that says `CaseContext` means this type. | ID-4 | F-3. |
 | AD-4 | Run-scoped state is an `AcceptanceRun` returned from `OpaNetExtension.Start(...)` as `RunState.State` and read from `ActionRequest.State`. H0 step 8 verifies the runtime hands that object to every handler; fallback is a process-static `AcceptanceRun.Current` set in `Start`. | ID-4 | F-2. No static mutable state in handlers. |
 | AD-5 | A case is identified by **`CaseKey(Suite, Case, ExamplesRow)`** taken from `ActionRequest.Ref`. | ID-4 | Examples rows are separate tests; they must not share engines or workspaces. |
 | AD-6 | Tags are parsed **by vocabulary, not position**, and are rewritten only by `opanet-acceptance ledger` (a verb in `OpaNet.Acceptance.Cli`) that locates each `tags` node with `SuiteDocument.At(pointer)` and rewrites that span alone, leaving every other byte of the suite unchanged. The "vote is the last tag" rule in `tests/bdd/README.md` becomes "exactly one vote tag". | ID-2, HD-02 | F-8. Two new tags (stage, switch) are appended after the vote. |
 | AD-7 | Stage status lives in a committed, machine-readable **`tests/bdd/stages.yaml`** (3.2). A stage closes by flipping `status: closed` and setting `closedIn: pr-<number>` (known before merge) in the PR that satisfies the closing rule; the merge commit and the post-merge `main` gate run are recorded afterwards in the evidence record (3.6), never committed. | HD-03, ID-9 | "Every active case's stage is closed" needs a source of truth a test can read. |
-| AD-8 | The CI job `acceptance-process` runs `TestCategory=active&TestCategory=ci-only` (all ci-only cases, process or not). `off-gate` cases (today only FUZ-019) are run by the stage owner with `TestCategory=active&TestCategory=off-gate` and the TRX is attached to the stage's evidence record (AC-08). | ID-2, ID-3, HD-12 | F-9. |
+| AD-8 | The CI job `acceptance-process` runs `TestCategory=active&TestCategory=ci-only` (all ci-only cases, process or not). **Operator-pinned (`off-gate-runner`)**: `off-gate` cases (today only FUZ-019) are run manually by the stage owner with `TestCategory=active&TestCategory=off-gate`, and the TRX is attached to the stage's evidence record (AC-08); no scheduled job, no re-tagging. | ID-2, ID-3, HD-12 | F-9. |
 | AD-9 | A `HygieneScanner` in `OpaNet.TestFixtures` implements the C-43 scan; `TestHygieneTests` (in `tests/OpaNet.Syntax.Tests`, beside `WorkflowGuardTests`) runs it over every test project on the gate, and `repo.check check: testHygiene` returns its findings. | ID-6 | F-6. |
 | AD-10 | `OpaNet.Cli` gains an additive overload `CliApp.Run(string[] args, CliRunContext context)` carrying console, files, stdin, environment, `BuiltinServices`, builtin configuration, `TimeProvider` and `CancellationToken`. The existing overload delegates to it. | HD-06, HD-08 | F-7. `cli.run` must never read the process environment (catalog note). |
 | AD-11 | `OpaNet.Conformance.Core` is a non-test library under `tests/OpaNet.Conformance.Core`, imports `Embedded.props`, and reads the corpus from its own assembly. `OpaNet.Conformance` keeps its tests and references it. | ID-5, HD-05 | F-10. |
@@ -138,6 +138,16 @@ error), and writes `obj/<cfg>/net10.0/BddSuite/*.g.cs`: one `[TestClass] Suite_<
 `[AssemblyInitialize]` that starts the session with `OpaNet.Acceptance.OpaNetExtension`. Nothing generated is
 committed.
 
+There are therefore two different units, and the plan never mixes them:
+
+- a **ledger case** is one catalog id (one YAML case). `stages.yaml owes`, `ledger report` and the 190 of section 7
+  count ledger cases;
+- an **expanded test** is one generated `[TestMethod]`: one for a case without `examples`, one per examples row
+  otherwise, with display name `<case name> [<column>=<value>, ...]` (Testing README, "one case" filter). PAR-002
+  (`tests/bdd/suites/02-parser.yml`) is one ledger case and five expanded tests. Its identity is
+  `CaseKey(Suite, Case, ExamplesRow)` at run time and `(Suite_<id> class, display name)` in the TRX. Execution
+  checks (2.13, C1b/C1c) count and match expanded tests.
+
 ### 2.3 `OpaNet.Acceptance.MsTest` (new)
 
 A test project with no hand-written tests. Its only artefacts are the `.csproj` and `bddsuite.tests.yaml`
@@ -199,16 +209,29 @@ to it in the same PR that replaces its stub; the guard (2.8) compares it with th
 
 Two kinds of test, both on the gate:
 
-1. **`AcceptanceGuardTests`** (HD-03, AC-06), reading the catalog, the generated schema, the suites, `stages.yaml`
-   and `OpaNetExtension.Actions` directly (in-process, with `SuiteDocument.Load`, `SuiteSchema` and
-   `Validator.File` from the runtime, not by shelling out to `suiterun`):
+1. **`AcceptanceGuardTests`** (HD-03, AC-06). It is built in two layers with different proof labels (9.2):
+   - **rule functions** (`GuardRules`) take already-loaded documents (in-memory `SuiteDocument`s, catalog and schema
+     models, a `StageLedger`) plus `OpaNetExtension.Actions` and the assembly attributes from reflection. They are
+     unit-tested on in-memory fixtures with zero file I/O (`in-process`, C4a);
+   - the **applied guard** loads the committed catalog, generated schema, suites and `stages.yaml` from the
+     checked-out working tree with `SuiteDocument.Load`, `SuiteSchema` and `Validator.File` from the runtime (not by
+     shelling out to `suiterun`), then runs the same rules. Reading the checkout makes it `service:repo-tree` (C4b),
+     provided by `actions/checkout` on the gate.
+
+   The rules are:
    catalog actions = registered actions = schema actions; every action reached by an `active` case (including
    `beforeEach`/`afterEach` steps) is in `OpaNetActions.Implemented`; every `active` case carries `gate`, `ci-only`
    or `off-gate`, a stage tag, and that stage is `closed` in `stages.yaml`; every case's tags are well-formed (3.1);
    every suite's hooks call `case.begin` first and `case.end` last; no suite has a suite-level `teardown` (AD-2);
    lint with binding check is clean; per-stage owed counts in `stages.yaml` equal the counts derived from tags; the
-   assembly has no `Parallelize` attribute (AD-12). It writes the per-stage `pending`/`active` counts to the test
-   log.
+   assembly has no `Parallelize` attribute (AD-12). It writes the per-stage `pending`/`active` counts (ledger
+   cases) to the test log.
+   It also builds the **expected expanded-test set** (3.7): from the suites, one `ExpectedCaseRow` per examples row
+   (or one per case) of every `active`+`gate` case. From reflection over the generated `Suite_<id>` classes, it
+   takes the `ExpectedTrxTest`s carrying both categories. It asserts that, per `(suite, case)`, the number of
+   generated methods whose display name is exactly the case name (no examples) or starts with `<case name> [`
+   (examples) equals the number of rows, and that no other `active`+`gate` method exists. The set goes into
+   `acceptance-expected.json`, attached with `TestContext.AddResultFile`.
 2. **Driver and handler tests** (AC-03): per implemented action, its parameters, its error results, its capture
    shape against the catalog, and that `case.end` releases what it created.
 
@@ -235,8 +258,9 @@ every Cover/Merge case, from a CSV derived from source-plan section 7), `ledger 
 
 Moving `DesignerHostFactory` makes `OpaNet.TestFixtures` reference `Microsoft.AspNetCore.Mvc.Testing` and
 `OpaNet.Designer.Host`. Every consumer is a `net10.0` test project, so the extra framework reference is harmless;
-the move happens first in H4 with the existing designer tests green (regression, C2b) and the `designer-host-factory-api`
-and `moved-test-inventory` baselines captured on the pre-move commit (preservation, C2a, 9.5).
+the move happens first in H4 with the existing designer tests green (regression, C2b) and the `designer-host/`
+baselines (behaviour probe, pre-move source, API, test inventory) captured on the pre-move commit (preservation,
+C2c, 9.5).
 
 ### 2.11 `OpaNet.Conformance.Core` (new, AD-11)
 
@@ -259,9 +283,22 @@ options) is **not** stubbed around in the harness: the step fails, and the case 
 ### 2.13 CI (`build.yml`)
 
 `build-and-test` keeps its solution-level `dotnet test`, which picks up the two new test projects; the step gains
-`--logger trx --results-directory TestResults` and is followed by `pwsh scripts/verify-acceptance-run.ps1
--ResultsDirectory TestResults` (C1c in 9.2), which fails the job unless the acceptance TRX executed exactly the
-count in `acceptance-expected.json` (attached by `AcceptanceGuardTests`) with 0 not-executed. New job
+`--logger trx --results-directory TestResults` and the environment variable
+`OPANET_ACCEPTANCE_JOURNAL=TestResults/acceptance-executed.jsonl`. It is followed by
+`pwsh scripts/verify-acceptance-run.ps1 -ResultsDirectory TestResults` (C1c in 9.2). The script checks
+**identity**, not cardinality. It fails the job, listing every offending id, unless all of these hold:
+
+1. the executed `CaseKey` journal (one line per `case.begin`, 3.7) equals `acceptance-expected.json
+   expectedCaseRows` as a set, with no missing, no unexpected and no duplicate entry;
+2. the `(className, testName)` pairs of the acceptance TRX's `UnitTestResult`s (the TRX whose `UnitTest@storage` is
+   `OpaNet.Acceptance.MsTest.dll`) equal `expectedTrxTests` as a set, with no missing, no unexpected and no
+   duplicate entry;
+3. every one of those results has outcome `Passed`, and the TRX `ResultSummary` reports `notExecuted = 0` and
+   `failed = 0`;
+4. the TRX result count equals the journal line count, and the number of distinct `(suite, case)` in the journal
+   equals `ledgerCases`.
+
+Equal counts over a wrong subset fail rules 1 and 2. New job
 `acceptance-process` (Release, `ubuntu-latest` and `windows-latest`): restore, build, `dotnet pack` the packable set
 into `./packages` (as the Release/ubuntu leg already does), then
 `dotnet test tests/bdd/bindings/dotnet/OpaNet.Acceptance.MsTest -c Release --filter "TestCategory=active&TestCategory=ci-only" --logger trx`
@@ -339,7 +376,7 @@ at solution level on either OS: a committed `acceptance.runsettings` with the sa
 
 | Entity | Key fields | Lifetime |
 | --- | --- | --- |
-| `AcceptanceRun` | `RepoRoot`, `PackagesDir`, `FsRoot?` (`OPANET_E2E_FS_ROOT`), `Cases: ConcurrentDictionary<CaseKey, AcceptanceCase>` | `Start` to process exit |
+| `AcceptanceRun` | `RepoRoot`, `PackagesDir`, `FsRoot?` (`OPANET_E2E_FS_ROOT`), `Cases: ConcurrentDictionary<CaseKey, AcceptanceCase>`, `Journal: ExecutionJournal?` (open when `OPANET_ACCEPTANCE_JOURNAL` is set, 3.7) | `Start` to process exit |
 | `CaseKey` | `Suite`, `Case`, `ExamplesRow` | value type |
 | `AcceptanceCase` | `Key`, `Workspaces: Stack<TempDirFixture>`, `Engines: Dictionary<string, EngineEntry>`, `Stores: Dictionary<string, StoreEntry>`, `Stubs: Dictionary<string, StubEntry>`, `Hosts: Dictionary<string, HostEntry>`, `Listeners: Dictionary<string, TelemetryEntry>`, `BackgroundRuns: Dictionary<string, BackgroundCliRun>`, `Tools: Dictionary<string, ToolInstall>`, `TraceIds: HashSet<ActivityTraceId>`, `Resources: ResourceStack`, `Notes: List<string>` | `case.begin` to `case.end` |
 | `EngineEntry` | `Name`, `Engine: RegoEngine?`, `BuildErrors`, `Services: BuiltinServices`, `PrintSink: CapturingPrintSink`, `Options` (echo of honoured options), `Version` (incremented on rebuild under the same name, for swap cases) | until rebuilt, disposed or case end |
@@ -361,7 +398,8 @@ at solution level on either OS: a committed `acceptance.runsettings` with the sa
   `ok, name, errors, errorCount, profile, missingBuiltins`; `engine.eval` -> `defined, value, results, resultCount,
   error, trace, metrics, printOutput, durationMs, traceCounts, builtinCalls, ndCacheEntries`; `cli.run` ->
   `exitCode, stdout, stderr, json`; `cli.stop` -> `stopped, exitCode, elapsedMs`; `case.begin` -> `case` (the
-    `CaseKey` as `suite/case[#row]`); `case.end` -> `disposed` (count), `leaks` (list of resource names).
+      `CaseKey` as `suite/case[#row]`; also appended to the `ExecutionJournal` when one is open, 3.7); `case.end` ->
+      `disposed` (count), `leaks` (list of resource names).
 - **Durations** (`durationMs`, `elapsedMs`) are measured with `Stopwatch` for reporting only; no case asserts on a
   wall-clock threshold (NG-8).
 
@@ -371,10 +409,23 @@ Written in two phases, because the merge commit does not exist while the PR is u
 
 | Phase | Fields | When / where |
 | --- | --- | --- |
-| Pre-merge (required for approval) | `stage`, `closedIn` (`pr-<number>`, equal to `stages.yaml`), `headSha` (the PR head commit the gate ran on), `nbgvVersion`, `gateRuns[]` (URL per OS/config, on `headSha`), `acceptanceProcessRun?`, `offGateTrx?` (AD-8), `casesActivated[]` (id, suite, result), `pendingByStage{}` (from `ledger report`), `movedCases[]` (id, from, to, reason), `goldenRegenLog?`, `baselineCapture?` (9.5), `productDefects[]` (case id, symptom, owning `PG-*`) | PR description, before merge |
+| Pre-merge (required for approval) | `stage`, `closedIn` (`pr-<number>`, equal to `stages.yaml`), `headSha` (the PR head commit the gate ran on), `nbgvVersion`, `gateRuns[]` (URL per OS/config, on `headSha`), `acceptanceProcessRun?`, `offGateTrx?` (AD-8), `casesActivated[]` (id, suite, result), `pendingByStage{}` (from `ledger report`), `movedCases[]` (id, from, to, reason), `goldenRegenLog?`, `baselineCapture[]` (one entry per move, 9.5: `move`, `dir`, `capturedAtCommit`, files with SHA-256, `reproducedBy` = the reviewer who re-ran the capture at `capturedAtCommit` and the diff result), `productDefects[]` (case id, symptom, owning `PG-*`) | PR description, before merge |
 | Post-merge (confirmation) | `mergeCommit`, `mainGateRun` (URL of the `build-and-test` push run on `main` for `mergeCommit`) | PR comment by the stage owner after that run finishes. If it fails, a follow-up PR sets the stage back to `open` and its cases back to `pending` |
 
 Nothing in either phase is committed to the repository after merge; `stages.yaml` only carries the pre-merge id.
+
+### 3.7 Expected and executed test sets (C1b, C1c)
+
+| Entity | Key fields | Producer -> consumer |
+| --- | --- | --- |
+| `AcceptanceExpected` (`acceptance-expected.json`, schema `opanet-acceptance-expected/v1`) | `ledgerCases` (count of `active`+`gate` **ledger cases**), `expectedCaseRows[]`, `expectedTrxTests[]` | `AcceptanceGuardTests` (attached as a TRX result file) -> `verify-acceptance-run.ps1` |
+| `ExpectedCaseRow` | `catalogId`, `suite`, `case`, `row` (examples row index from 0, `null` for a case without examples), `stage` | Expanded from the suite YAML: `max(1, examples.Count)` rows per case |
+| `ExpectedTrxTest` | `testClass` (`OpaNet.Acceptance.Suites.Suite_<id>`), `displayName` (the TRX `testName`) | Reflection over the generated assembly, filtered to methods with both `active` and `gate` categories |
+| `ExecutionJournal` (`acceptance-executed.jsonl`) | one JSON line per `case.begin`: `{ "suite", "case", "row" }` from `ActionRequest.Ref` | `AcceptanceRun` appends and flushes the line under a lock before `case.begin` returns (the assembly is not parallel, AD-12) -> `verify-acceptance-run.ps1` |
+| `RunVerification` (script output) | `missing[]`, `unexpected[]`, `duplicates[]` for both sets, `failed[]`, `notExecuted`, `ledgerCases` | `verify-acceptance-run.ps1` -> job log; non-empty lists fail the job |
+
+`expectedCaseRows.Count == expectedTrxTests.Count` is asserted by the guard. `ledgerCases` stays case-based so it can
+be compared with `stages.yaml` and section 7; the two expanded sets are what the run is checked against.
 
 ---
 
@@ -396,10 +447,10 @@ Nothing in either phase is committed to the repository after merge; `stages.yaml
 
 ### 4.2 Action families -> product and fixture APIs
 
-| Family (stage) | Driver | Calls | Tier tags it serves |
+| Family (stage) | Driver | Calls | Case tier tags served; self-test proof label (9.2) where it differs |
 | --- | --- | --- | --- |
 | `case.*` (H0) | `AcceptanceRun` | `AcceptanceCase` create / `ResourceStack.DisposeAsync` | all |
-| `fixture.workspace/writeFiles/copy/generate`, `fs.*` (H1) | `FileSystemDriver` | `TempDirFixture(root)`, `EmbeddedCorpus.ReadArchive` for `corpus:<dir>`, `RepoPath` for `testdata/...`; `fixture.generate` uses a seeded `System.Random(seed)` owned by the driver | `local-fs`, `in-process` |
+| `fixture.workspace/writeFiles/copy/generate`, `fs.*` (H1) | `FileSystemDriver` | `TempDirFixture(root)`, `EmbeddedCorpus.ReadArchive` for `corpus:<dir>`, `RepoPath` for `testdata/...`; `fixture.generate` uses a seeded `System.Random(seed)` owned by the driver | `local-fs`, `in-process`; a `fixture.copy` from `testdata/...` reads the checkout, so it is `service:repo-tree` (C14); `corpus:<dir>` is embedded (`in-process`) |
 | `engine.build/eval/inspect/dispose` (H1) | `EngineDriver` | `RegoEngineBuilder` (`WithRegoVersion`, `WithCapabilities`, `WithBuiltinServices`, `AddModule`, `AddBundle`, `AddData`, `AddSchema`, `ConfigureBuiltins`), `RegoEngine.Prepare`, `PreparedQuery.EvaluateAsync(input, EvalOptions, ct)`, `ResultSet`; custom builtins through `IBuiltinRegistryBuilder` | `in-process` |
 | `compile.check` (H1) | `CompileDriver` | `CompilerPipeline` | `in-process` |
 | `syntax.parse/format` (H1) | `SyntaxDriver` | `Parser`, `AstLowerer`, `Formatter` | `in-process` |
@@ -415,8 +466,8 @@ Nothing in either phase is committed to the repository after merge; `stages.yaml
 | `store.create/transact/contend` (H4) | `StoreDriver` | `InMemoryStore` through `IStore` (`BeginRead`, `BeginWrite`, `Read`, `Write`, `Commit`) and `IStoreTransaction`; `StoreException` codes captured as data | `in-process` |
 | `tool.install/run/uninstall` (H5) | `ToolDriver` | `dotnet tool install --tool-path <ws> --add-source <packages> --configfile <generated offline nuget.config>`; `Process` with redirected streams | `process` |
 | `cli.start/output/stop` (H5) | `BackgroundCliDriver` | `CliApp.Run(args, new CliRunContext(console, files) { Cancellation = run.CancellationTokenSource.Token, TimeProvider = fakeTime })` on a `Task`, where `fakeTime` is a `FakeTimeProvider` (4.4) | `in-process`, `local-fs` |
-| `fuzz.run` (H5) | `FuzzDriver` | `tests/OpaNet.Fuzz` targets with seeds from `testdata/fuzz` | `in-process` |
-| `repo.check` (H5) | `RepositoryCheckDriver` | `HygieneScanner`, `WorkflowGuard` logic, parity map, `exclusions.json` validation, package verification | `in-process`, `local-fs` |
+| `fuzz.run` (H5) | `FuzzDriver` | `tests/OpaNet.Fuzz` targets with seeds read from `testdata/fuzz/**` in the checkout | tag `in-process`; proof label `service:repo-tree` (C11r), because the seeds are working-tree files |
+| `repo.check` (H5) | `RepositoryCheckDriver` | `HygieneScanner`, `WorkflowGuard` logic, parity map, `exclusions.json` validation, package verification, over checkout files | tags `in-process`, `local-fs`; proof label `service:repo-tree` (C11r); the pure rule functions are `in-process` (C17a) |
 | `bench.run` (H5) | `BenchDriver` | `tests/OpaNet.Benchmarks` in-process dry job; report only (NG-8) | `in-process` |
 | `server.*`, `container.*`, `load.run` | none | Stubs stay (non-goal) | `process`, `container` (Out cases only) |
 
@@ -518,12 +569,16 @@ acceptance harness and unit tests pass an injected one. A command that has no ca
 | `OpaNetExtension.Actions`, `OpaNetActions.Implemented` | reflection on the referenced assembly | active cases reach only implemented actions |
 | `tests/bdd/stages.yaml` | YamlDotNet | 3.2 rules |
 | `OpaNet.Acceptance.MsTest` assembly attributes | reflection | no `ParallelizeAttribute` (AD-12) |
+| Generated `Suite_<id>` methods and their categories/display names | reflection | expanded-test count per `(suite, case)` = examples rows; `acceptance-expected.json` (3.7) |
+
+All file rows are read from the checked-out working tree (`service:repo-tree`, C4b, C1b); the rule functions applied
+to them are unit-tested in memory (`in-process`, C4a, C1a).
 
 ### 4.6 CI and local invocation contracts
 
 | Runner | Command | Selects |
 | --- | --- | --- |
-| Gate (`build-and-test`, both OSes, Debug and Release) | `dotnet test OpaNet.sln --logger trx --results-directory TestResults`, then `pwsh scripts/verify-acceptance-run.ps1 -ResultsDirectory TestResults` | `TestCategory=active&TestCategory=gate` via the project property; the script checks the acceptance TRX against `acceptance-expected.json` (C1c) |
+| Gate (`build-and-test`, both OSes, Debug and Release) | `OPANET_ACCEPTANCE_JOURNAL=TestResults/acceptance-executed.jsonl dotnet test OpaNet.sln --logger trx --results-directory TestResults`, then `pwsh scripts/verify-acceptance-run.ps1 -ResultsDirectory TestResults` | `TestCategory=active&TestCategory=gate` via the project property; the script matches the journal and the acceptance TRX against the expected expanded-test sets of `acceptance-expected.json` by identity (2.13, C1c) |
 | `acceptance-process` (both OSes, Release) | `dotnet test <MsTest project> -c Release --filter "TestCategory=active&TestCategory=ci-only"` | every active ci-only case (AD-8); `./packages` packed earlier in the job |
 | Off-gate evidence (stage owner) | `dotnet test <MsTest project> --filter "TestCategory=active&TestCategory=off-gate"` | FUZ-019 today; TRX attached to the evidence record |
 | One suite / one case (developer) | `--filter "FullyQualifiedName~OpaNet.Acceptance.Suites.Suite_<id>."` or `Name=<case>` | overrides the project filter (global property), including pending cases while working on them |
@@ -550,20 +605,27 @@ acceptance harness and unit tests pass an injected one. A command that has no ca
 ### S1. Gate run: `dotnet test OpaNet.sln` with switched-on cases
 
 ```
-dotnet test OpaNet.sln
+OPANET_ACCEPTANCE_JOURNAL=TestResults/acceptance-executed.jsonl
+dotnet test OpaNet.sln --logger trx --results-directory TestResults
   build OpaNet.Acceptance.MsTest
     BddSuiteGenerate: suiterun generate --config bddsuite.tests.yaml
       lint every suite (error => build error)
-      write Suite_<id>.g.cs: [TestMethod] per case, [TestCategory] per tag
+      write Suite_<id>.g.cs: [TestMethod] per case or examples row, [TestCategory] per tag
   vstest (project property VSTestTestCaseFilter = active & gate)
     [AssemblyInitialize] -> SuiteSession(OpaNetExtension)
-       OpaNetExtension.Start(options) -> RunState { State = AcceptanceRun(repoRoot, packagesDir, fsRoot) }
-    for each selected [TestMethod]:
+       OpaNetExtension.Start(options) -> RunState { State = AcceptanceRun(repoRoot, packagesDir, fsRoot, journal) }
+    for each selected [TestMethod] (expanded test):
        [TestInitialize]  beforeEach: case.begin -> AcceptanceRun.Cases[key] = new AcceptanceCase(key)
+                                     journal.Append({suite, case, row})
        steps             handlers -> drivers -> OpaNet; captures; asserts (runtime)
        [TestCleanup]     afterEach:  case.end -> ResourceStack disposed LIFO; leaks => fail
        verdict           pass / fail (message from the runtime)
   OpaNet.Acceptance.UnitTest: AcceptanceGuardTests + driver tests (always run)
+       guard -> acceptance-expected.json { ledgerCases, expectedCaseRows[], expectedTrxTests[] } (AddResultFile)
+pwsh scripts/verify-acceptance-run.ps1 -ResultsDirectory TestResults
+  journal set    == expectedCaseRows   (missing / unexpected / duplicate => fail, ids listed)
+  TRX (class, testName) set == expectedTrxTests (missing / unexpected / duplicate => fail, ids listed)
+  all Passed, notExecuted = 0, failed = 0; TRX count == journal count; distinct cases == ledgerCases
 ```
 
 Pending, defer and out cases are filtered out before execution, so the run reports 0 skipped (E2E-P9-01).
@@ -754,17 +816,22 @@ the repository root; `TempDirFixture.Combine` refuses paths escaping the workspa
 
 ## 7. Story increment boundary
 
-The operator prompt asks to follow the source plan. This document's components cover the whole harness the plan
-describes. The recommended boundary for this 21-point story (open question `story-scope`) is:
+The operator prompt asks to follow the source plan. **Operator-pinned (`story-scope`)**: this 21-point story
+delivers harness stages H0-H6 plus HD-10 and HD-12, with the **190 harness-owned ledger cases** active and passing.
+This boundary is binding for the tech spec, the implementation plan and the e2e scenarios:
 
 | In this story | Not in this story |
 | --- | --- |
 | H0: test host, tags, `stages.yaml`, `case.*`, guard, hygiene scanner, ledger tool, PR checklist (HD-01, HD-02, HD-03, HD-10) | Product deliverables `PG-*` and their 142 cases (each product stage switches its own cases on, ID-9) |
 | H1-H6: all handlers except `server.*`, `container.*`, `load.run`; `OpaNet.Conformance.Core`; `LoopbackHttpFixture`; `DesignerHostFactory` move; `CliRunContext`; goldens PG-34 and fixtures PG-36 / PG-35 seeds the harness needs | H7 (deferred cases; waits for the coverage vote) |
-| The 190 harness-owned cases active and passing; `acceptance-process` job (HD-12) | The 287 Out cases and their stub actions |
+| The 190 harness-owned ledger cases active and passing; `acceptance-process` job (HD-12) | The 287 Out cases and their stub actions |
 
-If the operator narrows the scope, the stage order of source-plan 5.2 is the cut line: H0 and H1 are always first;
-H2/H3/H4/H6 are independent of each other; H5 needs H3.
+The 190 is a count of **ledger cases** (catalog ids, as in `stages.yaml owes`). The gate executes **expanded tests**
+(one per case, or one per examples row), so the executed test count is larger. The 9.2 C1 rows keep the two
+counts apart.
+
+The stage order of source-plan 5.2 sets the delivery sequence inside this boundary, not a way to narrow it: H0
+and H1 first; H2/H3/H4/H6 independent of each other; H5 after H3. Every stage closes with its own PR (S8).
 
 ---
 
@@ -777,23 +844,31 @@ H2/H3/H4/H6 are independent of each other; H5 needs H3.
    DEP-009 are `local-fs, ci-only`). `e2e-scenarios.md` should include a scenario proving a non-process `ci-only`
    case runs in that job.
 3. **TestHygieneTests** must be *created* (H0), not "confirmed" (F-6).
-4. **MSTest**: no repo-wide MSTest 4 upgrade unless the open question resolves that way; suites must not declare
-   suite-level `teardown` (AD-2).
+4. **MSTest**: pinned to 3.6.4 by the operator (`mstest-version`, AD-2). No `VersionOverride` and no MSTest upgrade
+   in any plan; suites must not declare suite-level `teardown`; a 3.6.4 incompatibility is escalated, not upgraded.
 5. **`CliRunContext`** is the one product change in harness scope; its unit tests live in `tests/OpaNet.Cli.Tests`.
 6. **Tag order**: two tags are appended after the vote; any doc that says "the vote is the last tag" must say "one
    vote tag" instead (AD-6), including `tests/bdd/README.md`.
 7. **Counts**: section 7.1 of the source plan remains the authority for owed counts; `stages.yaml` mirrors it and the
    guard keeps them equal.
-8. **Proof rows**: use the split rows of 9.2 (C1a/b/c, C2a/b, C3a/b, C4a/b, C11/C11r, C17a/b) and the providers
+8. **Proof rows**: use the split rows of 9.2 (C1a/b/c, C2a/b/c, C3a/b, C4a/b, C11/C11r, C17a/b) and the providers
    `service:repo-tree` and `service:vstest-trx`; never label a repository-file or TRX read `in-process`.
-9. **Preservation**: the implementation plan schedules the baseline capture commit (9.5) as the first commit of the
-   H2 conformance move and of the H4 designer move.
+9. **Preservation**: the implementation plan schedules a baseline capture commit (9.5) as the first commit of the
+   H2 conformance move (`testdata/harness-baselines/conformance/`) and, separately, of the H4 designer move
+   (`testdata/harness-baselines/designer-host/`, including the behaviour probe). Each directory has its own
+   append-only `baselines.meta.json`; the reviewer's independent re-capture is part of the evidence record.
 10. **Stage closure**: `stages.yaml` carries `closedIn: pr-<number>`; the merge SHA appears only in the post-merge
    evidence comment (3.6).
 11. **`golden.compare`** returns `{ match, diff }` and never throws on a mismatch; byte comparison is raw unless the
    step lists `normalize`. Bundle signing/verification/delta steps fail until PG-21, so those cases stay `pending`.
 12. **CLI namespace**: `CliRunContext` lives in `OpaNet.Rego.Cli` beside `CliApp`, and the token property is
    `Cancellation`.
+13. **Scope**: H0-H6 plus HD-10/HD-12 and the 190 harness ledger cases are operator-pinned (section 7); no doc
+   offers a narrower cut.
+14. **Counts vs tests**: "190" and every `stages.yaml` count are ledger cases; gate execution is checked on
+   expanded tests by identity (2.2, 3.7, C1b/C1c). E2E scenarios for AC-01 must include an examples-row case and an
+   equal-count-wrong-subset negative for `verify-acceptance-run.ps1`.
+15. **Off-gate**: FUZ-019 evidence is a manually run TRX attached by the stage owner (operator-pinned, AD-8).
 
 ---
 
@@ -842,17 +917,18 @@ Providers used by harness self-tests rather than by case tier tags:
 | Strategy label | Provider | How the gate provides it |
 | --- | --- | --- |
 | `service:repo-tree` | The read-only git working tree of the commit under test, located by `RepoPath` (walks up to `OpaNet.sln`); never written | `actions/checkout@v4` runs before `dotnet test` in `build-and-test` and `acceptance-process`; locally, the developer's clone |
-| `service:vstest-trx` | The TRX files written by the gate's own `dotnet test` run (`--logger trx --results-directory TestResults`), including the `acceptance-expected.json` result file attached by `AcceptanceGuardTests` via `TestContext.AddResultFile` | Produced by the `dotnet test` step of `build-and-test`; consumed by the next step, `scripts/verify-acceptance-run.ps1` (2.13, 4.6) |
+| `service:vstest-trx` | The TRX files written by the gate's own `dotnet test` run (`--logger trx --results-directory TestResults`), the `acceptance-expected.json` result file attached by `AcceptanceGuardTests` via `TestContext.AddResultFile`, and the `acceptance-executed.jsonl` journal written to `OPANET_ACCEPTANCE_JOURNAL` during the same run | Produced by the `dotnet test` step of `build-and-test`; consumed by the next step, `scripts/verify-acceptance-run.ps1` (2.13, 4.6) |
 
 ### 9.2 Proof strategy per acceptance area
 
 | # | Acceptance area | Proof strategy | Dependency and how it is provided |
 | --- | --- | --- | --- |
-| C1a | AC-01 (logic): tag selection (`TagSet.IsGateSelected`) and "one `[TestMethod]` per case, categories = effective tags" | `in-process` | `OpaNet.Acceptance.UnitTest`: selection rules over in-memory tag lists; reflection over the loaded generated `OpaNet.Acceptance.Suites` types. No file read |
-| C1b | AC-01 (expected set): the count of `active`+`gate` cases in the committed suites equals the generated methods carrying both categories; the count is written to `acceptance-expected.json` | `service:repo-tree` | `AcceptanceGuardTests` reads `tests/bdd/suites/*.yml` from the checkout (`actions/checkout`) and attaches the JSON with `TestContext.AddResultFile` |
-| C1c | AC-01 (execution): the plain `dotnet test OpaNet.sln` executed exactly that count from `OpaNet.Acceptance.MsTest`, 0 not-executed, 0 failed | `service:vstest-trx` | `build-and-test` step `pwsh scripts/verify-acceptance-run.ps1 -ResultsDirectory TestResults` after the `--logger trx` test step; its Pester tests in `scripts/tests/` use sample TRX files under `TestDrive:` (`service:local-fs`) |
-| C2a | AC-02 (preservation): the conformance runner and `DesignerHostFactory` are unchanged by their moves | `golden` | Preservation baselines of 9.5 (`conformance-outcomes`, `conformance-api`, `designer-host-factory-api`, `moved-test-inventory`), captured off-gate on the **pre-move** commit, committed under `testdata/harness-baselines/`, embedded; compared byte-for-byte after the move |
-| C2b | AC-02 (regression): the existing conformance tests and designer tests still pass after the moves | `in-process` (conformance: embedded corpus) + `service:designer-host` (designer: `TestServer`) | Existing test classes, assertions unchanged, run by the gate. This shows the tests pass; C2a shows behaviour and surface did not change. Never `inline` for the designer part |
+| C1a | AC-01 (logic): tag selection (`TagSet.IsGateSelected`); expansion of a ledger case into expanded tests (`max(1, examples.Count)` `ExpectedCaseRow`s, for example 5 for a PAR-002-shaped case, 1 without examples); grouping of generated display names per case (`<case name>` or `<case name> [`); `GuardRules` over in-memory documents | `in-process` | `OpaNet.Acceptance.UnitTest` over in-memory suite models and reflection over the loaded generated `OpaNet.Acceptance.Suites` types. No file read |
+| C1b | AC-01 (expected set): from the committed suites, the `expectedCaseRows` (one per examples row of every `active`+`gate` case) and from the generated assembly the `expectedTrxTests`. The guard asserts a 1:1 count per `(suite, case)` and no extra `active`+`gate` method, and records `ledgerCases` separately (case-based, comparable with `stages.yaml`) | `service:repo-tree` | `AcceptanceGuardTests` reads `tests/bdd/suites/*.yml` from the checkout (`actions/checkout`) and attaches `acceptance-expected.json` (3.7) with `TestContext.AddResultFile` |
+| C1c | AC-01 (execution identity): the plain `dotnet test OpaNet.sln` executed exactly the expected expanded tests. Journal set = `expectedCaseRows` and TRX `(className, testName)` set = `expectedTrxTests`, each with no missing, unexpected or duplicate entry; all passed; `notExecuted = 0`; TRX count = journal count | `service:vstest-trx` | `build-and-test` step `pwsh scripts/verify-acceptance-run.ps1 -ResultsDirectory TestResults` after the `--logger trx` test step, which ran with `OPANET_ACCEPTANCE_JOURNAL` set. Its Pester tests in `scripts/tests/` cover the equal-count-wrong-subset, duplicate, missing, unexpected and not-executed cases with sample TRX and journal files under `TestDrive:` (`service:local-fs`) |
+| C2a | AC-02 (preservation, conformance move H2): the runner's outcomes and public surface are unchanged | `golden` | Baselines `testdata/harness-baselines/conformance/` (9.5), captured off-gate on the pre-H2-move commit, embedded, compared with raw bytes. The compared text is produced from the embedded corpus and reflection (`in-process`) |
+| C2b | AC-02 (regression): the existing conformance tests and designer tests still pass after the moves | `in-process` (conformance: embedded corpus) + `service:designer-host` (designer: `TestServer`) | Existing test classes, assertions unchanged, run by the gate. This shows the tests pass; C2a/C2c show behaviour and surface did not change. Never `inline` for the designer part |
+| C2c | AC-02 (preservation, `DesignerHostFactory` move H4): behaviour of `ConfigureWebHost` and `ConnectLspAsync`, not only signatures, is unchanged | `golden` compared against text produced with `service:designer-host` + `service:local-fs`; source baseline with `service:repo-tree` | Baselines `testdata/harness-baselines/designer-host/` (9.5), captured on the pre-H4-move commit. The behaviour probe builds the factory on `TestServer` (in memory, no socket) with a `TempDirFixture` web root. The source baseline reads the moved `.cs` file from the checkout. Never `inline` |
 | C3a | AC-03: handler/driver unit tests for parameter parsing, error results, capture shape vs catalog, `case.end` cleanup of in-memory resources | `in-process` | `OpaNet.Acceptance.UnitTest`; drivers called directly with fake `ActionRequest`s; catalog shapes taken from the embedded copy of `actions.catalog.yaml` |
 | C3b | AC-03: drivers that touch files (`FileSystemDriver`, `CliDriver` with `PhysicalFileSystemView`, `KeyMaterialDriver`) | `service:local-fs` | `TempDirFixture` per test, deleted in cleanup |
 | C4a | AC-06 (rules): catalog = registrations = schema set logic; "no active case reaches a stub"; stage rules (3.2); tag grammar (3.1); hook and no-`teardown` rules; no `ParallelizeAttribute` | `in-process` | Rule functions over in-memory documents; `OpaNetExtension.Actions`, `OpaNetActions.Implemented` and assembly attributes by reflection |
@@ -866,7 +942,7 @@ Providers used by harness self-tests rather than by case tier tags:
 | C11 | AC-04, H5 gate cases: `cli.start/output/stop`, `bench.run` | `in-process` / `service:local-fs` | `FakeTimeProvider` + `Cancellation` through `CliRunContext`; `TempDirFixture` when the command reads files |
 | C11r | AC-04, H5 gate cases: `fuzz.run` (seeds), `repo.check` | `service:repo-tree` | Seeds from `testdata/fuzz/**` and repository files read from the checkout, read-only |
 | C12 | AC-07: `process` and `ci-only` cases (`tool.*`, host `mode: process`, SEC-029, DEP-009, DEP-001) | `service:opanet-tool`, `service:designer-host-process`, `service:local-fs` | **CI job `acceptance-process` only** (both OSes): packs `./packages` in the job, offline `nuget.config`, child processes on loopback. Never on the gate, never `inline` |
-| C13 | `off-gate` cases (FUZ-019) | `golden` (off-gate run) | Stage owner runs `--filter active&off-gate`; TRX in the evidence record (AD-8). Not a gate dependency |
+| C13 | `off-gate` cases (FUZ-019) | `golden` (off-gate run) | Operator-pinned (`off-gate-runner`): the stage owner runs `--filter active&off-gate` manually and attaches the TRX to the evidence record (AD-8, 3.6). Not a gate dependency |
 | C14 | AC-04, H6 cases (integration fixtures) | `service:repo-tree` + `service:local-fs` | Committed `testdata/integration/**` read from the checkout and copied into a `TempDirFixture` with `fixture.copy`; only registered builtins |
 | C15 | AC-05: product-stage cases switch on in their `PG-*` PR | per case tier (rows C5-C14) | Same providers; the guard enforces stage closure |
 | C16 | AC-08: evidence record per stage | review (not a test) | PR description (phase 1) and PR comment (phase 2), 3.6 |
@@ -884,8 +960,10 @@ extension question for any service.
    I/O is split into an `in-process` row and a `service:*` row (as C1, C3, C4, C17 are).
 2. A criterion proven by any `service:*` is never marked `inline`.
 3. "Same as OPA" claims are proven by `golden`; the gate never runs `opa`.
-4. "Unchanged after the move" (C2a) is proven by `golden`: the preservation baselines of 9.5, captured from the
-   pre-move code before the move commit and compared byte-for-byte afterwards. Running the existing tests after the
+4. "Unchanged after the move" (C2a, C2c) is proven by `golden`: the preservation baselines of 9.5, captured from the
+   pre-move code before the move commit and compared byte-for-byte afterwards. For `DesignerHostFactory` that
+   includes a behaviour baseline, because an API or test-name snapshot cannot detect a changed `ConfigureWebHost`.
+   Running the existing tests after the
    move (C2b) is a separate regression proof and never substitutes for the baselines, because the pre-move code no
    longer exists in the tree once the move lands.
 5. No case is `active` unless it passes on its runner; a failing case is `pending`, never skipped, never weakened.
@@ -900,34 +978,100 @@ writes goldens and SHA-256 sidecars; `StaleGoldenTests` detects stale goldens on
 
 ### 9.5 Preservation baselines for the moves (C2a)
 
-Two moves in this story relocate code that existing tests depend on: the conformance runner types
-(`tests/OpaNet.Conformance` -> `tests/OpaNet.Conformance.Core`, AD-11, H2) and `DesignerHostFactory`
-(`tests/OpaNet.Designer.Host.Tests` -> `tests/OpaNet.TestFixtures`, H4). Their preservation is proven by committed
-goldens captured **before** each move:
+Two moves in this story relocate code that existing tests depend on, in two independently scheduled PRs: the
+conformance runner types (`tests/OpaNet.Conformance` -> `tests/OpaNet.Conformance.Core`, AD-11, move
+`H2-conformance-core`) and `DesignerHostFactory` (`tests/OpaNet.Designer.Host.Tests` -> `tests/OpaNet.TestFixtures`,
+move `H4-designer-host-factory`). Their preservation is proven by committed goldens captured **before** each move,
+each move in its own directory with its own provenance file.
 
-| Baseline file (`testdata/harness-baselines/`) | Content (UTF-8, no BOM, `\n` line ends, ordinal-sorted) | Produced from |
+**`testdata/harness-baselines/conformance/`** (captured in the H2 move PR):
+
+| Baseline file | Content (UTF-8, no BOM, `\n` line ends, ordinal-sorted) | Produced from |
 | --- | --- | --- |
 | `conformance-outcomes.v1.txt` | One line per corpus case `<id>\t<ConformanceOutcomeKind>\t<message>`, then `ConformanceSummary.MetricLines()` | `ConformanceRunner.Run(case, FacadeConformanceTarget, exclusions)` over the whole embedded corpus |
 | `conformance-api.v1.txt` | `ApiSurface.Describe(...)` of every type that moves (`ConformanceCase`, `ConformanceCaseLoader`, `ConformanceCorpus`, `ConformanceRunner`, `ConformanceSummary`, `ExclusionsFile`, `IConformanceTarget`, `FacadeConformanceTarget`, `EvaluatorConformanceTarget`, `NotReadyTarget`, `ResultComparer`, `CaseBuiltins`) | Reflection over the pre-move `OpaNet.Conformance` assembly |
 | `conformance-api.additions.txt` | The only lines allowed to appear after the move (`ConformanceCorpus.Load(ConformanceSource)`, the `ConformanceSource` enum) | Hand-written in the capture commit, reviewed |
-| `designer-host-factory-api.v1.txt` | `ApiSurface.Describe(...)` of `DesignerHostFactory` and the public types its members expose | Reflection over the pre-move `OpaNet.Designer.Host.Tests` assembly |
-| `moved-test-inventory.v1.txt` | Fully qualified name of every `[TestMethod]` (with `DataRow` display names) in `OpaNet.Conformance` and `OpaNet.Designer.Host.Tests` | Reflection over the pre-move test assemblies |
-| `baselines.meta.json` | `capturedAtCommit` (the pre-move parent commit, which exists at capture time), capture command, SHA-256 of each file | Capture tool |
+| `moved-test-inventory.v1.txt` | Fully qualified name of every `[TestMethod]` (with `DataRow` display names) in `OpaNet.Conformance` | Reflection over the pre-move test assembly |
+| `baselines.meta.json` | Provenance for this directory only (schema below) | Capture tool |
 
-Lifecycle:
+**`testdata/harness-baselines/designer-host/`** (captured in the H4 move PR):
+
+| Baseline file | Content | Produced from |
+| --- | --- | --- |
+| `designer-host-factory-behavior.v1.txt` | `key\tvalue` lines, ordinal-sorted, paths made relative to the probe's temp root (`<root>`), see the probe below | `DesignerHostBehaviorProbe` run against the pre-move factory |
+| `designer-host-factory.premove.cs.txt` | The exact bytes of the pre-move `tests/OpaNet.Designer.Host.Tests/DesignerHostFactory.cs` | Copied by the capture tool |
+| `designer-host-factory-api.v1.txt` | `ApiSurface.Describe(...)` of `DesignerHostFactory` and the public types its members expose | Reflection over the pre-move `OpaNet.Designer.Host.Tests` assembly |
+| `moved-test-inventory.v1.txt` | Fully qualified name of every `[TestMethod]` in `OpaNet.Designer.Host.Tests` | Reflection over the pre-move test assembly |
+| `baselines.meta.json` | Provenance for this directory only | Capture tool |
+
+**Behaviour probe** (`DesignerHostBehaviorProbe`, in `HarnessBaselineTests` of `OpaNet.Designer.Host.Tests`). It
+exercises every branch of `ConfigureWebHost` and `ConnectLspAsync` as they exist today, so a factory that ignores
+`settings`, drops `UseWebRoot`, stops pointing the static-web-assets manifest away from the project, applies
+`configureTestServices` differently or opens a different socket path produces different text:
+
+| Key | Probe (factory built with all three constructor parameters set to sentinels, `<root>` = a `TempDirFixture`) |
+| --- | --- |
+| `webRoot` | `IWebHostEnvironment.WebRootPath`, relative to `<root>` (expected `<root>/web`) |
+| `staticWebAssets` | host configuration value of `WebHostDefaults.StaticWebAssetsKey` (expected `<root>/web/no.staticwebassets.runtime.json`) |
+| `settings.Harness:Sentinel`, `settings.Workspace:Root` | `IConfiguration[...]` for the two in-memory settings passed in `settings` (`s-1`, `<root>/ws`) |
+| `services.sentinel` | whether `Services.GetService<BaselineSentinel>()` returns the instance registered by `configureTestServices` (`same-instance`) |
+| `static.probe` | status code and SHA-256 of `GET /probe.txt`, a file written into `<root>/web` (`200 <sha>`) |
+| `lsp.connect` | `ConnectLspAsync()` result: `WebSocket.State` after connect (`Open`) and after a normal close (`Closed`); the request URI path (`/lsp`) |
+| `default.webRootIsProjectWwwroot`, `default.settings.Harness:Sentinel` | a second factory built with no arguments: whether the web root ends in `wwwroot` (`true`) and that the sentinel setting is absent (`<null>`) |
+
+The probe deliberately avoids LSP payloads and product configuration defaults, so a product change to the designer
+does not break a move baseline. The source baseline is compared with the moved
+`tests/OpaNet.TestFixtures/DesignerHostFactory.cs` after replacing only the `namespace` line and normalising line
+endings; any other difference fails.
+
+**Provenance (`baselines.meta.json`, one per directory, append-only)**:
+
+```json
+{
+  "schema": "opanet-harness-baselines/v1",
+  "move": "H4-designer-host-factory",
+  "entries": [
+    { "file": "designer-host-factory-behavior.v1.txt", "capturedAtCommit": "<pre-move parent sha>",
+      "command": "OPANET_CAPTURE_BASELINES=testdata/harness-baselines/designer-host dotnet test tests/OpaNet.Designer.Host.Tests --filter FullyQualifiedName~HarnessBaselineTests",
+      "sha256": "<hex>" }
+  ]
+}
+```
+
+Each entry carries its own `capturedAtCommit`, so the H2 and H4 captures, made on different commits weeks apart,
+never share or overwrite provenance. A later capture of the same baseline adds a `.v2` file and a new entry; the
+existing entry and file are never edited. The evidence record of each move PR lists its directory in
+`baselineCapture[]` (3.6).
+
+Lifecycle (per move):
 
 1. **Capture commit (off-gate, first commit of the move PR, before any file moves).** `HarnessBaselineTests` is
-   added to both affected test projects. With `OPANET_CAPTURE_BASELINES=<dir>` set, it writes the files instead of
-   comparing; the developer runs it locally and commits the output plus `baselines.meta.json`. `WorkflowGuardTests`
+   added to the affected test project. With `OPANET_CAPTURE_BASELINES=<dir>` set, it writes the files and appends
+   the meta entries instead of comparing. The developer runs it locally and commits the output. `WorkflowGuardTests`
    asserts no workflow sets `OPANET_CAPTURE_BASELINES`, so the gate can only compare.
 2. **Gate on the capture commit.** Without the variable, `HarnessBaselineTests` compares the embedded baselines
    with freshly produced text using `GoldenComparer.Compare(..., [])` (raw bytes) and must pass on the unmoved code.
-3. **Move commits.** The test class moves with its project and keeps its assertions; it must still pass byte-for-byte
-   (API lines minus `conformance-api.additions.txt`). `HarnessBaselineTests.MetaMatchesFiles` recomputes the
-   SHA-256 values in `baselines.meta.json`, so any edit to a baseline in a later commit shows up as a failure,
-   and the evidence record's `baselineCapture` field names `capturedAtCommit` for review.
-4. **Afterwards** the baselines stay as permanent regression goldens; changing them needs a new `v2` file and a
-   reviewed reason, like any golden.
+3. **Move commits.** The test class keeps its assertions and must still pass byte-for-byte against the moved code
+   (API lines minus `conformance-api.additions.txt`; source baseline with the namespace line replaced).
+4. **Afterwards** the baselines stay as permanent regression goldens; changing them needs a new `v2` file, a new meta
+   entry and a reviewed reason, like any golden.
 
-Strategy labels: the comparison is `golden` (embedded files, in-memory production of the compared text); the
-capture step is off-gate and never a gate dependency.
+**What the integrity checks do and do not prove.** `HarnessBaselineTests.MetaMatchesFiles` recomputes each file's
+SHA-256 and compares it with its meta entry. That detects **checksum inconsistency** only: a baseline edited without
+its meta entry, a truncated file, or a missing entry. It cannot detect a baseline and its recorded hash replaced
+together, because both live in the same editable tree. Protection against that replacement comes from outside the
+tree:
+
+- **Versioning.** A `.v1` file is never edited; any change is a new `.v2` file plus a new meta entry, visible as an
+  added file in review.
+- **Review.** The stage PR checklist (HD-02) requires a reviewer sign-off on any change under
+  `testdata/harness-baselines/**`.
+- **Independent re-capture.** For the capture PR, the reviewer checks out the entry's `capturedAtCommit`
+  (`git worktree add`), runs the recorded `command`, and diffs the output against the committed file. The result is
+  recorded as `baselineCapture[].reproducedBy` in the evidence record (3.6). This is the only provenance proof, and
+  it is a review step, not a gate test.
+
+Strategy labels: the comparison is `golden`. The conformance texts are produced in process from embedded resources
+and reflection. The designer behaviour text needs `service:designer-host` (`TestServer`) and `service:local-fs`
+(the `TempDirFixture` web root). The source baseline reads the moved file from the checkout (`service:repo-tree`).
+The capture step and the re-capture are off-gate and never a gate dependency.
