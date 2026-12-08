@@ -177,14 +177,15 @@ it again. After merge, once the `push` run of `build.yml` on the merge commit ha
   TRX, whose `TestRun/Times` `start` to `finish` is the leg's duration. It then replaces the text between the
   `gate-evidence` markers with `headSha`, `gateRuns[]` (one job URL per leg), `gateDurations[]` (seconds per leg) and,
   when the run has one, `acceptanceProcessRun`, and saves the body with `gh pr edit --body-file`.
-- **Budget overrun (HC-25).** When a leg ran longer than 600 seconds, the block ends with
+- **Budget overrun (HC-25).** When a leg ran longer than 600 seconds (compared on the exact TRX duration; the shown
+  `seconds` are rounded up to a tenth), the block ends with
   `budgetOverrun: required (<legs>)`, or `budgetOverrun: see reviewed note (<legs>)` once the body holds a reviewed
   note: the human-written `budgetOverrun` fields of S-11 (legs, cause, remedy, owner, approving reviewer) between
   `<!-- budget-overrun-note:begin -->` and `<!-- budget-overrun-note:end -->`, outside the generated block. An overrun is
   a reminder, not a failure, but the PR merges only once the reviewed note is in the body. The script never writes or
   edits the note and never reads its own block as input, so a rerun on the same head and note state writes a
-  byte-identical body. Missing `gate-evidence` markers, unpaired note markers and note markers inside the generated
-  block exit 1.
+  byte-identical body. Missing `gate-evidence` markers, unpaired note markers, note markers inside the generated block
+  and a note span that encloses the generated block exit 1.
 - `PostMerge` requires `MERGED` and the `push` run of `build.yml` on `main` for `mergeCommit`. It posts one PR comment
   beginning `<!-- post-merge-evidence -->` with `mergeCommit`, `mainGateRun` and its conclusion, and posts none when
   such a comment exists. A red `main` run is still recorded, then exits 1: a follow-up PR sets the stage back to `open`.
@@ -192,10 +193,13 @@ it again. After merge, once the `push` run of `build.yml` on the merge commit ha
 **`closedIn` correction (D-14).** Before the PR exists its number is predicted, so a closing stage may carry the wrong
 `pr-<p>`, and `ledger apply` refuses a different `--closed-in` on a closed stage. `PreMerge` finds the stages the PR
 closes (`status: closed` at `headRefOid`, not closed at `origin/<baseRefName>`) and exits 1 naming each one whose
-`closedIn` is not `pr-<n>`, editing nothing. With `-FixClosedIn`, on a clean checkout of `headRefName` at `headRefOid`,
+`closedIn` is not `pr-<n>`, and each `closedIn: pr-<old>` in the PR body (outside the generated block and the reviewed
+note), editing nothing. With `-FixClosedIn`, on a clean checkout of `headRefName` at `headRefOid`,
 it rewrites only the `closedIn:` line of each such stage and the `closedIn: pr-<old>` text of the PR body, runs
 `suiterun ledger check` (restoring `stages.yaml` if it fails), commits `fix(stages): closedIn pr-<n>`, pushes and exits
-3; run `PreMerge` again once the gate has run on the new head.
+3; run `PreMerge` again once the gate has run on the new head. If the PR body edit fails after the push (exit 1), rerun
+with `-FixClosedIn`: `stages.yaml` already reads `pr-<n>`, so it corrects only the body, commits nothing, and goes on
+to the gate evidence of the current head.
 
 Exit codes: 0 done, 1 violation (nothing edited), 2 the required run has not completed and `-Wait` is absent, 3
 `closedIn` corrected and pushed. No run at all on the commit is a violation (1). The Pester tests in

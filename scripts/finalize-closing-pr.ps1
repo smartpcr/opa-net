@@ -207,15 +207,67 @@ function Format-Found([object] $Value) {
     return "$Value"
 }
 
-# The stages this PR closes (closed at head, not closed at base) whose closedIn is not pr-<n>.
-function Get-ClosedInMismatches([string] $HeadText, [string] $BaseText, [string] $Expected) {
+# The stages this PR closes: closed at head, not closed at base.
+function Get-ClosingStages([string] $HeadText, [string] $BaseText) {
     $head = Read-Stages $HeadText
     $base = Read-Stages $BaseText
     $closing = @($head.Values | Where-Object {
             $_.Status -ceq 'closed' -and -not ($base.Contains($_.Id) -and $base[$_.Id].Status -ceq 'closed')
         })
     Write-Step "stages closed by this PR: $(if ($closing.Count) { ($closing | ForEach-Object Id) -join ', ' } else { '(none)' })"
-    return , @($closing | Where-Object { $_.ClosedIn -cne $Expected })
+    return , $closing
+}
+
+# Each `closedIn: pr-<m>` (m != n) in the PR body, skipping the gate-evidence block and any reviewed note (never edited).
+function Find-StaleBodyClosedIn([string] $Body, [string] $Expected) {
+    $spans = [System.Collections.Generic.List[object]]::new()
+    foreach ($pair in @(@($GateBegin, $GateEnd), @($NoteBegin, $NoteEnd))) {
+        $at = $Body.IndexOf($pair[0], [System.StringComparison]::Ordinal)
+        while ($at -ge 0) {
+            $end = $Body.IndexOf($pair[1], $at, [System.StringComparison]::Ordinal)
+            $stop = if ($end -ge 0) { $end + $pair[1].Length } else { $Body.Length }
+            $spans.Add([pscustomobject]@{ Start = $at; Stop = $stop })
+            $at = $Body.IndexOf($pair[0], $stop, [System.StringComparison]::Ordinal)
+        }
+    }
+
+    $stale = [System.Collections.Generic.List[object]]::new()
+    foreach ($match in [regex]::Matches($Body, '(?<=\bclosedIn:[ \t]*)pr-\d+(?!\d)')) {
+        if ($match.Value -ceq $Expected) { continue }
+        if (@($spans | Where-Object { $match.Index -ge $_.Start -and $match.Index -lt $_.Stop }).Count -gt 0) { continue }
+        $stale.Add($match)
+    }
+
+    return , $stale.ToArray()
+}
+
+# Sets every stale body `closedIn: pr-<old>` to pr-<n> and returns the body. $Pushed: a fix commit was just pushed.
+# A failed edit is retryable: stages.yaml then already reads pr-<n>, so -FixClosedIn corrects only the body.
+function Repair-BodyClosedIn([object] $Pr, [string] $Expected, [bool] $Pushed) {
+    $body = "$(Get-Field $Pr 'body')"
+    $stale = Find-StaleBodyClosedIn $body $Expected
+    if ($stale.Count -eq 0) { return $body }
+
+    $builder = [System.Text.StringBuilder]::new()
+    $at = 0
+    foreach ($match in $stale) {
+        [void] $builder.Append($body, $at, $match.Index - $at).Append($Expected)
+        $at = $match.Index + $match.Length
+    }
+
+    [void] $builder.Append($body, $at, $body.Length - $at)
+    try {
+        Save-PrBody $builder.ToString()
+    }
+    catch {
+        $lead = if ($Pushed) { "the closedIn fix was committed and pushed to $($Pr.headRefName), but " } else { '' }
+        Stop-Finalize $ExitViolation @(
+            "${lead}the PR body edit failed: $($_.Exception.Message)",
+            "rerun -Phase PreMerge -FixClosedIn: it corrects the PR body without another commit once stages.yaml reads $Expected")
+    }
+
+    Write-Step "PR body: closedIn $(@($stale | ForEach-Object Value | Sort-Object -Unique) -join ', ') -> $Expected"
+    return $builder.ToString()
 }
 
 function Get-StagesAt([string] $Revision) {
@@ -310,25 +362,7 @@ function Repair-ClosedIn([object] $Pr, [object[]] $Mismatches, [string] $Expecte
     [void] (Invoke-Required 'git' @('-C', $root, 'push', '--quiet', 'origin', "HEAD:refs/heads/$($Pr.headRefName)"))
     Write-Step "committed and pushed 'fix(stages): closedIn $Expected' to $($Pr.headRefName)"
 
-    $body = "$(Get-Field $Pr 'body')"
-    $newBody = $body
-    foreach ($old in @($Mismatches | ForEach-Object { "$($_.ClosedIn)" } | Where-Object { $_ -match '^pr-\d+$' } | Sort-Object -Unique)) {
-        $newBody = [regex]::Replace($newBody, "(?<=closedIn:\s*)$([regex]::Escape($old))(?!\d)", $Expected)
-    }
-
-    if ($newBody -cne $body) {
-        try {
-            Save-PrBody $newBody
-        }
-        catch {
-            Stop-Finalize $ExitViolation @(
-                "the closedIn fix was committed and pushed to $($Pr.headRefName), but the PR body edit failed: $($_.Exception.Message)",
-                "set 'closedIn: $Expected' in the PR body by hand, then run -Phase PreMerge again once build.yml has run on the new head")
-        }
-
-        Write-Step "PR body: closedIn set to $Expected"
-    }
-
+    [void] (Repair-BodyClosedIn $Pr $Expected $true)
     Stop-Finalize $ExitCorrected "closedIn corrected to $Expected and pushed; run -Phase PreMerge again once build.yml has run on the new head"
 }
 
@@ -388,6 +422,10 @@ function Get-BodyLayout([string] $Body) {
         }
         else {
             if ($null -eq $open) { Stop-Finalize $ExitViolation "unpaired '$NoteEnd': no '$NoteBegin' before it" }
+            if ($open.At -lt $begins[0] -and $mark.At -ge $blockEnd + $GateEnd.Length) {
+                Stop-Finalize $ExitViolation "a '$NoteBegin' ... '$NoteEnd' span encloses the generated gate-evidence block; the reviewed note and the block are kept apart"
+            }
+
             $start = $open.At + $open.Length
             if (-not [string]::IsNullOrWhiteSpace($Body.Substring($start, $mark.At - $start))) { $hasNote = $true }
             $open = $null
@@ -406,8 +444,15 @@ function Get-BodyLayout([string] $Body) {
     }
 }
 
-function Format-Seconds([double] $Seconds) {
-    return $Seconds.ToString('0.#', [System.Globalization.CultureInfo]::InvariantCulture)
+# Display only: tenths of a second rounded up, so a leg shown as over 600 is exactly a leg that is over 600. The budget
+# comparison uses the exact ticks (Test-Overrun), never this rounded text.
+function Format-Seconds([long] $Ticks) {
+    $tenths = [Math]::Ceiling([decimal] $Ticks / [decimal] ([TimeSpan]::TicksPerSecond / 10))
+    return ($tenths / 10).ToString('0.#', [System.Globalization.CultureInfo]::InvariantCulture)
+}
+
+function Test-Overrun([object] $Leg) {
+    return $Leg.Ticks -gt $BudgetSeconds * [TimeSpan]::TicksPerSecond
 }
 
 # The generated block: a function of the gate data and of whether a reviewed note exists, nothing else.
@@ -417,13 +462,13 @@ function New-GateBlock([object] $Evidence, [bool] $HasNote, [string] $NewLine) {
     $lines.Add('gateRuns[]:')
     foreach ($leg in $Evidence.Legs) { $lines.Add("  - { os: $($leg.Os), configuration: $($leg.Configuration), url: $($leg.Url) }") }
     $lines.Add('gateDurations[]:')
-    foreach ($leg in $Evidence.Legs) { $lines.Add("  - { os: $($leg.Os), configuration: $($leg.Configuration), seconds: $(Format-Seconds $leg.Seconds) }") }
+    foreach ($leg in $Evidence.Legs) { $lines.Add("  - { os: $($leg.Os), configuration: $($leg.Configuration), seconds: $(Format-Seconds $leg.Ticks) }") }
     if ($Evidence.AcceptanceProcess.Count -gt 0) {
         $lines.Add('acceptanceProcessRun:')
         foreach ($job in $Evidence.AcceptanceProcess) { $lines.Add("  - { job: `"$($job.Name)`", url: $($job.Url) }") }
     }
 
-    $overrun = @($Evidence.Legs | Where-Object { $_.Seconds -gt $BudgetSeconds } | ForEach-Object { "$($_.Os) $($_.Configuration)" })
+    $overrun = @($Evidence.Legs | Where-Object { Test-Overrun $_ } | ForEach-Object { "$($_.Os) $($_.Configuration)" })
     if ($overrun.Count -gt 0) {
         $state = if ($HasNote) { 'see reviewed note' } else { 'required' }
         $lines.Add("budgetOverrun: $state ($($overrun -join ', '))")
@@ -509,7 +554,7 @@ function Get-GateEvidence([string] $HeadSha) {
             continue
         }
 
-        $legs.Add([pscustomobject]@{ Os = $leg.Os; Configuration = $leg.Configuration; Url = $job[0].url; Seconds = $null })
+        $legs.Add([pscustomobject]@{ Os = $leg.Os; Configuration = $leg.Configuration; Url = $job[0].url; Ticks = [long] 0 })
     }
 
     $acceptanceProcess = [System.Collections.Generic.List[object]]::new()
@@ -560,7 +605,7 @@ function Get-GateEvidence([string] $HeadSha) {
                 continue
             }
 
-            $leg.Seconds = [Math]::Round(($finish - $start).TotalSeconds, 1, [MidpointRounding]::AwayFromZero)
+            $leg.Ticks = ($finish - $start).Ticks
         }
     }
     finally {
@@ -586,18 +631,29 @@ function Invoke-PreMerge {
         [void] (Invoke-Required 'git' @('fetch', '--quiet', 'origin', "pull/$PullRequest/head"))
     }
 
-    $mismatches = Get-ClosedInMismatches (Get-StagesAt $pr.headRefOid) (Get-StagesAt "origin/$($pr.baseRefName)") $expected
-    if ($mismatches.Count -gt 0) {
+    $closing = Get-ClosingStages (Get-StagesAt $pr.headRefOid) (Get-StagesAt "origin/$($pr.baseRefName)")
+    $mismatches = @($closing | Where-Object { $_.ClosedIn -cne $expected })
+    $body = "$(Get-Field $pr 'body')"
+    $staleBody = @()
+    if ($closing.Count -gt 0) { $staleBody = Find-StaleBodyClosedIn $body $expected }
+    if ($mismatches.Count -gt 0 -or $staleBody.Count -gt 0) {
         if (-not $FixClosedIn) {
-            Stop-Finalize $ExitViolation @($mismatches | ForEach-Object {
-                    "stage '$($_.Id)' is closed with closedIn $(Format-Found $_.ClosedIn), expected $expected (D-14; rerun with -FixClosedIn on a clean checkout of $($pr.headRefName))"
-                })
+            $hint = "D-14; rerun with -FixClosedIn on a clean checkout of $($pr.headRefName)"
+            Stop-Finalize $ExitViolation @(@($mismatches | ForEach-Object {
+                        "stage '$($_.Id)' is closed with closedIn $(Format-Found $_.ClosedIn), expected $expected ($hint)"
+                    }) + @($staleBody | ForEach-Object Value | Sort-Object -Unique | ForEach-Object {
+                        "the PR body reads 'closedIn: $_', expected $expected ($hint)"
+                    }))
         }
 
-        Repair-ClosedIn $pr $mismatches $expected
+        if ($mismatches.Count -gt 0) { Repair-ClosedIn $pr $mismatches $expected }
+
+        # stages.yaml already reads pr-<n> (an earlier -FixClosedIn pushed it, then its body edit failed): fix the body
+        # alone, commit nothing, and go on with the gate evidence of the current head.
+        $body = Repair-BodyClosedIn $pr $expected $false
     }
 
-    $layout = Get-BodyLayout "$(Get-Field $pr 'body')"
+    $layout = Get-BodyLayout $body
     $evidence = Get-GateEvidence $pr.headRefOid
     $block = New-GateBlock $evidence $layout.HasNote $layout.NewLine
     Save-PrBody ($layout.Prefix + $block + $layout.Suffix)

@@ -22,7 +22,7 @@ BeforeAll {
 
     # gh: logs argv as one JSON line to gh.log; replays pr.json, run-list.json, run-view.json and artifacts/<name>/;
     # `pr edit` and `pr comment` store the body file under edits/ or comments/ and update pr.json, so a second run
-    # reads what the first one wrote.
+    # reads what the first one wrote. An edit.fail file makes the next `pr edit` fail once.
     $script:GhShim = @'
 Set-StrictMode -Off
 $ErrorActionPreference = 'Continue'
@@ -49,6 +49,8 @@ function Save-Into([string] $Folder) {
 switch ("$($argv[0]) $($argv[1])") {
     'pr view' { [System.IO.File]::ReadAllText($prPath, $utf8); exit 0 }
     'pr edit' {
+        $fail = Join-Path $state 'edit.fail'
+        if (Test-Path -LiteralPath $fail) { Remove-Item -LiteralPath $fail; [Console]::Error.WriteLine('HTTP 502'); exit 1 }
         $pr = [System.IO.File]::ReadAllText($prPath, $utf8) | ConvertFrom-Json -AsHashtable
         $pr.body = Save-Into 'edits'
         [System.IO.File]::WriteAllText($prPath, ($pr | ConvertTo-Json -Depth 10), $utf8)
@@ -303,6 +305,25 @@ Describe 'finalize-closing-pr.ps1 -Phase PreMerge: closedIn (D-14)' {
         $result.ExitCode | Should -Be 0 -Because $result.Output
     }
 
+    It 'refuses a stale PR body closedIn, and -FixClosedIn corrects only the body (no commit), leaving the note alone' {
+        $note = "$script:NoteBegin`nhistory: closedIn: pr-5`n$script:NoteEnd"
+        $body = "stage: stage-h0`nclosedIn: pr-96`n$note`n`n$script:GateBegin" + "pending-ci$script:GateEnd`n"
+        $state = New-GreenScenario -Body $body
+
+        $refused = Invoke-Finalize $state @('-PullRequest', '97', '-Phase', 'PreMerge')
+        $fixed = Invoke-Finalize $state @('-PullRequest', '97', '-Phase', 'PreMerge', '-FixClosedIn')
+
+        $refused.ExitCode | Should -Be 1 -Because $refused.Output
+        $refused.Output | Should -Match "the PR body reads 'closedIn: pr-96', expected pr-97"
+        $fixed.ExitCode | Should -Be 0 -Because $fixed.Output
+        $edits = Get-Written $state
+        $edits.Count | Should -Be 2 -Because 'one body correction, then the gate evidence'
+        $edits[0] | Should -BeExactly $body.Replace('closedIn: pr-96', 'closedIn: pr-97')
+        $edits[1].Contains($note) | Should -BeTrue
+        @((Get-Calls $state 'git') | Where-Object { $_ -contains 'commit' -or $_ -contains 'push' }).Count | Should -Be 0
+        (Get-Calls $state 'suiterun').Count | Should -Be 0
+    }
+
     Context 'with -FixClosedIn on a real git checkout' {
         BeforeEach {
             $script:State = New-Scenario
@@ -378,6 +399,39 @@ Describe 'finalize-closing-pr.ps1 -Phase PreMerge: closedIn (D-14)' {
             [System.IO.File]::ReadAllText($script:StagesFile) | Should -BeExactly $script:Before
             (Get-Calls $script:State 'suiterun').Count | Should -Be 0
             (Get-CallsOf $script:State 'pr edit').Count | Should -Be 0
+        }
+
+        It 'completes a PR body edit that failed after the push on a -FixClosedIn rerun, without another commit' {
+            Write-Text (Join-Path $script:State 'edit.fail') '1'
+
+            $first = Invoke-Finalize $script:State @('-PullRequest', '97', '-Phase', 'PreMerge', '-FixClosedIn') -WorkingDirectory $script:Work -RealGit
+
+            $first.ExitCode | Should -Be 1 -Because $first.Output
+            $first.Output | Should -Match 'committed and pushed'
+            $fixedHead = Invoke-Git $script:Work @('rev-parse', 'HEAD')
+            $fixedHead | Should -Not -Be $script:HeadSha
+            Invoke-Git $script:Origin @('rev-parse', 'refs/heads/ws/stage-h0') | Should -Be $fixedHead
+            (Get-Written $script:State).Count | Should -Be 0
+
+            # GitHub now reports the pushed head, whose gate run has not completed yet.
+            $pr = [System.IO.File]::ReadAllText((Join-Path $script:State 'pr.json')) | ConvertFrom-Json -AsHashtable
+            $pr.headRefOid = $fixedHead
+            Write-Json (Join-Path $script:State 'pr.json') $pr
+            Set-Run $script:State -HeadSha $fixedHead -Status 'in_progress'
+
+            $plain = Invoke-Finalize $script:State @('-PullRequest', '97', '-Phase', 'PreMerge') -WorkingDirectory $script:Work -RealGit
+            $retry = Invoke-Finalize $script:State @('-PullRequest', '97', '-Phase', 'PreMerge', '-FixClosedIn') -WorkingDirectory $script:Work -RealGit
+
+            $plain.ExitCode | Should -Be 1 -Because $plain.Output
+            $plain.Output | Should -Match "the PR body reads 'closedIn: pr-96', expected pr-97"
+            $retry.ExitCode | Should -Be 2 -Because "the body is fixed, then the new head's run is still in progress: $($retry.Output)"
+            Invoke-Git $script:Work @('rev-parse', 'HEAD') | Should -Be $fixedHead
+            Invoke-Git $script:Origin @('rev-parse', 'refs/heads/ws/stage-h0') | Should -Be $fixedHead
+            $edits = Get-Written $script:State
+            $edits.Count | Should -Be 1
+            $edits[0] | Should -Match 'closedIn: pr-97'
+            $edits[0] | Should -Not -Match 'pr-96'
+            (Get-Calls $script:State 'suiterun').Count | Should -Be 1 -Because 'only the first run changed stages.yaml'
         }
     }
 }
@@ -539,6 +593,29 @@ Describe 'finalize-closing-pr.ps1 -Phase PreMerge: budget overrun (HC-25)' {
 
         $result.ExitCode | Should -Be 0 -Because $result.Output
         Get-Block (Get-Written $state)[0] | Should -Match ([regex]::Escape("budgetOverrun: required (ubuntu-latest Release, windows-latest Debug)`n"))
+    }
+
+    It 'compares the exact duration with 600 seconds and only rounds the displayed value' {
+        $state = New-GreenScenario -Durations @{ 'ubuntu-latest Debug' = 600; 'windows-latest Release' = 600.04 }
+
+        $result = Invoke-Finalize $state @('-PullRequest', '97', '-Phase', 'PreMerge')
+
+        $result.ExitCode | Should -Be 0 -Because $result.Output
+        $block = Get-Block (Get-Written $state)[0]
+        $block | Should -Match ([regex]::Escape('  - { os: ubuntu-latest, configuration: Debug, seconds: 600 }'))
+        $block | Should -Match ([regex]::Escape('  - { os: windows-latest, configuration: Release, seconds: 600.1 }'))
+        $block.TrimEnd("`n").Split("`n")[-1] | Should -BeExactly 'budgetOverrun: required (windows-latest Release)'
+    }
+
+    It 'exits 1 without editing when a note span encloses the generated block' {
+        $body = "## Evidence`n$script:NoteBegin`nreviewed?`n$script:GateBegin" + "pending-ci$script:GateEnd`n$script:NoteEnd`n"
+        $state = New-GreenScenario -Durations $script:Overrun -Body $body
+
+        $result = Invoke-Finalize $state @('-PullRequest', '97', '-Phase', 'PreMerge')
+
+        $result.ExitCode | Should -Be 1 -Because $result.Output
+        $result.Output | Should -Match 'encloses the generated gate-evidence block'
+        (Get-CallsOf $state 'pr edit').Count | Should -Be 0
     }
 
     It 'points at a reviewed note outside the block, never edits it, and reruns identically' {
