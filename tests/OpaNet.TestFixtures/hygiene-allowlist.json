@@ -1,0 +1,31 @@
+{
+  // The HygieneScanner allow-list (AD-9, C-43). TestHygieneTests fails on any finding not listed here, and on any entry
+  // that no longer matches a finding. An entry allows one rule in one file; every entry needs a reason.
+  "allow": [
+    {
+      "path": "tests/OpaNet.Designer.Host.Tests/AmbientTelemetryIsolationTests.cs",
+      "rule": "fixed-port",
+      "reason": "The loopback endpoints are ambient OTEL_EXPORTER_OTLP_* values the host must ignore; nothing binds or connects to them."
+    },
+    {
+      "path": "tests/OpaNet.Designer.Host.Tests/LocalRequestGuardTests.cs",
+      "rule": "fixed-port",
+      "reason": "The loopback host:port values are Host and Origin header inputs to the local-request guard; nothing binds or connects to them."
+    },
+    {
+      "path": "tests/OpaNet.Syntax.Tests/TestHygieneTests.cs",
+      "rule": "fixed-port",
+      "reason": "In-memory fixtures that prove the scanner's fixed-port rule fires."
+    },
+    {
+      "path": "tests/OpaNet.Syntax.Tests/TestHygieneTests.cs",
+      "rule": "non-loopback-bind",
+      "reason": "In-memory fixtures that prove the scanner's non-loopback-bind rule fires."
+    },
+    {
+      "path": "tests/Steps/harness-PORT-OPA-TO-.NET/release-hardening/playwright-browser-suiteSteps.cs",
+      "rule": "real-clock",
+      "reason": "PruneAbandonedStages compares the real clock with the OS-stamped creation time of leftover staging directories on disk; no test outcome depends on it."
+    }
+  ]
+}
