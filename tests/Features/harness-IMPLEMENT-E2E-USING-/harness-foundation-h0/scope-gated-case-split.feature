@@ -73,7 +73,7 @@ Feature: harness_foundation_h0_scope_gated_case_split
         And "stage-pg-21" lists "BND-026, SEC-015" among its cases
         And LedgerTests "SplitLedgerTotals_MatchStagesYaml" passes over the checked-out tree
 
-    @service:repo-tree @gate
+    @service:repo-tree @gate @ES-1.24
     Scenario: Lint stays clean after the split
         Given "suiterun" built from "OpaNet.Acceptance.Cli" in the configuration of this test run
         When "suiterun lint --path suites/*.yml --schema-root schema --binding-check --binding csharp --strict" runs in "tests/bdd"
