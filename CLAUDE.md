@@ -88,6 +88,22 @@ $suiterun ledger apply --activate stage-h1 --closed-in pr-123           # pendin
 ```
 `ledger apply --activate <stage-id> --closed-in pr-<number>` is the only way a closing candidate flips its cases from `pending` to `active` (harness and `stage-pg-NN` stages alike); it refuses, writing nothing, when the preflight or `ledger check` of the result fails. See `tests/bdd/README.md`.
 
+### Acceptance tests (`tests/bdd/bindings/dotnet`)
+```bash
+ms=tests/bdd/bindings/dotnet/OpaNet.Acceptance.MsTest/OpaNet.Acceptance.MsTest.csproj
+ut=tests/bdd/bindings/dotnet/OpaNet.Acceptance.UnitTest/OpaNet.Acceptance.UnitTest.csproj
+dotnet test $ms                                                          # gate default: TestCategory=active&TestCategory=gate
+dotnet test $ut                                                          # gate default: TestCategory!=ci-only (guard, ledger, harness tests)
+dotnet test $ms --filter "TestCategory=stage-h1&TestCategory=gate"       # rehearse a stage's cases while still pending
+dotnet test $ms --filter "TestCategory=active&TestCategory=ci-only"      # acceptance-process job (needs ./packages)
+OPANET_ACCEPTANCE_PROCESS=1 dotnet test $ut --filter "TestCategory=ci-only"
+dotnet test $ms --filter "TestCategory=active&TestCategory=off-gate"     # manual off-gate evidence run
+```
+A `--filter` with a positive `TestCategory` predicate replaces the project's default filter; any other filter is ANDed with it (`tests/bdd/README.md`).
+
+### Stage switch-on rule (HD-10)
+A PR completing `PG-NN` is a single closing candidate that flips every `stage-pg-NN` case to `active` with `suiterun ledger apply --activate stage-pg-NN --closed-in pr-<number>`, implements any stub those cases reach, closes `stage-pg-NN` in `tests/bdd/stages.yaml` in the same PR (the same command writes it), and merges only with the gate (and `acceptance-process` when a `ci-only` case is activated) green on the PR's head commit. The same rule applies to the harness switch-on stages (`stage-hN`). Never edit a `pending`/`active` tag by hand, and never activate a stage's cases in one PR and close it in another. The PR template carries the matching checklist; `AcceptanceGuardTests` (`ProcessTextGuardTests`) fails if this rule disappears from either file.
+
 ## Project Structure
 
 - **Solution**: `OpaNet.sln` - Main solution file
@@ -104,7 +120,7 @@ $suiterun ledger apply --activate stage-h1 --closed-in pr-123           # pendin
 - **Web**: `web/designer/` - Designer SPA, compiled into the host's `wwwroot`
 - **Tests**: `tests/` - MSTest projects, `OpaNet.Conformance` (vendored OPA 1.23.0 corpus), `OpaNet.Benchmarks` (BenchmarkDotNet console)
 - **Test data**: `testdata/opa-1.23.0/` - Vendored corpus, capabilities, goldens, `exclusions.json`
-- **Acceptance suites**: `tests/bdd/` - YAML suites for the Suite Authoring extension (`schema/actions.catalog.yaml`, `suites/*.yml`), and the C# action binding skeleton (`bindings/dotnet/OpaNet.Acceptance`, `OpaNet.Acceptance.Cli` = `suiterun`); every handler throws `NotImplementedException` until implemented (`tests/bdd/README.md`). `OpaNet.Acceptance.MsTest` generates MSTest tests from the suites (gate filter `TestCategory=active&TestCategory=gate`; a build target rewrites two MSTest 4-only generated constructs for MSTest 3.6.4) and `OpaNet.Acceptance.UnitTest` holds harness unit tests (`ci-only` classes are filtered off the gate)
+- **Acceptance suites**: `tests/bdd/` - YAML suites for the Suite Authoring extension (`schema/actions.catalog.yaml`, `suites/*.yml`), the stage ledger `stages.yaml`, and the C# action binding (`bindings/dotnet/OpaNet.Acceptance`, `OpaNet.Acceptance.Cli` = `suiterun` with the `ledger` verb); a handler throws `NotImplementedException` until its stage implements it and adds it to `OpaNetActions.Implemented` (`tests/bdd/README.md`). `OpaNet.Acceptance.MsTest` generates MSTest tests from the suites (gate filter `TestCategory=active&TestCategory=gate`; a build target rewrites two MSTest 4-only generated constructs for MSTest 3.6.4) and `OpaNet.Acceptance.UnitTest` holds harness unit tests, including `AcceptanceGuardTests` (`ci-only` classes are filtered off the gate)
 - **Scripts**: `scripts/` - `regen-goldens.ps1`, `vendor-opa.ps1`, `verify-packages.ps1` (Pester tests in `scripts/tests/`)
 - **Docs**: `docs/design.md`, `docs/implementation.md`, story documents under `docs/stories/`
 - **Configuration Files**:

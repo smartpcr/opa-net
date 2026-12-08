@@ -94,6 +94,17 @@ public sealed class AcceptanceGuardTests
         cases.Should().OnlyContain(c => c.Tags.Switches.Count == 1, "every case carries exactly one of pending or active");
     }
 
+    /// <summary>ProcessTextGuardTests (Stage 1.7, HD-10): the switch-on rule cannot silently leave the PR template or CLAUDE.md.</summary>
+    [TestMethod]
+    public void ProcessTextGuardTests_ThePrTemplateAndClaudeMd_StateTheStagePgSwitchOnRule()
+    {
+        GuardRules.ProcessTextFiles.Should().Equal(".github/PULL_REQUEST_TEMPLATE.md", "CLAUDE.md");
+
+        GuardRules.ProcessTextFiles
+            .SelectMany(file => GuardRules.SwitchOnRuleStated(file, File.ReadAllText(RepoPath.Resolve(file))))
+            .Should().BeEmpty();
+    }
+
     [TestMethod]
     public void TheGeneratedAssembly_IsNotParallelized()
     {
