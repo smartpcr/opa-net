@@ -1,9 +1,10 @@
 # E2E for story harness:IMPLEMENT-E2E-USING-, Phase 1 "Harness Foundation H0", Stages 1.1 Acceptance Test Host Project,
-# 1.2 Per Case Lifecycle Actions and 1.3 Ledger Tool and Case Tagging.
+# 1.2 Per Case Lifecycle Actions, 1.3 Ledger Tool and Case Tagging and 1.4 Scope Gated Case Split.
 # Setup (docs/stories/harness-IMPLEMENT-E2E-USING/e2e-scenarios.md, Phase 1): Type compose, but no CI job runs docker or
 # the compose file; every dependency self-provisions in the test process (Stage 1.2's journal and lifecycle scenarios and
 # Stage 1.3's ledger CLI runs write under a TempDirFixture in the OS temp dir; Stage 1.3's repo-tree scenarios read the
-# checked-out tests/bdd read-only). GitHub-hosted runners only, no secrets, nothing here publishes packages.
+# checked-out tests/bdd read-only; Stage 1.4 also lints them, and a broken copy in a TempDirFixture, with the suiterun.dll
+# built in the same job, run as a child process). GitHub-hosted runners only, no secrets, nothing here publishes packages.
 #   - e2e: the Reqnroll scenarios of tests/Features/harness-IMPLEMENT-E2E-USING-/harness-foundation-h0 on both OSes,
 #          Debug and Release.
 # The plain solution gate and its acceptance TRX check (ES-1.02/ES-1.03, service:vstest-trx) run once, in the

@@ -6,7 +6,7 @@
 | Operator prompt | "follow docs\test-scenarios\implementation.md" (the **source plan**) |
 | This document | The QA scenario catalogue. It lists the Feature / Scenario / Given-When-Then checks that QA runs to accept each stage of the story, grouped by the phases of `implementation-plan.md`. |
 | Sibling documents | `architecture.md` (components, AD-1..AD-13, the Test and Environment Contract in section 9 with proof labels C1a..C17b), `tech-spec.md` (S-1..S-13, PF-* proof rows, HC-1..HC-26, rollback in section 9), `implementation-plan.md` (Phase 1..8, Stage n.m checklists) |
-| Scope | Harness stages H0..H6 plus HD-10 and HD-12 of the source plan. The story owes **206** cases: 190 base-ledger harness cases (H1 29, H2 58, H3 39, H4 40, H5 14, H6 10, after the four H0 reconciliation moves recorded under source plan 7.1) plus 16 provisional split remainders (tech-spec 3.3), giving H1 33, H2 58, H3 42, H4 48, H5 15, H6 10. |
+| Scope | Harness stages H0..H6 plus HD-10 and HD-12 of the source plan. The story owes **206** cases: 190 base-ledger harness cases (H1 29, H2 58, H3 39, H4 40, H5 14, H6 10, after the four H0 reconciliation moves recorded under source plan 7.1) plus 16 provisional split remainders (tech-spec 3.3), giving H1 33, H2 58, H3 42, H4 48, H5 15, H6 10. The Stage 1.4 split landed **205** (H1 33, H2 58, H3 43, H4 47, H5 14, H6 10): WASM-013 had nothing in scope left, so it was not split and went back to the vote as one `out` case, and BND-010 derives H3 rather than H4 once its server steps are gone (ES-1.10). |
 | Out of scope | Every `PG-*` product stage, H7, `Defer` and `Out` cases, and the `server.*` (4), `container.*` (2) and `load.run` handlers, which stay `NotImplementedException` stubs. |
 
 The scenarios in this document check **behaviour that the harness must have**. They do not repeat the
@@ -148,11 +148,11 @@ these names. Loopback services always bind `127.0.0.1:0` and report the OS-assig
 | 1 | H0 | Harness Foundation | 0 (activates nothing) | - |
 | 2 | H1 | Engine and Fixture Actions | 33 | H0 |
 | 3 | H2 | Corpus and Golden Actions | 58 | H1 |
-| 4 | H3 | CLI, Bundle and Key Actions | 42 | H1 |
-| 5 | H4 | Network, Host, Telemetry and Store Actions | 48 | H1 |
-| 6 | H5 | Packed Tool, Fuzz and Repository Actions | 15 | H3 |
+| 4 | H3 | CLI, Bundle and Key Actions | 43 (provisional 42) | H1 |
+| 5 | H4 | Network, Host, Telemetry and Store Actions | 47 (provisional 48) | H1 |
+| 6 | H5 | Packed Tool, Fuzz and Repository Actions | 14 (provisional 15) | H3 |
 | 7 | H6 | Integration Fixtures | 10 | H1 |
-| 8 | - | Story Close-Out | 206 total | H0..H6 |
+| 8 | - | Story Close-Out | 205 total (provisional 206) | H0..H6 |
 
 ### 1.6 Traceability to the source plan
 
@@ -163,11 +163,11 @@ these names. Loopback services always bind `127.0.0.1:0` and report the OS-assig
 | AC-03 (each handler has unit tests for parameters, error results, capture shape and cleanup) | ES-1.04..ES-1.07, ES-2.03..ES-2.06, ES-2.08, ES-2.09, ES-3.06, ES-3.08, ES-4.04, ES-4.06, ES-4.07, ES-4.09, ES-4.10, ES-5.03, ES-5.05, ES-5.12, ES-6.01, ES-6.06, ES-6.08 |
 | AC-04 (every harness-owed case is active and passes) | ES-2.01, ES-2.02, ES-2.09, ES-2.14, ES-3.04, ES-3.05, ES-3.13, ES-4.03, ES-4.05, ES-4.12, ES-5.06, ES-5.07, ES-5.09, ES-5.11, ES-5.12, ES-6.03, ES-6.07, ES-6.09, ES-6.10, ES-6.12, ES-6.13, ES-7.01, ES-7.02, ES-7.06, ES-8.01, ES-8.05 |
 | AC-05 (product stages switch on their own cases, HD-10) | ES-1.22, ES-8.06 |
-| AC-06 (`AcceptanceGuardTests`: catalog = registrations = schema, no stub reached, stage closed, tags well formed, lint clean) | ES-1.08, ES-1.09, ES-1.11..ES-1.13, ES-2.13, ES-2.15, ES-4.08, ES-7.04, ES-8.01, ES-8.04, ES-8.06 |
+| AC-06 (`AcceptanceGuardTests`: catalog = registrations = schema, no stub reached, stage closed, tags well formed, lint clean) | ES-1.08, ES-1.09, ES-1.11..ES-1.13, ES-1.24, ES-2.13, ES-2.15, ES-4.08, ES-7.04, ES-8.01, ES-8.04, ES-8.06 |
 | AC-07 (`acceptance-process` passes on both OSes for the process-tier and ci-only cases) | ES-6.03..ES-6.05, ES-6.16, ES-6.17, ES-8.03 |
 | AC-08 (an evidence record per stage) | ES-2.17, ES-3.03, ES-3.11, ES-4.12, ES-5.02, ES-5.14, ES-6.17, ES-8.07, ES-8.10 |
 | S-1 / S-2 (gate filter, execution identity) | ES-1.01..ES-1.03, ES-1.17..ES-1.21, ES-8.02 |
-| S-4 (206 owed, split remainders) | ES-1.10, ES-2.11, ES-4.08, ES-4.11, ES-5.13, ES-6.16, ES-8.01, ES-8.05 |
+| S-4 (205 owed after the split, 206 provisional; split remainders) | ES-1.10, ES-2.11, ES-4.08, ES-4.11, ES-5.13, ES-6.16, ES-8.01, ES-8.05 |
 | S-5 (49 real handlers: 47 catalog actions plus `case.begin` / `case.end`; `server.*`, `container.*`, `load.run` stay stubs) | ES-2.06, ES-8.04 |
 | S-7 (`acceptance-process`) | ES-6.03..ES-6.05, ES-6.14, ES-8.03 |
 | S-8 (the two moves keep every existing test and the preservation baselines) | ES-3.01, ES-3.02, ES-5.01 |
@@ -177,7 +177,7 @@ these names. Loopback services always bind `127.0.0.1:0` and report the OS-assig
 | S-12 (additive `CliApp.Run(args, CliRunContext)` overload; the three-argument overload delegates) | ES-4.01, ES-6.06 |
 | S-13 / HC-25 (soft 10-minute gate budget) | ES-1.23, ES-5.14, ES-8.09 |
 | HC-8 (deterministic by construction: no real clock, DNS, random source or non-loopback bind) | ES-1.15, ES-2.07, ES-4.02, ES-5.04 |
-| HC-23 (at most 10% product-defect moves, 20 of 206) | ES-8.07 |
+| HC-23 (at most 10% product-defect moves, 20 of 205) | ES-8.07 |
 | HC-26 (provider stage closed for every active action) | ES-1.13, ES-2.16, ES-4.11, ES-5.13, ES-6.17, ES-7.06 |
 | Split remainders (IS-H0-5) | ES-1.10, ES-2.11, ES-4.11, ES-5.13, ES-6.16 |
 | Tech-spec 9 (rollback cascade) | ES-8.08 |
@@ -265,12 +265,19 @@ split of the 18 scope-gated cases (implementation-plan Phase 1, Stages 1.1..1.4)
   - Then each case has exactly one vote tag and exactly one switch tag, every Cover/Merge case has exactly one stage tag, every stage tag names a stage in `stages.yaml`, and each stage's `owes` equals the set of cases carrying its tag
   - Proof: service:repo-tree [`actions/checkout` working tree, read-only]; Runner: gate
   - Refs: AC-06, S-4, Stage 1.3
-- **Scenario:** ES-1.10 The H0 split produces 709 cases with 206 owed by the harness
-  - Given the 18 scope-gated cases listed in tech-spec 3.3
-  - When the split is applied and `ledger report` runs
-  - Then the ledger totals 709 cases (206 harness, 126 product, 72 Defer, 305 Out), the harness `owes` are H1 33, H2 58, H3 42, H4 48, H5 15, H6 10, and BND-026 and SEC-015, in-scope remainders that still need bundle signing, stay owed by `stage-pg-21`. Every split-out half is a separate case with vote `out`, switch `pending`, a first step `core.skip` and no stage tag, so no harness or `PG-*` stage owes it.
+- **Scenario:** ES-1.10 The H0 split produces 708 cases with 205 owed by the harness
+  - Given the 18 scope-gated cases listed in tech-spec 3.3, with the stage tech-spec 3.3 provisionally gave each remainder
+  - When the split is applied and `ledger check` and `ledger report` run
+  - Then 17 ids are split: each keeps its id and in-scope steps as a remainder with a Cover or Merge vote, switch `pending` and exactly one stage tag, the stage `LedgerRules` derives from its remaining actions, and no remainder uses `server.*`, `container.*` or `load.run`. WASM-013 had nothing in scope left, so it is not split: it goes back to the vote as one `out` case with no stage tag and a first step `core.skip` ("a remainder with nothing in scope goes back to the vote and counts drop accordingly", implementation-plan Stage 1.4). BND-010 derives `stage-h3` rather than the provisional `stage-h4` once its server steps are gone. The ledger therefore totals 708 cases (205 harness, 126 product, 72 Defer, 305 Out) instead of the provisional 709 and 206, the harness `owes` are H1 33, H2 58, H3 43, H4 47, H5 14, H6 10 (provisional 33/58/42/48/15/10), each stage's `owes` equals its tag count, and BND-026 and SEC-015, in-scope remainders that still need bundle signing, stay owed by `stage-pg-21`. Every split-out half is a separate case named `<case>-scope-gated`, directly after its remainder, with vote `out`, switch `pending`, a first step `core.skip` citing ID-10 and no stage tag, so no harness or `PG-*` stage owes it. `stage-pg-25`, `stage-pg-28`, `stage-pg-29` and `stage-pg-32` stay in `stages.yaml` with `owes: 0`.
   - Proof: service:repo-tree [`actions/checkout` working tree, read-only]; Runner: gate
   - Refs: S-4, split-case-ownership, Stage 1.4
+- **Scenario:** ES-1.24 Lint stays clean after the split
+  - Given the checked-out suites and schema, and `suiterun` built from `OpaNet.Acceptance.Cli` in the same gate run and configuration
+  - When `suiterun lint --path suites/*.yml --schema-root schema --binding-check --binding csharp --strict` runs in `tests/bdd`, and the same lint runs over a `TempDirFixture` copy whose SEC-015 `-scope-gated` case calls `no.such.action` instead of `core.skip`
+  - Then the checked-out lint exits 0 with 0 errors and 0 warnings ("Lint clean: 30 suite file(s), 0 finding(s)."), and the edited copy exits 2 with one `E104` error naming the unknown action (negative control)
+  - Proof: service:repo-tree [`actions/checkout` working tree, read-only; `suiterun` child process]; Runner: gate; Checks: checked-out lint is clean
+  - Proof: service:local-fs [`TempDirFixture` holding the edited copy]; Runner: gate; Checks: the edited copy fails with `E104`
+  - Refs: AC-06, Stage 1.4
 - **Scenario:** ES-1.11 A hand-edited tag is caught
   - Given an in-memory suite document in which one case's `pending` is hand-changed to `active` while its stage is still `open`, and the same edit applied to a copy of the suites in a `TempDirFixture`
   - When `GuardRules` evaluates the document and `suiterun ledger check` runs over the copy
@@ -1094,7 +1101,7 @@ rules left behind for product stages and rollback work (implementation-plan Stag
 - **Scenario:** ES-8.01 Every harness stage is closed and fully active
   - Given the checked-out suites and `stages.yaml` on `main`
   - When `ledger report` and `AcceptanceGuardTests` run
-  - Then `stage-h0`..`stage-h6` are `closed` with `closedIn: pr-<n>`, no `stage-h1`..`stage-h6` case is `pending`, and the active owed total is 206 minus the recorded `movedCases[]`
+  - Then `stage-h0`..`stage-h6` are `closed` with `closedIn: pr-<n>`, no `stage-h1`..`stage-h6` case is `pending`, and the active owed total is 205 minus the recorded `movedCases[]`
   - Proof: service:repo-tree [`actions/checkout` working tree, read-only]; Runner: gate
   - Refs: AC-04, AC-06, S-3, S-4, Stage 8.1
 - **Scenario:** ES-8.02 The `main` gate executes exactly the owed gate set
@@ -1123,8 +1130,8 @@ rules left behind for product stages and rollback work (implementation-plan Stag
 - **Scenario:** ES-8.05 Pending cases exist only in product, Defer or Out stages
   - Given `ledger report` on `main`
   - When pending counts are listed per stage
-  - Then every pending case carries a `stage-pg-*` tag or a Defer or Out vote, the counts appear in the `tests/bdd/README.md` status section and the `Document status` row of `docs/test-scenarios/implementation.md`, and the ledger total is still 709
-  - Proof: service:repo-tree [`ledger report` and `LedgerTests` over the `actions/checkout` working tree]; Runner: gate; Checks: every pending case is `stage-pg-*`, Defer or Out; total 709
+  - Then every pending case carries a `stage-pg-*` tag or a Defer or Out vote, the counts appear in the `tests/bdd/README.md` status section and the `Document status` row of `docs/test-scenarios/implementation.md`, and the ledger total is still 708
+  - Proof: service:repo-tree [`ledger report` and `LedgerTests` over the `actions/checkout` working tree]; Runner: gate; Checks: every pending case is `stage-pg-*`, Defer or Out; total 708
   - Proof: review [close-out PR]; Runner: review; Checks: counts appear in `tests/bdd/README.md` and the `Document status` row
   - Refs: AC-04, S-4, S-10
 - **Scenario:** ES-8.06 A product stage cannot close while owing a pending case
@@ -1136,7 +1143,7 @@ rules left behind for product stages and rollback work (implementation-plan Stag
 - **Scenario:** ES-8.07 Product-defect moves stay within the 10% cap
   - Given the `movedCases[]` of all seven evidence records
   - When the close-out PR sums them
-  - Then at most 20 of the 206 owed cases moved to a `PG-*` stage, each with its reason and the tag and both `owes` updated together. A 21st move stops the story and returns it to the operator instead of merging.
+  - Then at most 20 of the 205 owed cases moved to a `PG-*` stage, each with its reason and the tag and both `owes` updated together. A 21st move stops the story and returns it to the operator instead of merging.
   - Proof: review [PR description and evidence record]; Runner: review
   - Refs: HC-23, AC-08, Stage 8.1
 - **Scenario:** ES-8.08 Reopening a stage reopens its whole dependent closure
