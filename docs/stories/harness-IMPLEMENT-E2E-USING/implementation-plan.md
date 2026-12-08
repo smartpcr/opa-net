@@ -19,6 +19,67 @@ AC-08 evidence record; the source-plan 5.1 closing rule runs on that candidate's
 Stage 1.5). Proof labels follow architecture 9.1/9.2: `service:repo-tree` = files read from the `actions/checkout`
 working tree; `service:vstest-trx` = the gate's own TRX and journal; `service:local-fs` = `TempDirFixture`.
 
+# Prerequisites and Decisions
+
+This section is not a phase. It lists everything the stages need that this repository does not provide, and every
+choice a stage depends on, each with its settled answer. Implementation agents cannot ask the operator questions; if
+a stage finds something missing here, it reports a plan gap and the plan is revised before work resumes. **Open
+questions: none.**
+
+**Stage owner.** In every entry below, "stage owner" means the implementation agent of the workstream that carries
+the stage (for a switch-on stage, the agent that opens the closing-candidate PR). The stage owner does every
+off-gate step on its own workstation and posts the post-merge confirmation with `gh pr comment`. The forge
+orchestrator, under operator supervision, merges PRs. The operator is needed only for the escalations named in
+D-11.
+
+**External prerequisites**
+
+| Id | Prerequisite | Settled answer: who provides it, and when | Needed by |
+| --- | --- | --- | --- |
+| P-1 | `Smartpcr.BddSuite` and `Smartpcr.BddSuite.Testing` 0.8.1 on nuget.org (A-1) | Public nuget.org packages, restored through the existing `NuGet.config`. Already restored and merged in Stage 1.1 (PR #80). If nuget.org drops them, the operator mirrors them to the GitHub Packages feed in `NuGet.config` (A-1). | Stage 1.1 and every later build |
+| P-2 | Suite Authoring extension `Build-Schema.ps1` at release 0.8.1, used to regenerate `suite.schema.json`/`.md` | Upstream `smartpcr/bdd-code-extension` tag `v0.8.1`, public. Already used and merged in Stage 1.2 (PR #82). No later stage regenerates the schema. | Stage 1.2 |
+| P-3 | MSTest 3.6.4, plus the `BddSuiteMsTest3Compatibility` rewrite | MSTest 3.6.4 is already pinned in `Directory.Packages.props`. The rewrite target is in the repository (AD-14, merged with Stage 1.1). | All stages |
+| P-4 | GitHub-hosted `ubuntu-latest` and `windows-latest` runners with the .NET 10 SDK (`global.json`), PowerShell 7.4+, Pester and Node/npm | Provided by GitHub Actions through the existing `build.yml` (`build-and-test` matrix, `npm ci && npm test` in `web/designer`, `Invoke-Pester`). Nothing to reserve. | Every closing rule |
+| P-5 | `opa` 1.23.0 binary for off-gate work | **Stage owner downloads it** from the official release: `https://github.com/open-policy-agent/opa/releases/download/v1.23.0/opa_windows_amd64.exe` or `.../opa_linux_amd64_static`. Both URLs and the `.sha256` asset were confirmed reachable on 2026-12-08 (windows asset 65,259,008 bytes; linux static asset 64,806,307 bytes). The stage owner checks the binary against the published `.sha256` and passes it through `-Opa <path>` or `PATH`. It is never committed and never a gate dependency; `regen-goldens.ps1` and `fuzz-differential.ps1` refuse any other version. | Stage 3.4 (golden regeneration), Stage 6.9 (FUZ-019 off-gate run) |
+| P-6 | OPA source at tag `v1.23.0`, used for `compilecases`/`scheduler` vendoring | `scripts/vendor-opa.ps1` shallow-clones `https://github.com/open-policy-agent/opa.git` at `-Tag v1.23.0` and checks `-Commit 7c0ba9d` itself. The stage owner needs only network access to github.com. | Stage 3.4 |
+| P-7 | `./packages` (packed tool) and `artifacts/designer-host` (published host) for `ci-only` and `off-gate` cases | Built from the same commit inside the `acceptance-process` job, which Stage 6.8 adds. For the manual off-gate run, the stage owner builds them locally with `dotnet pack`/`dotnet publish` from the candidate `headSha` (Stage 6.9). They are never committed and never needed by the plain gate (HC-9; enforced by the Stage 1.1 filters). | Stages 5.4, 6.2, 6.8, 6.9 |
+| P-8 | `acceptance-process` CI job | Stage 6.8 adds it to `build.yml` in this repository. **No branch-protection change.** Merge gating comes from the evidence record: `acceptanceProcessRun` must name a green run on the candidate `headSha`, and the reviewer checks it. | Stages 6.8, 6.9, 8.1 |
+| P-9 | Credentials, secrets, labs, external services | **None.** Every case runs in-process, on loopback, or in `TempDirFixture` (architecture 9). The story does not touch `OPANET_PUBLISH_ENABLED` or any `dotnet nuget push`, needs no lab lease, and uses no cluster or container. The Phase 7 integration fixtures are files compiled in-process. | -- |
+| P-10 | GitHub CLI access for evidence comments | The stage owner's existing `gh` login for `smartpcr/opa-net`, used to post `mergeCommit`/`mainGateRun` (architecture 3.6, post-merge phase). | Every switch-on stage |
+
+**Settled decisions**
+
+| Id | Decision | Settled answer and source | Applied in |
+| --- | --- | --- | --- |
+| D-1 | Story boundary | Operator-pinned `story-scope` (architecture 7): harness stages H0 to H6 plus HD-10 and HD-12. PG-*, H7 and Out cases are excluded. | Whole plan |
+| D-2 | Ownership of the 18 scope-gated split cases | Operator answer `split-case-ownership` (tech-spec 11): the split happens in H0 and the story owes the in-scope remainders. 190 + 16 = 206; BND-026 and SEC-015 go to `stage-pg-21`. | Stage 1.4; switch-on stages |
+| D-3 | MSTest version | Operator-pinned `mstest-version`: 3.6.4. No `VersionOverride`, no suite-level `teardown` (AD-2, HC-3). | Stage 1.1, Stage 1.5 guard |
+| D-4 | Generator output incompatible with MSTest 3.6.4 | Operator answer `mstest3-generator-blocker` (2026-12-08 UTC, AD-14): a build-time rewrite of exactly two constructs. The removal trigger is an upstream 0.8.x release that emits MSTest 3-compatible code. | Stage 1.1 (applied) |
+| D-5 | Who runs `off-gate` cases | Operator-pinned `off-gate-runner` (AD-8): the stage owner runs them manually and attaches the TRX. There is no scheduled job. | Stage 6.9 |
+| D-6 | Acceptance run-time ceiling | Operator answer `gate-time-budget` (HC-25): a soft budget of 10 minutes per leg. Every evidence record records the actual time; an overrun needs a reviewed note and remedy before close. It is not a gate failure. | Every switch-on stage |
+| D-7 | Where the evidence record lives | In the closing-candidate PR description, with the post-merge fields added as a PR comment (architecture 3.6). No repository file. | Every switch-on stage |
+| D-8 | When split-remainder counts become final | The tech-spec 3.3 table is provisional until the H0 closing candidate (Stage 1.7) merges. After that, the owed set is frozen (S-4) and changes only through HC-23 moves recorded in `movedCases[]`. | Stages 1.4, 1.7, 8.1 |
+| D-9 | Product stages emptied by the split | `stage-pg-25`, `stage-pg-28`, `stage-pg-29` and `stage-pg-32` stay in `tests/bdd/stages.yaml` with `owes: 0`, `cases: []` and a comment citing ID-10. They are not deleted, for two reasons: source plan 7.2 still names these product deliverables, and a later product PR may add cases to them. `owes: 0` matching a tag count of 0 is valid for `LedgerTests` and `GuardRules`. | Stage 1.4 |
+| D-10 | Fallbacks for a probe result | Each probe-dependent choice has a settled fallback in its own step. The project filter on either OS falls back to `.runsettings` (Stage 1.1, R-3). `ActionRequest.State` falls back to `AcceptanceRun.Current` (Stage 1.2, A-2). BND-010 moves to H5 if it keeps `ci-only` (Stage 1.4). Each result goes into the H0 evidence record. | Stages 1.1, 1.2, 1.4 |
+| D-11 | Operator escalations that remain possible | Two pre-agreed triggers, neither of which is an open question now: (a) cumulative HC-23 moves above 10% of the owed total (Stage 8.1); (b) a generator change not covered by AD-14 (R-2). Anything else a stage finds goes back as a plan gap. | Stages 1.1, 8.1 |
+
+**Plan-gap log**
+
+- **G-1, Stage 1.4 "Scope Gated Case Split" (operator steering 1, 2026-12-08). Settled: no gap.** The report the
+  implementer filed reads "None.", so it names no missing prerequisite or decision. Implementation iteration 1
+  (branch `ws/harness-IMPLEMENT-E2E-USING/phase-harness-foundation-h0-stage-scope-gated-case-split`, commit
+  `fbe9a61`) produced exactly the tech-spec 3.3 provisional assignment:
+  - H1 +4 (POL-006, POL-007, POL-012, SDK-014): `owes` 33.
+  - H3 +3 (DAT-017, OBS-019, CMP-024): `owes` 42.
+  - H4 +8 (POL-001, POL-002, POL-004, POL-005, POL-010, POL-011, DEP-016, BND-010): `owes` 48. BND-010's remainder is gate tier with no `ci-only`, so it stays in H4 under D-10.
+  - H5 +1 (WASM-013): `owes` 15.
+  - BND-026 and SEC-015 go to `stage-pg-21`: `owes` 13 to 15.
+  - Totals: 709 = 206 harness, 126 product, 72 Defer, 305 Out.
+
+  The only implicit choice was keeping the four emptied product stages. D-9 records it, and Stage 1.4 now states it
+  in its `owes` step. The stage resumes with its steps and scenarios otherwise unchanged; no stage is added or
+  re-ordered.
+
 # Phase 1: Harness Foundation H0
 
 ## Dependencies
@@ -120,7 +181,7 @@ working tree; `service:vstest-trx` = the gate's own TRX and journal; `service:lo
 - [ ] Split BND-010 and BND-026 (`09-bundle-management.yml`), WASM-013 (`15-webassembly.yml`), SEC-015 (`18-security.yml`) and DEP-016 (`26-deployment-lifecycle.yml`) the same way (status/discovery plugins, Wasm target run, control-plane plugin part).
 - [ ] Re-derive each remainder's tier and gating tags from its remaining steps (BND-010 moves to H5 if it still needs `ci-only` once `server.start` is gone, tech-spec 3.3).
 - [ ] Re-run `ledger apply` on the nine touched suites so the remainders take the tech-spec 3.3 stages (provisional: H1 +4 POL-006/007/012, SDK-014; H3 +3 DAT-017, OBS-019, CMP-024; H4 +8 POL-001/002/004/005/010/011, DEP-016, BND-010; H5 +1 WASM-013; BND-026 and SEC-015 to `stage-pg-21`); a remainder with nothing in scope goes back to the vote and counts drop accordingly.
-- [ ] Update `owes` in `tests/bdd/stages.yaml` and the totals (provisional 709 cases: 206 harness, 126 product, 72 Defer, 305 Out); show any difference from tech-spec 3.3 in the PR description.
+- [ ] Update `owes` in `tests/bdd/stages.yaml` and the totals (provisional 709 cases: 206 harness, 126 product, 72 Defer, 305 Out); show any difference from tech-spec 3.3 in the PR description. Keep `stage-pg-25`, `stage-pg-28`, `stage-pg-29` and `stage-pg-32` in `stages.yaml` with `owes: 0`, `cases: []` and a comment citing ID-10 (D-9); do not delete them.
 - [ ] Update `docs/test-scenarios/coverage-map.md` and the section 7 tables of `docs/test-scenarios/implementation.md` for the split ids in the same PR (R-11).
 - [ ] Extend `LedgerTests` with the PF-4.0 split rules and run `suiterun lint --binding-check --binding csharp --strict` until clean.
 
