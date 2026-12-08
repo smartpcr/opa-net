@@ -256,7 +256,7 @@ extension may add a stricter one, for example for suites with a given tag.
 
 ## The actions
 
-61 actions, from `actions.catalog.yaml` and the catalogs it imports. `bindings` is which
+63 actions, from `actions.catalog.yaml` and the catalogs it imports. `bindings` is which
 runtimes implement the action; naming one the selected binding does not implement is
 `E201`. `interruptible: false` means the runner cannot cancel the work, so a
 timeout on it is reported as abandoned rather than cancelled.
@@ -386,6 +386,42 @@ Captures:
 <captureAs>.waitedSec -> integer
 <captureAs>.waited -> boolean
 <captureAs>.elapsedSec -> integer
+```
+
+### `case.begin`
+
+Opens this case's context - the owner of every resource the case creates - before its first step.
+
+Bindings: `csharp`. Interruptible: true.
+
+Every suite calls it as the only beforeEach step. The case is identified by the step's suite, case and examples row, so each examples row gets its own context; a second case.begin for the same case fails. When OPANET_ACCEPTANCE_JOURNAL is set, one JSON line { suite, case, row } is appended to that file before it returns.
+
+No parameters.
+
+Captures:
+
+```
+<captureAs> -> object
+<captureAs>.case -> string
+```
+
+### `case.end`
+
+Disposes everything this case created, in reverse order, and fails the case if anything leaked.
+
+Bindings: `csharp`. Interruptible: false.
+
+Every suite calls it as the only afterEach step, which the runtime runs even after a failed step. A resource whose disposal throws or that is still running afterwards is a leak: every resource is still disposed, then the step fails naming each leak. Workspace deletes are retried a bounded number of times on file locks.
+
+No parameters.
+
+Captures:
+
+```
+<captureAs> -> object
+<captureAs>.disposed -> integer
+<captureAs>.leaks -> array
+<captureAs>.leaks.<index> -> string
 ```
 
 ### `fixture.workspace`

@@ -11,6 +11,10 @@ description: >-
 tags: [opanet, ts_28, integration, authorization]
 defaults:
   timeoutSec: 600
+beforeEach:
+  - action: case.begin
+afterEach:
+  - action: case.end
 tests:
   - name: auth-001-role-based-access-control-rbac
     description: 'AUTH-001 Role-based access control (RBAC). OpaNet scenario(s): PAR-INT-09.'

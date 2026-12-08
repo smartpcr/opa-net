@@ -6,16 +6,17 @@ is the same layout and tooling the Update Service uses for its BVTs. Every step 
 actions are declared in one catalog and implemented in C#.
 
 **Status: specified, not implemented.** The plan to make them run, stage by stage, with every test passing before a
-stage closes, is [docs/test-scenarios/implementation.md](../../docs/test-scenarios/implementation.md). The 691 cases are authored and lint clean. Every C# action handler is a
-stub that throws `NotImplementedException`, so a real run fails at the first OpaNet step of every case. Lint,
+stage closes, is [docs/test-scenarios/implementation.md](../../docs/test-scenarios/implementation.md). The 691 cases are authored and lint clean. Apart from
+the per-case lifecycle (`case.begin`, `case.end`), every C# action handler is a stub that throws
+`NotImplementedException`, so a real run fails at the first OpaNet step of every case. Lint,
 list and `--dry-run` work today.
 
 | Path | What it is |
 | --- | --- |
-| `schema/actions.catalog.yaml` | OpaNet's 54 actions: parameters, capture shapes, bindings (`csharp`). Imports the core actions (`core.*`, `wait`) by name (`bdd-suite:core`). |
+| `schema/actions.catalog.yaml` | OpaNet's 56 actions: parameters, capture shapes, bindings (`csharp`). Imports the core actions (`core.*`, `wait`) by name (`bdd-suite:core`). |
 | `schema/suite.schema.json`, `suite.schema.md` | Generated from the catalog by the extension's `Build-Schema.ps1`; `suite.schema.md` lists every action with its parameters and captures. Do not edit. |
 | `suites/NN-<category>.yml` | One suite per category of the [OPA test catalog](../../docs/test-scenarios/README.md), one case per catalog id |
-| `bindings/dotnet/OpaNet.Acceptance` | The C# extension: `OpaNetExtension` (one registration line per action) and `OpaNetActions.<Family>.cs` (one stub per action) |
+| `bindings/dotnet/OpaNet.Acceptance` | The C# extension: `OpaNetExtension` (one registration line per action), `OpaNetActions.<Family>.cs` (one handler per action, a stub until implemented) and `Hosting/` (the run and per-case state) |
 | `bindings/dotnet/OpaNet.Acceptance.Cli` | `suiterun` = the runtime (`Smartpcr.BddSuite`, namespace `Bdd.Suite`) + OpaNet's extension |
 | `bindings/dotnet/OpaNet.Acceptance.MsTest` | The suites as MSTest tests: `Smartpcr.BddSuite.Testing` generates them from `bddsuite.tests.yaml` at every build, and the project rewrites two MSTest 4-only constructs so they compile on MSTest 3.6.4 (see below) |
 | `bindings/dotnet/OpaNet.Acceptance.UnitTest` | Unit tests of the harness (guard, drivers, handlers); `ci-only` classes run only in the `acceptance-process` job |
@@ -134,8 +135,30 @@ public static object? EngineBuild(ActionRequest request) =>
 ```
 
 Implementing an action means replacing its stub: read parameters from `request.Step`, call OpaNet, and return an
-object whose keys match the catalog's capture shape. Keep the hard test rules: no real clock, DNS, random source or
-non-loopback network on the gate (C-43); ports are always `127.0.0.1:0`.
+object whose keys match the catalog's capture shape, then add its name to `OpaNetActions.Implemented`. Keep the hard
+test rules: no real clock, DNS, random source or non-loopback network on the gate (C-43); ports are always
+`127.0.0.1:0`.
+
+### Run and case state
+
+`OpaNetExtension.Start` returns an `AcceptanceRun` (namespace `OpaNet.Acceptance.Hosting`), which the runtime hands
+every handler as `request.State` (`AcceptanceRun.Of(request)`). It holds the repository root, the packages folder
+(`--packages-dir`, default `<repo>/packages`), the `OPANET_E2E_FS_ROOT` sandbox and the live cases.
+
+Every suite runs `case.begin` in `beforeEach` and `case.end` in `afterEach` (there is no suite-level `teardown`):
+
+- `case.begin` creates the `AcceptanceCase` for the step's `CaseKey` (suite, case, examples row, read from
+  `request.Ref`) and fails if that case has already begun. When `OPANET_ACCEPTANCE_JOURNAL` names a file, it appends
+  `{"suite","case","row"}` as one JSON line and flushes it before returning.
+- An action that starts something registers it on `AcceptanceRun.Of(request).For(request).Resources` (or
+  `AddWorkspace(path)` for a directory), with an optional "still running" check and stop budget.
+- `case.end` disposes those resources newest first, removes the case and captures `{ disposed, leaks }`. It runs
+  after a failed step too. A resource that throws, overruns its budget or still runs afterwards is a leak, and any
+  leak fails the case with a message naming each one. Workspace deletes retry a few times on a locked file.
+
+Smartpcr.BddSuite 0.8.1 sets `request.Ref` only when the run has a step observer (`suiterun --events`, or a
+`SuiteSession` whose `RunOptions.Observer` implements `IStepObserver`). The generated MSTest tests have none, so
+`case.begin` fails there with a message saying so. No case is `active` yet, so the gate runs none of them.
 
 ## Running the suites as tests
 

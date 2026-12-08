@@ -10,6 +10,10 @@ description: >-
 tags: [opanet, ts_18, nonfunctional, security]
 defaults:
   timeoutSec: 600
+beforeEach:
+  - action: case.begin
+afterEach:
+  - action: case.end
 tests:
   - name: sec-001-bearer-token-authentication
     description: 'SEC-001 Bearer token authentication. OpaNet scenario(s): PAR-NET-04.'

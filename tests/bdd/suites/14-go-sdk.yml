@@ -9,6 +9,10 @@ description: >-
 tags: [opanet, ts_14, embedding, sdk]
 defaults:
   timeoutSec: 600
+beforeEach:
+  - action: case.begin
+afterEach:
+  - action: case.end
 tests:
   - name: sdk-001-initialize-embedded-opa-instance
     description: 'SDK-001 Initialize embedded OPA instance. OpaNet scenario(s): E2E-P4-01.'

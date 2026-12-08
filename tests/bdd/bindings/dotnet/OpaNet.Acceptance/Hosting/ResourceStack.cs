@@ -1,0 +1,159 @@
+// -----------------------------------------------------------------------
+// <copyright file="ResourceStack.cs" company="Microsoft Corp.">
+//     Copyright (c) Microsoft Corp. All rights reserved.
+// </copyright>
+// -----------------------------------------------------------------------
+
+namespace OpaNet.Acceptance.Hosting;
+
+using System.Globalization;
+
+/// <summary>A resource <see cref="ResourceStack.DisposeAllAsync"/> could not release cleanly.</summary>
+/// <param name="Name">The name the resource was pushed under.</param>
+/// <param name="Reason">Why it leaked: the disposal exception, a missed stop budget, or still running afterwards.</param>
+public sealed record ResourceLeak(string Name, string Reason);
+
+/// <summary>What <see cref="ResourceStack.DisposeAllAsync"/> did.</summary>
+/// <param name="Disposed">The number of resources released cleanly.</param>
+/// <param name="Leaks">Every resource that was not, in disposal order.</param>
+public sealed record ResourceDisposal(int Disposed, IReadOnlyList<ResourceLeak> Leaks);
+
+/// <summary>
+/// The resources one <see cref="AcceptanceCase"/> owns (architecture 2.5, 2.7), disposed last-in first-out by
+/// <c>case.end</c>. Each entry has a stop budget; a resource whose disposal throws or overruns its budget, or that
+/// still reports itself running after disposal, is a leak. A leak never stops the resources pushed before it from
+/// being disposed.
+/// </summary>
+public sealed class ResourceStack
+{
+    /// <summary>The stop budget of a resource pushed without one.</summary>
+    public static readonly TimeSpan DefaultStopBudget = TimeSpan.FromSeconds(30);
+
+    private readonly object gate = new();
+    private readonly List<Entry> entries = [];
+    private readonly TimeProvider time;
+
+    /// <summary>Initializes a new instance of the <see cref="ResourceStack"/> class.</summary>
+    /// <param name="time">Measures stop budgets; the run's <see cref="TimeProvider"/>.</param>
+    public ResourceStack(TimeProvider time)
+    {
+        this.time = time ?? throw new ArgumentNullException(nameof(time));
+    }
+
+    /// <summary>Gets the number of resources not disposed yet.</summary>
+    public int Count
+    {
+        get
+        {
+            lock (this.gate)
+            {
+                return this.entries.Count;
+            }
+        }
+    }
+
+    /// <summary>Gets the names of the resources not disposed yet, oldest first.</summary>
+    public IReadOnlyList<string> Names
+    {
+        get
+        {
+            lock (this.gate)
+            {
+                return this.entries.Select(entry => entry.Name).ToList();
+            }
+        }
+    }
+
+    /// <summary>Adds a resource; it is disposed before every resource pushed earlier.</summary>
+    /// <param name="name">The name reported when it leaks, such as <c>engine default</c>.</param>
+    /// <param name="resource">The resource.</param>
+    /// <param name="stillRunning">
+    /// Asked after disposal: <see langword="true"/> means the resource (a background run, a process) outlived it.
+    /// </param>
+    /// <param name="stopBudget">How long disposal may take; <see cref="DefaultStopBudget"/> by default.</param>
+    public void Push(string name, IAsyncDisposable resource, Func<bool>? stillRunning = null, TimeSpan? stopBudget = null)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        ArgumentNullException.ThrowIfNull(resource);
+        var budget = stopBudget ?? DefaultStopBudget;
+        if (budget <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(stopBudget), budget, "A stop budget is positive.");
+        }
+
+        lock (this.gate)
+        {
+            this.entries.Add(new Entry(name, resource, stillRunning, budget));
+        }
+    }
+
+    /// <summary>Disposes every resource, newest first, and reports the ones that leaked.</summary>
+    public async Task<ResourceDisposal> DisposeAllAsync()
+    {
+        var disposed = 0;
+        var leaks = new List<ResourceLeak>();
+        while (this.Pop() is { } entry)
+        {
+            var leak = await this.DisposeAsync(entry).ConfigureAwait(false);
+            if (leak is null)
+            {
+                disposed++;
+            }
+            else
+            {
+                leaks.Add(leak);
+            }
+        }
+
+        return new ResourceDisposal(disposed, leaks);
+    }
+
+    private Entry? Pop()
+    {
+        lock (this.gate)
+        {
+            if (this.entries.Count == 0)
+            {
+                return null;
+            }
+
+            var last = this.entries[^1];
+            this.entries.RemoveAt(this.entries.Count - 1);
+            return last;
+        }
+    }
+
+    private async Task<ResourceLeak?> DisposeAsync(Entry entry)
+    {
+        try
+        {
+            await entry.Resource.DisposeAsync().AsTask().WaitAsync(entry.StopBudget, this.time).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            return new ResourceLeak(
+                entry.Name,
+                string.Create(CultureInfo.InvariantCulture, $"did not stop within its {entry.StopBudget.TotalSeconds:0.###}s budget"));
+        }
+        catch (Exception exception)
+        {
+            return new ResourceLeak(entry.Name, $"{exception.GetType().Name}: {exception.Message}");
+        }
+
+        try
+        {
+            if (entry.StillRunning?.Invoke() == true)
+            {
+                return new ResourceLeak(entry.Name, "still running after disposal");
+            }
+        }
+        catch (Exception exception)
+        {
+            return new ResourceLeak(entry.Name, $"its running check threw {exception.GetType().Name}: {exception.Message}");
+        }
+
+        return null;
+    }
+
+    private sealed record Entry(string Name, IAsyncDisposable Resource, Func<bool>? StillRunning, TimeSpan StopBudget);
+}

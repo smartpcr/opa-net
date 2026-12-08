@@ -8,6 +8,10 @@ description: >-
 tags: [opanet, ts_20, nonfunctional, reliability]
 defaults:
   timeoutSec: 600
+beforeEach:
+  - action: case.begin
+afterEach:
+  - action: case.end
 tests:
   - name: rel-001-unexpected-process-termination
     description: 'REL-001 Unexpected process termination. OpaNet scenario(s): PAR-REL-05, E2E-P8-02.'

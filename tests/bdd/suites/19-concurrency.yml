@@ -10,6 +10,10 @@ description: >-
 tags: [opanet, ts_19, nonfunctional, concurrency]
 defaults:
   timeoutSec: 600
+beforeEach:
+  - action: case.begin
+afterEach:
+  - action: case.end
 tests:
   - name: con-001-parallel-policy-evaluation
     description: >-

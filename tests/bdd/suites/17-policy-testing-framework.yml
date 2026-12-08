@@ -8,6 +8,10 @@ description: >-
 tags: [opanet, ts_17, tooling, policy-testing]
 defaults:
   timeoutSec: 600
+beforeEach:
+  - action: case.begin
+afterEach:
+  - action: case.end
 tests:
   - name: tst-001-discover-test-rules-with-test-prefix
     description: 'TST-001 Discover test rules with test_ prefix. OpaNet scenario(s): PAR-CLI-09.'

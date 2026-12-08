@@ -8,6 +8,10 @@ description: >-
 tags: [opanet, ts_30, quality, fuzz-regression]
 defaults:
   timeoutSec: 600
+beforeEach:
+  - action: case.begin
+afterEach:
+  - action: case.end
 tests:
   - name: fuz-001-fuzz-rego-parser
     description: 'FUZ-001 Fuzz Rego parser. OpaNet scenario(s): PAR-FUZZ-01, E2E-P2-02, E2E-P2-08.'

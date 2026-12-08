@@ -10,6 +10,10 @@ description: >-
 tags: [opanet, ts_24, nonfunctional, observability]
 defaults:
   timeoutSec: 600
+beforeEach:
+  - action: case.begin
+afterEach:
+  - action: case.end
 tests:
   - name: obs-001-structured-json-logging
     description: >-

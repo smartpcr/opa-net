@@ -8,6 +8,10 @@ description: >-
 tags: [opanet, ts_03, rego, compiler]
 defaults:
   timeoutSec: 600
+beforeEach:
+  - action: case.begin
+afterEach:
+  - action: case.end
 tests:
   - name: cmp-001-compile-valid-policy
     description: >-

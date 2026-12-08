@@ -8,6 +8,10 @@ description: >-
 tags: [opanet, ts_26, lifecycle, deployment]
 defaults:
   timeoutSec: 600
+beforeEach:
+  - action: case.begin
+afterEach:
+  - action: case.end
 tests:
   - name: dep-001-install-standalone-binary
     description: >-

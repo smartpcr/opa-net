@@ -1086,6 +1086,122 @@
         }
       }
     },
+    "step.case.begin": {
+      "description": "Opens this case's context - the owner of every resource the case creates - before its first step.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action"
+      ],
+      "properties": {
+        "action": {
+          "const": "case.begin"
+        },
+        "given": {
+          "$ref": "#/$defs/sentence",
+          "description": "The state this step establishes. One Gherkin keyword per step, and the order within a list is given, then when, then then."
+        },
+        "when": {
+          "$ref": "#/$defs/sentence",
+          "description": "The behaviour this step exercises."
+        },
+        "then": {
+          "$ref": "#/$defs/sentence",
+          "description": "The outcome this step observes. Its expectation belongs in its own asserts."
+        },
+        "and": {
+          "$ref": "#/$defs/sentence",
+          "description": "Continues the keyword of the step before it. First in a list it is E212, because there is nothing to continue."
+        },
+        "why": {
+          "$ref": "#/$defs/why"
+        },
+        "timeoutSec": {
+          "$ref": "#/$defs/limit",
+          "description": "This step's own limit. The effective limit is the smaller of it and what remains of the case deadline: a step may shorten its share and may never lengthen it. An action that takes an internal bound, such as a poll or a drain wait, reads this same number."
+        },
+        "captureAs": {
+          "description": "Publishes the return value of this step under this name, read as ${capture.<name>}. With a table, it publishes a list with one entry per row, in row order.",
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+        },
+        "ifCapture": {
+          "description": "Runs the step only when this capture name or dotted object-field path is present. Null and false are present; an absent field skips the step.",
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$"
+        },
+        "table": {
+          "$ref": "#/$defs/table",
+          "description": "Runs this step once per row, with ${row.<column>} bound to that row."
+        },
+        "asserts": {
+          "description": "Checked immediately after this step and before the next one, inside this step's own limit. The case-level asserts block still runs after every step.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/assert"
+          }
+        }
+      }
+    },
+    "step.case.end": {
+      "description": "Disposes everything this case created, in reverse order, and fails the case if anything leaked.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action"
+      ],
+      "properties": {
+        "action": {
+          "const": "case.end"
+        },
+        "given": {
+          "$ref": "#/$defs/sentence",
+          "description": "The state this step establishes. One Gherkin keyword per step, and the order within a list is given, then when, then then."
+        },
+        "when": {
+          "$ref": "#/$defs/sentence",
+          "description": "The behaviour this step exercises."
+        },
+        "then": {
+          "$ref": "#/$defs/sentence",
+          "description": "The outcome this step observes. Its expectation belongs in its own asserts."
+        },
+        "and": {
+          "$ref": "#/$defs/sentence",
+          "description": "Continues the keyword of the step before it. First in a list it is E212, because there is nothing to continue."
+        },
+        "why": {
+          "$ref": "#/$defs/why"
+        },
+        "timeoutSec": {
+          "$ref": "#/$defs/limit",
+          "description": "This step's own limit. The effective limit is the smaller of it and what remains of the case deadline: a step may shorten its share and may never lengthen it. An action that takes an internal bound, such as a poll or a drain wait, reads this same number."
+        },
+        "captureAs": {
+          "description": "Publishes the return value of this step under this name, read as ${capture.<name>}. With a table, it publishes a list with one entry per row, in row order.",
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+        },
+        "ifCapture": {
+          "description": "Runs the step only when this capture name or dotted object-field path is present. Null and false are present; an absent field skips the step.",
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$"
+        },
+        "table": {
+          "$ref": "#/$defs/table",
+          "description": "Runs this step once per row, with ${row.<column>} bound to that row."
+        },
+        "asserts": {
+          "description": "Checked immediately after this step and before the next one, inside this step's own limit. The case-level asserts block still runs after every step.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/assert"
+          }
+        }
+      }
+    },
     "step.fixture.workspace": {
       "description": "Creates an empty temporary directory for this case, deleted when the case ends.",
       "type": "object",
@@ -5644,6 +5760,8 @@
             "core.sleep",
             "core.record",
             "wait",
+            "case.begin",
+            "case.end",
             "fixture.workspace",
             "fixture.writeFiles",
             "fixture.copy",
@@ -5808,6 +5926,36 @@
           },
           "then": {
             "$ref": "#/$defs/step.wait"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "case.begin"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/step.case.begin"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "case.end"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/step.case.end"
           }
         },
         {

@@ -8,6 +8,10 @@ description: >-
 tags: [opanet, ts_29, integration, extensibility]
 defaults:
   timeoutSec: 600
+beforeEach:
+  - action: case.begin
+afterEach:
+  - action: case.end
 tests:
   - name: plg-001-register-custom-plugin
     description: 'PLG-001 Register custom plugin. OpaNet scenario(s): PAR-EXT-03.'

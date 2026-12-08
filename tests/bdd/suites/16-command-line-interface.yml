@@ -8,6 +8,10 @@ description: >-
 tags: [opanet, ts_16, tooling, cli]
 defaults:
   timeoutSec: 600
+beforeEach:
+  - action: case.begin
+afterEach:
+  - action: case.end
 tests:
   - name: cli-001-opa-run-interactive-mode
     description: 'CLI-001 opa run interactive mode. OpaNet scenario(s): PAR-CLI-25.'

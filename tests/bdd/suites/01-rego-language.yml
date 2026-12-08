@@ -8,6 +8,10 @@ description: >-
 tags: [opanet, ts_01, rego, language]
 defaults:
   timeoutSec: 600
+beforeEach:
+  - action: case.begin
+afterEach:
+  - action: case.end
 tests:
   - name: rego-001-boolean-values-and-expressions
     description: >-

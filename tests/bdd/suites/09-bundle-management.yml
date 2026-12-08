@@ -8,6 +8,10 @@ description: >-
 tags: [opanet, ts_09, management, bundles]
 defaults:
   timeoutSec: 600
+beforeEach:
+  - action: case.begin
+afterEach:
+  - action: case.end
 tests:
   - name: bnd-001-load-local-bundle
     description: 'BND-001 Load local bundle. OpaNet scenario(s): E2E-P5-05, E2E-P5-12.'

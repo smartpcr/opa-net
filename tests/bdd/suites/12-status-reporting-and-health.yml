@@ -8,6 +8,10 @@ description: >-
 tags: [opanet, ts_12, management, status-health]
 defaults:
   timeoutSec: 600
+beforeEach:
+  - action: case.begin
+afterEach:
+  - action: case.end
 tests:
   - name: sts-001-report-instance-status
     description: 'STS-001 Report instance status. OpaNet scenario(s): PAR-OBS-10.'
