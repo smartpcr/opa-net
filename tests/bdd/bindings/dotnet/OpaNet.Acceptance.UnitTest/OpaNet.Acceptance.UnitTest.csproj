@@ -31,6 +31,13 @@
     <ProjectReference Include="..\..\..\..\OpaNet.TestFixtures\OpaNet.TestFixtures.csproj" />
     <!-- The generated suites, for GeneratedSuitesTests to reflect over; only this assembly's own tests are discovered. -->
     <ProjectReference Include="..\OpaNet.Acceptance.MsTest\OpaNet.Acceptance.MsTest.csproj" />
+    <!-- AcceptanceExpected (architecture 3.7), built by AcceptanceGuardTests for the gate selection. -->
+    <ProjectReference Include="..\OpaNet.Acceptance.Cli\OpaNet.Acceptance.Cli.csproj" />
+  </ItemGroup>
+
+  <!-- The catalog copy CatalogShape checks handler captures against (ID-7). -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\..\schema\actions.catalog.yaml" LogicalName="schema/actions.catalog.yaml" Link="Schema\actions.catalog.yaml" />
   </ItemGroup>
 
 </Project>
