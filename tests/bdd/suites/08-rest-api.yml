@@ -8,6 +8,10 @@ description: >-
 tags: [opanet, ts_08, api, rest-api]
 defaults:
   timeoutSec: 600
+beforeEach:
+  - action: case.begin
+afterEach:
+  - action: case.end
 tests:
   - name: api-001-get-v1-policies
     description: 'API-001 GET /v1/policies. OpaNet scenario(s): PAR-SRV-04.'

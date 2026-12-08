@@ -8,6 +8,10 @@ description: >-
 tags: [opanet, ts_22, nonfunctional, performance]
 defaults:
   timeoutSec: 600
+beforeEach:
+  - action: case.begin
+afterEach:
+  - action: case.end
 tests:
   - name: perf-001-single-simple-policy-evaluation
     description: 'PERF-001 Single simple policy evaluation. OpaNet scenario(s): PAR-PERF-08, E2E-P9-12.'

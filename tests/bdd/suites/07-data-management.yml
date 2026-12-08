@@ -8,6 +8,10 @@ description: >-
 tags: [opanet, ts_07, management, data-management]
 defaults:
   timeoutSec: 600
+beforeEach:
+  - action: case.begin
+afterEach:
+  - action: case.end
 tests:
   - name: dat-001-create-data-document
     description: 'DAT-001 Create data document. OpaNet scenario(s): PAR-SRV-02.'

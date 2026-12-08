@@ -8,6 +8,10 @@ description: >-
 tags: [opanet, ts_05, rego, evaluation]
 defaults:
   timeoutSec: 600
+beforeEach:
+  - action: case.begin
+afterEach:
+  - action: case.end
 tests:
   - name: eva-001-evaluate-policy-returning-true
     description: 'EVA-001 Evaluate policy returning true. OpaNet scenario(s): E2E-P4-01.'

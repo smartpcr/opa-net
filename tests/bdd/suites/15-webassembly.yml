@@ -10,6 +10,10 @@ description: >-
 tags: [opanet, ts_15, embedding, wasm]
 defaults:
   timeoutSec: 600
+beforeEach:
+  - action: case.begin
+afterEach:
+  - action: case.end
 tests:
   - name: wasm-001-compile-rego-policy-to-wasm
     description: 'WASM-001 Compile Rego policy to Wasm. OpaNet scenario(s): PAR-CMP-05, PAR-CLI-23.'

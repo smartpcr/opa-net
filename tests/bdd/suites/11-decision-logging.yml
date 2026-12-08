@@ -8,6 +8,10 @@ description: >-
 tags: [opanet, ts_11, management, decision-logging]
 defaults:
   timeoutSec: 600
+beforeEach:
+  - action: case.begin
+afterEach:
+  - action: case.end
 tests:
   - name: log-001-log-successful-policy-decision
     description: 'LOG-001 Log successful policy decision. OpaNet scenario(s): PAR-OBS-06, PAR-OBS-08.'

@@ -8,6 +8,10 @@ description: >-
 tags: [opanet, ts_06, management, policy-management]
 defaults:
   timeoutSec: 600
+beforeEach:
+  - action: case.begin
+afterEach:
+  - action: case.end
 tests:
   - name: pol-001-create-new-policy
     description: 'POL-001 Create new policy. OpaNet scenario(s): E2E-P7-11, PAR-SRV-04, PAR-DES-01.'

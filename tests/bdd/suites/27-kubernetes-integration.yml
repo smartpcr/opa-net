@@ -8,6 +8,10 @@ description: >-
 tags: [opanet, ts_27, integration, kubernetes]
 defaults:
   timeoutSec: 600
+beforeEach:
+  - action: case.begin
+afterEach:
+  - action: case.end
 tests:
   - name: k8s-001-allow-compliant-pod-creation
     description: 'K8S-001 Allow compliant Pod creation. OpaNet scenario(s): PAR-INT-01.'

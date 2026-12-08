@@ -8,6 +8,10 @@ description: >-
 tags: [opanet, ts_04, rego, builtins]
 defaults:
   timeoutSec: 600
+beforeEach:
+  - action: case.begin
+afterEach:
+  - action: case.end
 tests:
   - name: blt-001-arithmetic
     description: 'BLT-001 Arithmetic. OpaNet scenario(s): E2E-P4-16.'

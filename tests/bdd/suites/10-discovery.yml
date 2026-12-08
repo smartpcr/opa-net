@@ -8,6 +8,10 @@ description: >-
 tags: [opanet, ts_10, management, discovery]
 defaults:
   timeoutSec: 600
+beforeEach:
+  - action: case.begin
+afterEach:
+  - action: case.end
 tests:
   - name: dsc-001-download-discovery-configuration
     description: 'DSC-001 Download discovery configuration. OpaNet scenario(s): PAR-CP-06.'

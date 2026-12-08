@@ -8,6 +8,10 @@ description: >-
 tags: [opanet, ts_23, nonfunctional, scalability]
 defaults:
   timeoutSec: 600
+beforeEach:
+  - action: case.begin
+afterEach:
+  - action: case.end
 tests:
   - name: scl-001-policy-rules
     description: 'SCL-001 Policy rules. OpaNet scenario(s): PAR-PERF-19, E2E-P3-14.'

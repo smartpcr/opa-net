@@ -11,6 +11,10 @@ description: >-
 tags: [opanet, ts_25, nonfunctional, compatibility]
 defaults:
   timeoutSec: 600
+beforeEach:
+  - action: case.begin
+afterEach:
+  - action: case.end
 tests:
   - name: cpt-001-linux-amd64
     description: >-

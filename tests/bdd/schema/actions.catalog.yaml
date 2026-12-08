@@ -36,6 +36,38 @@ bindingSources:
   csharp: [../bindings/dotnet/**/*.cs]
 
 actions:
+  # ----------------------------------------------------------------- case ----
+  - name: case.begin
+    summary: Opens this case's context - the owner of every resource the case creates - before its first step.
+    bindings: [csharp]
+    interruptible: true
+    notes: >-
+      Every suite calls it as the only beforeEach step. The case is identified by the
+      step's suite, case and examples row, so each examples row gets its own context;
+      a second case.begin for the same case fails. When OPANET_ACCEPTANCE_JOURNAL is
+      set, one JSON line { suite, case, row } is appended to that file before it returns.
+    captures:
+      type: object
+      additionalProperties: false
+      properties:
+        case: { type: string, description: 'The case key, suite/case, with #row appended for an examples row.' }
+
+  - name: case.end
+    summary: Disposes everything this case created, in reverse order, and fails the case if anything leaked.
+    bindings: [csharp]
+    interruptible: false
+    notes: >-
+      Every suite calls it as the only afterEach step, which the runtime runs even after
+      a failed step. A resource whose disposal throws or that is still running afterwards
+      is a leak: every resource is still disposed, then the step fails naming each leak.
+      Workspace deletes are retried a bounded number of times on file locks.
+    captures:
+      type: object
+      additionalProperties: false
+      properties:
+        disposed: { type: integer, description: The number of resources disposed. }
+        leaks: { type: array, items: { type: string }, description: 'The names of the resources that failed to dispose or were still running.' }
+
   # -------------------------------------------------------------- fixture ----
   - name: fixture.workspace
     summary: Creates an empty temporary directory for this case, deleted when the case ends.

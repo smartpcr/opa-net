@@ -27,6 +27,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\OpaNet.Acceptance\OpaNet.Acceptance.csproj" />
+    <!-- TempDirFixture (service:local-fs) for the journal and workspace tests. -->
+    <ProjectReference Include="..\..\..\..\OpaNet.TestFixtures\OpaNet.TestFixtures.csproj" />
     <!-- The generated suites, for GeneratedSuitesTests to reflect over; only this assembly's own tests are discovered. -->
     <ProjectReference Include="..\OpaNet.Acceptance.MsTest\OpaNet.Acceptance.MsTest.csproj" />
   </ItemGroup>
