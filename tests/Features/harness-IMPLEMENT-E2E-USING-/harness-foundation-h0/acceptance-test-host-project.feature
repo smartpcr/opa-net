@@ -15,6 +15,7 @@ Feature: harness_foundation_h0_acceptance_test_host_project
         Then exactly 30 "Suite_" test classes are found, one per suite file in "tests/bdd/suites"
         And the loaded MSTest framework assembly version is "3.6.4"
         And the generated assembly references the loaded MSTest framework assembly
+        And no .csproj under the repository sets a PackageReference Version or VersionOverride
 
     @in-process @gate @ES-1.01
     Scenario: Every generated method carries its effective tags as categories

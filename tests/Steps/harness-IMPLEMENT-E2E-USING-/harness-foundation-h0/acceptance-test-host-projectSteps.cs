@@ -38,6 +38,9 @@ public sealed class AcceptanceTestHostProjectSteps
     // The journal of an outer CI run must not receive lines from the nested runs.
     private static readonly string[] AlwaysUnset = ["OPANET_ACCEPTANCE_JOURNAL"];
 
+    private static readonly HashSet<string> ExcludedScanDirectories = new(["bin", "obj", "node_modules"], StringComparer.OrdinalIgnoreCase);
+    private static readonly HashSet<string> PinMetadata = new(["Version", "VersionOverride"], StringComparer.OrdinalIgnoreCase);
+
     private static readonly ConcurrentDictionary<string, Lazy<Task<TrxRun>>> Runs = new(StringComparer.Ordinal);
     private static readonly Lazy<Assembly> GeneratedAssembly = new(LoadGeneratedAssembly);
     private static readonly object FixtureLock = new();
@@ -122,6 +125,16 @@ public sealed class AcceptanceTestHostProjectSteps
             .Should().Contain(
                 reference => reference.Name == framework.Name && reference.Version == framework.Version,
                 "the generated suites compile against the same {0} the test run loads", framework.Name);
+    }
+
+    [Then("no .csproj under the repository sets a PackageReference Version or VersionOverride")]
+    public void ThenNoProjectPinsAPackageVersion()
+    {
+        var projects = ProjectFiles(RepoRoot).ToList();
+        projects.Should().NotBeEmpty("the repository has .csproj files under {0}", RepoRoot);
+        this.output.WriteLine($"scanned {projects.Count} .csproj files under {RepoRoot}");
+        projects.SelectMany(PackageVersionPins).Should().BeEmpty(
+            "package versions come only from Directory.Packages.props and Directory.Build.props (Stage 1.1 step 1, AD-2, HC-3)");
     }
 
     // ---------------- Every generated method carries its effective tags as categories ----------------
@@ -277,6 +290,49 @@ public sealed class AcceptanceTestHostProjectSteps
         method.GetCustomAttributes<MsTest.TestCategoryAttribute>()
             .SelectMany(attribute => attribute.TestCategories)
             .ToHashSet(StringComparer.Ordinal);
+
+    // Build output, packages and dot-directories (tool state, nested .worktree checkouts) are not this repository's projects.
+    private static IEnumerable<string> ProjectFiles(string directory)
+    {
+        foreach (var file in Directory.EnumerateFiles(directory, "*.csproj"))
+        {
+            yield return file;
+        }
+
+        foreach (var child in Directory.EnumerateDirectories(directory))
+        {
+            var name = Path.GetFileName(child);
+            if (name.StartsWith('.') || ExcludedScanDirectories.Contains(name) ||
+                new DirectoryInfo(child).Attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                continue;
+            }
+
+            foreach (var file in ProjectFiles(child))
+            {
+                yield return file;
+            }
+        }
+    }
+
+    // Parsed as XML (MSBuild names are case-insensitive) so comments that mention VersionOverride are not flagged.
+    private static IEnumerable<string> PackageVersionPins(string projectFile)
+    {
+        var relative = Path.GetRelativePath(RepoRoot, projectFile);
+        foreach (var item in XDocument.Load(projectFile).Descendants()
+                     .Where(element => element.Name.LocalName.Equals("PackageReference", StringComparison.OrdinalIgnoreCase)))
+        {
+            var package = item.Attributes()
+                .FirstOrDefault(a => a.Name.LocalName is "Include" or "Update" or "Remove")?.Value ?? "?";
+            var pins = item.Attributes().Select(a => (a.Name.LocalName, a.Value))
+                .Concat(item.Elements().Select(e => (e.Name.LocalName, e.Value)))
+                .Where(pin => PinMetadata.Contains(pin.LocalName));
+            foreach (var (metadata, value) in pins)
+            {
+                yield return $"{relative}: PackageReference {package} sets {metadata}=\"{value}\"";
+            }
+        }
+    }
 
     private static List<string> SplitList(string value) =>
         value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
