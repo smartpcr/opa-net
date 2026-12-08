@@ -105,6 +105,7 @@ public sealed class LedgerToolAndCaseTaggingSteps
     private object? suite;
     private object? testCase;
     private string? rewritten;
+    private string? spanCaseName;
     private List<string> rewriteErrors = [];
     private object? derivation;
 
@@ -171,6 +172,7 @@ public sealed class LedgerToolAndCaseTaggingSteps
     {
         var input = this.suiteText!;
         var output = this.rewritten!;
+        this.spanCaseName = caseName;
         var (start, end) = Span(this.CaseNamed(this.suite!, caseName));
         output.Should().NotBe(input, "apply adds the ledger tags the case lacks");
 
@@ -197,7 +199,8 @@ public sealed class LedgerToolAndCaseTaggingSteps
     [Then("that tags span now reads {string}")]
     public void ThenThatTagsSpanNowReads(string expected)
     {
-        var (start, end) = Span(this.CaseNamed(this.suite!, "sto-001-first"));
+        this.spanCaseName.Should().NotBeNull("a preceding step names the case whose tags span is read");
+        var (start, end) = Span(this.CaseNamed(this.suite!, this.spanCaseName!));
         var growth = this.rewritten!.Length - this.suiteText!.Length;
         this.rewritten.Substring(start, end - start + growth).Should().Be(Regex.Unescape(expected));
     }
