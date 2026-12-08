@@ -44,8 +44,11 @@ stages:
               testResultsFormat: VSTest
               testResultsFiles: '$(Agent.TempDirectory)/TestResults/*.trx'
 
+      # Azure has no build-and-test twin, so this job carries the gate TRX check (ES-1.02/ES-1.03). It skips PR builds
+      # so the full solution gate does not run twice per PR; it runs on main pushes and manual queues.
       - job: gate_trx
         displayName: plain solution gate TRX check (Release)
+        condition: ne(variables['Build.Reason'], 'PullRequest')
         strategy:
           matrix:
             linux: { imageName: ubuntu-latest }
