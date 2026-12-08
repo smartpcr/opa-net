@@ -75,7 +75,7 @@ working tree; `service:vstest-trx` = the gate's own TRX and journal; `service:lo
 
 ### Implementation Steps
 - [ ] Add the `ledger` verb (`apply`, `check`, `report`) to `tests/bdd/bindings/dotnet/OpaNet.Acceptance.Cli/Program.cs` in front of `Runner.Run`, invoked as `opanet-acceptance ledger ...` (AD-6).
-- [ ] Add `ledger report --stage <id> --assume-closed`, the pre-candidate HC-26 preflight: it evaluates the provider rule for the cases of `<id>` as if `<id>` alone were `closed`, reporting (a) every used action missing from `OpaNetActions.Implemented` and (b) every provider stage other than `<id>` that is not `closed`; without `--assume-closed` the report applies HC-26 to the committed `stages.yaml` unchanged, which is the full check the closing candidate must pass.
+- [ ] Add `ledger report --stage <id> --assume-closed`, the pre-candidate HC-26 preflight: it evaluates the provider rule for the cases of `<id>` as if `<id>` alone were `closed`, reporting (a) every used action missing from `OpaNetActions.Implemented` (the static set introduced by Stage 1.2, a declared dependency of this stage) and (b) every provider stage other than `<id>` that is not `closed`; without `--assume-closed` the report applies HC-26 to the committed `stages.yaml` unchanged, which is the full check the closing candidate must pass.
 - [ ] Implement `TagSet` parsing by vocabulary (architecture 3.1: catalog id, priority, scenario ids, tier, gating, coverage, exactly one vote, stage, switch), replacing the "vote is the last tag" assumption.
 - [ ] Implement node-span rewriting: locate each case's `tags` node with `SuiteDocument.At(pointer)` and rewrite that span only, leaving every other byte of the suite unchanged, including the five wrapped flow sequences (API-023, BND-010, CLI-003, SEC-024, CPT-014; F-8).
 - [ ] Create `tests/bdd/stages.yaml` (architecture 3.2) with `stage-h0` to `stage-h7` and every `stage-pg-NN` of source plan 7.2; fields `id`, `kind`, `status: open`, `closedIn: null`, `needs` (H1 needs H0; H2, H3, H4, H6 need H1; H5 needs H3; each PG stage needs the harness stages of source plan 7.2), `owes`, and `provides` (the actions whose handler the stage makes real, HC-26).
@@ -88,6 +88,7 @@ working tree; `service:vstest-trx` = the gate's own TRX and journal; `service:lo
 
 ### Dependencies
 - phase-harness-foundation-h0/stage-acceptance-test-host-project
+- phase-harness-foundation-h0/stage-per-case-lifecycle-actions
 
 ### Test Scenarios
 - [ ] Scenario: Rewrite preserves every other byte -- Given an in-memory suite string with comments, CRLF line ends and a wrapped `tags:` flow sequence, When `ledger apply` adds `pending` and `stage-h1` to one case, Then the output differs from the input only inside that case's `tags` span [proof: in-process; deps: none -- in-memory strings]
