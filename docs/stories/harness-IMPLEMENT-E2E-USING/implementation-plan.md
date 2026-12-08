@@ -19,6 +19,79 @@ AC-08 evidence record; the source-plan 5.1 closing rule runs on that candidate's
 Stage 1.5). Proof labels follow architecture 9.1/9.2: `service:repo-tree` = files read from the `actions/checkout`
 working tree; `service:vstest-trx` = the gate's own TRX and journal; `service:local-fs` = `TempDirFixture`.
 
+# Prerequisites and Decisions
+
+This section is not a phase. It lists everything the stages need that this repository does not provide, and every
+choice a stage depends on, each with its settled answer. Implementation agents cannot ask the operator questions; if
+a stage finds something missing here, it reports a plan gap and the plan is revised before work resumes. **Open
+questions: none.**
+
+**Stage owner.** In every entry below, "stage owner" means the implementation agent of the workstream that carries
+the stage (for a switch-on stage, the agent that opens the closing-candidate PR). The stage owner does every
+off-gate step on its own workstation and posts the post-merge confirmation with `gh pr comment`. The forge
+orchestrator, under operator supervision, merges PRs. The operator is needed only for the escalations named in
+D-11.
+
+**External prerequisites**
+
+| Id | Prerequisite | Settled answer: who provides it, and when | Needed by |
+| --- | --- | --- | --- |
+| P-1 | `Smartpcr.BddSuite` and `Smartpcr.BddSuite.Testing` 0.8.1 on nuget.org (A-1) | Public nuget.org packages, restored through the existing `NuGet.config`. Already restored and merged in Stage 1.1 (PR #80). If nuget.org drops them, the operator mirrors them to the GitHub Packages feed in `NuGet.config` (A-1). | Stage 1.1 and every later build |
+| P-2 | Suite Authoring extension `Build-Schema.ps1` at release 0.8.1, used to regenerate `suite.schema.json`/`.md` | Upstream `smartpcr/bdd-code-extension` tag `v0.8.1`, public. Already used and merged in Stage 1.2 (PR #82). No later stage regenerates the schema. | Stage 1.2 |
+| P-3 | MSTest 3.6.4, plus the `BddSuiteMsTest3Compatibility` rewrite | MSTest 3.6.4 is already pinned in `Directory.Packages.props`. The rewrite target is in the repository (AD-14, merged with Stage 1.1). | All stages |
+| P-4 | GitHub-hosted `ubuntu-latest` and `windows-latest` runners with the .NET 10 SDK (`global.json`), PowerShell 7.4+, Pester and Node/npm | Provided by GitHub Actions through the existing `build.yml` (`build-and-test` matrix, `npm ci && npm test` in `web/designer`, `Invoke-Pester`). Nothing to reserve. | Every closing rule |
+| P-5 | `opa` 1.23.0 binary for off-gate work | **Stage owner downloads it** from the official release: `https://github.com/open-policy-agent/opa/releases/download/v1.23.0/opa_windows_amd64.exe` or `.../opa_linux_amd64_static`. Both URLs and the `.sha256` asset were confirmed reachable on 2026-12-08 (windows asset 65,259,008 bytes; linux static asset 64,806,307 bytes). The stage owner checks the binary against the published `.sha256` and passes it through `-Opa <path>` or `PATH`. It is never committed and never a gate dependency; `regen-goldens.ps1` and `fuzz-differential.ps1` refuse any other version. | Stage 3.4 (golden regeneration), Stage 6.9 (FUZ-019 off-gate run) |
+| P-6 | OPA source at tag `v1.23.0`, used for `compilecases`/`scheduler` vendoring | `scripts/vendor-opa.ps1` shallow-clones `https://github.com/open-policy-agent/opa.git` at `-Tag v1.23.0` and checks `-Commit 7c0ba9d` itself. The stage owner needs only network access to github.com. | Stage 3.4 |
+| P-7 | `./packages` (packed tool) and `artifacts/designer-host` (published host) for `ci-only` and `off-gate` cases | Built from the same commit inside the `acceptance-process` job, which Stage 6.8 adds. For the manual off-gate run, the stage owner builds them locally with `dotnet pack`/`dotnet publish` from the candidate `headSha` (Stage 6.9). They are never committed and never needed by the plain gate (HC-9; enforced by the Stage 1.1 filters). | Stages 5.4, 6.2, 6.8, 6.9 |
+| P-8 | `acceptance-process` CI job | Stage 6.8 adds it to `build.yml` in this repository. **No branch-protection change.** Merge gating comes from the evidence record: `acceptanceProcessRun` must name a green run on the candidate `headSha`, and the reviewer checks it. | Stages 6.8, 6.9, 8.1 |
+| P-9 | Credentials, secrets, labs, external services | **None.** Every case runs in-process, on loopback, or in `TempDirFixture` (architecture 9). The story does not touch `OPANET_PUBLISH_ENABLED` or any `dotnet nuget push`, needs no lab lease, and uses no cluster or container. The Phase 7 integration fixtures are files compiled in-process. | -- |
+| P-10 | GitHub CLI access for evidence comments | The stage owner's existing `gh` login for `smartpcr/opa-net`, used to post `mergeCommit`/`mainGateRun` (architecture 3.6, post-merge phase). | Every switch-on stage |
+
+**Settled decisions**
+
+| Id | Decision | Settled answer and source | Applied in |
+| --- | --- | --- | --- |
+| D-1 | Story boundary | Operator-pinned `story-scope` (architecture 7): harness stages H0 to H6 plus HD-10 and HD-12. PG-*, H7 and Out cases are excluded. | Whole plan |
+| D-2 | Ownership of the 18 scope-gated split cases | Operator answer `split-case-ownership` (tech-spec 11): the split happens in H0 and the story owes the in-scope remainders. 190 + 16 = 206; BND-026 and SEC-015 go to `stage-pg-21`. | Stage 1.4; switch-on stages |
+| D-3 | MSTest version | Operator-pinned `mstest-version`: 3.6.4. No `VersionOverride`, no suite-level `teardown` (AD-2, HC-3). | Stage 1.1, Stage 1.5 guard |
+| D-4 | Generator output incompatible with MSTest 3.6.4 | Operator answer `mstest3-generator-blocker` (2026-12-08 UTC, AD-14): a build-time rewrite of exactly two constructs. The removal trigger is an upstream 0.8.x release that emits MSTest 3-compatible code. | Stage 1.1 (applied) |
+| D-5 | Who runs `off-gate` cases | Operator-pinned `off-gate-runner` (AD-8): the stage owner runs them manually and attaches the TRX. There is no scheduled job. | Stage 6.9 |
+| D-6 | Acceptance run-time ceiling | Operator answer `gate-time-budget` (HC-25): a soft budget of 10 minutes per leg. Every evidence record records the actual time; an overrun needs a reviewed note and remedy before close. It is not a gate failure. | Every switch-on stage |
+| D-7 | Where the evidence record lives | In the closing-candidate PR description, with the post-merge fields added as a PR comment (architecture 3.6). No repository file. | Every switch-on stage |
+| D-8 | When split-remainder counts become final | The tech-spec 3.3 table is provisional until the H0 closing candidate (Stage 1.7) merges. After that, the owed set is frozen (S-4) and changes only through HC-23 moves recorded in `movedCases[]`. | Stages 1.4, 1.7, 8.1 |
+| D-9 | Product stages emptied by the split | `stage-pg-25`, `stage-pg-28`, `stage-pg-29` and `stage-pg-32` stay in `tests/bdd/stages.yaml` with `owes: 0`, `cases: []` and a comment citing ID-10. They are not deleted, for two reasons: source plan 7.2 still names these product deliverables, and a later product PR may add cases to them. `owes: 0` matching a tag count of 0 is valid for `LedgerTests` and `GuardRules`. | Stage 1.4 |
+| D-10 | Fallbacks for a probe result | Each probe-dependent choice has a settled fallback in its own step. The project filter on either OS falls back to `.runsettings` (Stage 1.1, R-3). `ActionRequest.State` falls back to `AcceptanceRun.Current` (Stage 1.2, A-2). BND-010 moves to H5 if it keeps `ci-only` (Stage 1.4). Each result goes into the H0 evidence record. | Stages 1.1, 1.2, 1.4 |
+| D-11 | Operator escalations that remain possible | Two pre-agreed triggers, neither of which is an open question now: (a) cumulative HC-23 moves above 10% of the owed total (Stage 8.1); (b) a generator change not covered by AD-14 (R-2). Anything else a stage finds goes back as a plan gap. | Stages 1.1, 8.1 |
+
+**Plan-gap log**
+
+- **G-1, Stage 1.4 "Scope Gated Case Split" (operator steering 1, 2026-12-08). Settled: no gap.** The report the
+  implementer filed reads "None.", so it names no missing prerequisite or decision. Implementation iteration 1
+  (branch `ws/harness-IMPLEMENT-E2E-USING/phase-harness-foundation-h0-stage-scope-gated-case-split`, commit
+  `fbe9a61`) produced exactly the tech-spec 3.3 provisional assignment:
+  - H1 +4 (POL-006, POL-007, POL-012, SDK-014): `owes` 33.
+  - H3 +3 (DAT-017, OBS-019, CMP-024): `owes` 42.
+  - H4 +8 (POL-001, POL-002, POL-004, POL-005, POL-010, POL-011, DEP-016, BND-010): `owes` 48. BND-010's remainder is gate tier with no `ci-only`, so it stays in H4 under D-10.
+  - H5 +1 (WASM-013): `owes` 15.
+  - BND-026 and SEC-015 go to `stage-pg-21`: `owes` 13 to 15.
+  - Totals: 709 = 206 harness, 126 product, 72 Defer, 305 Out.
+
+  The only implicit choice was keeping the four emptied product stages. D-9 records it, and Stage 1.4 now states it
+  in its `owes` step. The stage resumes with its steps and scenarios otherwise unchanged; no stage is added or
+  re-ordered.
+- **G-2, activation command (plan review, 2026-12-08). Settled: new Stage 1.8 "Ledger Case Activation".** Every
+  closing candidate (Stages 2.4, 3.5, 4.4, 5.6, 6.9, 7.4) and the HD-10 product-stage rule flip `pending` to `active`
+  with `suiterun ledger`. The merged Stage 1.3 command has no such mode: `LedgerCommand.Options.Parse` rejects any
+  unknown `--` option, and `LedgerRules.Rewrite` keeps existing switch tags without activating any case. Stage 1.8
+  adds `apply --activate <stage> --closed-in pr-<number>`, with preflight, check-before-write and its own tests. It
+  sits in Phase 1, so every later phase waits for it through the phase dependency on `phase-harness-foundation-h0`,
+  and Stage 1.7 (whose PR template text names the command) depends on it directly. Stage 1.3 is merged and is not
+  edited. Rerun contract (plan review, iteration 7): `Activate` is idempotent, and `WithClosed` returns the text
+  unchanged for a repeat of the same `closedIn` and refuses a different one. So a rerun of the same command exits 0
+  and writes only what changed, and a conflicting `--closed-in` exits 1 with nothing written. Stage 1.8's permanent
+  tests use a `TempDirFixture` and an injected implemented-action set. They never assert which handlers the live
+  checkout has implemented, so they stay green as H1 to H6 land. The real-checkout dry run is one-time PR evidence.
+
 # Phase 1: Harness Foundation H0
 
 ## Dependencies
@@ -39,7 +112,7 @@ working tree; `service:vstest-trx` = the gate's own TRX and journal; `service:lo
   - **Shared implementation.** `AmbientOtlpEnvironment.Clear` in `tests/OpaNet.TestFixtures` removes every `OTEL_EXPORTER_OTLP_*` variable (case-insensitive) and leaves other `OTEL_*` variables. Both test projects already reference this assembly.
   - **Per-assembly hook.** Each of the two projects has a one-line `[ModuleInitializer]` in `AmbientTelemetryIsolation.cs` that calls it. The hook is per assembly because a module initializer runs only for the assembly that defines it.
 
-  Tests that exercise export set `Telemetry:OtlpEndpoint` explicitly. Child processes started by these assemblies inherit the cleared environment. A future scenario that checks environment-driven OTLP export from a spawned host must therefore set the variable on `ProcessStartInfo.Environment` and point it at its own collector; it must not rely on the runner's value. Proved by `AmbientTelemetryIsolationTests` (shared implementation and the `OpaNet.Designer.Host.Tests` hook) and by the `acceptance-test-host-project.feature` scenario "Runner OTLP variables do not reach the in-process host" (the `OpaNet.E2E.Tests` hook).
+  Tests that exercise export set `Telemetry:OtlpEndpoint` explicitly. Child processes started by these assemblies inherit the cleared environment. A future scenario that checks environment-driven OTLP export from a spawned host must therefore set the variable on `ProcessStartInfo.Environment` and point it at its own collector; it must not rely on the runner's value. Proved by `AmbientTelemetryIsolationTests` (shared implementation and the `OpaNet.Designer.Host.Tests` hook; plan scenarios "Clearing the ambient environment removes only OTLP variables" and "Runner OTLP variables do not reach the designer host") and by the `acceptance-test-host-project.feature` scenario "Runner OTLP variables do not reach the in-process host" (the `OpaNet.E2E.Tests` hook; plan scenario "The OpaNet.E2E.Tests module initializer isolates its host", proof `service:designer-host`).
 - [ ] Verify on `windows-latest` and `ubuntu-latest` that a plain `dotnet test OpaNet.sln` honours both project-level filters at solution level (0 acceptance tests executed, 0 skipped; 0 `ci-only` UnitTest methods executed); if either OS ignores a property, commit `acceptance.runsettings` beside that project with the same filter, wired through `RunSettingsFilePath` (R-3), and record which path was taken for each project in the H0 evidence record.
 - [ ] Confirm a command-line `--filter` overrides the project filter (global property) for both projects: `--filter "TestCategory=active&TestCategory=ci-only"` on `OpaNet.Acceptance.MsTest` and `--filter "TestCategory=ci-only"` on `OpaNet.Acceptance.UnitTest` (both used by `acceptance-process`, Stage 6.8), and `--filter "TestCategory=active&TestCategory=off-gate"` for the manual `off-gate` run (AD-8), and the stage rehearsal filter `--filter "TestCategory=stage-hN&TestCategory=gate"` used by every switch-on stage; document the commands in `tests/bdd/README.md`.
 
@@ -51,16 +124,9 @@ working tree; `service:vstest-trx` = the gate's own TRX and journal; `service:lo
 - [ ] Scenario: Every generated method carries its effective tags as categories -- Given the generated `Suite_01` class (suite tags `opanet, ts_01, rego, language`), When `GeneratedSuitesTests` reads the `TestCategory` attributes of `REGO-001`, Then the set contains `opanet`, `ts_01`, `rego`, `language`, `REGO-001`, `in-process`, `gate` and `cover` [proof: in-process; deps: none -- reflection over the loaded generated assembly]
 - [ ] Scenario: Plain gate run executes no acceptance test and skips none -- Given no case carries the `active` tag, When `dotnet test OpaNet.sln -c Release --logger trx --results-directory TestResults` runs, Then the TRX for `OpaNet.Acceptance.MsTest.dll` reports total 0, notExecuted 0 and the rest of the gate reports 0 failed, on both `ubuntu-latest` and `windows-latest` [proof: service:vstest-trx; deps: TRX written by the `build-and-test` `dotnet test` step on both OS legs]
 - [ ] Scenario: Plain gate run excludes ci-only unit tests -- Given `CiOnlyFilterCanaryTests` committed with `[TestCategory("ci-only")]` and `OPANET_ACCEPTANCE_PROCESS` unset on the gate, When `dotnet test OpaNet.sln -c Release --logger trx` runs on both OS legs, Then the TRX for `OpaNet.Acceptance.UnitTest.dll` contains no result for `CiOnlyFilterCanaryTests` and 0 failed [proof: service:vstest-trx; deps: TRX written by the `build-and-test` `dotnet test` step on both OS legs]
-- [ ] Scenario: Runner OTLP variables do not reach the in-process host -- Given:
-  - `OTEL_EXPORTER_OTLP_ENDPOINT=localhost:4317` and a lower-case `otel_exporter_otlp_traces_endpoint` set in the test process;
-  - `OTEL_SERVICE_NAME` also set.
-
-  When `AmbientTelemetryIsolationTests` calls `AmbientOtlpEnvironment.Clear` and starts a `DesignerHostFactory`, Then:
-  - both OTLP variables are removed and `OTEL_SERVICE_NAME` is kept;
-  - `/healthz` returns 200;
-  - the host's configuration has no `OTEL_EXPORTER_OTLP_ENDPOINT`, and `HostTelemetry.ExportedSignals` is `(false, false)`.
-
-  A control test shows that an uncleared ambient variable does reach the host's configuration [proof: in-process; deps: none]. The same scenario in `tests/Features/harness-IMPLEMENT-E2E-USING-/harness-foundation-h0/acceptance-test-host-project.feature` proves the `OpaNet.E2E.Tests` hook: it finds that assembly's `[ModuleInitializer]` calling `AmbientOtlpEnvironment.Clear`, runs it instead of calling `Clear` directly, starts the host on `TestServer` and asserts the same results [proof: in-process; deps: none].
+- [ ] Scenario: Clearing the ambient environment removes only OTLP variables -- Given `OTEL_EXPORTER_OTLP_ENDPOINT=localhost:4317`, a lower-case `otel_exporter_otlp_traces_endpoint` and `OTEL_SERVICE_NAME` set in the test process environment, When `AmbientTelemetryIsolationTests` calls `AmbientOtlpEnvironment.Clear` without starting any host, Then both OTLP variables are absent from `Environment.GetEnvironmentVariables()` and `OTEL_SERVICE_NAME` keeps its value [proof: in-process; deps: none -- reads and writes only the test process's own environment block; no host is started]
+- [ ] Scenario: Runner OTLP variables do not reach the designer host -- Given the same three variables set and then removed by `AmbientOtlpEnvironment.Clear`, When `AmbientTelemetryIsolationTests` in `OpaNet.Designer.Host.Tests` starts a `DesignerHostFactory` on `TestServer`, Then `/healthz` returns 200, the host's configuration has no `OTEL_EXPORTER_OTLP_ENDPOINT`, and `HostTelemetry.ExportedSignals` is `(false, false)`. A control test that skips `Clear` sees the ambient value in the host's configuration [proof: service:designer-host; deps: `DesignerHostFactory` on `TestServer` (in memory, no socket, architecture 9.2 C9), started by the test itself on both gate legs]
+- [ ] Scenario: The OpaNet.E2E.Tests module initializer isolates its host -- Given `tests/Features/harness-IMPLEMENT-E2E-USING-/harness-foundation-h0/acceptance-test-host-project.feature` with the three variables set, When the scenario finds that assembly's `[ModuleInitializer]` calling `AmbientOtlpEnvironment.Clear`, runs the initializer itself instead of calling `Clear` directly, and starts the host on `TestServer`, Then the OTLP variables are gone, `/healthz` returns 200, the host's configuration has no `OTEL_EXPORTER_OTLP_ENDPOINT`, and `HostTelemetry.ExportedSignals` is `(false, false)` [proof: service:designer-host; deps: `DesignerHostFactory` on `TestServer` (in memory, no socket, architecture 9.2 C9), started by the scenario itself on both gate legs]
 
 ## Stage 1.2: Per Case Lifecycle Actions
 
@@ -120,7 +186,7 @@ working tree; `service:vstest-trx` = the gate's own TRX and journal; `service:lo
 - [ ] Split BND-010 and BND-026 (`09-bundle-management.yml`), WASM-013 (`15-webassembly.yml`), SEC-015 (`18-security.yml`) and DEP-016 (`26-deployment-lifecycle.yml`) the same way (status/discovery plugins, Wasm target run, control-plane plugin part).
 - [ ] Re-derive each remainder's tier and gating tags from its remaining steps (BND-010 moves to H5 if it still needs `ci-only` once `server.start` is gone, tech-spec 3.3).
 - [ ] Re-run `ledger apply` on the nine touched suites so the remainders take the tech-spec 3.3 stages (provisional: H1 +4 POL-006/007/012, SDK-014; H3 +3 DAT-017, OBS-019, CMP-024; H4 +8 POL-001/002/004/005/010/011, DEP-016, BND-010; H5 +1 WASM-013; BND-026 and SEC-015 to `stage-pg-21`); a remainder with nothing in scope goes back to the vote and counts drop accordingly.
-- [ ] Update `owes` in `tests/bdd/stages.yaml` and the totals (provisional 709 cases: 206 harness, 126 product, 72 Defer, 305 Out); show any difference from tech-spec 3.3 in the PR description.
+- [ ] Update `owes` in `tests/bdd/stages.yaml` and the totals (provisional 709 cases: 206 harness, 126 product, 72 Defer, 305 Out); show any difference from tech-spec 3.3 in the PR description. Keep `stage-pg-25`, `stage-pg-28`, `stage-pg-29` and `stage-pg-32` in `stages.yaml` with `owes: 0`, `cases: []` and a comment citing ID-10 (D-9); do not delete them.
 - [ ] Update `docs/test-scenarios/coverage-map.md` and the section 7 tables of `docs/test-scenarios/implementation.md` for the split ids in the same PR (R-11).
 - [ ] Extend `LedgerTests` with the PF-4.0 split rules and run `suiterun lint --binding-check --binding csharp --strict` until clean.
 
@@ -186,7 +252,7 @@ working tree; `service:vstest-trx` = the gate's own TRX and journal; `service:lo
 ## Stage 1.7: Process Rules and H0 Closure
 
 ### Implementation Steps
-- [ ] Add the product-stage switch-on checklist to `.github/PULL_REQUEST_TEMPLATE.md` (HD-10): a PR completing `PG-NN` is a single closing candidate that flips every `stage-pg-NN` case to `active` with `suiterun ledger`, implements any stub those cases reach, closes `stage-pg-NN` in `stages.yaml` in the same PR, and merges only with the gate (and `acceptance-process` when a `ci-only` case is activated) green on that PR's head commit; the same rule applies to the harness switch-on stages.
+- [ ] Add the product-stage switch-on checklist to `.github/PULL_REQUEST_TEMPLATE.md` (HD-10): a PR completing `PG-NN` is a single closing candidate that flips every `stage-pg-NN` case to `active` with `suiterun ledger apply --activate stage-pg-NN --closed-in pr-<number>` (Stage 1.8), implements any stub those cases reach, closes `stage-pg-NN` in `stages.yaml` in the same PR (the same command writes it), and merges only with the gate (and `acceptance-process` when a `ci-only` case is activated) green on that PR's head commit; the same rule applies to the harness switch-on stages.
 - [ ] Add the same rule to `CLAUDE.md`, plus the new projects (`OpaNet.Acceptance.MsTest`, `OpaNet.Acceptance.UnitTest`) under Project Structure and the acceptance commands (`ledger report`, filtered `dotnet test`) under Build Commands.
 - [ ] Add a `ProcessTextGuardTests` rule to `AcceptanceGuardTests` asserting the PR template and `CLAUDE.md` contain the `stage-pg-NN` switch-on rule, so the text cannot silently disappear.
 - [ ] Update the `tests/bdd/README.md` status section from "specified, not implemented" to the running harness description (test host, tags, guard, how a case switches on).
@@ -197,11 +263,36 @@ working tree; `service:vstest-trx` = the gate's own TRX and journal; `service:lo
 - phase-harness-foundation-h0/stage-acceptance-guards-and-hygiene-scanner
 - phase-harness-foundation-h0/stage-gate-execution-identity-check
 - phase-harness-foundation-h0/stage-scope-gated-case-split
+- phase-harness-foundation-h0/stage-ledger-case-activation
 
 ### Test Scenarios
 - [ ] Scenario: Process text is guarded -- Given the checked-out `.github/PULL_REQUEST_TEMPLATE.md` and `CLAUDE.md`, When `ProcessTextGuardTests` runs, Then both contain the `stage-pg-NN` switch-on rule [proof: service:repo-tree; deps: `actions/checkout` working tree, read-only]
 - [ ] Scenario: closedIn must match closure -- Given an in-memory `stages.yaml` where `stage-h0` is `open` but `closedIn: pr-12`, When `GuardRules` evaluates it, Then it reports the inconsistency [proof: in-process; deps: none]
 - [ ] Scenario: H0 closes with the gate green -- Given the H0 closing commit with `stage-h0` closed, When `build-and-test` runs on all four legs, Then 0 tests fail, the acceptance TRX reports 0 executed and 0 not-executed, and `verify-acceptance-run.ps1` exits 0 [proof: service:vstest-trx; deps: TRX and journal from the `build-and-test` job on `ubuntu-latest` and `windows-latest`, Debug and Release]
+
+## Stage 1.8: Ledger Case Activation
+
+### Implementation Steps
+- [ ] Add `LedgerRules.Activate(LedgerSuite suite, string stageId, List<string> errors)` in `tests/bdd/bindings/dotnet/OpaNet.Acceptance/Ledger/LedgerRules.cs`. It replaces the `pending` switch tag with `active` for every case whose stage tag equals `stageId`, using the existing node-span rewrite (Stage 1.3), so only that tag changes and every other byte is kept. A case already `active` is left alone, so `Activate` itself is idempotent (the command-level rerun contract is in the `LedgerCommand` step below). Cases without that stage tag are never touched: Defer, Out, other stages, and cases moved away by a reviewed HC-23 ledger change. `Rewrite` keeps its current behaviour (an existing `active` is kept, `pending` is never removed).
+- [ ] Add `StageLedger.WithClosed(string stageId, string closedIn)` in `Ledger/StageLedger.cs`. It rewrites only that stage's `status: open` to `status: closed` and `closedIn: null` to `closedIn: <value>`, keeping every other byte. It rejects (throws `InvalidOperationException`) a `closedIn` that does not match `^pr-[0-9]+$` and a stage that is already `closed` with a **different** `closedIn`. A stage already `closed` with the **same** `closedIn` is a repeat of the same closure: the text is returned unchanged.
+- [ ] Extend `LedgerCommand` (`Ledger/LedgerCommand.cs`): parse `--activate <stage-id>` and `--closed-in pr-<number>` in `Options.Parse`, and update `UsageText`. `apply --activate` needs `--closed-in`, because `ledger check` rejects an `active` case under an open stage. It must not be combined with suite file arguments or with `--stage`/`--assume-closed`, and it exits 2 (usage) for a stage id missing from `stages.yaml`. The order is: (1) run `LedgerReport.Preflight(suites, ledger, stageId, assumeClosed: true, OpaNetActions.Implemented)`; on any violation, print the violations and exit 1 with nothing written; (2) apply `Activate` to every suite and `WithClosed` to the ledger in memory; (3) run `LedgerReport.Check` on the result and exit 1 with nothing written if it reports anything; (4) write the changed suites and `stages.yaml`, or with `--dry-run` only print them. The output lists each activated case id and ends with `ledger apply --activate <id>: <n> case(s) activated, stage closed in pr-<number>`. **Rerun contract:** a rerun with the same `--closed-in` on a stage that is already closed with that value is allowed (for example after rebasing the candidate). It still runs the preflight and the check, activates any case of the stage that is still `pending`, writes only files whose text changed, and exits 0; when nothing changed it prints `ledger apply --activate <id>: 0 case(s) activated, stage already closed in pr-<number>`. A run whose `--closed-in` differs from the stage's recorded `closedIn` exits 1 with nothing written. Tests call the existing `LedgerCommand.Run(args, output, error, implemented)` overload with an injected implemented-action set, so no test depends on which handlers the checkout has implemented at the time. It works for harness and product stages alike, so the HD-10 `stage-pg-NN` rule (Stage 1.7) uses the same command.
+- [ ] Add `LedgerActivationTests` to `OpaNet.Acceptance.UnitTest` covering the scenarios below: byte preservation, `Activate` idempotence, untouched non-stage cases, the `WithClosed` repeat and conflict rules, preflight refusal with nothing written, the command-level rerun contract, the `--closed-in` requirement and format, the unknown-stage usage error, and the dry run. Every command-level test runs in a `TempDirFixture` copy of a minimal synthetic repository with an injected implemented-action set; none reads or asserts the live checkout's implemented set, so the tests stay true as H1 to H6 handlers land.
+- [ ] One-time stage evidence, not a test: on this stage's PR head, run `suiterun ledger apply --activate stage-h1 --closed-in pr-1 --dry-run` against the checkout and paste its output (exit code, would-activate case count, preflight violations) and an empty `git status --porcelain tests/bdd` into the PR description. This shows the command works on the real suites at that commit. It is never re-run by the gate.
+- [ ] Document `suiterun ledger apply --activate <stage-id> --closed-in pr-<number>` in `tests/bdd/README.md` (switch-on section) as the only way a closing candidate flips `pending` to `active`, and add it to the acceptance commands that Stage 1.7 puts in `CLAUDE.md`.
+
+### Dependencies
+- phase-harness-foundation-h0/stage-ledger-tool-and-case-tagging
+- phase-harness-foundation-h0/stage-scope-gated-case-split
+
+### Test Scenarios
+- [ ] Scenario: Activation flips only the stage's switch tags -- Given an in-memory suite string with CRLF line ends, comments, a wrapped `tags:` flow sequence and four cases (two `stage-h1` `pending`, one `stage-h2` `pending`, one Out case `pending` with no stage tag), When `LedgerRules.Activate(suite, "stage-h1", errors)` runs, Then the two `stage-h1` cases carry `active` instead of `pending`, `errors` is empty, and the output differs from the input only inside those two cases' `tags` spans [proof: in-process; deps: none -- in-memory strings]
+- [ ] Scenario: Activation is idempotent -- Given the output of the previous scenario, When `Activate` runs again for `stage-h1`, Then the text is byte-equal to its input [proof: in-process; deps: none]
+- [ ] Scenario: Closing writes only the stage entry -- Given an in-memory `stages.yaml` with `stage-h1` `open`/`closedIn: null`, When `WithClosed("stage-h1", "pr-123")` runs, Then only those two values change to `closed` and `pr-123`. On that result, `WithClosed("stage-h1", "pr-123")` returns the text byte-equal, while `WithClosed("stage-h1", "pr-124")` and `WithClosed("stage-h1", "123")` both throw `InvalidOperationException` [proof: in-process; deps: none]
+- [ ] Scenario: Preflight violation refuses activation and writes nothing -- Given a `TempDirFixture` copy of a minimal repository with a `stage-h4` case using `host.start`, an implemented set that lacks `host.start`, and `stage-h1` open, When `LedgerCommand.Run(["apply", "--activate", "stage-h4", "--closed-in", "pr-7", "--repo", <dir>], ...)` runs, Then it exits 1, prints violations naming `host.start`, and the suite file and `stages.yaml` keep their original SHA-256 [proof: service:local-fs; deps: TempDirFixture under the OS temp dir, available on every gate runner]
+- [ ] Scenario: Successful activation passes ledger check -- Given a `TempDirFixture` copy of a minimal repository where every action used by the `stage-h1` cases is in the implemented set and `stage-h0` is closed, When `apply --activate stage-h1 --closed-in pr-9` runs and then `ledger check` runs on the same directory, Then the first exits 0 listing every `stage-h1` case id, `stages.yaml` shows `stage-h1` `closed` with `closedIn: pr-9`, and `ledger check` exits 0 [proof: service:local-fs; deps: TempDirFixture under the OS temp dir, available on every gate runner]
+- [ ] Scenario: Usage errors are rejected -- Given the CLI, When `apply --activate stage-h1` runs without `--closed-in`, or with `--activate stage-h99`, or together with a suite file argument, Then each exits 2 with a message naming the problem and nothing is written [proof: service:local-fs; deps: TempDirFixture copy of a minimal repository]
+- [ ] Scenario: Rerun with the same closure is a no-op; a different closure is refused -- Given a `TempDirFixture` copy of a minimal repository after a successful `apply --activate stage-h1 --closed-in pr-9` (injected implemented set covering every `stage-h1` action), When the same command runs again, Then it exits 0, prints `0 case(s) activated, stage already closed in pr-9`, and every suite file and `stages.yaml` keep their SHA-256; and when `apply --activate stage-h1 --closed-in pr-10` runs, Then it exits 1 naming the recorded `pr-9`, and nothing is written [proof: service:local-fs; deps: TempDirFixture under the OS temp dir, available on every gate runner]
+- [ ] Scenario: Dry run reports but writes nothing -- Given a `TempDirFixture` copy of a minimal repository with two `stage-h1` `pending` cases using `engine.eval`, `stage-h0` closed, and an injected implemented set containing `engine.eval`, When `apply --activate stage-h1 --closed-in pr-3 --dry-run` runs, Then it exits 0, lists both case ids as would-activate, and every file keeps its SHA-256; with an injected set lacking `engine.eval` it exits 1 naming `engine.eval`, and still writes nothing [proof: service:local-fs; deps: TempDirFixture under the OS temp dir, available on every gate runner]
 
 # Phase 2: Engine and Fixture Actions H1
 
@@ -274,7 +365,7 @@ working tree; `service:vstest-trx` = the gate's own TRX and journal; `service:lo
 - [ ] Rehearse the `stage-h1` cases of suites 01, 02, 03 and 04 (1 + 2 + 4 + 2) while they stay `pending`, with `dotnet test tests/bdd/bindings/dotnet/OpaNet.Acceptance.MsTest -c Release --filter "TestCategory=stage-h1&TestCategory=gate"` on both OSes; fix every failure in the binding in a PR that leaves all cases `pending`, or prove it a product defect and apply HC-23 (fix in one product type with its own unit test, or a reviewed move to the owning `PG-*` stage).
 - [ ] Rehearse the `stage-h1` cases of suites 05, 06 and 13 (6 + 2 + 5), with the split remainders POL-006, POL-007 and POL-012; same filter and failure handling.
 - [ ] Rehearse the `stage-h1` cases of suites 14 and 18 (6 + 1), with the split remainder SDK-014; same filter and failure handling.
-- [ ] Open the single H1 closing-candidate PR containing, together: `ledger apply --activate stage-h1` for every owed case not moved under HC-23; `stage-h1` `status: closed` with `closedIn: pr-<number>` in `tests/bdd/stages.yaml`; and the evidence record (`casesActivated[]`, `pendingByStage{}`, `movedCases[]`, `productDefects[]`).
+- [ ] Open the single H1 closing-candidate PR containing, together: `suiterun ledger apply --activate stage-h1 --closed-in pr-<number>` (Stage 1.8; one run writes the activation and the closure below) for every owed case not moved under HC-23; `stage-h1` `status: closed` with `closedIn: pr-<number>` in `tests/bdd/stages.yaml`; and the evidence record (`casesActivated[]`, `pendingByStage{}`, `movedCases[]`, `productDefects[]`).
 - [ ] Run the closing rule (source plan 5.1) on the candidate's `headSha` on both OSes, Debug and Release; `verify-acceptance-run.ps1` must report the H1 ledger cases (33 provisional) with empty `missing`/`unexpected`/`duplicates`/`failed`; add `gateDurations[]` from that run (and `budgetOverrun` if any leg exceeds 10 minutes, HC-25) to the record, then merge and post `mergeCommit`/`mainGateRun`.
 
 ### Dependencies
@@ -376,7 +467,7 @@ working tree; `service:vstest-trx` = the gate's own TRX and journal; `service:lo
 - [ ] Rehearse the 32 `stage-h2` cases of suite 01 (`01-rego-language.yml`) while they stay `pending`, with `--filter "TestCategory=stage-h2&TestCategory=gate"` on the MsTest project on both OSes; fix failures in binding PRs that leave every case `pending`, or apply HC-23.
 - [ ] Rehearse the `stage-h2` cases of suites 02, 03 and 04 (4 + 3 + 13); same filter and failure handling.
 - [ ] Rehearse the `stage-h2` cases of suites 05, 06 and 28 (5 + 1 + 2); same filter and failure handling.
-- [ ] Open the single H2 closing-candidate PR containing, together: `ledger apply --activate stage-h2` for every owed case not moved under HC-23, `stage-h2` `status: closed` with `closedIn: pr-<number>`, and the evidence record including `goldenRegenLog` and `baselineCapture[]` for the conformance move with the reviewer's replay verdict.
+- [ ] Open the single H2 closing-candidate PR containing, together: `suiterun ledger apply --activate stage-h2 --closed-in pr-<number>` (Stage 1.8; one run writes the activation and the closure below) for every owed case not moved under HC-23, `stage-h2` `status: closed` with `closedIn: pr-<number>`, and the evidence record including `goldenRegenLog` and `baselineCapture[]` for the conformance move with the reviewer's replay verdict.
 - [ ] Run the closing rule on the candidate's `headSha` on both OSes, Debug and Release; `verify-acceptance-run.ps1` reports the cumulative active set with empty lists; add `gateDurations[]` from that run to the record before merge.
 
 ### Dependencies
@@ -457,7 +548,7 @@ working tree; `service:vstest-trx` = the gate's own TRX and journal; `service:lo
 - [ ] Rehearse the `stage-h3` cases of suites 01, 02, 03 and 05 (3 + 3 + 5 + 4) plus the CMP-024 remainder while they stay `pending`, with `--filter "TestCategory=stage-h3&TestCategory=gate"`; fix failures in binding PRs that leave every case `pending`, or apply HC-23.
 - [ ] Rehearse the `stage-h3` cases of suites 09 and 16 (8 + 9); cases needing signing, verification or delta stay at `stage-pg-21` and are not part of this stage.
 - [ ] Rehearse the `stage-h3` cases of suites 18, 21, 25 and 26 (1 + 1 + 2 + 1) plus the DAT-017 and OBS-019 remainders; same filter and failure handling.
-- [ ] Open the single H3 closing-candidate PR containing, together: `ledger apply --activate stage-h3` for every owed case not moved under HC-23, `stage-h3` `status: closed` with `closedIn: pr-<number>`, and the evidence record (`casesActivated[]` with the 40 provisional cases, `movedCases[]`, `productDefects[]`).
+- [ ] Open the single H3 closing-candidate PR containing, together: `suiterun ledger apply --activate stage-h3 --closed-in pr-<number>` (Stage 1.8; one run writes the activation and the closure below) for every owed case not moved under HC-23, `stage-h3` `status: closed` with `closedIn: pr-<number>`, and the evidence record (`casesActivated[]` with the 42 owed `stage-h3` cases (39 + 3 split remainders, tech-spec 3.3) minus any HC-23 move listed in `movedCases[]`, `movedCases[]`, `productDefects[]`).
 - [ ] Run the closing rule on the candidate's `headSha` on both OSes, Debug and Release; `verify-acceptance-run.ps1` reports the cumulative active set with empty lists; add `gateDurations[]` from that run to the record before merge.
 
 ### Dependencies
@@ -573,7 +664,7 @@ working tree; `service:vstest-trx` = the gate's own TRX and journal; `service:lo
 - [ ] Rehearse the `stage-h4` cases of suites 14, 18 and 19 (8 + 5 + 8); same filter and failure handling.
 - [ ] Rehearse the `stage-h4` cases of suites 20, 21, 24, 25 and 29 (1 + 3 + 1 + 1 + 1); same filter and failure handling.
 - [ ] Rehearse the split remainders POL-001, POL-002, POL-004, POL-005, POL-010, POL-011 (`06-policy-management.yml`) and DEP-016 (`26-deployment-lifecycle.yml`); same filter and failure handling.
-- [ ] Open the single H4 closing-candidate PR containing, together: `ledger apply --activate stage-h4` for every owed case not moved under HC-23, `stage-h4` `status: closed` with `closedIn: pr-<number>`, and the evidence record including `baselineCapture[]` for the designer move with the reviewer's replay verdict.
+- [ ] Open the single H4 closing-candidate PR containing, together: `suiterun ledger apply --activate stage-h4 --closed-in pr-<number>` (Stage 1.8; one run writes the activation and the closure below) for every owed case not moved under HC-23, `stage-h4` `status: closed` with `closedIn: pr-<number>`, and the evidence record including `baselineCapture[]` for the designer move with the reviewer's replay verdict.
 - [ ] Run the closing rule on the candidate's `headSha` on both OSes, Debug and Release; record each leg's acceptance duration in `gateDurations[]` and, if any leg exceeds 10 minutes, a reviewed `budgetOverrun` note with a remedy before merge (HC-25, R-7).
 
 ### Dependencies
@@ -771,7 +862,7 @@ working tree; `service:vstest-trx` = the gate's own TRX and journal; `service:lo
 - [ ] Rehearse the gate `stage-h5` cases of suites 01, 07, 14 and 25 (1 + 1 + 1 + 2) while they stay `pending`, with `--filter "TestCategory=stage-h5&TestCategory=gate"`; merge binding fixes or HC-23 deferrals with the cases still `pending`.
 - [ ] Rehearse the 8 gate `stage-h5` cases of suite 30 (FUZ-001 to FUZ-006, FUZ-017, FUZ-018) the same way; a failing target is fixed in Stage 6.3 or 6.4 code, not by editing the corpus outcome to match.
 - [ ] Rehearse the `ci-only` `stage-h5` cases (DEP-009 in suite 26, the WASM-013 remainder, and BND-010 if the split moved it here) locally with `OPANET_ACCEPTANCE_PROCESS=1`, packages packed from the same commit and `--filter "TestCategory=stage-h5&TestCategory=ci-only"`.
-- [ ] Open the single H5 closing-candidate PR containing, together: `status: active` for every `stage-h5` case including FUZ-019, `stage-h5` `closed` with `closedIn` in `stages.yaml`, and the evidence record; no earlier PR activates an H5 case.
+- [ ] Open the single H5 closing-candidate PR containing, together: `suiterun ledger apply --activate stage-h5 --closed-in pr-<number>` (Stage 1.8; one run writes the activation and the closure below) for every `stage-h5` case including FUZ-019, `stage-h5` `closed` with `closedIn` in `stages.yaml`, and the evidence record; no earlier PR activates an H5 case.
 - [ ] Run the closing rule on the candidate's `headSha`: the gate on both OSes and both configurations, and `acceptance-process` on both OSes (its `run-acceptance-selection.ps1 -Selection ci-only` step builds the manifest, journal and TRX on that commit).
 - [ ] On the same candidate `headSha`, where FUZ-019 is already `active`, the stage owner runs `pwsh scripts/run-acceptance-selection.ps1 -Selection off-gate -Configuration Release` with `opa` 1.23.0 on `PATH` and `./packages` packed from that commit; it recreates `TestResults/off-gate/`, writes the manifest with the `expected` verb stamped with that `headSha`, runs MsTest with a fresh journal and `TestCategory=active&TestCategory=off-gate`, then runs `verify-acceptance-run.ps1 -Selection off-gate`; the result must list `Suite_30.FUZ-019` executed and `Passed`, total at least 1 and notExecuted 0, so a zero-test TRX cannot pass (AD-8, HC-22).
 - [ ] Attach the `TestResults/off-gate/` TRX, journal and manifest to the evidence record as `offGateTrx` with the `headSha` it ran on, plus `acceptanceProcessRun` and `gateDurations[]`, before merge; if FUZ-019 fails, fix it or move it out with HC-23 in the same candidate and rerun, never merge with FUZ-019 active and unproven.
@@ -847,7 +938,7 @@ working tree; `service:vstest-trx` = the gate's own TRX and journal; `service:lo
 - [ ] Before opening the closing candidate, run `suiterun ledger report --stage stage-h6 --assume-closed` on the branch: every action used by `stage-h6` cases is in `OpaNetActions.Implemented`, and every provider stage other than `stage-h6` is already `closed` (suite 28 cases also use `cli.run`, `conformance.run`, `fixture.keys` and `httpstub.*`); actions that `stage-h6` itself provides only need to be implemented at this point. Full HC-26 closure, with `stage-h6` closed, is checked afterwards by `AcceptanceGuardTests` on the candidate `headSha` as part of the closing rule.
 - [ ] Rehearse the `stage-h6` cases of suites 26 and 27 (1 + 2) while they stay `pending`, with `--filter "TestCategory=stage-h6&TestCategory=gate"`; fix failures in fixture or binding PRs that leave every case `pending`, or apply HC-23.
 - [ ] Rehearse the `stage-h6` cases of suite 28 (6); same filter and failure handling.
-- [ ] Open the single H6 closing-candidate PR containing, together: `ledger apply --activate stage-h6` for every owed case not moved under HC-23, `stage-h6` `status: closed` with `closedIn: pr-<number>`, and the evidence record.
+- [ ] Open the single H6 closing-candidate PR containing, together: `suiterun ledger apply --activate stage-h6 --closed-in pr-<number>` (Stage 1.8; one run writes the activation and the closure below) for every owed case not moved under HC-23, `stage-h6` `status: closed` with `closedIn: pr-<number>`, and the evidence record.
 - [ ] Run the closing rule on the candidate's `headSha` on both OSes, Debug and Release; add `gateDurations[]` from that run to the record before merge.
 
 ### Dependencies
