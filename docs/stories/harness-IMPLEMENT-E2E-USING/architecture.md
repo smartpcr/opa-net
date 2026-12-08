@@ -109,12 +109,14 @@ references fixtures and product projects; the two acceptance test projects refer
 | `tests/bdd/stages.yaml` | new | data | Stage status and owed counts (3.2) | H0 |
 | `tests/OpaNet.TestFixtures` | changed | library | + `LoopbackHttpFixture`, `DesignerHostFactory` (moved), `HygieneScanner`, `TempDirFixture(root)` | H0, H4 |
 | `tests/OpaNet.Conformance.Core` | new | library | `ConformanceCorpus`, `ConformanceCase(Loader)`, `FacadeConformanceTarget`, `EvaluatorConformanceTarget`, `CaseBuiltins`, `ResultComparer`, `ExclusionsFile`, `ConformanceSummary`, `ConformanceRunner`, `IConformanceTarget` (moved) | H2 |
-| `tests/OpaNet.Conformance` | changed | `IsTestProject` | Keeps every existing test; references Core | H2 |
-| `tests/OpaNet.Designer.Host.Tests` | changed | `IsTestProject` | Uses `DesignerHostFactory` from fixtures | H4 |
+| `tests/OpaNet.Conformance` | changed | `IsTestProject` | Keeps every existing test; references Core; + `HarnessBaselineCapture` (capture-tooling PR), `HarnessBaselineTests` (9.5) | H2 |
+| `tests/OpaNet.Designer.Host.Tests` | changed | `IsTestProject` | Uses `DesignerHostFactory` from fixtures; + `DesignerHostBehaviorProbe`, `HarnessBaselineCapture` (capture-tooling PR), `HarnessBaselineTests` (9.5) | H4 |
 | `tests/OpaNet.Syntax.Tests` | changed | `IsTestProject` | + `TestHygieneTests`; `WorkflowGuardTests` learns `acceptance-process` | H0, H5 |
 | `tests/OpaNet.Fuzz` | new | library + seeds under `testdata/fuzz` | Seeded fuzz targets with `replay` (PG-35) | H5 |
 | `src/OpaNet.Cli` | changed (additive) | product | `CliRunContext` overload (AD-10) | H3, H5 |
 | `scripts/regen-goldens.ps1`, `testdata/opa-1.23.0/cli/commands.json` | changed | off-gate tooling | New golden kinds (PG-34) | H2 |
+| `scripts/verify-acceptance-run.ps1`, `scripts/replay-baseline-capture.ps1` (+ Pester tests in `scripts/tests/`) | new | gate step / off-gate review tooling | Execution-identity check (2.13, C1c); baseline replay at `capturedAtCommit` (9.5) | H0; H2 and H4 |
+| `testdata/harness-baselines/{conformance,designer-host}/` | new | data (embedded) | Preservation baselines and per-move `baselines.meta.json` (9.5) | H2, H4 |
 | `testdata/integration/{k8s,authz,terraform,cicd,cloud}` | new | data | Integration fixtures (PG-36) | H6 |
 | `.github/workflows/build.yml` | changed | CI | Job `acceptance-process` (HD-12) | H5 |
 | `.github/PULL_REQUEST_TEMPLATE.md`, `CLAUDE.md` | changed | process | Product-stage switch-on checklist (HD-10) | H0 |
@@ -259,7 +261,8 @@ every Cover/Merge case, from a CSV derived from source-plan section 7), `ledger 
 Moving `DesignerHostFactory` makes `OpaNet.TestFixtures` reference `Microsoft.AspNetCore.Mvc.Testing` and
 `OpaNet.Designer.Host`. Every consumer is a `net10.0` test project, so the extra framework reference is harmless;
 the move happens first in H4 with the existing designer tests green (regression, C2b) and the `designer-host/`
-baselines (behaviour probe, pre-move source, API, test inventory) captured on the pre-move commit (preservation,
+baselines (behaviour probe, pre-move source, API, test inventory) captured at the merged capture-tooling commit,
+which still holds the unmoved factory (preservation,
 C2c, 9.5).
 
 ### 2.11 `OpaNet.Conformance.Core` (new, AD-11)
@@ -409,7 +412,7 @@ Written in two phases, because the merge commit does not exist while the PR is u
 
 | Phase | Fields | When / where |
 | --- | --- | --- |
-| Pre-merge (required for approval) | `stage`, `closedIn` (`pr-<number>`, equal to `stages.yaml`), `headSha` (the PR head commit the gate ran on), `nbgvVersion`, `gateRuns[]` (URL per OS/config, on `headSha`), `acceptanceProcessRun?`, `offGateTrx?` (AD-8), `casesActivated[]` (id, suite, result), `pendingByStage{}` (from `ledger report`), `movedCases[]` (id, from, to, reason), `goldenRegenLog?`, `baselineCapture[]` (one entry per move, 9.5: `move`, `dir`, `capturedAtCommit`, files with SHA-256, `reproducedBy` = the reviewer who re-ran the capture at `capturedAtCommit` and the diff result), `productDefects[]` (case id, symptom, owning `PG-*`) | PR description, before merge |
+| Pre-merge (required for approval) | `stage`, `closedIn` (`pr-<number>`, equal to `stages.yaml`), `headSha` (the PR head commit the gate ran on), `nbgvVersion`, `gateRuns[]` (URL per OS/config, on `headSha`), `acceptanceProcessRun?`, `offGateTrx?` (AD-8), `casesActivated[]` (id, suite, result), `pendingByStage{}` (from `ledger report`), `movedCases[]` (id, from, to, reason), `goldenRegenLog?`, `baselineCapture[]` (one entry per move, 9.5: `move`, `dir`, `capturedAtCommit`, files with SHA-256, `reproducedBy` = the reviewer and the passing JSON verdict of `scripts/replay-baseline-capture.ps1`, 9.5), `productDefects[]` (case id, symptom, owning `PG-*`) | PR description, before merge |
 | Post-merge (confirmation) | `mergeCommit`, `mainGateRun` (URL of the `build-and-test` push run on `main` for `mergeCommit`) | PR comment by the stage owner after that run finishes. If it fails, a follow-up PR sets the stage back to `open` and its cases back to `pending` |
 
 Nothing in either phase is committed to the repository after merge; `stages.yaml` only carries the pre-merge id.
@@ -853,10 +856,16 @@ and H1 first; H2/H3/H4/H6 independent of each other; H5 after H3. Every stage cl
    guard keeps them equal.
 8. **Proof rows**: use the split rows of 9.2 (C1a/b/c, C2a/b/c, C3a/b, C4a/b, C11/C11r, C17a/b) and the providers
    `service:repo-tree` and `service:vstest-trx`; never label a repository-file or TRX read `in-process`.
-9. **Preservation**: the implementation plan schedules a baseline capture commit (9.5) as the first commit of the
-   H2 conformance move (`testdata/harness-baselines/conformance/`) and, separately, of the H4 designer move
-   (`testdata/harness-baselines/designer-host/`, including the behaviour probe). Each directory has its own
-   append-only `baselines.meta.json`; the reviewer's independent re-capture is part of the evidence record.
+9. **Preservation**: for each move (H2 conformance, `testdata/harness-baselines/conformance/`; H4 designer,
+   `testdata/harness-baselines/designer-host/`, including the behaviour probe), the implementation plan schedules
+   two units of work, in order (9.5):
+   - a **capture-tooling PR** (`HarnessBaselineCapture`, `ApiSurface`, `GoldenComparer`, probe; moves nothing)
+     merged to `main`;
+   - the move PR, whose first commit adds the baselines captured at that merged tooling commit, with
+     `capturedAtCommit` = that commit.
+
+   Each directory has its own append-only `baselines.meta.json`. A passing `replay-baseline-capture.ps1` verdict
+   from a reviewer is part of the evidence record.
 10. **Stage closure**: `stages.yaml` carries `closedIn: pr-<number>`; the merge SHA appears only in the post-merge
    evidence comment (3.6).
 11. **`golden.compare`** returns `{ match, diff }` and never throws on a mismatch; byte comparison is raw unless the
@@ -926,9 +935,9 @@ Providers used by harness self-tests rather than by case tier tags:
 | C1a | AC-01 (logic): tag selection (`TagSet.IsGateSelected`); expansion of a ledger case into expanded tests (`max(1, examples.Count)` `ExpectedCaseRow`s, for example 5 for a PAR-002-shaped case, 1 without examples); grouping of generated display names per case (`<case name>` or `<case name> [`); `GuardRules` over in-memory documents | `in-process` | `OpaNet.Acceptance.UnitTest` over in-memory suite models and reflection over the loaded generated `OpaNet.Acceptance.Suites` types. No file read |
 | C1b | AC-01 (expected set): from the committed suites, the `expectedCaseRows` (one per examples row of every `active`+`gate` case) and from the generated assembly the `expectedTrxTests`. The guard asserts a 1:1 count per `(suite, case)` and no extra `active`+`gate` method, and records `ledgerCases` separately (case-based, comparable with `stages.yaml`) | `service:repo-tree` | `AcceptanceGuardTests` reads `tests/bdd/suites/*.yml` from the checkout (`actions/checkout`) and attaches `acceptance-expected.json` (3.7) with `TestContext.AddResultFile` |
 | C1c | AC-01 (execution identity): the plain `dotnet test OpaNet.sln` executed exactly the expected expanded tests. Journal set = `expectedCaseRows` and TRX `(className, testName)` set = `expectedTrxTests`, each with no missing, unexpected or duplicate entry; all passed; `notExecuted = 0`; TRX count = journal count | `service:vstest-trx` | `build-and-test` step `pwsh scripts/verify-acceptance-run.ps1 -ResultsDirectory TestResults` after the `--logger trx` test step, which ran with `OPANET_ACCEPTANCE_JOURNAL` set. Its Pester tests in `scripts/tests/` cover the equal-count-wrong-subset, duplicate, missing, unexpected and not-executed cases with sample TRX and journal files under `TestDrive:` (`service:local-fs`) |
-| C2a | AC-02 (preservation, conformance move H2): the runner's outcomes and public surface are unchanged | `golden` | Baselines `testdata/harness-baselines/conformance/` (9.5), captured off-gate on the pre-H2-move commit, embedded, compared with raw bytes. The compared text is produced from the embedded corpus and reflection (`in-process`) |
+| C2a | AC-02 (preservation, conformance move H2): the runner's outcomes and public surface are unchanged | `golden` | Baselines `testdata/harness-baselines/conformance/` (9.5), captured off-gate at the merged capture-tooling commit on `main` (unmoved code plus `HarnessBaselineCapture`), embedded, compared with raw bytes. The compared text is produced from the embedded corpus and reflection (`in-process`) |
 | C2b | AC-02 (regression): the existing conformance tests and designer tests still pass after the moves | `in-process` (conformance: embedded corpus) + `service:designer-host` (designer: `TestServer`) | Existing test classes, assertions unchanged, run by the gate. This shows the tests pass; C2a/C2c show behaviour and surface did not change. Never `inline` for the designer part |
-| C2c | AC-02 (preservation, `DesignerHostFactory` move H4): behaviour of `ConfigureWebHost` and `ConnectLspAsync`, not only signatures, is unchanged | `golden` compared against text produced with `service:designer-host` + `service:local-fs`; source baseline with `service:repo-tree` | Baselines `testdata/harness-baselines/designer-host/` (9.5), captured on the pre-H4-move commit. The behaviour probe builds the factory on `TestServer` (in memory, no socket) with a `TempDirFixture` web root. The source baseline reads the moved `.cs` file from the checkout. Never `inline` |
+| C2c | AC-02 (preservation, `DesignerHostFactory` move H4): behaviour of `ConfigureWebHost` and `ConnectLspAsync`, not only signatures, is unchanged | `golden` compared against text produced with `service:designer-host` + `service:local-fs`; source baseline with `service:repo-tree` | Baselines `testdata/harness-baselines/designer-host/` (9.5), captured at the merged capture-tooling commit on `main` (unmoved factory plus `HarnessBaselineCapture`). The behaviour probe builds the factory on `TestServer` (in memory, no socket) with a `TempDirFixture` web root. The source baseline reads the moved `.cs` file from the checkout. Never `inline` |
 | C3a | AC-03: handler/driver unit tests for parameter parsing, error results, capture shape vs catalog, `case.end` cleanup of in-memory resources | `in-process` | `OpaNet.Acceptance.UnitTest`; drivers called directly with fake `ActionRequest`s; catalog shapes taken from the embedded copy of `actions.catalog.yaml` |
 | C3b | AC-03: drivers that touch files (`FileSystemDriver`, `CliDriver` with `PhysicalFileSystemView`, `KeyMaterialDriver`) | `service:local-fs` | `TempDirFixture` per test, deleted in cleanup |
 | C4a | AC-06 (rules): catalog = registrations = schema set logic; "no active case reaches a stub"; stage rules (3.2); tag grammar (3.1); hook and no-`teardown` rules; no `ParallelizeAttribute` | `in-process` | Rule functions over in-memory documents; `OpaNetExtension.Actions`, `OpaNetActions.Implemented` and assembly attributes by reflection |
@@ -1004,7 +1013,8 @@ each move in its own directory with its own provenance file.
 | `moved-test-inventory.v1.txt` | Fully qualified name of every `[TestMethod]` in `OpaNet.Designer.Host.Tests` | Reflection over the pre-move test assembly |
 | `baselines.meta.json` | Provenance for this directory only | Capture tool |
 
-**Behaviour probe** (`DesignerHostBehaviorProbe`, in `HarnessBaselineTests` of `OpaNet.Designer.Host.Tests`). It
+**Behaviour probe** (`DesignerHostBehaviorProbe`, in `OpaNet.Designer.Host.Tests`, called by both
+`HarnessBaselineCapture` and `HarnessBaselineTests`). It
 exercises every branch of `ConfigureWebHost` and `ConnectLspAsync` as they exist today, so a factory that ignores
 `settings`, drops `UseWebRoot`, stops pointing the static-web-assets manifest away from the project, applies
 `configureTestServices` differently or opens a different socket path produces different text:
@@ -1030,9 +1040,13 @@ endings; any other difference fails.
 {
   "schema": "opanet-harness-baselines/v1",
   "move": "H4-designer-host-factory",
+  "movedPaths": ["tests/OpaNet.Designer.Host.Tests/DesignerHostFactory.cs"],
   "entries": [
-    { "file": "designer-host-factory-behavior.v1.txt", "capturedAtCommit": "<pre-move parent sha>",
-      "command": "OPANET_CAPTURE_BASELINES=testdata/harness-baselines/designer-host dotnet test tests/OpaNet.Designer.Host.Tests --filter FullyQualifiedName~HarnessBaselineTests",
+    { "file": "designer-host-factory-behavior.v1.txt",
+      "capturedAtCommit": "<sha of the merged capture-tooling commit on main; contains the tooling and the unmoved code>",
+      "captureTest": "OpaNet.Designer.Host.Tests.HarnessBaselineCapture.CaptureDesignerHostFactoryBaselines",
+      "command": "dotnet test tests/OpaNet.Designer.Host.Tests -c Release --filter \"FullyQualifiedName~HarnessBaselineCapture\" --logger \"trx;LogFileName=capture.trx\" --results-directory <out>/trx",
+      "environment": { "OPANET_CAPTURE_BASELINES": "<out>/files" },
       "sha256": "<hex>" }
   ]
 }
@@ -1043,18 +1057,56 @@ never share or overwrite provenance. A later capture of the same baseline adds a
 existing entry and file are never edited. The evidence record of each move PR lists its directory in
 `baselineCapture[]` (3.6).
 
+**Capture tooling and comparison are separate classes, landed in separate PRs**, so the commit a baseline was
+captured at always contains the code that captured it:
+
+| Class (per affected test project) | Lands in | Without `OPANET_CAPTURE_BASELINES` (gate) | With `OPANET_CAPTURE_BASELINES=<dir>` (off-gate) |
+| --- | --- | --- | --- |
+| `HarnessBaselineCapture` (one `[TestMethod]` per move: `CaptureConformanceBaselines`, `CaptureDesignerHostFactoryBaselines`) | **capture-tooling PR**, before the move PR | Writes every baseline file into a `TempDirFixture`. Asserts each expected file exists and is non-empty, and that two consecutive runs are byte-equal (determinism). No skip and no `Inconclusive` | Writes the same files into `<dir>` |
+| `HarnessBaselineTests` (`Compare*`, `MetaMatchesFiles`) | move PR, capture commit | Compares the embedded baselines with fresh output using `GoldenComparer.Compare(..., [])` (raw bytes) | Not affected |
+
+The tooling PR also adds `ApiSurface`, `GoldenComparer` (2.10) and `DesignerHostBehaviorProbe`. It changes no
+moved file.
+
 Lifecycle (per move):
 
-1. **Capture commit (off-gate, first commit of the move PR, before any file moves).** `HarnessBaselineTests` is
-   added to the affected test project. With `OPANET_CAPTURE_BASELINES=<dir>` set, it writes the files and appends
-   the meta entries instead of comparing. The developer runs it locally and commits the output. `WorkflowGuardTests`
-   asserts no workflow sets `OPANET_CAPTURE_BASELINES`, so the gate can only compare.
-2. **Gate on the capture commit.** Without the variable, `HarnessBaselineTests` compares the embedded baselines
-   with freshly produced text using `GoldenComparer.Compare(..., [])` (raw bytes) and must pass on the unmoved code.
-3. **Move commits.** The test class keeps its assertions and must still pass byte-for-byte against the moved code
-   (API lines minus `conformance-api.additions.txt`; source baseline with the namespace line replaced).
-4. **Afterwards** the baselines stay as permanent regression goldens; changing them needs a new `v2` file, a new meta
-   entry and a reviewed reason, like any golden.
+1. **Capture-tooling PR (merged to `main` first).** It adds `HarnessBaselineCapture` and its helpers to the
+   still-unmoved test project. Its gate run proves the tooling executes and produces every expected file. Once it
+   merges, its commit on `main` is the **capture commit** `C`. `C` is on `main`, so it stays reachable whatever merge
+   strategy is used later.
+2. **Capture (off-gate, first commit of the move PR, before any file moves).** The move PR branches from a `main`
+   commit that contains `C`. The developer checks out `C` exactly (`git worktree add <tmp> C`) and runs the entry's
+   `command` with its `environment`. They copy the produced files to `testdata/harness-baselines/<dir>/` and write
+   `baselines.meta.json` with `capturedAtCommit = C`. That commit also adds `HarnessBaselineTests` and the embedding.
+   `WorkflowGuardTests` asserts no workflow sets `OPANET_CAPTURE_BASELINES`, so the gate can only compare.
+3. **Gate on the capture commit.** `HarnessBaselineTests` must pass on the still-unmoved code, and
+   `HarnessBaselineCapture` keeps passing.
+4. **Move commits.** `HarnessBaselineTests` keeps its assertions and must still pass byte-for-byte against the
+   moved code (API lines minus `conformance-api.additions.txt`; source baseline with the namespace line replaced).
+   `HarnessBaselineCapture` moves with the code and stays green.
+5. **Afterwards** the baselines stay as permanent regression goldens; changing them needs a new `v2` file, a new
+   meta entry (with its own `capturedAtCommit` that contains its capture tooling) and a reviewed reason, like any
+   golden.
+
+**Replay (`scripts/replay-baseline-capture.ps1 -Directory testdata/harness-baselines/<dir>`, off-gate).** For each
+distinct `capturedAtCommit` in the meta file, the script:
+
+1. requires `C` to be an ancestor of `origin/main` (`git merge-base --is-ancestor`);
+2. requires the capture-tooling source to exist at `C` (`git cat-file -e C:<path of HarnessBaselineCapture.cs>`);
+3. requires `movedPaths` to be unchanged between `C` and the parent of the move PR's first move commit
+   (`git diff --quiet C <pre-move> -- <movedPaths>`), so the capture describes the exact code that moved;
+4. runs the recorded `command` and `environment` in a fresh worktree of `C`, with `<out>` a new scratch directory;
+5. parses `capture.trx` and requires every `captureTest` of those entries to be present, executed and `Passed`,
+   with `notExecuted = 0`. A filter that matched nothing (VSTest exits 0 with 0 tests) fails here;
+6. requires every `file` of those entries to exist in `<out>/files`, then compares each with the committed file
+   (raw bytes) and with its `sha256`;
+7. prints a JSON verdict (`commit`, `ancestorOfMain`, `toolingPresent`, `movedPathsUnchanged`, `testsExecuted`,
+   `testsPassed`, `filesExpected`, `filesProduced`, `filesMatched`) and removes the worktree.
+
+Any failed check makes the verdict `fail`, and a reviewer cannot record `reproducedBy` from a failed verdict.
+Pester tests in `scripts/tests/` cover the TRX and file checks with sample TRX files and directories under
+`TestDrive:` (`service:local-fs`): zero tests executed, a missing or failed `captureTest`, a missing file, a byte
+mismatch, and a non-ancestor commit using a fixture git repository created in `TestDrive:`.
 
 **What the integrity checks do and do not prove.** `HarnessBaselineTests.MetaMatchesFiles` recomputes each file's
 SHA-256 and compares it with its meta entry. That detects **checksum inconsistency** only: a baseline edited without
@@ -1066,12 +1118,15 @@ tree:
   added file in review.
 - **Review.** The stage PR checklist (HD-02) requires a reviewer sign-off on any change under
   `testdata/harness-baselines/**`.
-- **Independent re-capture.** For the capture PR, the reviewer checks out the entry's `capturedAtCommit`
-  (`git worktree add`), runs the recorded `command`, and diffs the output against the committed file. The result is
-  recorded as `baselineCapture[].reproducedBy` in the evidence record (3.6). This is the only provenance proof, and
-  it is a review step, not a gate test.
+- **Independent re-capture.** For the move PR, a reviewer other than the author runs the replay script above. It
+  checks out `capturedAtCommit`, which contains its own capture tooling, runs the capture tests, and checks they
+  executed and that every expected file was produced and matches. The reviewer records the passing JSON verdict as
+  `baselineCapture[].reproducedBy` in the evidence record (3.6). This is the only provenance proof, and it is a
+  review step, not a gate test.
 
 Strategy labels: the comparison is `golden`. The conformance texts are produced in process from embedded resources
 and reflection. The designer behaviour text needs `service:designer-host` (`TestServer`) and `service:local-fs`
 (the `TempDirFixture` web root). The source baseline reads the moved file from the checkout (`service:repo-tree`).
-The capture step and the re-capture are off-gate and never a gate dependency.
+The capture step and the replay are off-gate and never a gate dependency. The `HarnessBaselineCapture` smoke run on
+the gate uses the same providers as the comparison: in-process plus `service:local-fs` for conformance, and
+`service:designer-host` plus `service:local-fs` for the designer.
