@@ -108,7 +108,7 @@ Section 2.1 states the criteria; section 2.2 states how each is proven.
 | S-3 | `tests/bdd/stages.yaml` has `stage-h0` to `stage-h6` at `status: closed`, each with `closedIn: pr-<number>`. | PF-3a, PF-3b | AD-7 |
 | S-4 | **Every owed case is `active` and passes on its runner.** Owed = the 190 harness ledger cases (H1 29, H2 60, H3 37, H4 40, H5 15, H6 9) **plus the in-scope split remainders** assigned to harness stages in section 3.3 (provisional: H1 +4, H3 +3, H4 +8, H5 +1, so H1 33, H2 60, H3 40, H4 48, H5 16, H6 9, **206** in total). The boundary is the operator-pinned `story-scope` (architecture 7) **as amended by the operator answer `split-case-ownership`** (section 11). The remainder count is fixed by the H0 split PR and recorded in `stages.yaml owes` and the H0 evidence record; after H0 the only permitted difference is a case moved out of a harness stage by a reviewed ledger change under HC-23, recorded in `movedCases[]`. | PF-3b, PF-4.1a to PF-4.6b, PF-4.0 | IO-3, AC-04, ID-10 |
 | S-5 | 49 handlers are real (the 47 catalog actions other than `server.*`, `container.*`, `load.run`, plus the new `case.begin` and `case.end`), each listed in `OpaNetActions.Implemented` and each with driver/handler unit tests covering parameters, error results, capture shape against the catalog, and `case.end` cleanup. The 7 out-of-scope actions remain `NotImplementedException` stubs, and no active case reaches one. | PF-5a, PF-5b, PF-3a, PF-3b | IO-2, AC-03, ID-7 |
-| S-6 | `AcceptanceGuardTests` pass: catalog = registrations = schema (56 actions); every active case has a closed stage; tag grammar holds; no suite-level `teardown`; no MSTest parallelization; lint clean (`suiterun lint --binding-check --binding csharp --strict`); pending counts per stage written to the test log. | PF-3a, PF-3b, PF-3c | IO-5, AC-06 |
+| S-6 | `AcceptanceGuardTests` pass: catalog = registrations = schema (56 actions); every active case has a closed stage; every action an active case uses has a closed provider stage (HC-26); tag grammar holds; no suite-level `teardown`; no MSTest parallelization; lint clean (`suiterun lint --binding-check --binding csharp --strict`); pending counts per stage written to the test log. | PF-3a, PF-3b, PF-3c | IO-5, AC-06 |
 | S-7 | Job `acceptance-process` (Release, both OSes) runs `TestCategory=active&TestCategory=ci-only` and passes for every active `ci-only` harness case; `WorkflowGuardTests` keeps the job, its filter and the pack list in sync. | PF-7a to PF-7e | IO-6, AC-07, AD-8 |
 | S-8 | After the two moves (conformance runner to `OpaNet.Conformance.Core`, `DesignerHostFactory` to `OpaNet.TestFixtures`) every existing test still passes, and the preservation baselines under `testdata/harness-baselines/` hold **under the comparison rule of each file** (architecture 9.5): (1) outcome, behaviour-probe and API files compare raw bytes, except that the conformance API file may additionally contain exactly the lines declared in `conformance-api.additions.txt`; (2) the moved `DesignerHostFactory.cs` compares byte for byte with `designer-host-factory.premove.cs.txt` after replacing only the `namespace` line and normalising line endings; (3) each `moved-test-inventory.v1.txt` compares by **containment**: every baseline test must still be discovered, tests added later are logged and do not fail, and classes marked `[BaselineInfrastructure]` are excluded on both sides (`InfrastructureMarkerIsClosed` keeps that marker to the two baseline classes). | PF-8a to PF-8h | AC-02, architecture 9.5 |
 | S-9 | `TestHygieneTests` exists and passes over every test project, including the three new acceptance projects. | PF-9a, PF-9b | ID-6, AD-9 |
@@ -132,7 +132,7 @@ is split into separate rows; no row proven by a `service:*` provider is `inline`
 | PF-2b | S-2: expected set (`expectedCaseRows`, `expectedTrxTests`, `ledgerCases`) computed from the committed suites | `service:repo-tree` | `AcceptanceGuardTests` reading `tests/bdd/suites/*.yml` from the `actions/checkout` working tree; attaches `acceptance-expected.json` | C1b |
 | PF-2c | S-2: execution identity of the plain gate run | `service:vstest-trx` | `scripts/verify-acceptance-run.ps1 -ResultsDirectory TestResults` over the gate TRX and the `OPANET_ACCEPTANCE_JOURNAL` journal | C1c |
 | PF-2d | S-2: the verifier rejects equal-count-wrong-subset, duplicate, missing, unexpected and not-executed inputs | `service:local-fs` | Pester tests in `scripts/tests/` over sample TRX and journal files under `TestDrive:` | C1c |
-| PF-3a | S-3, S-5, S-6 (rules): stage closure and `needs`, tag grammar, catalog = registrations = schema set logic, no active case reaching a stub, no `teardown`, no `ParallelizeAttribute` | `in-process` | Rule functions over in-memory documents; `OpaNetExtension.Actions`, `OpaNetActions.Implemented` and assembly attributes by reflection | C4a |
+| PF-3a | S-3, S-5, S-6 (rules): stage closure and `needs`, handler-provider closure (HC-26), tag grammar, catalog = registrations = schema set logic, no active case reaching a stub, no `teardown`, no `ParallelizeAttribute` | `in-process` | Rule functions over in-memory documents; `OpaNetExtension.Actions`, `OpaNetActions.Implemented` and assembly attributes by reflection | C4a |
 | PF-3b | S-3, S-4 (counts), S-5, S-6 (applied): the same rules over the committed catalog, `suite.schema.json`, suites and `stages.yaml`; `owes` equals tag-derived counts; pending counts logged | `service:repo-tree` | `AcceptanceGuardTests` and `LedgerTests` reading the checkout, read-only | C4b |
 | PF-3c | S-6: runtime lint clean with binding check | `service:repo-tree` | `suiterun lint --binding-check --binding csharp --strict` invoked by `AcceptanceGuardTests` over the checked-out suites and schema | C4b |
 | PF-4.0 | S-4 (split): each of the 18 ID-10 cases is split; every gated part is a separate `out` case with no stage tag and no step using `server.*`, `container.*`, `load.run` or a scope-gated feature left in its remainder; each remainder carries the stage tag of section 3.3 and is counted in that stage's `owes` | `service:repo-tree` | `LedgerTests` reading the committed suites, coverage map and `stages.yaml` from the checkout | C4b |
@@ -221,7 +221,9 @@ applied to the **remainder** after the H0 split, with stage order H1 < H2 < ... 
 `acceptance-process` arrives in H5 (HC-21). A remainder that still needs an unbuilt product feature goes to that
 product stage and is not owed here (section 4.1). A remainder whose actions span parallel stages (DEP-016 and
 BND-010 use H3's `cli.run`/`bundle.*` but sit at H4) can only pass once both handlers are real. Its stage therefore
-closes after the other stage, enforced by the closing rule (the case must pass), not by a new `needs` edge. The split
+closes after the other stage. This is enforced by the closing rule (the case must pass) and by HC-26 (the provider
+stage of every action an active case uses is closed), not by a new `needs` edge. The same handler-provider edge
+drives recovery: reopening H3 also reopens H4 while such a case is active (section 9). The split
 re-derives each remainder's tier tags. If BND-010's remainder keeps `ci-only` once `server.start` is removed, it
 moves to H5 (H4 7, H5 2; total unchanged).
 
@@ -359,6 +361,7 @@ names the mechanism; "review" means no automated check exists and the reviewer o
 | HC-23 | **Product-defect rule.** When a case fails because the product is wrong, not the handler: fix the product in the same stage only if the fix is confined to one product type, carries its own unit test in that product's test project, and changes no public API; otherwise move the case to the owning `PG-*` stage through a reviewed ledger change (tag and `stages.yaml owes` updated together, `movedCases[]` and `productDefects[]` in the evidence record). If cumulative moves out of H1 to H6 exceed **10% of the owed total, rounded down (20 of the provisional 206)**, the story stops and returns to the operator: at that volume the ledger, not the harness, is wrong. | source plan 8 row 2, made concrete | `LedgerTests` (`owes` equals tags); review |
 | HC-24 | Each harness stage closes in its own PR, meets the closing rule (source plan 5.1) and flips `stages.yaml` to `closed` with `closedIn: pr-<number>`. A stage cannot close while a stage in its `needs` list is open (H1 needs H0; H2, H3, H4, H6 need H1; H5 needs H3). | ID-9; AD-7 | `AcceptanceGuardTests` |
 | HC-25 | **Gate time soft budget: 10 minutes per gate leg** for the `OpaNet.Acceptance.MsTest` project, on each of `ubuntu-latest` and `windows-latest`, Debug and Release. The duration on every leg is read from the gate TRX (`TestRun/Times` start to finish) and recorded in `gateDurations[]` of every stage's evidence record. An **overrun** (any leg above 10 minutes on the stage PR's `headSha`) needs, before the stage closes, a `budgetOverrun` note reviewed and approved in the stage PR. The note names the legs and durations, the slowest suites and cases from the TRX, and the remedy. The remedy is either applied in the same PR with a re-measured duration, or a follow-up change with an owner and the stage by which it lands. The budget is **not** an automatic check: no test, guard or `verify-acceptance-run.ps1` rule fails on duration, the gate stays a pass/fail signal on behaviour, and cases never assert on time (HC-8). It does not apply to `acceptance-process` or the off-gate run, whose durations stay informational. A remedy may not use MSTest parallelization (HC-10) or weaken a case (HC-18). Moving a slow family to `ci-only` is a reviewed ledger change. | operator answer `gate-time-budget` (amends architecture 6.3) | review at stage close (PF-13b); TRX (PF-13a) |
+| HC-26 | **Handler-provider closure.** Each catalog action has exactly one provider stage: the stage whose PR makes its handler real (section 3.2). `core.*`, `wait` and `case.*` belong to H0. The provider is recorded as `provides:` on that stage in `stages.yaml`. Every action used by an `active` case must have a `closed` provider stage, whatever stage owns the case. A stage cannot close while any of its cases uses an action whose provider is open, and any recovery reopens consumers through the handler-provider edges of section 9. | ID-9; section 3.3 (split remainders that span H3/H4); section 9 | `AcceptanceGuardTests` (rule over suites + `stages.yaml`); the existing "no active case reaches a stub" rule as backstop |
 
 ---
 
@@ -410,21 +413,39 @@ Likelihood (L) and impact (I) are High/Medium/Low. "Trigger" is the observable s
 Every change in this story can be reverted without touching product behaviour, because the harness sits beside the
 product and pending cases never run.
 
-**Reopen cascade (applies to every row below).** Two guard rules constrain any recovery: an `active` case needs a
-`closed` stage, and a `closed` stage cannot have an `open` stage in its `needs` (HC-24; architecture 3.2). So
-reopening a stage S is never done alone. The recovery PR computes the **dependent closure** of S: every stage in
-`stages.yaml` whose `needs` contains S directly or transitively. In that same PR it sets S and every **closed** stage
-in the closure to `status: open` with `closedIn: null`, and returns every `active` case of those stages to
-`pending`. The PR description lists the reopened stages and the cases returned to pending. Handlers and drivers may
-stay; only stage status and switch tags change. The `needs` graph in this story is H0 -> H1 -> {H2, H3, H4, H6} and
-H3 -> H5. Product stages add edges from source plan 7.2 (for example PG-19 needs H3). Reopening H3 therefore also
-reopens H5 and any closed `PG-*` stage that needs H3 or H5.
+**Reopen cascade (applies to every row below).** Three guard rules constrain any recovery:
+- an `active` case needs a `closed` stage;
+- a `closed` stage cannot have an `open` stage in its `needs` (HC-24; architecture 3.2);
+- every action an `active` case uses must have a `closed` **provider stage** (HC-26).
+
+So reopening a stage S is never done alone. The recovery PR computes the **dependent closure** of S as a fixpoint over
+two kinds of edge, starting from the set {S}:
+
+1. **`needs` edges:** add every closed stage whose `needs` contains a member of the set.
+2. **Handler-provider edges:** add every closed stage that owns an `active` case using an action whose provider stage
+   (the stage that made its handler real, per section 3.2 and `provides:` in `stages.yaml`) is a member of the set.
+
+Repeat until nothing is added. In that same PR, the recovery sets every stage in the closure to `status: open` with
+`closedIn: null` and returns every `active` case of those stages to `pending`. The PR description lists the reopened
+stages, the edge that pulled each one in, and the cases returned to pending. Handlers and drivers may stay; only stage
+status and switch tags change.
+
+Edges in this story:
+- `needs`: H0 -> H1 -> {H2, H3, H4, H6} and H3 -> H5; product stages add edges from source plan 7.2 (for example PG-19
+  needs H3).
+- Handler-provider: wherever a case uses an action from a stage that is not in its `needs` chain. Examples are the
+  split remainders DEP-016 and BND-010 at H4, which use H3's `cli.run` and `bundle.*` (section 3.3). Any base-ledger
+  case at H2, H4 or H6 that calls `cli.run` or `golden.compare` is the same.
+
+So reopening H3 reopens H5 (a `needs` edge) and H4 (a provider edge through DEP-016 and BND-010). It then reopens any
+closed `PG-*` stage that needs or uses H3, H4 or H5. No active case is left calling a handler that the revert returns
+to a stub.
 
 | What is reverted | How | Effect |
 | --- | --- | --- |
 | A single case, product defect | Reviewed ledger move to the owning `PG-*` stage under HC-23 (tag and both `owes` updated together) | The case leaves the harness stage, so its stage stays closed and nothing cascades. This is the preferred path when HC-23 applies. |
 | A single case, any other reason | Its switch tag back to `pending` via `opanet-acceptance ledger`; its stage and that stage's dependent closure reopened in the same PR (cascade above) | The case stops running; a closed stage never owes a pending case and no closed stage depends on an open one, so the guard stays green. |
-| A stage (H1 to H6) | Reopen its dependent closure first (cascade above, own PR or first commit), then `git revert` the stage PR | Its cases return to `pending`, its handlers return to the previous state (stubs or the earlier driver), and `stages.yaml` returns to `open`. No later stage is left closed above an open prerequisite. |
+| A stage (H1 to H6) | Reopen its dependent closure first (cascade above, both edge kinds; own PR or first commit), then `git revert` the stage PR | Its cases return to `pending`, its handlers return to the previous state (stubs or the earlier driver), and `stages.yaml` returns to `open`. No later stage is left closed above an open prerequisite, and no active case in another stage still calls a handler the revert removed (HC-26; the "no active case reaches a stub" guard is the backstop). |
 | A failed post-merge `main` run | Follow-up PR reopens the failing stage **and its dependent closure**, returning all their active cases to `pending` (architecture 3.6, cascade above) | Gate green again within one PR; the evidence record of each reopened stage notes the reversal and the triggering run. |
 | A move (H2, H4) | Reopen the stage that depends on the moved code (H2 or H4) and its dependent closure (cascade above), then `git revert` the move PR | Code returns to `tests/OpaNet.Conformance` or `tests/OpaNet.Designer.Host.Tests`; the baselines stay valid because they were captured from the pre-move code. |
 | `CliRunContext` (H3, H5) | `git revert` | Additive overload removed; the three-argument `CliApp.Run` was never changed; only acceptance drivers depend on the overload. |
@@ -472,7 +493,7 @@ sections 6.3 and 7 still state the pre-answer values and need to be aligned (sec
 | 3 Decisions ID-1 to ID-10 | HC-2, HC-3, HC-7 to HC-12, HC-15 to HC-17, HC-20, section 7 | architecture 0.1 (AD-1 to AD-13) |
 | 4 Deliverables HD-01 to HD-10, HD-12 | section 3 | implementation-plan.md (work units, PRs) |
 | HD-11 | 4.2 (out) | later story |
-| 5.1 Closing rule | 1.4, HC-18, HC-24 | |
+| 5.1 Closing rule | 1.4, HC-18, HC-24, HC-26 | |
 | 5.2 / 5.3 Stage order and checklists | 3.2 (scope per stage), HC-24 (`needs`) | implementation-plan.md |
 | 6 AC-01 to AC-08 | section 2 | e2e-scenarios.md (scenarios), architecture 9.2 (proof strategy) |
 | 7 Case ledger | 3.2 totals, 3.3 split remainders, 4.1, 4.2, section 7 (split row), section 11 | `tests/bdd/stages.yaml` (H0) |
