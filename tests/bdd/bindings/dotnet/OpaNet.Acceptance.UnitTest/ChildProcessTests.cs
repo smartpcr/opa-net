@@ -31,10 +31,18 @@ public sealed class ChildProcessTests
         </Project>
         """;
 
+    private static readonly TimeSpan HelperDeadline = TimeSpan.FromSeconds(5);
+
+    // The test's own bound, independent of the helper under test: a helper that ignores its deadline fails here
+    // instead of hanging the gate.
+    private static readonly TimeSpan TestDeadline = TimeSpan.FromMinutes(1);
+
     [TestMethod]
     public async Task RunAsync_ChildThatNeverEnds_TimesOutAndIsKilled()
     {
         var directory = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "opanet-childprocess-" + Guid.NewGuid().ToString("N")));
+        var processId = 0;
+        var startedAt = default(DateTime);
         try
         {
             var project = Path.Combine(directory.FullName, "hang.proj");
@@ -45,25 +53,29 @@ public sealed class ChildProcessTests
                 start.ArgumentList.Add(argument);
             }
 
-            var processId = 0;
-            var startedAt = default(DateTime);
-            var clock = Stopwatch.StartNew();
-            var run = () => ChildProcess.RunAsync(start, TimeSpan.FromSeconds(5), process => (processId, startedAt) = (process.Id, process.StartTime));
+            var run = ChildProcess.RunAsync(start, HelperDeadline, process => (processId, startedAt) = (process.Id, process.StartTime));
+            using (var testDeadline = new CancellationTokenSource())
+            {
+                var first = await Task.WhenAny(run, Task.Delay(TestDeadline, testDeadline.Token));
+                testDeadline.Cancel();
+                (first == run).Should().BeTrue("the helper's {0} deadline, not the child, ends the run within {1}", HelperDeadline, TestDeadline);
+            }
 
-            await run.Should().ThrowAsync<TimeoutException>();
-            clock.Elapsed.Should().BeLessThan(TimeSpan.FromMinutes(1), "the deadline, not the child, ends the run");
+            await FluentActions.Awaiting(() => run).Should().ThrowAsync<TimeoutException>();
             processId.Should().NotBe(0);
             IsStillRunning(processId, startedAt).Should().BeFalse("the timed-out child is killed and reaped");
         }
         finally
         {
+            // Whatever the helper did, the deliberately endless child must not outlive the test.
+            KillIfStillRunning(processId, startedAt);
             try
             {
                 directory.Delete(recursive: true);
             }
             catch (IOException)
             {
-                // A child the deadline failed to kill still holds the folder; the assertions above report that.
+                // A child that survived both kills still holds the folder; the assertions above report that.
             }
         }
     }
@@ -78,6 +90,28 @@ public sealed class ChildProcessTests
         catch (ArgumentException)
         {
             return false;
+        }
+    }
+
+    private static void KillIfStillRunning(int processId, DateTime startedAt)
+    {
+        if (processId == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            using var process = Process.GetProcessById(processId);
+            if (!process.HasExited && process.StartTime == startedAt)
+            {
+                process.Kill(entireProcessTree: true);
+                process.WaitForExit(TestDeadline);
+            }
+        }
+        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            // Already gone.
         }
     }
 }
