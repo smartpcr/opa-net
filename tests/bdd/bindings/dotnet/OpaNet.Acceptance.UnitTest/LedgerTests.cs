@@ -79,23 +79,7 @@ public sealed class LedgerTests
             cases: [TST-001]
         """;
 
-    /// <summary>
-    /// Source-plan table 7.1 (docs/test-scenarios/implementation.md): H1, H2, H3, H4, H5, H6, product, Defer, Out per
-    /// suite, in suite order.
-    /// </summary>
-    private static readonly int[][] SourcePlan71 =
-    [
-        [1, 32, 3, 0, 1, 0, 3, 0, 0], [2, 4, 3, 1, 0, 0, 3, 1, 0], [4, 3, 5, 0, 0, 0, 5, 0, 7],
-        [2, 13, 0, 0, 0, 0, 28, 0, 0], [6, 5, 4, 6, 0, 0, 8, 0, 1], [2, 1, 0, 0, 0, 0, 9, 0, 3],
-        [0, 0, 0, 0, 1, 0, 1, 0, 16], [0, 0, 0, 0, 0, 0, 1, 0, 32], [0, 0, 8, 2, 0, 0, 11, 0, 14],
-        [0, 0, 0, 0, 0, 0, 0, 0, 15], [0, 0, 0, 0, 0, 0, 0, 0, 22], [0, 0, 0, 0, 0, 0, 1, 0, 13],
-        [5, 0, 0, 3, 0, 0, 0, 3, 9], [6, 0, 0, 8, 1, 0, 2, 0, 3], [0, 0, 0, 0, 0, 0, 1, 0, 19],
-        [0, 0, 9, 0, 0, 0, 10, 3, 4], [0, 0, 0, 0, 0, 0, 20, 2, 0], [1, 0, 1, 5, 0, 0, 7, 0, 15],
-        [0, 0, 0, 8, 0, 0, 1, 0, 5], [0, 0, 0, 1, 0, 0, 9, 7, 8], [0, 0, 1, 3, 0, 0, 0, 0, 10],
-        [0, 0, 0, 0, 0, 0, 0, 0, 25], [0, 0, 0, 0, 0, 0, 0, 0, 15], [0, 0, 0, 1, 0, 0, 3, 6, 11],
-        [0, 0, 2, 1, 2, 0, 5, 3, 3], [0, 0, 2, 0, 1, 0, 2, 3, 12], [0, 0, 0, 0, 0, 2, 0, 23, 5],
-        [0, 0, 0, 0, 0, 8, 4, 18, 3], [0, 0, 0, 1, 0, 0, 1, 1, 15], [0, 0, 1, 0, 8, 0, 7, 2, 2],
-    ];
+    private const string TotalRow = "Total";
 
     /// <summary>
     /// The cases whose rule-derived stage corrected the first version of table 7.1 in H0 (A-6), as (case ids, stage).
@@ -373,9 +357,9 @@ public sealed class LedgerTests
     {
         var (suites, ledger) = LoadRepository();
         var counts = LedgerReport.StageCounts(suites);
+        var table = LoadSourcePlanTable71();
 
         ledger.Stages.Should().OnlyContain(s => s.Owes == counts.GetValueOrDefault(s.Id), "owes equals the tag-derived count");
-        Enumerable.Range(0, 6).Select(c => SourcePlan71.Sum(row => row[c])).Should().Equal([29, 58, 39, 40, 14, 10], "the 7.1 harness totals before the split");
 
         var all = suites.SelectMany(s => s.Cases).ToArray();
         foreach (var (cases, stage) in ReconciledMoves)
@@ -385,6 +369,18 @@ public sealed class LedgerTests
         }
 
         var rows = LedgerReport.Count(suites);
+        table.Select(r => r.Suite).Should().Equal([.. rows.Select(r => r.Suite), TotalRow], "table 7.1 has one row per suite, in suite order, then the total");
+        foreach (var (suite, cells) in table)
+        {
+            cells[^1].Should().Be(cells[..^1].Sum(), $"the 7.1 {suite} row adds up to its Total cell");
+        }
+
+        var totals = table[^1].Cells;
+        for (var c = 0; c < totals.Length; c++)
+        {
+            totals[c].Should().Be(table.SkipLast(1).Sum(r => r.Cells[c]), $"the 7.1 total row adds up column {c + 1}");
+        }
+
         for (var i = 0; i < rows.Count; i++)
         {
             var columns = rows[i].Columns;
@@ -395,11 +391,43 @@ public sealed class LedgerTests
                 columns.GetValueOrDefault(LedgerReport.Defer),
                 columns.GetValueOrDefault(LedgerReport.Out),
             ];
-            actual.Should().Equal(SourcePlan71[i], $"{rows[i].Suite} matches table 7.1");
+            actual.Should().Equal(table[i].Cells[..^1], $"{rows[i].Suite} matches table 7.1");
         }
 
-        Enumerable.Range(1, 6).Select(h => counts.GetValueOrDefault($"stage-h{h}")).Should().Equal([29, 58, 39, 40, 14, 10]);
-        counts.Where(c => c.Key.StartsWith("stage-pg-", StringComparison.Ordinal)).Sum(c => c.Value).Should().Be(142);
+        Enumerable.Range(1, 6).Select(h => counts.GetValueOrDefault($"stage-h{h}")).Should().Equal(totals[..6], "stages.yaml owes the 7.1 harness totals");
+        counts.Where(c => c.Key.StartsWith("stage-pg-", StringComparison.Ordinal)).Sum(c => c.Value)
+            .Should().Be(totals[6], "the product stages owe the 7.1 product total");
+    }
+
+    /// <summary>
+    /// Reads table 7.1 of docs/test-scenarios/implementation.md: per suite row (named by its suite link) and the total
+    /// row, the H1 to H6, product, Defer, Out and Total cells.
+    /// </summary>
+    private static List<(string Suite, int[] Cells)> LoadSourcePlanTable71()
+    {
+        var root = AcceptanceRun.FindRepositoryRoot(AppContext.BaseDirectory);
+        var lines = File.ReadAllLines(Path.Combine(root, "docs", "test-scenarios", "implementation.md"));
+        var start = Array.FindIndex(lines, l => l.StartsWith("### 7.1 ", StringComparison.Ordinal));
+        start.Should().BeGreaterThanOrEqualTo(0, "the source plan has a section 7.1");
+
+        var rows = new List<(string, int[])>();
+        for (var i = start + 1; i < lines.Length && !lines[i].StartsWith('#'); i++)
+        {
+            var line = lines[i].Trim();
+            if (!line.StartsWith("| [", StringComparison.Ordinal) && !line.StartsWith("| **Total**", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var cells = line.Trim('|').Split('|').Select(c => c.Trim().Trim('*')).ToArray();
+            var suite = cells[0] == TotalRow
+                ? TotalRow
+                : Path.GetFileNameWithoutExtension(cells[0][(cells[0].IndexOf("](", StringComparison.Ordinal) + 2)..^1]);
+            rows.Add((suite, [.. cells[1..].Select(c => int.Parse(c, System.Globalization.CultureInfo.InvariantCulture))]));
+        }
+
+        rows.Should().OnlyContain(r => r.Item2.Length == 10, "each 7.1 row has nine count columns and a total");
+        return rows;
     }
 
     private static string? Derive(StageLedger ledger, string vote, string gating, params string[] actions) =>
