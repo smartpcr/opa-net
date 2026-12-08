@@ -19,6 +19,7 @@ list and `--dry-run` work today.
 | `bindings/dotnet/OpaNet.Acceptance.Cli` | `suiterun` = the runtime (`Smartpcr.BddSuite`, namespace `Bdd.Suite`) + OpaNet's extension |
 | `bindings/dotnet/OpaNet.Acceptance.MsTest` | The suites as MSTest tests: `Smartpcr.BddSuite.Testing` generates them from `bddsuite.tests.yaml` at every build. **Not in `OpaNet.sln` yet**: 0.8.1 generates MSTest 4-only code and the repository stays on MSTest 3.6.4 (see below) |
 | `bindings/dotnet/OpaNet.Acceptance.UnitTest` | Unit tests of the harness (guard, drivers, handlers); `ci-only` classes run only in the `acceptance-process` job |
+| `bindings/dotnet/AcceptanceTestCaseFilter.targets` | Composes a command-line `--filter` with each acceptance project's default filter (see "Running the suites as tests") |
 
 ## Where the suites came from
 
@@ -153,12 +154,17 @@ Two project-level filters decide what a plain `dotnet test OpaNet.sln` runs:
 | `OpaNet.Acceptance.UnitTest` | `TestCategory!=ci-only` | Driver integration tests that need `./packages`, a published host or a child process do not run. `CiOnlyFilterCanaryTests` fails if this filter ever stops applying. |
 
 A command-line `--filter` reaches each project as the global property `VSTestTestCaseFilter`. Both projects declare it
-with `TreatAsLocalProperty` and compose it with their default:
+with `TreatAsLocalProperty` and compose it with their default in
+[`bindings/dotnet/AcceptanceTestCaseFilter.targets`](bindings/dotnet/AcceptanceTestCaseFilter.targets):
 
-- A filter that names a `TestCategory` **replaces** the default. Every job and stage filter below does this.
+- A filter with a `TestCategory` **predicate** **replaces** the default. A predicate is a clause that starts with
+  `TestCategory` followed by `=`, `!=`, `~` or `!~` (case-insensitive). Every job and stage filter below has one.
 - Any other filter (a `FullyQualifiedName` or `Name` selection, such as a gate runner's
   `--filter "FullyQualifiedName!~CloudVsrDiscovery&FullyQualifiedName!~PostUpdateOperation"`) is **ANDed** with the
   default, `(<filter>)&<default>`, so it can narrow the gate but never pull in pending cases or `ci-only` tests.
+  `TestCategory` inside a value (`FullyQualifiedName!~TestCategory`) or after an escaped separator
+  (`Name=a\|TestCategory=x`) is not a predicate. `TestCaseFilterCompositionTests` evaluates both projects against
+  these rules.
 
 ```powershell
 $ms = 'tests/bdd/bindings/dotnet/OpaNet.Acceptance.MsTest/OpaNet.Acceptance.MsTest.csproj'

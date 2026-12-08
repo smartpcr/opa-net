@@ -25,20 +25,14 @@
     <!--
       The gate runs only switched-on gate cases (ID-2): a plain `dotnet test OpaNet.sln` selects
       TestCategory=active&TestCategory=gate and reports nothing, not even skipped, for the rest. A command-line filter
-      arrives as the global property VSTestTestCaseFilter; TreatAsLocalProperty lets this project compose it with the
-      default: a filter that names a TestCategory replaces it (acceptance-process, off-gate, stage rehearsal), and any
-      other filter is ANDed with it (tests/bdd/README.md, "Running the suites as tests").
+      arrives as the global property VSTestTestCaseFilter; TreatAsLocalProperty lets ..\AcceptanceTestCaseFilter.targets
+      compose it with the default: a filter with a TestCategory predicate replaces it (acceptance-process, off-gate,
+      stage rehearsal), and any other filter is ANDed with it (tests/bdd/README.md, "Running the suites as tests").
     -->
     <AcceptanceDefaultTestCaseFilter>TestCategory=active&amp;TestCategory=gate</AcceptanceDefaultTestCaseFilter>
   </PropertyGroup>
 
-  <PropertyGroup Condition="'$(VSTestTestCaseFilter)' != '' and '$(VSTestTestCaseFilter.ToLowerInvariant().Contains(`testcategory`))' != 'true'">
-    <VSTestTestCaseFilter>($(VSTestTestCaseFilter))&amp;$(AcceptanceDefaultTestCaseFilter)</VSTestTestCaseFilter>
-  </PropertyGroup>
-
-  <PropertyGroup Condition="'$(VSTestTestCaseFilter)' == ''">
-    <VSTestTestCaseFilter>$(AcceptanceDefaultTestCaseFilter)</VSTestTestCaseFilter>
-  </PropertyGroup>
+  <Import Project="..\AcceptanceTestCaseFilter.targets" />
 
   <ItemGroup>
     <PackageReference Include="Smartpcr.BddSuite.Testing" />

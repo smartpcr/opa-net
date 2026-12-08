@@ -14,21 +14,15 @@
     <IsPackable>false</IsPackable>
     <!--
       A plain `dotnet test OpaNet.sln` never runs ci-only tests. A command-line filter arrives as the global property
-      VSTestTestCaseFilter; TreatAsLocalProperty lets this project compose it with the default (tests/bdd/README.md):
-      a filter that names a TestCategory replaces the default (acceptance-process: TestCategory=ci-only), and any other
+      VSTestTestCaseFilter; TreatAsLocalProperty lets ..\AcceptanceTestCaseFilter.targets compose it with the default:
+      a filter with a TestCategory predicate replaces it (acceptance-process: TestCategory=ci-only), and any other
       filter (a gate's FullyQualifiedName or Name selection) is ANDed with it, so it can never pull ci-only tests in.
       CiOnlyFilterCanaryTests fails if the default ever stops applying.
     -->
     <AcceptanceDefaultTestCaseFilter>TestCategory!=ci-only</AcceptanceDefaultTestCaseFilter>
   </PropertyGroup>
 
-  <PropertyGroup Condition="'$(VSTestTestCaseFilter)' != '' and '$(VSTestTestCaseFilter.ToLowerInvariant().Contains(`testcategory`))' != 'true'">
-    <VSTestTestCaseFilter>($(VSTestTestCaseFilter))&amp;$(AcceptanceDefaultTestCaseFilter)</VSTestTestCaseFilter>
-  </PropertyGroup>
-
-  <PropertyGroup Condition="'$(VSTestTestCaseFilter)' == ''">
-    <VSTestTestCaseFilter>$(AcceptanceDefaultTestCaseFilter)</VSTestTestCaseFilter>
-  </PropertyGroup>
+  <Import Project="..\AcceptanceTestCaseFilter.targets" />
 
   <ItemGroup>
     <ProjectReference Include="..\OpaNet.Acceptance\OpaNet.Acceptance.csproj" />
