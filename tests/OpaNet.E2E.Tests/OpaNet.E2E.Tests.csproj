@@ -108,6 +108,8 @@
     <ProjectReference Include="..\bdd\bindings\dotnet\OpaNet.Acceptance.UnitTest\OpaNet.Acceptance.UnitTest.csproj" ReferenceOutputAssembly="false" />
     <!-- Stage 1.4: build-order only; the lint scenario runs the built suiterun.dll as a child process. -->
     <ProjectReference Include="..\bdd\bindings\dotnet\OpaNet.Acceptance.Cli\OpaNet.Acceptance.Cli.csproj" ReferenceOutputAssembly="false" />
+    <!-- Stage 1.5: build-order only; TestHygieneTests is loaded from OpaNet.Syntax.Tests' own output folder. -->
+    <ProjectReference Include="..\OpaNet.Syntax.Tests\OpaNet.Syntax.Tests.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <!-- Stage 6.3: the committed, generated wire types, under the "lsp/" prefix of the other language-server resources. -->
