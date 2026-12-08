@@ -305,21 +305,37 @@ Describe 'finalize-closing-pr.ps1 -Phase PreMerge: closedIn (D-14)' {
         $result.ExitCode | Should -Be 0 -Because $result.Output
     }
 
-    It 'refuses a stale PR body closedIn, and -FixClosedIn corrects only the body (no commit), leaving the note alone' {
+    It 'refuses a stale PR body closedIn; -FixClosedIn edits nothing until the gate passes, then saves body and evidence once' {
         $note = "$script:NoteBegin`nhistory: closedIn: pr-5`n$script:NoteEnd"
         $body = "stage: stage-h0`nclosedIn: pr-96`n$note`n`n$script:GateBegin" + "pending-ci$script:GateEnd`n"
         $state = New-GreenScenario -Body $body
+        $fix = @('-PullRequest', '97', '-Phase', 'PreMerge', '-FixClosedIn')
 
         $refused = Invoke-Finalize $state @('-PullRequest', '97', '-Phase', 'PreMerge')
-        $fixed = Invoke-Finalize $state @('-PullRequest', '97', '-Phase', 'PreMerge', '-FixClosedIn')
+        Set-Run $state -Status 'in_progress'
+        $pending = Invoke-Finalize $state $fix
+        Set-Run $state -Conclusions @{ 'windows-latest Release' = 'failure' }
+        $red = Invoke-Finalize $state $fix
+        Set-Pr $state @{ body = $body.Replace($script:GateEnd, '') }
+        Set-Run $state
+        $noMarkers = Invoke-Finalize $state $fix
 
         $refused.ExitCode | Should -Be 1 -Because $refused.Output
         $refused.Output | Should -Match "the PR body reads 'closedIn: pr-96', expected pr-97"
+        $pending.ExitCode | Should -Be 2 -Because $pending.Output
+        $red.ExitCode | Should -Be 1 -Because $red.Output
+        $noMarkers.ExitCode | Should -Be 1 -Because $noMarkers.Output
+        (Get-CallsOf $state 'pr edit').Count | Should -Be 0 -Because 'no PR write before every check passes'
+
+        Set-Pr $state @{ body = $body }
+        $fixed = Invoke-Finalize $state $fix
+
         $fixed.ExitCode | Should -Be 0 -Because $fixed.Output
         $edits = Get-Written $state
-        $edits.Count | Should -Be 2 -Because 'one body correction, then the gate evidence'
-        $edits[0] | Should -BeExactly $body.Replace('closedIn: pr-96', 'closedIn: pr-97')
-        $edits[1].Contains($note) | Should -BeTrue
+        $edits.Count | Should -Be 1 -Because 'the closedIn correction is saved together with the gate evidence'
+        $edits[0].Replace((Get-Block $edits[0]), 'pending-ci') | Should -BeExactly $body.Replace('closedIn: pr-96', 'closedIn: pr-97')
+        $edits[0] | Should -Match 'headSha: hhh111'
+        $edits[0].Contains($note) | Should -BeTrue
         @((Get-Calls $state 'git') | Where-Object { $_ -contains 'commit' -or $_ -contains 'push' }).Count | Should -Be 0
         (Get-Calls $state 'suiterun').Count | Should -Be 0
     }
@@ -424,13 +440,21 @@ Describe 'finalize-closing-pr.ps1 -Phase PreMerge: closedIn (D-14)' {
 
             $plain.ExitCode | Should -Be 1 -Because $plain.Output
             $plain.Output | Should -Match "the PR body reads 'closedIn: pr-96', expected pr-97"
-            $retry.ExitCode | Should -Be 2 -Because "the body is fixed, then the new head's run is still in progress: $($retry.Output)"
+            $retry.ExitCode | Should -Be 2 -Because "the new head's run is still in progress: $($retry.Output)"
+            (Get-CallsOf $script:State 'pr edit').Count | Should -Be 1 -Because 'only the failed edit of the first run; a pending gate edits nothing'
+
+            Set-Run $script:State -HeadSha $fixedHead
+            Set-Artifacts $script:State -ManifestSha $fixedHead
+            $green = Invoke-Finalize $script:State @('-PullRequest', '97', '-Phase', 'PreMerge', '-FixClosedIn') -WorkingDirectory $script:Work -RealGit
+
+            $green.ExitCode | Should -Be 0 -Because $green.Output
             Invoke-Git $script:Work @('rev-parse', 'HEAD') | Should -Be $fixedHead
             Invoke-Git $script:Origin @('rev-parse', 'refs/heads/ws/stage-h0') | Should -Be $fixedHead
             $edits = Get-Written $script:State
             $edits.Count | Should -Be 1
             $edits[0] | Should -Match 'closedIn: pr-97'
             $edits[0] | Should -Not -Match 'pr-96'
+            $edits[0] | Should -Match "headSha: $fixedHead"
             (Get-Calls $script:State 'suiterun').Count | Should -Be 1 -Because 'only the first run changed stages.yaml'
         }
     }

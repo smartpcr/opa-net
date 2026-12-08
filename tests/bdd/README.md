@@ -198,8 +198,8 @@ note), editing nothing. With `-FixClosedIn`, on a clean checkout of `headRefName
 it rewrites only the `closedIn:` line of each such stage and the `closedIn: pr-<old>` text of the PR body, runs
 `suiterun ledger check` (restoring `stages.yaml` if it fails), commits `fix(stages): closedIn pr-<n>`, pushes and exits
 3; run `PreMerge` again once the gate has run on the new head. If the PR body edit fails after the push (exit 1), rerun
-with `-FixClosedIn`: `stages.yaml` already reads `pr-<n>`, so it corrects only the body, commits nothing, and goes on
-to the gate evidence of the current head.
+with `-FixClosedIn`: `stages.yaml` already reads `pr-<n>`, so it commits nothing and corrects the body in memory, saving
+it together with the gate evidence of the current head only once every check passes (exit 2 or 1 edits nothing).
 
 Exit codes: 0 done, 1 violation (nothing edited), 2 the required run has not completed and `-Wait` is absent, 3
 `closedIn` corrected and pushed. No run at all on the commit is a violation (1). The Pester tests in

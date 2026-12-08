@@ -241,33 +241,36 @@ function Find-StaleBodyClosedIn([string] $Body, [string] $Expected) {
     return , $stale.ToArray()
 }
 
-# Sets every stale body `closedIn: pr-<old>` to pr-<n> and returns the body. $Pushed: a fix commit was just pushed.
-# A failed edit is retryable: stages.yaml then already reads pr-<n>, so -FixClosedIn corrects only the body.
-function Repair-BodyClosedIn([object] $Pr, [string] $Expected, [bool] $Pushed) {
-    $body = "$(Get-Field $Pr 'body')"
-    $stale = Find-StaleBodyClosedIn $body $Expected
-    if ($stale.Count -eq 0) { return $body }
-
+# The body with each stale `closedIn: pr-<old>` match (Find-StaleBodyClosedIn) set to pr-<n>. Pure; writes nothing.
+function Get-CorrectedBody([string] $Body, [object[]] $Stale, [string] $Expected) {
     $builder = [System.Text.StringBuilder]::new()
     $at = 0
-    foreach ($match in $stale) {
-        [void] $builder.Append($body, $at, $match.Index - $at).Append($Expected)
+    foreach ($match in $Stale) {
+        [void] $builder.Append($Body, $at, $match.Index - $at).Append($Expected)
         $at = $match.Index + $match.Length
     }
 
-    [void] $builder.Append($body, $at, $body.Length - $at)
+    [void] $builder.Append($Body, $at, $Body.Length - $at)
+    return $builder.ToString()
+}
+
+# After the fix commit is pushed: saves the body with closedIn set to pr-<n>. A failed edit is retryable, since
+# stages.yaml then already reads pr-<n> and -FixClosedIn corrects only the body, saved together with the gate evidence.
+function Repair-BodyClosedIn([object] $Pr, [string] $Expected) {
+    $body = "$(Get-Field $Pr 'body')"
+    $stale = Find-StaleBodyClosedIn $body $Expected
+    if ($stale.Count -eq 0) { return }
+
     try {
-        Save-PrBody $builder.ToString()
+        Save-PrBody (Get-CorrectedBody $body $stale $Expected)
     }
     catch {
-        $lead = if ($Pushed) { "the closedIn fix was committed and pushed to $($Pr.headRefName), but " } else { '' }
         Stop-Finalize $ExitViolation @(
-            "${lead}the PR body edit failed: $($_.Exception.Message)",
-            "rerun -Phase PreMerge -FixClosedIn: it corrects the PR body without another commit once stages.yaml reads $Expected")
+            "the closedIn fix was committed and pushed to $($Pr.headRefName), but the PR body edit failed: $($_.Exception.Message)",
+            "rerun -Phase PreMerge -FixClosedIn once build.yml has run on the new head: it corrects the PR body without another commit")
     }
 
     Write-Step "PR body: closedIn $(@($stale | ForEach-Object Value | Sort-Object -Unique) -join ', ') -> $Expected"
-    return $builder.ToString()
 }
 
 function Get-StagesAt([string] $Revision) {
@@ -362,7 +365,7 @@ function Repair-ClosedIn([object] $Pr, [object[]] $Mismatches, [string] $Expecte
     [void] (Invoke-Required 'git' @('-C', $root, 'push', '--quiet', 'origin', "HEAD:refs/heads/$($Pr.headRefName)"))
     Write-Step "committed and pushed 'fix(stages): closedIn $Expected' to $($Pr.headRefName)"
 
-    [void] (Repair-BodyClosedIn $Pr $Expected $true)
+    [void] (Repair-BodyClosedIn $Pr $Expected)
     Stop-Finalize $ExitCorrected "closedIn corrected to $Expected and pushed; run -Phase PreMerge again once build.yml has run on the new head"
 }
 
@@ -648,9 +651,11 @@ function Invoke-PreMerge {
 
         if ($mismatches.Count -gt 0) { Repair-ClosedIn $pr $mismatches $expected }
 
-        # stages.yaml already reads pr-<n> (an earlier -FixClosedIn pushed it, then its body edit failed): fix the body
-        # alone, commit nothing, and go on with the gate evidence of the current head.
-        $body = Repair-BodyClosedIn $pr $expected $false
+        # stages.yaml already reads pr-<n> (an earlier -FixClosedIn pushed it, then its body edit failed): correct the
+        # body in memory only, commit nothing, and save it together with the gate evidence once every check below
+        # passes, so a failed or pending check still edits nothing.
+        $body = Get-CorrectedBody $body $staleBody $expected
+        Write-Step "PR body: closedIn $(@($staleBody | ForEach-Object Value | Sort-Object -Unique) -join ', ') -> $expected (saved with the gate evidence)"
     }
 
     $layout = Get-BodyLayout $body
