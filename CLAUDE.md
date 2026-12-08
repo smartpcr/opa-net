@@ -105,7 +105,7 @@ $suiterun ledger apply --activate stage-h1 --closed-in pr-123           # pendin
 - **Tests**: `tests/` - MSTest projects, `OpaNet.Conformance` (vendored OPA 1.23.0 corpus), `OpaNet.Benchmarks` (BenchmarkDotNet console)
 - **Test data**: `testdata/opa-1.23.0/` - Vendored corpus, capabilities, goldens, `exclusions.json`
 - **Acceptance suites**: `tests/bdd/` - YAML suites for the Suite Authoring extension (`schema/actions.catalog.yaml`, `suites/*.yml`), and the C# action binding skeleton (`bindings/dotnet/OpaNet.Acceptance`, `OpaNet.Acceptance.Cli` = `suiterun`); every handler throws `NotImplementedException` until implemented (`tests/bdd/README.md`). `OpaNet.Acceptance.MsTest` generates MSTest tests from the suites (gate filter `TestCategory=active&TestCategory=gate`; a build target rewrites two MSTest 4-only generated constructs for MSTest 3.6.4) and `OpaNet.Acceptance.UnitTest` holds harness unit tests (`ci-only` classes are filtered off the gate)
-- **Scripts**: `scripts/` - `regen-goldens.ps1`, `vendor-opa.ps1`, `verify-packages.ps1` (Pester tests in `scripts/tests/`)
+- **Scripts**: `scripts/` - `regen-goldens.ps1`, `vendor-opa.ps1`, `verify-packages.ps1`, `verify-acceptance-run.ps1`, `finalize-closing-pr.ps1` (D-13/D-14 closing-PR evidence and `closedIn` check, run by the PR creator and merger; `tests/bdd/README.md`) (Pester tests in `scripts/tests/`)
 - **Docs**: `docs/design.md`, `docs/implementation.md`, story documents under `docs/stories/`
 - **Configuration Files**:
   - `Directory.Build.props` - Centralized build properties for all projects

@@ -1,0 +1,660 @@
+# -----------------------------------------------------------------------
+# <copyright file="finalize-closing-pr.ps1" company="Microsoft Corp.">
+#     Copyright (c) Microsoft Corp. All rights reserved.
+# </copyright>
+# -----------------------------------------------------------------------
+
+<#
+.SYNOPSIS
+    Finalizes a closing PR: checks closedIn (D-14), records the gate evidence before merge (D-13) and the main run
+    after merge.
+
+.DESCRIPTION
+    The only tool for the D-13 and D-14 steps of a closing PR. It calls only gh and git (and `suiterun ledger check`
+    after a closedIn correction). Run by the party that creates and merges the PR (tests/bdd/README.md).
+
+    -Phase PreMerge
+      1. closedIn (D-14): the PR must be OPEN. The stages it closes are those with `status: closed` in
+         tests/bdd/stages.yaml at headRefOid but not at origin/<baseRefName>; each must carry `closedIn: pr-<n>`.
+         A mismatch exits 1. With -FixClosedIn (on a clean checkout of headRefName at headRefOid) only the closedIn:
+         line of each such stage and the `closedIn: pr-<old>` text of the PR body are rewritten; then
+         `suiterun ledger check`, commit `fix(stages): closedIn pr-<n>`, push, exit 3.
+      2. Gate evidence (D-13, D-12): the latest pull_request run of build.yml on headRefOid must be completed (or is
+         watched with -Wait), its four build-and-test jobs and every acceptance-process job must have concluded
+         success, and each leg's test-results artifact must hold acceptance-expected.json with headSha = headRefOid
+         and one OpaNet.Acceptance.MsTest TRX, whose TestRun/Times start to finish is the leg duration.
+      3. The text between <!-- gate-evidence:begin --> and <!-- gate-evidence:end --> in the PR body is replaced
+         with headSha, gateRuns[], gateDurations[], acceptanceProcessRun (when the run has one) and, when a leg ran
+         over 600 seconds (HC-25), one budgetOverrun line: `required (<legs>)`, or `see reviewed note (<legs>)` when
+         the body holds a reviewed note between <!-- budget-overrun-note:begin --> and
+         <!-- budget-overrun-note:end --> outside the generated block. The script never reads the generated block
+         as input and never edits the note, so a rerun on the same head and note state writes a byte-identical body.
+
+    -Phase PostMerge
+      The PR must be MERGED. The push run of build.yml on main for mergeCommit must be completed (or is watched
+      with -Wait). One PR comment beginning <!-- post-merge-evidence --> records mergeCommit, mainGateRun and its
+      conclusion; it is not posted again when such a comment exists. A run that did not succeed exits 1 after the
+      comment is posted.
+
+    Exit codes: 0 done; 1 violation (nothing edited); 2 the required run has not completed and -Wait is absent;
+    3 closedIn corrected and pushed (run again once the gate has run on the new head).
+
+.EXAMPLE
+    pwsh scripts/finalize-closing-pr.ps1 -PullRequest 123 -Phase PreMerge -Wait
+
+.EXAMPLE
+    pwsh scripts/finalize-closing-pr.ps1 -PullRequest 123 -Phase PreMerge -FixClosedIn
+
+.EXAMPLE
+    pwsh scripts/finalize-closing-pr.ps1 -PullRequest 123 -Phase PostMerge -Wait
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)]
+    [ValidateRange(1, [int]::MaxValue)]
+    [int] $PullRequest,
+
+    [Parameter(Mandatory = $true)]
+    [ValidateSet('PreMerge', 'PostMerge')]
+    [string] $Phase,
+
+    [switch] $Wait,
+
+    [switch] $FixClosedIn,
+
+    [string] $Repo = 'smartpcr/opa-net',
+
+    # The suiterun used after a closedIn correction; default: suiterun on PATH, else the built acceptance CLI.
+    [string] $Suiterun
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+$OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+
+$Workflow = 'build.yml'
+$StagesPath = 'tests/bdd/stages.yaml'
+$AcceptanceAssembly = 'OpaNet.Acceptance.MsTest.dll'
+$BudgetSeconds = 600
+$TrxNamespace = @{ t = 'http://microsoft.com/schemas/VisualStudio/TeamTest/2010' }
+$GateBegin = '<!-- gate-evidence:begin -->'
+$GateEnd = '<!-- gate-evidence:end -->'
+$NoteBegin = '<!-- budget-overrun-note:begin -->'
+$NoteEnd = '<!-- budget-overrun-note:end -->'
+$PostMergeMarker = '<!-- post-merge-evidence -->'
+# The four gate legs in the fixed order of every list the script writes: OS, then configuration.
+$GateLegs = @(
+    [pscustomobject]@{ Os = 'ubuntu-latest'; Configuration = 'Debug' }
+    [pscustomobject]@{ Os = 'ubuntu-latest'; Configuration = 'Release' }
+    [pscustomobject]@{ Os = 'windows-latest'; Configuration = 'Debug' }
+    [pscustomobject]@{ Os = 'windows-latest'; Configuration = 'Release' }
+)
+
+$ExitDone = 0
+$ExitViolation = 1
+$ExitPending = 2
+$ExitCorrected = 3
+
+class FinalizeExit : System.Exception {
+    [int] $Code
+    FinalizeExit([int] $code, [string] $message) : base($message) { $this.Code = $code }
+}
+
+function Stop-Finalize([int] $Code, [string[]] $Messages) {
+    throw [FinalizeExit]::new($Code, ($Messages -join [Environment]::NewLine))
+}
+
+function Write-Step([string] $Message) {
+    Write-Host "finalize-closing-pr: $Message"
+}
+
+# Runs gh or git with the given argv; returns its exit code and its stdout as one "\n"-joined string.
+function Invoke-Tool([string] $Tool, [string[]] $Arguments) {
+    $global:LASTEXITCODE = 0
+    $output = @(& $Tool @Arguments)
+    $code = $LASTEXITCODE
+    return [pscustomobject]@{
+        ExitCode = $code
+        Text     = (@($output | ForEach-Object { "$_" }) -join "`n")
+    }
+}
+
+# Like Invoke-Tool, but a non-zero exit code is a violation naming the command.
+function Invoke-Required([string] $Tool, [string[]] $Arguments) {
+    $result = Invoke-Tool $Tool $Arguments
+    if ($result.ExitCode -ne 0) {
+        Stop-Finalize $ExitViolation "'$Tool $($Arguments -join ' ')' exited $($result.ExitCode)"
+    }
+
+    return $result.Text
+}
+
+function Invoke-GhJson([string[]] $Arguments) {
+    $text = Invoke-Required 'gh' $Arguments
+    try {
+        return $text | ConvertFrom-Json -NoEnumerate
+    }
+    catch {
+        Stop-Finalize $ExitViolation "'gh $($Arguments -join ' ')' did not print JSON: $text"
+    }
+}
+
+function Get-Field([object] $Object, [string] $Name) {
+    if ($null -eq $Object) { return $null }
+    $property = $Object.PSObject.Properties[$Name]
+    if ($null -eq $property) { return $null }
+    return $property.Value
+}
+
+function Write-Utf8File([string] $Path, [string] $Text) {
+    [System.IO.File]::WriteAllText($Path, $Text, [System.Text.UTF8Encoding]::new($false))
+}
+
+# --- stages.yaml (line-based: the ledger verb writes one `- id:` block per stage, keys indented below it) ---
+
+# Splits text into lines that keep their terminators, so a rewrite can keep every other byte.
+function Split-Lines([string] $Text) {
+    return , [string[]] @([regex]::Split($Text, '(?<=\n)') | Where-Object { $_.Length -gt 0 })
+}
+
+function Get-ScalarValue([string] $Raw) {
+    $value = $Raw.Trim()
+    if ($value.Length -ge 2 -and (($value[0] -eq "'" -and $value[-1] -eq "'") -or ($value[0] -eq '"' -and $value[-1] -eq '"'))) {
+        $value = $value.Substring(1, $value.Length - 2)
+    }
+
+    return $value
+}
+
+# Stage id -> { Id, Status, ClosedIn, ClosedInLine } where ClosedInLine indexes Split-Lines of the same text.
+function Read-Stages([string] $Text) {
+    $stages = [ordered]@{}
+    $current = $null
+    $dashIndent = -1
+    $lines = Split-Lines $Text
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        $line = $lines[$i].TrimEnd("`r", "`n")
+        if ($line -match '^\s*(#.*)?$') { continue }
+        $content = $line -replace '\s+#.*$', ''
+        if ($content -match '^(?<indent>\s*)-\s+id:\s*(?<id>\S+)\s*$') {
+            $dashIndent = $Matches.indent.Length
+            $current = [pscustomobject]@{ Id = (Get-ScalarValue $Matches.id); Status = $null; ClosedIn = $null; ClosedInLine = -1 }
+            $stages[$current.Id] = $current
+            continue
+        }
+
+        $indent = $content.Length - $content.TrimStart().Length
+        if ($null -eq $current -or $indent -le $dashIndent) {
+            $current = $null
+            continue
+        }
+
+        if ($content -match '^\s+status:\s*(?<value>.*)$') {
+            $current.Status = Get-ScalarValue $Matches.value
+        }
+        elseif ($content -match '^\s+closedIn:\s*(?<value>.*)$') {
+            $current.ClosedIn = Get-ScalarValue $Matches.value
+            $current.ClosedInLine = $i
+        }
+    }
+
+    return $stages
+}
+
+function Format-Found([object] $Value) {
+    if ($null -eq $Value -or "$Value" -eq '') { return '(no closedIn line)' }
+    return "$Value"
+}
+
+# The stages this PR closes (closed at head, not closed at base) whose closedIn is not pr-<n>.
+function Get-ClosedInMismatches([string] $HeadText, [string] $BaseText, [string] $Expected) {
+    $head = Read-Stages $HeadText
+    $base = Read-Stages $BaseText
+    $closing = @($head.Values | Where-Object {
+            $_.Status -ceq 'closed' -and -not ($base.Contains($_.Id) -and $base[$_.Id].Status -ceq 'closed')
+        })
+    Write-Step "stages closed by this PR: $(if ($closing.Count) { ($closing | ForEach-Object Id) -join ', ' } else { '(none)' })"
+    return , @($closing | Where-Object { $_.ClosedIn -cne $Expected })
+}
+
+function Get-StagesAt([string] $Revision) {
+    $result = Invoke-Tool 'git' @('show', "${Revision}:$StagesPath")
+    if ($result.ExitCode -ne 0) {
+        Stop-Finalize $ExitViolation "'git show ${Revision}:$StagesPath' exited $($result.ExitCode)"
+    }
+
+    return $result.Text
+}
+
+function Resolve-Suiterun([string] $Root) {
+    if ($Suiterun) { return $Suiterun }
+    $onPath = Get-Command 'suiterun' -CommandType Application, ExternalScript -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($onPath) { return $onPath.Source }
+    foreach ($configuration in 'Debug', 'Release') {
+        foreach ($name in 'suiterun', 'suiterun.exe') {
+            $candidate = Join-Path $Root "tests/bdd/bindings/dotnet/OpaNet.Acceptance.Cli/bin/$configuration/net10.0/$name"
+            if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+        }
+    }
+
+    Stop-Finalize $ExitViolation 'suiterun was not found on PATH or under tests/bdd/bindings/dotnet/OpaNet.Acceptance.Cli/bin; build it (dotnet build OpaNet.sln) or pass -Suiterun'
+}
+
+# D-14 with -FixClosedIn: rewrite only the closedIn: line of each mismatched closing stage and the PR body's
+# `closedIn: pr-<old>` text, check the ledger, commit, push. Returns only by throwing (exit 3 or 1).
+function Repair-ClosedIn([object] $Pr, [object[]] $Mismatches, [string] $Expected) {
+    $root = Invoke-Required 'git' @('rev-parse', '--show-toplevel')
+    $branch = Invoke-Required 'git' @('-C', $root, 'rev-parse', '--abbrev-ref', 'HEAD')
+    $head = Invoke-Required 'git' @('-C', $root, 'rev-parse', 'HEAD')
+    $dirty = Invoke-Required 'git' @('-C', $root, 'status', '--porcelain')
+    $problems = @()
+    if ($branch -cne $Pr.headRefName) { $problems += "-FixClosedIn needs a checkout of '$($Pr.headRefName)', found '$branch'" }
+    if ($head -cne $Pr.headRefOid) { $problems += "-FixClosedIn needs HEAD at $($Pr.headRefOid), found $head" }
+    if ($dirty) { $problems += "-FixClosedIn needs a clean checkout; git status reports:`n$dirty" }
+    if ($problems) { Stop-Finalize $ExitViolation $problems }
+
+    $suiterun = Resolve-Suiterun $root
+    $path = Join-Path $root $StagesPath
+    $bytes = [System.IO.File]::ReadAllBytes($path)
+    $hasBom = $bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF
+    $encoding = [System.Text.UTF8Encoding]::new($hasBom)
+    $original = $encoding.GetString($bytes, $(if ($hasBom) { 3 } else { 0 }), $bytes.Length - $(if ($hasBom) { 3 } else { 0 }))
+    $stages = Read-Stages $original
+    $lines = Split-Lines $original
+    foreach ($mismatch in $Mismatches) {
+        $stage = $stages[$mismatch.Id]
+        if ($null -eq $stage -or $stage.ClosedInLine -lt 0) {
+            Stop-Finalize $ExitViolation "stage '$($mismatch.Id)' has no closedIn: line in $StagesPath to rewrite"
+        }
+
+        $line = $lines[$stage.ClosedInLine]
+        $terminator = $line.Substring($line.TrimEnd("`r", "`n").Length)
+        $text = $line.TrimEnd("`r", "`n")
+        $match = [regex]::Match($text, '^(?<lead>\s+closedIn:\s*)(?<value>(''[^'']*''|"[^"]*"|[^\s#]+))(?<rest>.*)$')
+        if (-not $match.Success) {
+            Stop-Finalize $ExitViolation "stage '$($mismatch.Id)': cannot rewrite '$text'"
+        }
+
+        $lines[$stage.ClosedInLine] = $match.Groups['lead'].Value + $Expected + $match.Groups['rest'].Value + $terminator
+    }
+
+    $rewritten = -join $lines
+    [System.IO.File]::WriteAllBytes($path, [byte[]] (@($encoding.GetPreamble()) + @($encoding.GetBytes($rewritten))))
+    $after = Read-Stages $rewritten
+    foreach ($mismatch in $Mismatches) {
+        Write-Step "stage '$($mismatch.Id)': closedIn $(Format-Found $mismatch.ClosedIn) -> $Expected"
+        if ($after[$mismatch.Id].ClosedIn -cne $Expected) {
+            [System.IO.File]::WriteAllBytes($path, $bytes)
+            Stop-Finalize $ExitViolation "stage '$($mismatch.Id)': the rewrite did not set closedIn to $Expected"
+        }
+    }
+
+    Push-Location -LiteralPath $root
+    try {
+        $global:LASTEXITCODE = 0
+        & $suiterun ledger check | ForEach-Object { Write-Host $_ }
+        $ledgerExit = $LASTEXITCODE
+    }
+    finally {
+        Pop-Location
+    }
+
+    if ($ledgerExit -ne 0) {
+        [System.IO.File]::WriteAllBytes($path, $bytes)
+        Stop-Finalize $ExitViolation "suiterun ledger check exited $ledgerExit on the corrected $StagesPath; it was restored and nothing was committed"
+    }
+
+    [void] (Invoke-Required 'git' @('-C', $root, 'add', '--', $StagesPath))
+    [void] (Invoke-Required 'git' @('-C', $root, 'commit', '--quiet', '-m', "fix(stages): closedIn $Expected"))
+    [void] (Invoke-Required 'git' @('-C', $root, 'push', '--quiet', 'origin', "HEAD:refs/heads/$($Pr.headRefName)"))
+    Write-Step "committed and pushed 'fix(stages): closedIn $Expected' to $($Pr.headRefName)"
+
+    $body = "$(Get-Field $Pr 'body')"
+    $newBody = $body
+    foreach ($old in @($Mismatches | ForEach-Object { "$($_.ClosedIn)" } | Where-Object { $_ -match '^pr-\d+$' } | Sort-Object -Unique)) {
+        $newBody = [regex]::Replace($newBody, "(?<=closedIn:\s*)$([regex]::Escape($old))(?!\d)", $Expected)
+    }
+
+    if ($newBody -cne $body) {
+        try {
+            Save-PrBody $newBody
+        }
+        catch {
+            Stop-Finalize $ExitViolation @(
+                "the closedIn fix was committed and pushed to $($Pr.headRefName), but the PR body edit failed: $($_.Exception.Message)",
+                "set 'closedIn: $Expected' in the PR body by hand, then run -Phase PreMerge again once build.yml has run on the new head")
+        }
+
+        Write-Step "PR body: closedIn set to $Expected"
+    }
+
+    Stop-Finalize $ExitCorrected "closedIn corrected to $Expected and pushed; run -Phase PreMerge again once build.yml has run on the new head"
+}
+
+# --- PR body ---
+
+function Save-PrBody([string] $Body) {
+    $temp = [System.IO.Path]::GetTempFileName()
+    try {
+        Write-Utf8File $temp $Body
+        [void] (Invoke-Required 'gh' @('pr', 'edit', "$PullRequest", '--repo', $Repo, '--body-file', $temp))
+    }
+    finally {
+        Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Find-All([string] $Text, [string] $Marker) {
+    $indexes = [System.Collections.Generic.List[int]]::new()
+    $at = $Text.IndexOf($Marker, [System.StringComparison]::Ordinal)
+    while ($at -ge 0) {
+        $indexes.Add($at)
+        $at = $Text.IndexOf($Marker, $at + $Marker.Length, [System.StringComparison]::Ordinal)
+    }
+
+    return , $indexes
+}
+
+# Splits the body around the generated block. Only the text outside the gate-evidence markers is read: Prefix ends
+# with the begin marker, Suffix starts with the end marker, HasNote tells whether a reviewed note sits outside.
+function Get-BodyLayout([string] $Body) {
+    $begins = Find-All $Body $GateBegin
+    $ends = Find-All $Body $GateEnd
+    if ($begins.Count -ne 1 -or $ends.Count -ne 1 -or $ends[0] -lt $begins[0]) {
+        Stop-Finalize $ExitViolation "the PR body needs exactly one '$GateBegin' followed by one '$GateEnd' (found $($begins.Count) and $($ends.Count))"
+    }
+
+    $blockStart = $begins[0] + $GateBegin.Length
+    $blockEnd = $ends[0]
+    $events = [System.Collections.Generic.List[object]]::new()
+    foreach ($kind in 'begin', 'end') {
+        $marker = if ($kind -eq 'begin') { $NoteBegin } else { $NoteEnd }
+        foreach ($at in (Find-All $Body $marker)) {
+            if ($at -ge $begins[0] -and $at -lt $blockEnd + $GateEnd.Length) {
+                Stop-Finalize $ExitViolation "'$marker' sits inside the generated gate-evidence block; a reviewed note goes outside it"
+            }
+
+            $events.Add([pscustomobject]@{ At = $at; Kind = $kind; Length = $marker.Length })
+        }
+    }
+
+    $hasNote = $false
+    $open = $null
+    foreach ($mark in @($events | Sort-Object At)) {
+        if ($mark.Kind -eq 'begin') {
+            if ($null -ne $open) { Stop-Finalize $ExitViolation "unpaired '$NoteBegin': a second one follows before '$NoteEnd'" }
+            $open = $mark
+        }
+        else {
+            if ($null -eq $open) { Stop-Finalize $ExitViolation "unpaired '$NoteEnd': no '$NoteBegin' before it" }
+            $start = $open.At + $open.Length
+            if (-not [string]::IsNullOrWhiteSpace($Body.Substring($start, $mark.At - $start))) { $hasNote = $true }
+            $open = $null
+        }
+    }
+
+    if ($null -ne $open) { Stop-Finalize $ExitViolation "unpaired '$NoteBegin': no '$NoteEnd' after it" }
+
+    $prefix = $Body.Substring(0, $blockStart)
+    $suffix = $Body.Substring($blockEnd)
+    return [pscustomobject]@{
+        Prefix  = $prefix
+        Suffix  = $suffix
+        HasNote = $hasNote
+        NewLine = if (($prefix + $suffix).Contains("`r`n")) { "`r`n" } else { "`n" }
+    }
+}
+
+function Format-Seconds([double] $Seconds) {
+    return $Seconds.ToString('0.#', [System.Globalization.CultureInfo]::InvariantCulture)
+}
+
+# The generated block: a function of the gate data and of whether a reviewed note exists, nothing else.
+function New-GateBlock([object] $Evidence, [bool] $HasNote, [string] $NewLine) {
+    $lines = [System.Collections.Generic.List[string]]::new()
+    $lines.Add("headSha: $($Evidence.HeadSha)")
+    $lines.Add('gateRuns[]:')
+    foreach ($leg in $Evidence.Legs) { $lines.Add("  - { os: $($leg.Os), configuration: $($leg.Configuration), url: $($leg.Url) }") }
+    $lines.Add('gateDurations[]:')
+    foreach ($leg in $Evidence.Legs) { $lines.Add("  - { os: $($leg.Os), configuration: $($leg.Configuration), seconds: $(Format-Seconds $leg.Seconds) }") }
+    if ($Evidence.AcceptanceProcess.Count -gt 0) {
+        $lines.Add('acceptanceProcessRun:')
+        foreach ($job in $Evidence.AcceptanceProcess) { $lines.Add("  - { job: `"$($job.Name)`", url: $($job.Url) }") }
+    }
+
+    $overrun = @($Evidence.Legs | Where-Object { $_.Seconds -gt $BudgetSeconds } | ForEach-Object { "$($_.Os) $($_.Configuration)" })
+    if ($overrun.Count -gt 0) {
+        $state = if ($HasNote) { 'see reviewed note' } else { 'required' }
+        $lines.Add("budgetOverrun: $state ($($overrun -join ', '))")
+    }
+
+    return $NewLine + ($lines -join $NewLine) + $NewLine
+}
+
+# --- gate runs ---
+
+# The latest build.yml run matching $Filter, completed (watched first with -Wait), with its jobs.
+function Get-CompletedRun([string[]] $Filter, [string] $What) {
+    $listArguments = @('run', 'list', '--repo', $Repo, '--workflow', $Workflow) + $Filter + @('--limit', '50', '--json', 'databaseId,status,conclusion,url,headSha')
+    $runs = @(Invoke-GhJson $listArguments | ForEach-Object { $_ })
+    $latest = $runs | Sort-Object { [long] (Get-Field $_ 'databaseId') } -Descending | Select-Object -First 1
+    if ($null -eq $latest) {
+        Stop-Finalize $ExitViolation "no $What run of $Workflow was found ('gh $($listArguments -join ' ')')"
+    }
+
+    $id = "$($latest.databaseId)"
+    if ($latest.status -cne 'completed') {
+        if (-not $Wait) {
+            Stop-Finalize $ExitPending "the $What run $($latest.url) is '$($latest.status)'; run again once it completes, or pass -Wait"
+        }
+
+        Write-Step "waiting for the $What run $($latest.url)"
+        $global:LASTEXITCODE = 0
+        & gh run watch $id --repo $Repo --exit-status | Out-Host
+    }
+
+    $run = Invoke-GhJson @('run', 'view', $id, '--repo', $Repo, '--json', 'databaseId,status,conclusion,url,headSha,jobs')
+    if ($run.status -cne 'completed') {
+        Stop-Finalize $ExitPending "the $What run $($run.url) is still '$($run.status)'"
+    }
+
+    return $run
+}
+
+function Test-NamesAssembly([string] $Text) {
+    return (($Text -split '[\\/]')[-1]) -ieq $AcceptanceAssembly
+}
+
+# The OpaNet.Acceptance.MsTest TRX of one downloaded leg (by UnitTest@storage, or RunInfo text when no test ran).
+function Find-AcceptanceTrx([string] $Directory) {
+    return , @(Get-ChildItem -LiteralPath $Directory -Filter '*.trx' -File -Recurse | Where-Object {
+            $xml = [xml] (Get-Content -LiteralPath $_.FullName -Raw)
+            $storages = @(Select-Xml -Xml $xml -XPath '//t:UnitTest/@storage' -Namespace $TrxNamespace | ForEach-Object { $_.Node.Value })
+            $runInfos = @(Select-Xml -Xml $xml -XPath '//t:RunInfo/t:Text' -Namespace $TrxNamespace | ForEach-Object { $_.Node.InnerText })
+            @($storages | Where-Object { Test-NamesAssembly $_ }).Count -gt 0 -or
+            @($runInfos | Where-Object { $_ -match [regex]::Escape($AcceptanceAssembly) }).Count -gt 0
+        })
+}
+
+function ConvertTo-Instant([string] $Text) {
+    $value = [DateTimeOffset]::MinValue
+    if (-not [DateTimeOffset]::TryParse($Text, [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::AssumeUniversal, [ref] $value)) {
+        return $null
+    }
+
+    return $value
+}
+
+# D-13 and D-12: every leg green on headRefOid, each manifest on headRefOid, each leg's acceptance duration.
+function Get-GateEvidence([string] $HeadSha) {
+    $run = Get-CompletedRun @('--event', 'pull_request', '--commit', $HeadSha) 'pull_request'
+    $violations = [System.Collections.Generic.List[string]]::new()
+    if ("$(Get-Field $run 'headSha')" -cne $HeadSha) {
+        $violations.Add("run $($run.url) is on headSha '$(Get-Field $run 'headSha')', expected $HeadSha")
+    }
+
+    $jobs = @(Get-Field $run 'jobs' | Where-Object { $null -ne $_ })
+    $legs = [System.Collections.Generic.List[object]]::new()
+    foreach ($leg in $GateLegs) {
+        $name = "build-and-test ($($leg.Os), $($leg.Configuration))"
+        $job = @($jobs | Where-Object { $_.name -ceq $name })
+        if ($job.Count -ne 1) {
+            $violations.Add("job '$name' appears $($job.Count) time(s) in run $($run.url), expected once")
+            continue
+        }
+
+        if ($job[0].conclusion -cne 'success') {
+            $violations.Add("job '$name' concluded '$($job[0].conclusion)' ($($job[0].url)), expected 'success'")
+            continue
+        }
+
+        $legs.Add([pscustomobject]@{ Os = $leg.Os; Configuration = $leg.Configuration; Url = $job[0].url; Seconds = $null })
+    }
+
+    $acceptanceProcess = [System.Collections.Generic.List[object]]::new()
+    foreach ($job in @($jobs | Where-Object { $_.name -cmatch '^acceptance-process\b' } | Sort-Object { $_.name })) {
+        if ($job.conclusion -cne 'success') {
+            $violations.Add("job '$($job.name)' concluded '$($job.conclusion)' ($($job.url)), expected 'success'")
+        }
+
+        $acceptanceProcess.Add([pscustomobject]@{ Name = $job.name; Url = $job.url })
+    }
+
+    if ($violations.Count -gt 0) { Stop-Finalize $ExitViolation $violations }
+
+    $download = Join-Path ([System.IO.Path]::GetTempPath()) "finalize-closing-pr-$PullRequest-$([guid]::NewGuid().ToString('N'))"
+    try {
+        foreach ($leg in $legs) {
+            $artifact = "test-results-$($leg.Os)-$($leg.Configuration)"
+            $directory = Join-Path $download $artifact
+            [void] (New-Item -ItemType Directory -Path $directory -Force)
+            $result = Invoke-Tool 'gh' @('run', 'download', "$($run.databaseId)", '--repo', $Repo, '--name', $artifact, '--dir', $directory)
+            if ($result.ExitCode -ne 0) {
+                $violations.Add("${artifact}: 'gh run download' exited $($result.ExitCode)")
+                continue
+            }
+
+            $manifest = @(Get-ChildItem -LiteralPath $directory -Filter 'acceptance-expected.json' -File -Recurse)
+            if ($manifest.Count -ne 1) {
+                $violations.Add("${artifact}: expected one acceptance-expected.json, found $($manifest.Count)")
+            }
+            else {
+                $manifestSha = "$(Get-Field (Get-Content -LiteralPath $manifest[0].FullName -Raw | ConvertFrom-Json) 'headSha')"
+                if ($manifestSha -cne $HeadSha) {
+                    $violations.Add("${artifact}: acceptance-expected.json headSha is '$manifestSha', expected headRefOid $HeadSha (D-12)")
+                }
+            }
+
+            $trx = Find-AcceptanceTrx $directory
+            if ($trx.Count -ne 1) {
+                $violations.Add("${artifact}: expected one $AcceptanceAssembly TRX, found $($trx.Count)")
+                continue
+            }
+
+            $times = Select-Xml -Xml ([xml] (Get-Content -LiteralPath $trx[0].FullName -Raw)) -XPath '/t:TestRun/t:Times' -Namespace $TrxNamespace | Select-Object -First 1
+            $start = if ($times) { ConvertTo-Instant $times.Node.GetAttribute('start') } else { $null }
+            $finish = if ($times) { ConvertTo-Instant $times.Node.GetAttribute('finish') } else { $null }
+            if ($null -eq $start -or $null -eq $finish -or $finish -lt $start) {
+                $violations.Add("${artifact}: $($trx[0].Name) has no valid TestRun/Times start and finish")
+                continue
+            }
+
+            $leg.Seconds = [Math]::Round(($finish - $start).TotalSeconds, 1, [MidpointRounding]::AwayFromZero)
+        }
+    }
+    finally {
+        Remove-Item -LiteralPath $download -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
+    if ($violations.Count -gt 0) { Stop-Finalize $ExitViolation $violations }
+    return [pscustomobject]@{ HeadSha = $HeadSha; Legs = $legs; AcceptanceProcess = $acceptanceProcess }
+}
+
+# --- phases ---
+
+function Invoke-PreMerge {
+    $pr = Invoke-GhJson @('pr', 'view', "$PullRequest", '--repo', $Repo, '--json', 'number,state,headRefOid,headRefName,baseRefName,body')
+    if ($pr.state -cne 'OPEN') {
+        Stop-Finalize $ExitViolation "PR #$PullRequest is '$($pr.state)'; -Phase PreMerge needs it OPEN"
+    }
+
+    $expected = "pr-$PullRequest"
+    [void] (Invoke-Required 'git' @('fetch', '--quiet', 'origin'))
+    $probe = Invoke-Tool 'git' @('cat-file', '-e', "$($pr.headRefOid)^{commit}")
+    if ($probe.ExitCode -ne 0) {
+        [void] (Invoke-Required 'git' @('fetch', '--quiet', 'origin', "pull/$PullRequest/head"))
+    }
+
+    $mismatches = Get-ClosedInMismatches (Get-StagesAt $pr.headRefOid) (Get-StagesAt "origin/$($pr.baseRefName)") $expected
+    if ($mismatches.Count -gt 0) {
+        if (-not $FixClosedIn) {
+            Stop-Finalize $ExitViolation @($mismatches | ForEach-Object {
+                    "stage '$($_.Id)' is closed with closedIn $(Format-Found $_.ClosedIn), expected $expected (D-14; rerun with -FixClosedIn on a clean checkout of $($pr.headRefName))"
+                })
+        }
+
+        Repair-ClosedIn $pr $mismatches $expected
+    }
+
+    $layout = Get-BodyLayout "$(Get-Field $pr 'body')"
+    $evidence = Get-GateEvidence $pr.headRefOid
+    $block = New-GateBlock $evidence $layout.HasNote $layout.NewLine
+    Save-PrBody ($layout.Prefix + $block + $layout.Suffix)
+    Write-Host "$GateBegin$block$GateEnd"
+    Write-Step "PR #$PullRequest gate evidence recorded for $($pr.headRefOid)"
+}
+
+function Invoke-PostMerge {
+    $pr = Invoke-GhJson @('pr', 'view', "$PullRequest", '--repo', $Repo, '--json', 'state,mergeCommit')
+    if ($pr.state -cne 'MERGED') {
+        Stop-Finalize $ExitViolation "PR #$PullRequest is '$($pr.state)'; -Phase PostMerge needs it MERGED"
+    }
+
+    $mergeCommit = "$(Get-Field (Get-Field $pr 'mergeCommit') 'oid')"
+    if (-not $mergeCommit) { Stop-Finalize $ExitViolation "PR #$PullRequest has no mergeCommit" }
+
+    $run = Get-CompletedRun @('--event', 'push', '--branch', 'main', '--commit', $mergeCommit) 'push'
+    $comments = Invoke-GhJson @('pr', 'view', "$PullRequest", '--repo', $Repo, '--json', 'comments')
+    $existing = @(Get-Field $comments 'comments' | Where-Object { "$(Get-Field $_ 'body')".TrimStart().StartsWith($PostMergeMarker, [System.StringComparison]::Ordinal) })
+    if ($existing.Count -gt 0) {
+        Write-Step "PR #$PullRequest already has a $PostMergeMarker comment; nothing posted"
+    }
+    else {
+        $comment = "$PostMergeMarker`nmergeCommit: $mergeCommit`nmainGateRun: $($run.url)`nconclusion: $($run.conclusion)`n"
+        $temp = [System.IO.Path]::GetTempFileName()
+        try {
+            Write-Utf8File $temp $comment
+            [void] (Invoke-Required 'gh' @('pr', 'comment', "$PullRequest", '--repo', $Repo, '--body-file', $temp))
+        }
+        finally {
+            Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue
+        }
+
+        Write-Step "PR #$PullRequest post-merge evidence posted: mainGateRun $($run.url) ($($run.conclusion))"
+    }
+
+    if ($run.conclusion -cne 'success') {
+        Stop-Finalize $ExitViolation "the main run $($run.url) on $mergeCommit concluded '$($run.conclusion)'; a follow-up PR sets the stage back to open (architecture 3.6)"
+    }
+}
+
+try {
+    if ($FixClosedIn -and $Phase -ne 'PreMerge') {
+        Stop-Finalize $ExitViolation '-FixClosedIn applies only to -Phase PreMerge'
+    }
+
+    if ($Phase -eq 'PreMerge') { Invoke-PreMerge } else { Invoke-PostMerge }
+    exit $ExitDone
+}
+catch {
+    $exception = $_.Exception
+    if ($exception -is [FinalizeExit]) {
+        $prefix = if ($exception.Code -eq $ExitViolation) { 'error' } else { 'note' }
+        foreach ($line in $exception.Message -split '\r?\n') { Write-Host "finalize-closing-pr: ${prefix}: $line" }
+        exit $exception.Code
+    }
+
+    Write-Host "finalize-closing-pr: error: $($exception.Message)"
+    exit $ExitViolation
+}
