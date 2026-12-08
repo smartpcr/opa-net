@@ -257,10 +257,24 @@ public sealed class LedgerCaseActivationSteps
     {
         this.input = Crlf(RepoStages);
         HasBareLf(this.input).Should().BeFalse();
+
+        // The fixture is checked as YAML text: the entry holds the plain scalars WithClosed must rewrite.
+        var text = EntryText(this.input, stage);
+        text.Should().MatchRegex(PlainScalar("status", status)).And.MatchRegex(PlainScalar("closedIn", closedIn));
+
+        // The parser may surface YAML null as either null or "", so only "no value recorded" is asserted.
         this.parsed = ParseLedger(this.input);
         var entry = Find(this.parsed, stage);
         Acceptance.Get(entry, "Status").Should().Be(status);
-        Acceptance.Get(entry, "ClosedIn").Should().Be(closedIn == "null" ? null : closedIn);
+        Acceptance.Get(entry, "IsClosed").Should().Be(false);
+        if (closedIn == "null")
+        {
+            ((string?)Acceptance.Get(entry, "ClosedIn")).Should().BeNullOrEmpty();
+        }
+        else
+        {
+            Acceptance.Get(entry, "ClosedIn").Should().Be(closedIn);
+        }
     }
 
     [When("{string} closes {string} in {string}")]
@@ -567,6 +581,18 @@ public sealed class LedgerCaseActivationSteps
         value.Should().Be(code, "LedgerCommand.{0} is {1}", name, code);
         return value;
     }
+
+    /// <summary>The lines of the stage entry <c>- id: &lt;stage&gt;</c>, up to the next entry.</summary>
+    private static string EntryText(string text, string stage)
+    {
+        var start = text.IndexOf($"- id: {stage}", StringComparison.Ordinal);
+        start.Should().BeGreaterThanOrEqualTo(0, "the ledger has an entry for {0}", stage);
+        var next = text.IndexOf("- id: ", start + 1, StringComparison.Ordinal);
+        return next < 0 ? text[start..] : text[start..next];
+    }
+
+    /// <summary>A line <c>key: value</c> with a plain scalar, optionally followed by a comment.</summary>
+    private static string PlainScalar(string key, string value) => $@"(?m)^\s+{Regex.Escape(key)}: {Regex.Escape(value)}[ \t]*(#[^\r\n]*)?\r?$";
 
     /// <summary>The text with the stage entry's two plain scalars replaced, by string surgery on the input.</summary>
     private static string ExpectedClosed(string text, string stage, string statusKey, string status, string closedInKey, string closedIn)
