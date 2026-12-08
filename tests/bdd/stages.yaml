@@ -16,8 +16,8 @@
 stages:
   - id: stage-h0
     kind: harness
-    status: closed
-    closedIn: pr-98
+    status: open
+    closedIn: null
     needs: []
     owes: 0
     provides: [core.*, wait, case.begin, case.end]
