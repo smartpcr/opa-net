@@ -8,13 +8,15 @@
 
     MSTest stays at the repository's 3.6.4 (Directory.Build.props; AD-2, HC-3): no VersionOverride here.
 
-    MSTest 3 compatibility (R-2, operator decision in H0): Smartpcr.BddSuite.Testing 0.8.1 generates two MSTest 4-only
-    constructs, `[TestMethod(DisplayName = "...")]` (CS0617 on 3.6.4) and `context.Properties.TryGetValue` in
-    BddSuite.Run.g.cs (CS1061: 3.x Properties is a non-generic IDictionary). No generator configuration, suite content
-    or later 0.8.x removes both, so BddSuiteMsTest3Compatibility below compiles rewritten copies instead of the
-    generator's files: the display name moves to the TestMethodAttribute(string) constructor and the run-setting
-    lookup uses IDictionary.Contains and the indexer. Nothing else changes, and the generator's own files are left as
-    written. Remove the targets once an upstream 0.8.x emits MSTest 3-compatible code.
+    MSTest 3 compatibility (operator decision `mstest3-generator-blocker`, 2026-12-08 UTC; architecture AD-14 and
+    F-15, tech-spec R-2 and section 11, implementation plan Stage 1.1 step 4): Smartpcr.BddSuite.Testing 0.8.1
+    generates two MSTest 4-only constructs, `[TestMethod(DisplayName = "...")]` (CS0617 on 3.6.4) and
+    `context.Properties.TryGetValue` in BddSuite.Run.g.cs (CS1061: 3.x Properties is a non-generic IDictionary). No
+    generator configuration, suite content or later 0.8.x removes both, so BddSuiteMsTest3Compatibility below compiles
+    rewritten copies instead of the generator's files: the display name moves to the TestMethodAttribute(string)
+    constructor and the run-setting lookup uses IDictionary.Contains and the indexer. Nothing else changes, and the
+    generator's own files are left as written. Remove the targets once an upstream 0.8.x emits MSTest 3-compatible
+    code (R-2 removal trigger).
   -->
   <PropertyGroup>
     <!-- Explicit override: Directory.Build.props would otherwise give Windows legs net462;net10.0 (C-20, HC-1). -->

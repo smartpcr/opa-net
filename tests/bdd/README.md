@@ -195,7 +195,8 @@ handler.
 0.8.1 generates two MSTest 4-only constructs: `[TestMethod(DisplayName = "...")]` (CS0617 on 3.x, where the display
 name is a constructor argument) and `TestContext.Properties.TryGetValue` in `BddSuite.Run.g.cs` (CS1061: 3.x exposes
 a non-generic `IDictionary`). No generator configuration, suite content or later 0.8.x removes both, so, as the
-operator decided, the project's `BddSuiteMsTest3Compatibility` target compiles rewritten copies from
+operator decided (`mstest3-generator-blocker`, 2026-12-08 UTC; architecture AD-14, tech-spec R-2), the project's
+`BddSuiteMsTest3Compatibility` target compiles rewritten copies from
 `obj/<cfg>/net10.0/BddSuite.MsTest3/` instead: `[TestMethod("...")]` and `Properties.Contains(name) ?
 Properties[name]`. Nothing else changes; the build fails if a copy still has either construct. Remove the target
 once an upstream 0.8.x emits MSTest 3-compatible code. `GeneratedSuitesTests` in `OpaNet.Acceptance.UnitTest`
