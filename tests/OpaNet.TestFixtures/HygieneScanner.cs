@@ -102,11 +102,15 @@ public static class HygieneScanner
 
     // A bind call and its argument list (up to three nested parentheses), matched over the code view so a literal's
     // content cannot unbalance it; `.Listen` counts only when its first argument is an IPAddress (not a socket backlog).
+    // `callee` names the API whose first argument may itself be the port: UdpClient(port[, family]),
+    // TcpListener(port) and TcpListener.Create(port). An IPEndPoint's first argument is an address, never a port.
     private static readonly Regex BindCall = new(
-        @"(?:\b(?:IPEndPoint|TcpListener|UdpClient)|\.Listen(?=\s*\(\s*IPAddress\b))\s*\((?<args>(?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)",
+        @"(?:\b(?<callee>TcpListener\s*\.\s*Create|TcpListener|UdpClient)|\bIPEndPoint|\.Listen(?=\s*\(\s*IPAddress\b))\s*\((?<args>(?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)",
         RegexOptions.CultureInvariant);
 
     private static readonly Regex TrailingPort = new(@",\s*[1-9][0-9]*\s*$", RegexOptions.CultureInvariant);
+
+    private static readonly Regex LeadingPort = new(@"^\s*[1-9][0-9]*\s*(?:,|$)", RegexOptions.CultureInvariant);
 
     private static readonly Regex ParsedAddress = new(@"\bIPAddress\s*\.\s*Parse\s*\(\s*(?<address>[^()\s]+)\s*\)", RegexOptions.CultureInvariant);
 
@@ -280,7 +284,7 @@ public static class HygieneScanner
         foreach (Match match in BindCall.Matches(code))
         {
             var args = match.Groups["args"];
-            if (TrailingPort.IsMatch(args.Value))
+            if (TrailingPort.IsMatch(args.Value) || (match.Groups["callee"].Success && LeadingPort.IsMatch(args.Value)))
             {
                 yield return (match.Index, HygieneRules.FixedPort);
             }

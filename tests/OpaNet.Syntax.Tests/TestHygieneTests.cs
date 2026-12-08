@@ -80,6 +80,10 @@ public sealed class TestHygieneTests
     [DataRow("var l = new TcpListener(IPAddress.Parse(\"192.0.2.1\"), 0);", HygieneRules.NonLoopbackBind)]
     [DataRow("var e = new IPEndPoint(IPAddress.Parse(\"::\"), 0);", HygieneRules.NonLoopbackBind)]
     [DataRow("o.Listen(IPAddress.Parse(\"::1\"), 5001);", HygieneRules.FixedPort)]
+    [DataRow("var u = new UdpClient(8080);", HygieneRules.FixedPort)]
+    [DataRow("var u = new UdpClient(8080, AddressFamily.InterNetwork);", HygieneRules.FixedPort)]
+    [DataRow("var l = TcpListener.Create(8080);", HygieneRules.FixedPort)]
+    [DataRow("var l = TcpListener . Create( 5000 );", HygieneRules.FixedPort)]
     public void ScanSources_FlagsEachRule(string line, string rule)
     {
         var findings = HygieneScanner.ScanSources([(FixturePath, $"class C\n{{\n    void M()\n    {{\n        {line}\n    }}\n}}\n")], HygieneOptions.Strict);
@@ -99,6 +103,11 @@ public sealed class TestHygieneTests
     [DataRow("var u = new Uri(\"http://localhost/v1\");")]
     [DataRow("var l = new TcpListener(IPAddress.Loopback, 0);")]
     [DataRow("var l = new TcpListener(IPAddress.Parse(\"127.0.0.1\"), 0);")]
+    [DataRow("var u = new UdpClient(0);")]
+    [DataRow("var u = new UdpClient(0, AddressFamily.InterNetworkV6);")]
+    [DataRow("var u = new UdpClient(AddressFamily.InterNetwork);")]
+    [DataRow("var l = TcpListener.Create(0);")]
+    [DataRow("var e = new IPEndPoint(2130706433, 0);")]
     [DataRow("var a = IPAddress.Parse(\"192.0.2.1\");")]
     [DataRow("socket.Listen(10);")]
     [DataRow("var d = resolver.IDnsResolver;")]

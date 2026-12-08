@@ -261,7 +261,7 @@ public static partial class GuardRules
                 {
                     var scope = new CopyScope(row, caseParams);
                     walker.Walk(suite.Root.List("beforeEach"), scope);
-                    walker.Walk(caseMap, scope);
+                    walker.WalkCase(caseMap, scope);
                     walker.Walk(suite.Root.List("afterEach"), scope);
                 }
 
@@ -398,35 +398,41 @@ public static partial class GuardRules
 
     private sealed record CopyScope(OrderedMap Row, IReadOnlyDictionary<string, object?> Params);
 
-    // Collects every fixture.copy source a case reaches, following `- meta:` use sites into the suite's metaSteps and
-    // running a step that carries a `table` once per row.
+    // Collects every fixture.copy source a case runs. Only executable step lists are walked -- the suite hooks, the
+    // case's setup/steps/cleanup, a wait's forStep and the steps of every meta step reached through `- meta:` -- so
+    // action-shaped data inside a parameter (fixture.writeFiles content, an expected document) is never a step. A
+    // step that carries a `table` runs once per row.
     private sealed class CopyWalker(IReadOnlyDictionary<string, OrderedMap> metaSteps)
     {
+        private static readonly string[] CaseStepLists = ["setup", "steps", "cleanup"];
+
         private readonly Stack<string> expanding = new();
 
         public List<(string From, string Path)> Sources { get; } = [];
 
-        public void Walk(object? node, CopyScope scope)
+        public void WalkCase(OrderedMap? testCase, CopyScope scope)
         {
-            switch (node)
+            foreach (var list in CaseStepLists)
             {
-                case OrderedMap map when map.List("table") is { Count: > 0 } table:
+                this.Walk(testCase?.List(list), scope);
+            }
+        }
+
+        public void Walk(List<object?>? steps, CopyScope scope)
+        {
+            foreach (var step in (steps ?? []).OfType<OrderedMap>())
+            {
+                if (step.List("table") is { Count: > 0 } table)
+                {
                     foreach (var row in table.OfType<OrderedMap>())
                     {
-                        this.Visit(map, scope with { Row = row });
+                        this.Visit(step, scope with { Row = row });
                     }
-
-                    break;
-                case OrderedMap map:
-                    this.Visit(map, scope);
-                    break;
-                case List<object?> list:
-                    foreach (var item in list)
-                    {
-                        this.Walk(item, scope);
-                    }
-
-                    break;
+                }
+                else
+                {
+                    this.Visit(step, scope);
+                }
             }
         }
 
@@ -458,12 +464,9 @@ public static partial class GuardRules
                 this.Sources.Add((from, StaticPrefix(Substitute(from, scope))));
             }
 
-            foreach (var key in map.Keys)
+            if (map.Value("forStep") is OrderedMap polled)
             {
-                if (key != "table")
-                {
-                    this.Walk(map.Value(key), scope);
-                }
+                this.Walk([polled], scope);
             }
         }
     }
