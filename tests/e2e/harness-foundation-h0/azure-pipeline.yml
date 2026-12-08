@@ -54,7 +54,8 @@ stages:
               testResultsFiles: '$(Agent.TempDirectory)/TestResults/*.trx'
 
       # Azure has no build-and-test twin, so this job carries the gate TRX check (ES-1.02/ES-1.03) and the Stage 1.6 run
-      # identity check (ES-1.20, service:vstest-trx, as in build.yml). It skips PR builds so the full solution gate does not run twice per PR; it runs on main pushes and manual queues.
+      # identity check (ES-1.21, service:vstest-trx, as in build.yml). It skips PR builds so the full solution gate does
+      # not run twice per PR; it runs on main pushes and manual queues.
       - job: gate_trx
         displayName: plain solution gate TRX check (Release)
         condition: ne(variables['Build.Reason'], 'PullRequest')
