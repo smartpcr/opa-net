@@ -60,6 +60,29 @@ Feature: harness_foundation_h0_gate_execution_identity_check
         When the committed Pester test "rejects a duplicate journal entry and a not-executed result" of "scripts/tests/verify-acceptance-run.Tests.ps1" runs
         Then Pester 5 reports that test Passed as the only selected test, with 0 failed or skipped
 
+    @service:local-fs @gate @ES-1.20
+    Scenario: Verifier rejects a failed acceptance test even when identities match
+        Given a verification results directory with the sample cases of suite "rego-language" and test class "OpaNet.Acceptance.Suites.Suite_RegoLanguage":
+            | label | case                           |
+            | A     | PAR-001 parses a module        |
+            | B     | PAR-002 parses a rule          |
+        And an acceptance-expected.json for selection "gate" expecting the cases "A, B" as 2 ledger cases
+        And the acceptance journal holds the cases "A, B"
+        And the "OpaNet.Acceptance.MsTest.dll" TRX holds results for the cases "A, B" with case "B" Failed and notExecuted 0
+        When "scripts/verify-acceptance-run.ps1" verifies the results directory
+        Then the verifier exits non-zero
+        And the verifier's caseRows comparison has missing "", unexpected "" and duplicates ""
+        And the verifier's trxTests comparison has missing "", unexpected "" and duplicates ""
+        And the verifier's failed list names the case "B" as Failed, with TRX failed count 1
+        And the verifier annotates the TRX result of case "B" as not Passed
+        And the verifier annotates "TRX ResultSummary failed = 1, expected 0"
+        And every violation is an outcome violation, so only the failed outcome rejects the run
+        When the "OpaNet.Acceptance.MsTest.dll" TRX holds Passed results for the cases "A, B" with notExecuted 0
+        And "scripts/verify-acceptance-run.ps1" verifies the results directory
+        Then the verifier exits 0 with no violation
+        When the committed Pester test "rejects a failed result" of "scripts/tests/verify-acceptance-run.Tests.ps1" runs
+        Then Pester 5 reports that test Passed as the only selected test, with 0 failed or skipped
+
     @in-process @gate @ES-1.21
     Scenario: Workflow rules for the verification step
         Given the gate identity rule "WorkflowGuardTests.GateIdentityFindings" of the built "OpaNet.Syntax.Tests"

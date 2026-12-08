@@ -148,49 +148,15 @@ public sealed class GateExecutionIdentityCheckSteps
     [When("the {string} TRX holds Passed results for the cases {string} with notExecuted {int}")]
     public void GivenTheTrxHolds(string dll, string labels, int notExecuted)
     {
-        var cases = this.Cases(labels);
-        XNamespace ns = TrxNamespace;
-        var storage = $"/repo/tests/bdd/bindings/dotnet/bin/{BuildConfiguration.ToLowerInvariant()}/net10.0/{dll.ToLowerInvariant()}";
-        var tests = cases.Select(name => (Name: name, Id: Guid.NewGuid().ToString())).ToList();
-        var summary = new XElement(
-            ns + "ResultSummary",
-            new XAttribute("outcome", "Completed"),
-            new XElement(
-                ns + "Counters",
-                new XAttribute("total", tests.Count + notExecuted),
-                new XAttribute("executed", tests.Count),
-                new XAttribute("passed", tests.Count),
-                new XAttribute("failed", 0),
-                new XAttribute("error", 0),
-                new XAttribute("notExecuted", notExecuted)));
-        if (tests.Count == 0)
-        {
-            // VSTest names the container in RunInfo when the project filter matches nothing.
-            summary.Add(new XElement(ns + "RunInfos", new XElement(ns + "RunInfo", new XElement(ns + "Text", $"No test matches the given testcase filter in {storage}"))));
-        }
+        this.WriteTrx(dll, labels, string.Empty, notExecuted);
+    }
 
-        var trx = new XDocument(new XElement(
-            ns + "TestRun",
-            new XAttribute("id", Guid.NewGuid()),
-            new XAttribute("name", "gate-execution-identity-check"),
-            new XElement(ns + "Results", tests.Select(t => new XElement(
-                ns + "UnitTestResult",
-                new XAttribute("executionId", Guid.NewGuid()),
-                new XAttribute("testId", t.Id),
-                new XAttribute("testName", t.Name),
-                new XAttribute("outcome", "Passed")))),
-            new XElement(ns + "TestDefinitions", tests.Select(t => new XElement(
-                ns + "UnitTest",
-                new XAttribute("name", t.Name),
-                new XAttribute("storage", storage),
-                new XAttribute("id", t.Id),
-                new XElement(
-                    ns + "TestMethod",
-                    new XAttribute("codeBase", storage),
-                    new XAttribute("className", this.sampleClass),
-                    new XAttribute("name", "M" + t.Id.Replace("-", string.Empty, StringComparison.Ordinal)))))),
-            summary));
-        trx.Save(this.ResultsPath(SampleTrxFile));
+    [Given("the {string} TRX holds results for the cases {string} with case {string} Failed and notExecuted {int}")]
+    [When("the {string} TRX holds results for the cases {string} with case {string} Failed and notExecuted {int}")]
+    public void GivenTheTrxHoldsAFailedResult(string dll, string labels, string failedLabel, int notExecuted)
+    {
+        SplitList(labels).Should().Contain(failedLabel, "the failed case is one of the TRX results");
+        this.WriteTrx(dll, labels, failedLabel, notExecuted);
     }
 
     [When("{string} verifies the results directory")]
@@ -242,6 +208,29 @@ public sealed class GateExecutionIdentityCheckSteps
         ((int?)this.Verification["journalLines"]).Should().Be(journalLines);
         Strings(this.Verification["violations"])
             .Should().NotContain(v => v.Contains("differs from journal line count", StringComparison.Ordinal), "the counts agree");
+    }
+
+    [Then("the verifier's failed list names the case {string} as Failed, with TRX failed count {int}")]
+    public void ThenTheVerifierReportsTheFailedResult(string label, int failedCount)
+    {
+        Strings(this.Verification["failed"]).Should().Equal([$"{this.TrxTestId(this.Case(label))}: Failed"], this.Verifier.Describe());
+        ((int?)this.Verification["failedCount"]).Should().Be(failedCount, this.Verifier.Describe());
+    }
+
+    [Then("the verifier annotates the TRX result of case {string} as not Passed")]
+    public void ThenTheVerifierAnnotatesTheFailedResult(string label)
+    {
+        this.ThenTheVerifierAnnotates($"TRX results not Passed: {this.TrxTestId(this.Case(label))}: Failed");
+    }
+
+    // Identity, counts and notExecuted all agree, so rule 3 (outcomes and the failed counter) is the only rule broken.
+    [Then("every violation is an outcome violation, so only the failed outcome rejects the run")]
+    public void ThenOnlyOutcomeViolations()
+    {
+        Strings(this.Verification["violations"]).Should().OnlyContain(
+            v => v.StartsWith("TRX results not Passed: ", StringComparison.Ordinal)
+                || v.StartsWith("TRX ResultSummary failed = ", StringComparison.Ordinal),
+            this.Verifier.Describe());
     }
 
     [Then("the verifier annotates the journal missing case {string} and the journal unexpected case {string}")]
@@ -674,6 +663,55 @@ public sealed class GateExecutionIdentityCheckSteps
     {
         this.resultsDirectory.Should().NotBeNull();
         return Path.Combine(this.resultsDirectory!, file);
+    }
+
+    private void WriteTrx(string dll, string labels, string failedLabel, int notExecuted)
+    {
+        var cases = this.Cases(labels);
+        var failedNames = SplitList(failedLabel).Select(this.Case).ToHashSet(StringComparer.Ordinal);
+        XNamespace ns = TrxNamespace;
+        var storage = $"/repo/tests/bdd/bindings/dotnet/bin/{BuildConfiguration.ToLowerInvariant()}/net10.0/{dll.ToLowerInvariant()}";
+        var tests = cases.Select(name => (Name: name, Id: Guid.NewGuid().ToString(), Outcome: failedNames.Contains(name) ? "Failed" : "Passed")).ToList();
+        var failed = tests.Count(t => t.Outcome == "Failed");
+        var summary = new XElement(
+            ns + "ResultSummary",
+            new XAttribute("outcome", failed > 0 ? "Failed" : "Completed"),
+            new XElement(
+                ns + "Counters",
+                new XAttribute("total", tests.Count + notExecuted),
+                new XAttribute("executed", tests.Count),
+                new XAttribute("passed", tests.Count - failed),
+                new XAttribute("failed", failed),
+                new XAttribute("error", 0),
+                new XAttribute("notExecuted", notExecuted)));
+        if (tests.Count == 0)
+        {
+            // VSTest names the container in RunInfo when the project filter matches nothing.
+            summary.Add(new XElement(ns + "RunInfos", new XElement(ns + "RunInfo", new XElement(ns + "Text", $"No test matches the given testcase filter in {storage}"))));
+        }
+
+        var trx = new XDocument(new XElement(
+            ns + "TestRun",
+            new XAttribute("id", Guid.NewGuid()),
+            new XAttribute("name", "gate-execution-identity-check"),
+            new XElement(ns + "Results", tests.Select(t => new XElement(
+                ns + "UnitTestResult",
+                new XAttribute("executionId", Guid.NewGuid()),
+                new XAttribute("testId", t.Id),
+                new XAttribute("testName", t.Name),
+                new XAttribute("outcome", t.Outcome)))),
+            new XElement(ns + "TestDefinitions", tests.Select(t => new XElement(
+                ns + "UnitTest",
+                new XAttribute("name", t.Name),
+                new XAttribute("storage", storage),
+                new XAttribute("id", t.Id),
+                new XElement(
+                    ns + "TestMethod",
+                    new XAttribute("codeBase", storage),
+                    new XAttribute("className", this.sampleClass),
+                    new XAttribute("name", "M" + t.Id.Replace("-", string.Empty, StringComparison.Ordinal)))))),
+            summary));
+        trx.Save(this.ResultsPath(SampleTrxFile));
     }
 
     private string Case(string label) =>
