@@ -14,9 +14,9 @@ using Bdd.Suite.Model;
 /// <param name="Name">The case name.</param>
 /// <param name="Tags">The case's own tags, classified.</param>
 /// <param name="TagsSpan">The <c>tags</c> flow sequence located in the suite text.</param>
-/// <param name="Actions">The actions of the case's own steps (<c>setup</c>, <c>steps</c>, <c>cleanup</c>, and the step a <c>wait</c> polls), distinct, in first-use order.</param>
-/// <param name="HookActions">The actions of the suite hooks that run around the case (<c>beforeEach</c>, <c>afterEach</c>).</param>
-/// <param name="Values">Every scalar parameter value of the case's steps, sentences excluded (used to find fixture references).</param>
+/// <param name="Actions">The actions of the case's own steps (<c>setup</c>, <c>steps</c>, <c>cleanup</c>, the step a <c>wait</c> polls, and the steps of the meta steps it uses), distinct, in first-use order.</param>
+/// <param name="HookActions">The actions of the suite-level lists that run with the case (<c>setup</c>, <c>beforeEach</c>, <c>afterEach</c>, <c>teardown</c>).</param>
+/// <param name="Values">Every scalar parameter value of the suite-level lists and the case's steps, sentences excluded (used to find fixture references).</param>
 public sealed record LedgerCase(
     string Suite,
     int Index,
@@ -36,11 +36,12 @@ public sealed class LedgerSuite
 {
     private static readonly string[] StepLists = ["setup", "steps", "cleanup"];
 
-    private static readonly string[] HookLists = ["beforeAll", "beforeEach", "afterEach", "afterAll"];
+    /// <summary>The suite-level step lists of suite.schema.json that run whenever a case of the suite runs.</summary>
+    private static readonly string[] SuiteLists = ["setup", "beforeEach", "afterEach", "teardown"];
 
     private static readonly HashSet<string> SentenceKeys = new(StringComparer.Ordinal)
     {
-        "given", "when", "then", "and", "but", "name", "description", "action",
+        "given", "when", "then", "and", "but", "name", "description", "action", "meta",
     };
 
     private LedgerSuite(string name, string text, IReadOnlyList<LedgerCase> cases)
@@ -83,10 +84,21 @@ public sealed class LedgerSuite
             throw new FormatException($"{name}: the suite has no 'tests' list");
         }
 
-        var hookActions = new List<string>();
-        foreach (var hook in HookLists)
+        var metaSteps = new Dictionary<string, OrderedMap>(StringComparer.Ordinal);
+        foreach (var definition in (root.List("metaSteps") ?? []).OfType<OrderedMap>())
         {
-            CollectActions(root.List(hook), hookActions);
+            if (definition.Text("name") is { Length: > 0 } metaName)
+            {
+                metaSteps[metaName] = definition;
+            }
+        }
+
+        var hookActions = new List<string>();
+        var hookValues = new List<string>();
+        var hookWalker = new StepWalker(name, metaSteps, hookActions, hookValues);
+        foreach (var list in SuiteLists)
+        {
+            hookWalker.Walk(root.List(list));
         }
 
         var lineStarts = LineStarts(text);
@@ -123,11 +135,11 @@ public sealed class LedgerSuite
             }
 
             var actions = new List<string>();
-            var values = new List<string>();
+            var values = new List<string>(hookValues);
+            var walker = new StepWalker($"{name}: case '{caseName}'", metaSteps, actions, values);
             foreach (var list in StepLists)
             {
-                CollectActions(test.List(list), actions);
-                CollectValues(test.List(list), values);
+                walker.Walk(test.List(list));
             }
 
             cases.Add(new LedgerCase(
@@ -158,43 +170,6 @@ public sealed class LedgerSuite
         return starts;
     }
 
-    private static void CollectActions(List<object?>? steps, List<string> actions)
-    {
-        if (steps is null)
-        {
-            return;
-        }
-
-        foreach (var step in steps.OfType<OrderedMap>())
-        {
-            if (step.Text("action") is { Length: > 0 } action)
-            {
-                actions.Add(action);
-            }
-
-            if (step.TryGet("forStep", out var polled) && polled is OrderedMap polledStep)
-            {
-                CollectActions([polledStep], actions);
-            }
-        }
-    }
-
-    private static void CollectValues(List<object?>? steps, List<string> values)
-    {
-        if (steps is null)
-        {
-            return;
-        }
-
-        foreach (var step in steps.OfType<OrderedMap>())
-        {
-            foreach (var key in step.Keys.Where(k => !SentenceKeys.Contains(k)))
-            {
-                CollectScalars(step.Value(key), values);
-            }
-        }
-    }
-
     private static void CollectScalars(object? node, List<string> values)
     {
         switch (node)
@@ -216,6 +191,69 @@ public sealed class LedgerSuite
                 }
 
                 break;
+        }
+    }
+
+    /// <summary>
+    /// Collects the actions and parameter values of a step list: each step's <c>action</c>, the step a <c>wait</c>
+    /// polls (<c>forStep</c>), and the steps of every meta step it uses, resolved through the suite's
+    /// <c>metaSteps</c>. A meta step the suite does not define, or one that uses itself, is an error, so a
+    /// dependency can never be hidden from the ledger.
+    /// </summary>
+    private sealed class StepWalker(
+        string where,
+        IReadOnlyDictionary<string, OrderedMap> metaSteps,
+        List<string> actions,
+        List<string> values)
+    {
+        private readonly Stack<string> expanding = new();
+
+        public void Walk(List<object?>? steps)
+        {
+            if (steps is null)
+            {
+                return;
+            }
+
+            foreach (var step in steps.OfType<OrderedMap>())
+            {
+                if (step.Text("action") is { Length: > 0 } action)
+                {
+                    actions.Add(action);
+                }
+
+                foreach (var key in step.Keys.Where(k => !SentenceKeys.Contains(k) && k != "forStep"))
+                {
+                    CollectScalars(step.Value(key), values);
+                }
+
+                if (step.TryGet("forStep", out var polled) && polled is OrderedMap polledStep)
+                {
+                    this.Walk([polledStep]);
+                }
+
+                if (step.Text("meta") is { Length: > 0 } metaName)
+                {
+                    this.Expand(metaName);
+                }
+            }
+        }
+
+        private void Expand(string metaName)
+        {
+            if (!metaSteps.TryGetValue(metaName, out var definition))
+            {
+                throw new FormatException($"{where}: meta step '{metaName}' is not defined in the suite's 'metaSteps'");
+            }
+
+            if (this.expanding.Contains(metaName, StringComparer.Ordinal))
+            {
+                throw new FormatException($"{where}: meta step '{metaName}' uses itself");
+            }
+
+            this.expanding.Push(metaName);
+            this.Walk(definition.List("steps"));
+            this.expanding.Pop();
         }
     }
 }

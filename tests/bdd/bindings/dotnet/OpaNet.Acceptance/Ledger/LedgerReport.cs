@@ -6,7 +6,9 @@
 
 namespace OpaNet.Acceptance.Ledger;
 
+using System.Collections.Frozen;
 using System.Globalization;
+using Bdd.Suite.Actions;
 
 /// <summary>One HC-26 finding of <c>ledger report --stage</c>: an action a case of the stage uses that cannot run yet.</summary>
 /// <param name="Action">The action.</param>
@@ -89,8 +91,16 @@ public static class LedgerReport
     }
 
     /// <summary>
-    /// The HC-26 preflight for the cases tagged <paramref name="stageId"/>: every action they use (hooks included)
-    /// must be in <paramref name="implemented"/> and its provider stage closed. With <paramref name="assumeClosed"/>
+    /// Gets the actions the runtime (<c>Smartpcr.BddSuite</c>) implements itself and OpaNet registers no handler for:
+    /// the <c>core.*</c> handlers of <see cref="CoreActions.Registry"/> and <c>wait</c>, which the runner executes.
+    /// </summary>
+    public static IReadOnlySet<string> RuntimeActions { get; } =
+        CoreActions.Registry.Keys.Append("wait").ToFrozenSet(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The HC-26 preflight for the cases tagged <paramref name="stageId"/>: every action they use (suite setup,
+    /// teardown and hooks included) must be in <paramref name="implemented"/> or <see cref="RuntimeActions"/>, and
+    /// its provider stage closed. With <paramref name="assumeClosed"/>
     /// the stage under closure counts as closed and every other provider is read from the ledger unchanged; without
     /// it the committed ledger is applied as is, which is the full check the closing candidate must pass.
     /// </summary>
@@ -122,7 +132,7 @@ public static class LedgerReport
             var caseKey = $"{testCase.Suite}/{testCase.Name}";
             foreach (var action in testCase.AllActions)
             {
-                if (!implemented.Contains(action))
+                if (!implemented.Contains(action) && !RuntimeActions.Contains(action))
                 {
                     Add(found, action, PreflightViolation.NotImplemented, ledger.ProviderOf(action)?.Id, caseKey);
                 }

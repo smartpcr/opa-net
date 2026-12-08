@@ -239,6 +239,76 @@ public sealed class LedgerTests
     }
 
     [TestMethod]
+    public void Preflight_CountsRuntimeActionsAsImplementedButKeepsProviderAndUnknownChecks()
+    {
+        var suites = new[] { LedgerSuite.Parse("s", Suite(("STO-001", "cover", "gate", ["engine.build", "core.noop", "wait"], "stage-h1"))) };
+        var implemented = new HashSet<string>(["case.begin", "engine.build"], StringComparer.Ordinal);
+
+        LedgerReport.RuntimeActions.Should().Contain(["core.noop", "core.set", "wait"]).And.NotContain("case.begin");
+        LedgerReport.Preflight(suites, StageLedger.Parse(Stages), "stage-h1", false, implemented)
+            .Should().BeEmpty("core.* and wait are implemented by the runtime and H0 is closed");
+        LedgerReport.Preflight(suites, StageLedger.Parse(WithStatus(Stages, "stage-h0", "open")), "stage-h1", false, implemented)
+            .Select(v => (v.Action, v.Reason, v.Provider))
+            .Should().BeEquivalentTo([
+                ("case.begin", PreflightViolation.ProviderOpen, "stage-h0"),
+                ("core.noop", PreflightViolation.ProviderOpen, "stage-h0"),
+                ("wait", PreflightViolation.ProviderOpen, "stage-h0"),
+            ]);
+
+        var unknown = new[] { LedgerSuite.Parse("s", Suite(("STO-001", "cover", "gate", ["core.bogus", "nope.run"], "stage-h1"))) };
+        LedgerReport.Preflight(unknown, StageLedger.Parse(Stages), "stage-h1", false, implemented)
+            .Select(v => (v.Action, v.Reason))
+            .Should().BeEquivalentTo([
+                ("core.bogus", PreflightViolation.NotImplemented),
+                ("nope.run", PreflightViolation.NotImplemented),
+                ("nope.run", PreflightViolation.NoProvider),
+            ]);
+    }
+
+    [TestMethod]
+    public void SuiteSetupTeardownAndMetaSteps_AreDependenciesOfEveryCase()
+    {
+        const string Suite = """
+            suite: s
+            metaSteps:
+              - name: start-host
+                steps:
+                  - action: host.request
+            setup:
+              - action: cli.run
+            beforeEach:
+              - action: case.begin
+            teardown:
+              - action: core.noop
+            tests:
+              - name: sto-001-x
+                tags: [STO-001, p0, in-process, gate, existing, cover, pending, stage-h1]
+                steps:
+                  - action: engine.build
+              - name: sto-002-x
+                tags: [STO-002, p0, in-process, gate, existing, cover, pending, stage-h3]
+                steps:
+                  - meta: start-host
+            """;
+        var ledger = StageLedger.Parse(WithStatus(Stages, "stage-h3", "open"));
+        var suites = new[] { LedgerSuite.Parse("s", Suite) };
+        var first = suites[0].Cases[0];
+
+        first.AllActions.Should().BeEquivalentTo(["cli.run", "case.begin", "core.noop", "engine.build"]);
+        suites[0].Cases[1].Actions.Should().Equal("host.request");
+        LedgerRules.Derive(first, ledger).StageId.Should().Be("stage-h3", "the suite setup runs cli.run before the case");
+        LedgerRules.Derive(suites[0].Cases[1], ledger).StageId.Should().Be("stage-h4", "the meta step runs host.request");
+        LedgerReport.Preflight(suites, ledger, "stage-h1", false, AllImplemented.Union(["engine.build"]).ToHashSet())
+            .Should().ContainSingle().Which.Should().Match<PreflightViolation>(v =>
+                v.Action == "cli.run" && v.Reason == PreflightViolation.ProviderOpen && v.Provider == "stage-h3");
+        LedgerReport.Check(suites, ledger).Should().Contain(e => e.Contains("tagged stage-h1 but derives stage-h3", StringComparison.Ordinal));
+
+        var undefined = Suite.Replace("- meta: start-host", "- meta: missing", StringComparison.Ordinal);
+        FluentActions.Invoking(() => LedgerSuite.Parse("s", undefined))
+            .Should().Throw<FormatException>().WithMessage("*meta step 'missing' is not defined*");
+    }
+
+    [TestMethod]
     public void Command_ReportAssumeClosed_ExitsWithTheViolations()
     {
         var directory = Directory.CreateTempSubdirectory("opanet-ledger-");
@@ -338,6 +408,17 @@ public sealed class LedgerTests
 
     private static string? Derive(StageLedger ledger, string vote, string gating, params string[] actions) =>
         LedgerRules.Derive(Case("STO-001", vote, gating, actions), ledger).StageId;
+
+    /// <summary>Returns <paramref name="stages"/> with the <c>status</c> of <paramref name="stageId"/> replaced.</summary>
+    private static string WithStatus(string stages, string stageId, string status)
+    {
+        var lines = stages.Split('\n');
+        var start = Array.FindIndex(lines, l => l.TrimEnd('\r').EndsWith($"- id: {stageId}", StringComparison.Ordinal));
+        var line = Array.FindIndex(lines, start, l => l.TrimStart().StartsWith("status:", StringComparison.Ordinal));
+        lines[line] = lines[line][..(lines[line].IndexOf("status:", StringComparison.Ordinal) + "status: ".Length)]
+            + status + (lines[line].EndsWith('\r') ? "\r" : string.Empty);
+        return string.Join('\n', lines);
+    }
 
     private static LedgerCase Case(string id, string vote, string gating, params string[] actions) =>
         LedgerSuite.Parse("s", Suite((id, vote, gating, actions, null))).Cases[0];

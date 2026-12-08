@@ -86,10 +86,11 @@ $suiterun = 'tests/bdd/bindings/dotnet/OpaNet.Acceptance.Cli/bin/Debug/net10.0/s
 ```
 
 A Cover/Merge case's stage is the product stage that lists its catalog id; otherwise the latest provider stage of the
-actions it uses (`core.*`, `wait` and `case.*` are H0), no earlier than H5 for a `ci-only` case and no earlier than
-H6 when it reads `testdata/integration/`. `report --stage` lists every action a case of that stage uses that is not in
-`OpaNetActions.Implemented`, and every provider stage that is not `closed`; `--assume-closed` exempts the stage under
-closure alone. Exit codes: 0 clean, 1 violations, 2 usage.
+actions it uses, counting the suite's `setup`, `beforeEach`, `afterEach` and `teardown` steps and the steps of the meta
+steps it uses (`core.*`, `wait` and `case.*` are H0), no earlier than H5 for a `ci-only` case and no earlier than
+H6 when it reads `testdata/integration/`. `report --stage` lists every action a case of that stage uses that neither
+`OpaNetActions.Implemented` nor the runtime (`core.*`, `wait`) implements, and every provider stage that is not
+`closed`; `--assume-closed` exempts the stage under closure alone. Exit codes: 0 clean, 1 violations, 2 usage.
 
 | Suite | Cases | Steps | cover | defer | merge | out | n/a (not cases) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
