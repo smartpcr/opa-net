@@ -119,6 +119,8 @@ public sealed class LedgerToolAndCaseTaggingSteps
     private string reportOutput = string.Empty;
     private string reportError = string.Empty;
     private bool reportAssumeClosed;
+    private string reportStage = string.Empty;
+    private int reportStageCases;
     private IReadOnlyList<object> preflight = [];
 
     private static string RepoRoot { get; } = FindRepoRoot();
@@ -514,7 +516,11 @@ public sealed class LedgerToolAndCaseTaggingSteps
         this.reportError = error.ToString();
         this.reportAssumeClosed = words.Contains("--assume-closed");
 
-        var stage = words[Array.IndexOf(words, "--stage") + 1];
+        var stageAt = Array.IndexOf(words, "--stage");
+        stageAt.Should().BeGreaterThan(0, "the preflight report needs --stage <id>");
+        var stage = words[stageAt + 1];
+        this.reportStage = stage;
+        this.reportStageCases = Objects(Acceptance.Get(this.suite!, "Cases")).Count(c => StagesOf(c).Contains(stage, StringComparer.Ordinal));
         this.preflight = Objects(Acceptance.CallStatic(
             "OpaNet.Acceptance.Ledger.LedgerReport",
             "Preflight",
@@ -528,20 +534,24 @@ public sealed class LedgerToolAndCaseTaggingSteps
     [Then("it exits {int} and reports exactly these violations:")]
     public void ThenItReportsExactly(int exit, Table expected)
     {
+        var rows = expected.Rows.Select(r => (Action: r["action"], Reason: ProviderOpen, Provider: (string?)r["provider"])).ToList();
+        var command = Acceptance.Type("OpaNet.Acceptance.Ledger.LedgerCommand");
+        var expectedExit = (int)command.GetField(rows.Count == 0 ? "Success" : "Violations")!.GetValue(null)!;
+        exit.Should().Be(expectedExit, "the feature's exit code must match {0} violation row(s)", rows.Count);
         this.reportExit.Should().Be(exit, "{0}{1}", this.reportOutput, this.reportError);
-        Acceptance.Type("OpaNet.Acceptance.Ledger.LedgerCommand").GetField("Violations")!.GetValue(null).Should().Be(exit);
         this.reportError.Should().BeEmpty();
 
-        var rows = expected.Rows.Select(r => (Action: r["action"], Reason: ProviderOpen, Provider: (string?)r["provider"])).ToList();
         this.preflight
             .Select(v => ((string)Acceptance.Get(v, "Action")!, (string)Acceptance.Get(v, "Reason")!, (string?)Acceptance.Get(v, "Provider")))
             .Should().Equal(rows);
+        this.reportStageCases.Should().BePositive("{0} must tag at least one in-memory case", this.reportStage);
 
         var lines = this.reportOutput.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0).ToList();
-        lines[0].Should().Be($"HC-26 preflight of stage-h4 (1 case(s)){(this.reportAssumeClosed ? ", assuming it alone is closed" : string.Empty)}:");
+        lines.Should().NotBeEmpty();
+        lines[0].Should().Be($"HC-26 preflight of {this.reportStage} ({this.reportStageCases} case(s)){(this.reportAssumeClosed ? ", assuming it alone is closed" : string.Empty)}:");
         lines.Skip(1).Should().Equal(
-            rows.Select(r => $"  {r.Action}: provider stage {r.Provider} is not closed (1 case(s))")
-                .Append($"  {rows.Count} violation(s)"));
+            rows.Zip(this.preflight, (r, v) => $"  {r.Action}: provider stage {r.Provider} is not closed ({Objects(Acceptance.Get(v, "Cases")).Count} case(s))")
+                .Append(rows.Count == 0 ? "  no violations" : $"  {rows.Count} violation(s)"));
         this.preflight.Select(v => v.ToString()).Should().Equal(lines.Skip(1).SkipLast(1).Select(l => l.Trim()));
     }
 
