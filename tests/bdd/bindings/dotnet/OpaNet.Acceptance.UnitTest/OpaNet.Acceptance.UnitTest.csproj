@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="VSTestTestCaseFilter">
+
+  <!--
+    Unit tests of the acceptance harness (architecture 2.8): the guard over the suites, catalog and stage ledger, and
+    the driver and handler tests. Everything here runs on the gate except classes tagged ci-only (driver integration
+    tests that need ./packages, a published host or a child process; HC-9), which only the acceptance-process job runs.
+  -->
+  <PropertyGroup>
+    <!-- Explicit override: Directory.Build.props would otherwise give Windows legs net462;net10.0 (C-20, HC-1). -->
+    <TargetFrameworks>net10.0</TargetFrameworks>
+    <RootNamespace>OpaNet.Acceptance.UnitTest</RootNamespace>
+    <AssemblyName>OpaNet.Acceptance.UnitTest</AssemblyName>
+    <IsTestProject>true</IsTestProject>
+    <IsPackable>false</IsPackable>
+    <!--
+      A plain `dotnet test OpaNet.sln` never runs ci-only tests. A command-line filter arrives as the global property
+      VSTestTestCaseFilter; TreatAsLocalProperty lets ..\AcceptanceTestCaseFilter.targets compose it with the default:
+      a filter with a positive TestCategory predicate (= or ~) replaces it (acceptance-process: TestCategory=ci-only),
+      and any other filter (a gate's FullyQualifiedName or Name selection, or a category exclusion such as
+      TestCategory!=slow) is ANDed with it, so it can never pull ci-only tests in.
+      CiOnlyFilterCanaryTests fails if the default ever stops applying.
+    -->
+    <AcceptanceDefaultTestCaseFilter>TestCategory!=ci-only</AcceptanceDefaultTestCaseFilter>
+  </PropertyGroup>
+
+  <Import Project="..\AcceptanceTestCaseFilter.targets" />
+
+  <ItemGroup>
+    <ProjectReference Include="..\OpaNet.Acceptance\OpaNet.Acceptance.csproj" />
+    <!-- The generated suites, for GeneratedSuitesTests to reflect over; only this assembly's own tests are discovered. -->
+    <ProjectReference Include="..\OpaNet.Acceptance.MsTest\OpaNet.Acceptance.MsTest.csproj" />
+  </ItemGroup>
+
+</Project>

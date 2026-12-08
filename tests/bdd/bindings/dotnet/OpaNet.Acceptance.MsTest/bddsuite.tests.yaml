@@ -1,0 +1,10 @@
+# Generator configuration for Smartpcr.BddSuite.Testing (architecture 3.3). Paths are relative to this file.
+# Every action family is offline, so no suite is guarded and BDD_SUITE_ALLOW_GUARDED is never needed (ID-3);
+# which cases run is decided by tags and the project's VSTestTestCaseFilter, not by the runtime's guard.
+suites: [ "../../../suites/*.yml" ]
+schemaRoot: ../../../schema
+extensions: [ OpaNet.Acceptance.OpaNetExtension ]
+offlineActions: [ "core.*", "wait", "case.*", "fixture.*", "fs.*", "engine.*", "compile.*", "syntax.*",
+                  "conformance.*", "golden.*", "cli.*", "tool.*", "store.*", "bundle.*", "httpstub.*",
+                  "host.*", "telemetry.*", "server.*", "container.*", "load.*", "bench.*", "fuzz.*", "repo.*" ]
+output: { namespace: OpaNet.Acceptance.Suites }

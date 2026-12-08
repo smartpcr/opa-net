@@ -1,0 +1,96 @@
+<Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="VSTestTestCaseFilter">
+
+  <!--
+    The YAML acceptance suites as MSTest tests (tests/bdd/README.md). No hand-written tests: at every build the
+    Smartpcr.BddSuite.Testing generator reads bddsuite.tests.yaml beside this file, lints every suite (a lint error is
+    a build error) and writes obj/<cfg>/net10.0/BddSuite/*.g.cs: one [TestClass] Suite_<id> per suite, one
+    [TestMethod] per case or examples row, one [TestCategory] per effective tag. Nothing generated is committed.
+
+    MSTest stays at the repository's 3.6.4 (Directory.Build.props; AD-2, HC-3): no VersionOverride here.
+
+    MSTest 3 compatibility (operator decision `mstest3-generator-blocker`, 2026-12-08 UTC; architecture AD-14 and
+    F-15, tech-spec R-2 and section 11, implementation plan Stage 1.1 step 4): Smartpcr.BddSuite.Testing 0.8.1
+    generates two MSTest 4-only constructs, `[TestMethod(DisplayName = "...")]` (CS0617 on 3.6.4) and
+    `context.Properties.TryGetValue` in BddSuite.Run.g.cs (CS1061: 3.x Properties is a non-generic IDictionary). No
+    generator configuration, suite content or later 0.8.x removes both, so BddSuiteMsTest3Compatibility below compiles
+    rewritten copies instead of the generator's files: the display name moves to the TestMethodAttribute(string)
+    constructor and the run-setting lookup uses IDictionary.Contains and the indexer. Nothing else changes, and the
+    generator's own files are left as written. Remove the targets once an upstream 0.8.x emits MSTest 3-compatible
+    code (R-2 removal trigger).
+  -->
+  <PropertyGroup>
+    <!-- Explicit override: Directory.Build.props would otherwise give Windows legs net462;net10.0 (C-20, HC-1). -->
+    <TargetFrameworks>net10.0</TargetFrameworks>
+    <RootNamespace>OpaNet.Acceptance.Suites</RootNamespace>
+    <AssemblyName>OpaNet.Acceptance.MsTest</AssemblyName>
+    <IsTestProject>true</IsTestProject>
+    <IsPackable>false</IsPackable>
+    <!--
+      The gate runs only switched-on gate cases (ID-2): a plain `dotnet test OpaNet.sln` selects
+      TestCategory=active&TestCategory=gate and reports nothing, not even skipped, for the rest. A command-line filter
+      arrives as the global property VSTestTestCaseFilter; TreatAsLocalProperty lets ..\AcceptanceTestCaseFilter.targets
+      compose it with the default: a filter with a positive TestCategory predicate (= or ~) replaces it
+      (acceptance-process, off-gate, stage rehearsal), and any other filter, including a category exclusion such as
+      TestCategory!=slow, is ANDed with it (tests/bdd/README.md, "Running the suites as tests").
+    -->
+    <AcceptanceDefaultTestCaseFilter>TestCategory=active&amp;TestCategory=gate</AcceptanceDefaultTestCaseFilter>
+  </PropertyGroup>
+
+  <Import Project="..\AcceptanceTestCaseFilter.targets" />
+
+  <ItemGroup>
+    <PackageReference Include="Smartpcr.BddSuite.Testing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\OpaNet.Acceptance\OpaNet.Acceptance.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="bddsuite.tests.yaml" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <_BddSuiteMsTest4DisplayName>.TestMethod(DisplayName = </_BddSuiteMsTest4DisplayName>
+    <_BddSuiteMsTest3DisplayName>.TestMethod(</_BddSuiteMsTest3DisplayName>
+    <_BddSuiteMsTest4Property>context.Properties.TryGetValue(name, out var value) ? value as string : null</_BddSuiteMsTest4Property>
+    <_BddSuiteMsTest3Property>context.Properties.Contains(name) ? context.Properties[name] as string : null</_BddSuiteMsTest3Property>
+  </PropertyGroup>
+
+  <!-- Runs between the package's BddSuiteCompileItems and BeforeCompile, so CoreCompile sees only the rewritten copies. -->
+  <Target Name="BddSuiteMsTest3Compatibility" AfterTargets="BddSuiteCompileItems" DependsOnTargets="_BddSuiteMsTest3Collect;_BddSuiteMsTest3RewriteFile">
+    <ItemGroup>
+      <_BddSuiteMsTest3Stale Include="$(_BddSuiteMsTest3Output)*.g.cs" Exclude="@(_BddSuiteMsTest3File)" />
+    </ItemGroup>
+    <Delete Files="@(_BddSuiteMsTest3Stale)" />
+    <ItemGroup>
+      <Compile Remove="$(BddSuiteOutput)**\*.g.cs" />
+      <Compile Include="@(_BddSuiteMsTest3File)" />
+      <FileWrites Include="@(_BddSuiteMsTest3File)" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="_BddSuiteMsTest3Collect">
+    <PropertyGroup>
+      <_BddSuiteMsTest3Output>$(IntermediateOutputPath)BddSuite.MsTest3\</_BddSuiteMsTest3Output>
+    </PropertyGroup>
+    <ItemGroup>
+      <_BddSuiteGeneratedFile Include="$(BddSuiteOutput)*.g.cs" />
+      <_BddSuiteMsTest3File Include="@(_BddSuiteGeneratedFile->'$(_BddSuiteMsTest3Output)%(Filename)%(Extension)')" />
+    </ItemGroup>
+    <MakeDir Directories="$(_BddSuiteMsTest3Output)" />
+  </Target>
+
+  <!-- One batch per generated file; WriteOnlyWhenDifferent keeps an unchanged suite from recompiling. -->
+  <Target Name="_BddSuiteMsTest3RewriteFile" Condition="'@(_BddSuiteGeneratedFile)' != ''" Outputs="%(_BddSuiteGeneratedFile.Identity)">
+    <PropertyGroup>
+      <_BddSuiteMsTest3Source>%(_BddSuiteGeneratedFile.FullPath)</_BddSuiteMsTest3Source>
+      <_BddSuiteMsTest3Target>$(_BddSuiteMsTest3Output)%(_BddSuiteGeneratedFile.Filename)%(_BddSuiteGeneratedFile.Extension)</_BddSuiteMsTest3Target>
+      <_BddSuiteMsTest3Text>$([System.IO.File]::ReadAllText('$(_BddSuiteMsTest3Source)').Replace('$(_BddSuiteMsTest4DisplayName)', '$(_BddSuiteMsTest3DisplayName)').Replace('$(_BddSuiteMsTest4Property)', '$(_BddSuiteMsTest3Property)'))</_BddSuiteMsTest3Text>
+    </PropertyGroup>
+    <Error Condition="$(_BddSuiteMsTest3Text.Contains('DisplayName =')) or $(_BddSuiteMsTest3Text.Contains('Properties.TryGetValue'))"
+           Text="BddSuiteMsTest3Compatibility: $(_BddSuiteMsTest3Source) still has an MSTest 4-only construct the rewrite does not recognize; update the rewrite or the generator pin." />
+    <WriteLinesToFile File="$(_BddSuiteMsTest3Target)" Lines="$([MSBuild]::Escape($(_BddSuiteMsTest3Text)))" Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
+
+</Project>

@@ -17,6 +17,9 @@ list and `--dry-run` work today.
 | `suites/NN-<category>.yml` | One suite per category of the [OPA test catalog](../../docs/test-scenarios/README.md), one case per catalog id |
 | `bindings/dotnet/OpaNet.Acceptance` | The C# extension: `OpaNetExtension` (one registration line per action) and `OpaNetActions.<Family>.cs` (one stub per action) |
 | `bindings/dotnet/OpaNet.Acceptance.Cli` | `suiterun` = the runtime (`Smartpcr.BddSuite`, namespace `Bdd.Suite`) + OpaNet's extension |
+| `bindings/dotnet/OpaNet.Acceptance.MsTest` | The suites as MSTest tests: `Smartpcr.BddSuite.Testing` generates them from `bddsuite.tests.yaml` at every build, and the project rewrites two MSTest 4-only constructs so they compile on MSTest 3.6.4 (see below) |
+| `bindings/dotnet/OpaNet.Acceptance.UnitTest` | Unit tests of the harness (guard, drivers, handlers); `ci-only` classes run only in the `acceptance-process` job |
+| `bindings/dotnet/AcceptanceTestCaseFilter.targets` | Composes a command-line `--filter` with each acceptance project's default filter (see "Running the suites as tests") |
 
 ## Where the suites came from
 
@@ -134,7 +137,71 @@ Implementing an action means replacing its stub: read parameters from `request.S
 object whose keys match the catalog's capture shape. Keep the hard test rules: no real clock, DNS, random source or
 non-loopback network on the gate (C-43); ports are always `127.0.0.1:0`.
 
-## Known gaps
+## Running the suites as tests
+
+`OpaNet.Acceptance.MsTest` has no hand-written tests. At every build, `Smartpcr.BddSuite.Testing` (same version as
+`Smartpcr.BddSuite`) reads `bddsuite.tests.yaml` and lints every suite; a lint error fails the build. It then writes
+`obj/<cfg>/net10.0/BddSuite/*.g.cs` with one `[TestClass] Suite_<SuiteId>` per suite (named from the suite's `id`,
+for example `Suite_RegoLanguage`) and one `[TestMethod]` per case or examples row. Each method gets one
+`[TestCategory]` per effective tag: the case's tags plus its suite's. Every action family is in `offlineActions`, so
+no suite is guarded and `BDD_SUITE_ALLOW_GUARDED` is never needed.
+
+Two project-level filters decide what a plain `dotnet test OpaNet.sln` runs:
+
+| Project | `VSTestTestCaseFilter` | Effect on the gate |
+| --- | --- | --- |
+| `OpaNet.Acceptance.MsTest` | `TestCategory=active&TestCategory=gate` | Only switched-on gate cases run. Every other case is filtered out before execution, so it is not reported as skipped. |
+| `OpaNet.Acceptance.UnitTest` | `TestCategory!=ci-only` | Driver integration tests that need `./packages`, a published host or a child process do not run. `CiOnlyFilterCanaryTests` fails if this filter ever stops applying. |
+
+A command-line `--filter` reaches each project as the global property `VSTestTestCaseFilter`. Both projects declare it
+with `TreatAsLocalProperty` and compose it with their default in
+[`bindings/dotnet/AcceptanceTestCaseFilter.targets`](bindings/dotnet/AcceptanceTestCaseFilter.targets):
+
+- A filter with a positive `TestCategory` **predicate** **replaces** the default. A positive predicate is a clause
+  that starts with `TestCategory` followed by `=` or `~` (case-insensitive). Every job and stage filter below has one.
+- Any other filter is **ANDed** with the default, `(<filter>)&<default>`, so it can narrow the gate but never pull in
+  pending cases or `ci-only` tests. That covers a `FullyQualifiedName` or `Name` selection, such as a gate runner's
+  `--filter "FullyQualifiedName!~CloudVsrDiscovery&FullyQualifiedName!~PostUpdateOperation"`, and a filter whose
+  only `TestCategory` predicates are negated (`!=` or `!~`), such as `--filter "TestCategory!=slow"`.
+  `TestCategory` inside a value (`FullyQualifiedName!~TestCategory`) or after an escaped separator
+  (`Name=a\|TestCategory=x`) is not a predicate. `TestCaseFilterCompositionTests` evaluates both projects against
+  these rules.
+
+```powershell
+$ms = 'tests/bdd/bindings/dotnet/OpaNet.Acceptance.MsTest/OpaNet.Acceptance.MsTest.csproj'
+$ut = 'tests/bdd/bindings/dotnet/OpaNet.Acceptance.UnitTest/OpaNet.Acceptance.UnitTest.csproj'
+
+# acceptance-process job (both OSes, Release, ./packages packed first): active ci-only cases, then ci-only unit tests
+dotnet test $ms -c Release --filter "TestCategory=active&TestCategory=ci-only"
+$env:OPANET_ACCEPTANCE_PROCESS = '1'; dotnet test $ut -c Release --filter "TestCategory=ci-only"
+
+# Manual off-gate evidence run (stage owner; attach the TRX to the evidence record)
+dotnet test $ms --filter "TestCategory=active&TestCategory=off-gate"
+
+# Stage rehearsal: a stage's gate cases while they are still pending (replace hN with the stage)
+dotnet test $ms --filter "TestCategory=stage-hN&TestCategory=gate"
+
+# One suite, one case or one examples row while working on it (pending cases included: name a TestCategory)
+dotnet test $ms --filter "TestCategory=ts_01"
+dotnet test $ms --filter "TestCategory=REGO-001"
+dotnet test $ms --filter "TestCategory=PAR-002&Name=par-002-reject-invalid-syntax [source\=package, row\=1]"
+```
+
+In an MSTest `Name=` filter, escape `= ( ) ! ~ & |` with a backslash. VSTest reports zero tests and exits 0
+when a filter matches nothing, so check the count. `BDD_SUITE_DRY_RUN=1` runs the selected cases without calling any
+handler.
+
+**MSTest 3.6.4 compatibility (H0, R-2).** The repository stays on MSTest 3.6.4 (AD-2). `Smartpcr.BddSuite.Testing`
+0.8.1 generates two MSTest 4-only constructs: `[TestMethod(DisplayName = "...")]` (CS0617 on 3.x, where the display
+name is a constructor argument) and `TestContext.Properties.TryGetValue` in `BddSuite.Run.g.cs` (CS1061: 3.x exposes
+a non-generic `IDictionary`). No generator configuration, suite content or later 0.8.x removes both, so, as the
+operator decided (`mstest3-generator-blocker`, 2026-12-08 UTC; architecture AD-14, tech-spec R-2), the project's
+`BddSuiteMsTest3Compatibility` target compiles rewritten copies from
+`obj/<cfg>/net10.0/BddSuite.MsTest3/` instead: `[TestMethod("...")]` and `Properties.Contains(name) ?
+Properties[name]`. Nothing else changes; the build fails if a copy still has either construct. Remove the target
+once an upstream 0.8.x emits MSTest 3-compatible code. `GeneratedSuitesTests` in `OpaNet.Acceptance.UnitTest`
+reflects over the generated assembly: 30 `Suite_*` classes, display names kept, effective tags as categories, and
+MSTest 3.6.4 (`AssemblyInformationalVersion`; its `AssemblyVersion` is 14.0.0.0).
 
 **Fixtures and goldens the suites name but that do not exist yet.** They are owed by the deliverable in brackets
 ([feature-parity.md §4.2](../../docs/parity/feature-parity.md#42-deliverables)):
