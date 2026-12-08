@@ -21,6 +21,7 @@ BeforeAll {
     $script:Utf8 = [System.Text.UTF8Encoding]::new($false)
 
     # gh: logs argv as one JSON line to gh.log; replays pr.json, run-list.json, run-view.json and artifacts/<name>/;
+    # `pr view` replays pr.json; a pr.next.json then replaces it, so the next view sees an edit made meanwhile.
     # `pr edit` and `pr comment` store the body file under edits/ or comments/ and update pr.json, so a second run
     # reads what the first one wrote. An edit.fail file makes the next `pr edit` fail once.
     $script:GhShim = @'
@@ -47,7 +48,12 @@ function Save-Into([string] $Folder) {
 }
 
 switch ("$($argv[0]) $($argv[1])") {
-    'pr view' { [System.IO.File]::ReadAllText($prPath, $utf8); exit 0 }
+    'pr view' {
+        [System.IO.File]::ReadAllText($prPath, $utf8)
+        $next = Join-Path $state 'pr.next.json'
+        if (Test-Path -LiteralPath $next) { Move-Item -LiteralPath $next -Destination $prPath -Force }
+        exit 0
+    }
     'pr edit' {
         $fail = Join-Path $state 'edit.fail'
         if (Test-Path -LiteralPath $fail) { Remove-Item -LiteralPath $fail; [Console]::Error.WriteLine('HTTP 502'); exit 1 }
@@ -147,13 +153,13 @@ stages:
         return $state
     }
 
-    function Set-Pr([string] $State, [hashtable] $Fields) {
+    function Set-Pr([string] $State, [hashtable] $Fields, [string] $File = 'pr.json') {
         $pr = [ordered]@{
             number = 97; state = 'OPEN'; headRefOid = 'hhh111'; headRefName = 'ws/stage-h0'; baseRefName = 'main'
             body = (New-Body); comments = @(); mergeCommit = $null
         }
         foreach ($key in $Fields.Keys) { $pr[$key] = $Fields[$key] }
-        Write-Json (Join-Path $State 'pr.json') $pr
+        Write-Json (Join-Path $State $File) $pr
     }
 
     function Set-Stages([string] $State, [string] $Base, [string] $Head, [string] $HeadSha = 'hhh111') {
@@ -575,6 +581,47 @@ Describe 'finalize-closing-pr.ps1 -Phase PreMerge: gate evidence (D-13)' {
         $result.ExitCode | Should -Be 0 -Because $result.Output
         (Get-CallsOf $state 'run watch')[0] -join ' ' | Should -Match '^run watch 1001 .*--exit-status'
         (Get-Written $state).Count | Should -Be 1
+    }
+
+    It 'saves onto the body as re-read after -Wait, keeping a note and ticks added meanwhile and reapplying the closedIn fix' {
+        $body = "stage: stage-h0`nclosedIn: pr-96`n- [ ] reviewed`n`n$script:GateBegin" + "pending-ci$script:GateEnd`n"
+        $state = New-GreenScenario -Durations @{ 'ubuntu-latest Release' = 660 } -Body $body
+        Set-Run $state -Status 'in_progress'
+        $note = "$script:NoteBegin`nbudgetOverrun: approvedBy reviewer`n$script:NoteEnd"
+        $during = $body.Replace('- [ ] reviewed', '- [x] reviewed') + "$note`n"
+        Set-Pr $state @{ body = $during } -File 'pr.next.json'
+
+        $result = Invoke-Finalize $state @('-PullRequest', '97', '-Phase', 'PreMerge', '-Wait', '-FixClosedIn')
+
+        $result.ExitCode | Should -Be 0 -Because $result.Output
+        (Get-CallsOf $state 'pr view').Count | Should -Be 2
+        $edits = Get-Written $state
+        $edits.Count | Should -Be 1
+        $edits[0].Replace((Get-Block $edits[0]), 'pending-ci') | Should -BeExactly $during.Replace('closedIn: pr-96', 'closedIn: pr-97')
+        Get-Block $edits[0] | Should -Match ([regex]::Escape('budgetOverrun: see reviewed note (ubuntu-latest Release)'))
+    }
+
+    It 'exits 2 and edits nothing when the head moved while the gate was checked' {
+        $state = New-GreenScenario
+        Set-Run $state -Status 'in_progress'
+        Set-Pr $state @{ headRefOid = 'hhh222' } -File 'pr.next.json'
+
+        $result = Invoke-Finalize $state @('-PullRequest', '97', '-Phase', 'PreMerge', '-Wait')
+
+        $result.ExitCode | Should -Be 2 -Because $result.Output
+        $result.Output | Should -Match 'head moved from hhh111 to hhh222'
+        (Get-CallsOf $state 'pr edit').Count | Should -Be 0
+    }
+
+    It 'exits 1 and edits nothing when a stale closedIn was added to the body meanwhile, without -FixClosedIn' {
+        $state = New-GreenScenario
+        Set-Pr $state @{ body = (New-Body).Replace('closedIn: pr-97', 'closedIn: pr-96') } -File 'pr.next.json'
+
+        $result = Invoke-Finalize $state @('-PullRequest', '97', '-Phase', 'PreMerge')
+
+        $result.ExitCode | Should -Be 1 -Because $result.Output
+        $result.Output | Should -Match "the PR body now reads 'closedIn: pr-96', expected pr-97"
+        (Get-CallsOf $state 'pr edit').Count | Should -Be 0
     }
 
     It 'exits 1 when the gate-evidence markers are missing' {

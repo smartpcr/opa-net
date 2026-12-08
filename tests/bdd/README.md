@@ -193,7 +193,10 @@ it again. After merge, once the `push` run of `build.yml` on the merge commit ha
   artifact must hold `acceptance-expected.json` with `headSha` = `headRefOid` (D-12) and one `OpaNet.Acceptance.MsTest`
   TRX, whose `TestRun/Times` `start` to `finish` is the leg's duration. It then replaces the text between the
   `gate-evidence` markers with `headSha`, `gateRuns[]` (one job URL per leg), `gateDurations[]` (seconds per leg) and,
-  when the run has one, `acceptanceProcessRun`, and saves the body with `gh pr edit --body-file`.
+  when the run has one, `acceptanceProcessRun`, and saves the body with `gh pr edit --body-file`. Just before saving it
+  reads the PR again: if `headRefOid` moved while the gate was checked (for example during `-Wait`) it exits 2 and
+  edits nothing; otherwise it applies the block (and any `closedIn` correction) to that fresh body, so a reviewed note
+  or checklist ticks added meanwhile are kept.
 - **Budget overrun (HC-25).** When a leg ran longer than 600 seconds (compared on the exact TRX duration; the shown
   `seconds` are rounded up to a tenth), the block ends with
   `budgetOverrun: required (<legs>)`, or `budgetOverrun: see reviewed note (<legs>)` once the body holds a reviewed
@@ -218,7 +221,8 @@ it rewrites only the `closedIn:` line of each such stage and the `closedIn: pr-<
 with `-FixClosedIn`: `stages.yaml` already reads `pr-<n>`, so it commits nothing and corrects the body in memory, saving
 it together with the gate evidence of the current head only once every check passes (exit 2 or 1 edits nothing).
 
-Exit codes: 0 done, 1 violation (nothing edited), 2 the required run has not completed and `-Wait` is absent, 3
+Exit codes: 0 done, 1 violation (nothing edited), 2 the required run has not completed and `-Wait` is absent, or the
+PR head moved while the gate was checked (nothing edited), 3
 `closedIn` corrected and pushed. No run at all on the commit is a violation (1). The Pester tests in
 `scripts/tests/finalize-closing-pr.Tests.ps1` shim `gh` and `git` on `PATH`.
 

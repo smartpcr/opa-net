@@ -29,6 +29,9 @@
          the body holds a reviewed note between <!-- budget-overrun-note:begin --> and
          <!-- budget-overrun-note:end --> outside the generated block. The script never reads the generated block
          as input and never edits the note, so a rerun on the same head and note state writes a byte-identical body.
+         The PR is read again just before the body is saved: when headRefOid moved meanwhile (for example during
+         -Wait) the script exits 2 and edits nothing; otherwise the block and any closedIn correction are applied to
+         the fresh body, so an edit made during the wait (a reviewed note, checklist ticks) is kept.
 
     -Phase PostMerge
       The PR must be MERGED. The push run of build.yml on main for mergeCommit must be completed (or is watched
@@ -36,8 +39,9 @@
       conclusion; it is not posted again when such a comment exists. A run that did not succeed exits 1 after the
       comment is posted.
 
-    Exit codes: 0 done; 1 violation (nothing edited); 2 the required run has not completed and -Wait is absent;
-    3 closedIn corrected and pushed (run again once the gate has run on the new head).
+    Exit codes: 0 done; 1 violation (nothing edited); 2 the required run has not completed and -Wait is absent, or
+    the PR head moved while the gate was checked (nothing edited); 3 closedIn corrected and pushed (run again once the
+    gate has run on the new head).
 
 .EXAMPLE
     pwsh scripts/finalize-closing-pr.ps1 -PullRequest 123 -Phase PreMerge -Wait
@@ -658,8 +662,36 @@ function Invoke-PreMerge {
         Write-Step "PR body: closedIn $(@($staleBody | ForEach-Object Value | Sort-Object -Unique) -join ', ') -> $expected (saved with the gate evidence)"
     }
 
-    $layout = Get-BodyLayout $body
+    [void] (Get-BodyLayout $body)
     $evidence = Get-GateEvidence $pr.headRefOid
+
+    # The gate checks (and gh run watch with -Wait) can take many minutes: re-read the PR so a push made meanwhile is
+    # not recorded as the old head's evidence, and a body edit made meanwhile (a reviewed note, checklist ticks) is
+    # not overwritten by the first snapshot.
+    $fresh = Invoke-GhJson @('pr', 'view', "$PullRequest", '--repo', $Repo, '--json', 'state,headRefOid,body')
+    if ($fresh.state -cne 'OPEN') {
+        Stop-Finalize $ExitViolation "PR #$PullRequest became '$($fresh.state)' while the gate was checked; nothing edited"
+    }
+
+    if ("$($fresh.headRefOid)" -cne "$($pr.headRefOid)") {
+        Stop-Finalize $ExitPending "PR #$PullRequest head moved from $($pr.headRefOid) to $($fresh.headRefOid) while the gate was checked; nothing edited, run -Phase PreMerge again once build.yml has run on the new head"
+    }
+
+    $body = "$(Get-Field $fresh 'body')"
+    if ($closing.Count -gt 0) {
+        $staleBody = Find-StaleBodyClosedIn $body $expected
+        if ($staleBody.Count -gt 0) {
+            if (-not $FixClosedIn) {
+                Stop-Finalize $ExitViolation @($staleBody | ForEach-Object Value | Sort-Object -Unique | ForEach-Object {
+                        "the PR body now reads 'closedIn: $_', expected $expected (D-14; rerun with -FixClosedIn)"
+                    })
+            }
+
+            $body = Get-CorrectedBody $body $staleBody $expected
+        }
+    }
+
+    $layout = Get-BodyLayout $body
     $block = New-GateBlock $evidence $layout.HasNote $layout.NewLine
     Save-PrBody ($layout.Prefix + $block + $layout.Suffix)
     Write-Host "$GateBegin$block$GateEnd"
