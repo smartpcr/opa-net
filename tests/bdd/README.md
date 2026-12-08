@@ -215,9 +215,12 @@ it again. After merge, once the `push` run of `build.yml` on the merge commit ha
 **`closedIn` correction (D-14).** Before the PR exists its number is predicted, so a closing stage may carry the wrong
 `pr-<p>`, and `ledger apply` refuses a different `--closed-in` on a closed stage. `PreMerge` finds the stages the PR
 closes (`status: closed` at `headRefOid`, not closed at `origin/<baseRefName>`) and exits 1 naming each one whose
-`closedIn` is not `pr-<n>`, and each `closedIn: pr-<old>` in the PR body (outside the generated block and the reviewed
-note), editing nothing. With `-FixClosedIn`, on a clean checkout of `headRefName` at `headRefOid`,
-it rewrites only the `closedIn:` line of each such stage and the `closedIn: pr-<old>` text of the PR body, runs
+`closedIn` is not `pr-<n>`, and each stale `closedIn: pr-<old>` field of those stages' records in the PR body (outside
+the generated block and the reviewed note), editing nothing. A body `closedIn:` field belongs to the nearest `stage:`
+field before it in the same paragraph; a field of another stage's record and a prose citation such as
+`needs stage-h0 (closedIn: pr-96)` are history and are never flagged or rewritten. With `-FixClosedIn`, on a clean
+checkout of `headRefName` at `headRefOid`, it rewrites only the `closedIn:` line of each such stage and those PR body
+fields, runs
 `suiterun ledger check` (restoring `stages.yaml` if it fails), commits `fix(stages): closedIn pr-<n>`, pushes and exits
 3; run `PreMerge` again once the gate has run on the new head. If the PR body edit fails after the push (exit 1), rerun
 with `-FixClosedIn`: `stages.yaml` already reads `pr-<n>`, so it commits nothing and corrects the body in memory, saving

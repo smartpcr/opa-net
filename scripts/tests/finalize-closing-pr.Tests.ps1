@@ -346,6 +346,31 @@ Describe 'finalize-closing-pr.ps1 -Phase PreMerge: closedIn (D-14)' {
         (Get-Calls $state 'suiterun').Count | Should -Be 0
     }
 
+    It 'leaves a closedIn cited for another stage alone, flagging and fixing only the closing stage''s record' {
+        $history = "needs stage-pg-01 (closedIn: pr-95)`n`nstage: stage-pg-01`nclosedIn: pr-95`n"
+        $current = "stage: stage-h0`nclosedIn: pr-97`n$history`n$script:GateBegin" + "pending-ci$script:GateEnd`n"
+        $stale = $current.Replace('closedIn: pr-97', 'closedIn: pr-96')
+        $state = New-GreenScenario -Body $current
+
+        $plain = Invoke-Finalize $state @('-PullRequest', '97', '-Phase', 'PreMerge')
+
+        $plain.ExitCode | Should -Be 0 -Because "pr-95 belongs to stage-pg-01, which this PR does not close: $($plain.Output)"
+        $edits = Get-Written $state
+        $edits[0].Replace((Get-Block $edits[0]), 'pending-ci') | Should -BeExactly $current
+
+        Set-Pr $state @{ body = $stale }
+        $refused = Invoke-Finalize $state @('-PullRequest', '97', '-Phase', 'PreMerge')
+        $fixed = Invoke-Finalize $state @('-PullRequest', '97', '-Phase', 'PreMerge', '-FixClosedIn')
+
+        $refused.ExitCode | Should -Be 1 -Because $refused.Output
+        $refused.Output | Should -Match "the PR body reads 'closedIn: pr-96', expected pr-97"
+        $refused.Output | Should -Not -Match 'pr-95'
+        $fixed.ExitCode | Should -Be 0 -Because $fixed.Output
+        $edits = Get-Written $state
+        $edits.Count | Should -Be 2
+        $edits[1].Replace((Get-Block $edits[1]), 'pending-ci') | Should -BeExactly $current -Because 'only stage-h0''s closedIn is rewritten'
+    }
+
     Context 'with -FixClosedIn on a real git checkout' {
         BeforeEach {
             $script:State = New-Scenario

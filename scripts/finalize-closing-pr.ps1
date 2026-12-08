@@ -16,8 +16,10 @@
     -Phase PreMerge
       1. closedIn (D-14): the PR must be OPEN. The stages it closes are those with `status: closed` in
          tests/bdd/stages.yaml at headRefOid but not at origin/<baseRefName>; each must carry `closedIn: pr-<n>`.
-         A mismatch exits 1. With -FixClosedIn (on a clean checkout of headRefName at headRefOid) only the closedIn:
-         line of each such stage and the `closedIn: pr-<old>` text of the PR body are rewritten; then
+         A mismatch exits 1, as does a stale `closedIn: pr-<m>` field of a closing stage's record in the PR body (the
+         nearest `stage:` field before it in the same paragraph names one of those stages; a cited earlier stage's
+         closedIn is history and left alone). With -FixClosedIn (on a clean checkout of headRefName at headRefOid) only
+         the closedIn: line of each such stage and those PR body fields are rewritten; then
          `suiterun ledger check`, commit `fix(stages): closedIn pr-<n>`, push, exit 3.
       2. Gate evidence (D-13, D-12): the latest pull_request run of build.yml on headRefOid must be completed (or is
          watched with -Wait), its four build-and-test jobs and every acceptance-process job must have concluded
@@ -224,8 +226,17 @@ function Get-ClosingStages([string] $HeadText, [string] $BaseText) {
     return , $closing
 }
 
-# Each `closedIn: pr-<m>` (m != n) in the PR body, skipping the gate-evidence block and any reviewed note (never edited).
-function Find-StaleBodyClosedIn([string] $Body, [string] $Expected) {
+# A `key:` field of a PR body record: at the start of a line (after an optional list bullet or backtick) or after `{`
+# or `,` of a flow mapping. Prose such as `needs stage-h0 (closedIn: pr-96)` is not a field.
+$BodyFieldLead = '(?:^[ \t]*(?:[-*+][ \t]+)?`?|[{,][ \t]*)'
+$BodyStageField = [regex]::new("(?m)$BodyFieldLead\bstage:[ \t]*['`"]?(?<id>[^\s'`"``,}#]+)")
+$BodyClosedInField = [regex]::new("(?m)$BodyFieldLead\bclosedIn:[ \t]*(?<value>pr-\d+)(?!\d)")
+
+# Each stale `closedIn: pr-<m>` (m != n) field of a closing stage's record in the PR body, skipping the gate-evidence
+# block and any reviewed note (never edited). A closedIn field belongs to the nearest `stage:` field before it in the
+# same paragraph (no blank line between); one whose stage this PR does not close (a cited earlier stage), or that has
+# no such stage field, is historical and never flagged or rewritten.
+function Find-StaleBodyClosedIn([string] $Body, [string] $Expected, [string[]] $StageIds) {
     $spans = [System.Collections.Generic.List[object]]::new()
     foreach ($pair in @(@($GateBegin, $GateEnd), @($NoteBegin, $NoteEnd))) {
         $at = $Body.IndexOf($pair[0], [System.StringComparison]::Ordinal)
@@ -237,11 +248,18 @@ function Find-StaleBodyClosedIn([string] $Body, [string] $Expected) {
         }
     }
 
+    $outside = { param([int] $At) @($spans | Where-Object { $At -ge $_.Start -and $At -lt $_.Stop }).Count -eq 0 }
+    $stageFields = @($BodyStageField.Matches($Body) | Where-Object { & $outside $_.Index })
     $stale = [System.Collections.Generic.List[object]]::new()
-    foreach ($match in [regex]::Matches($Body, '(?<=\bclosedIn:[ \t]*)pr-\d+(?!\d)')) {
-        if ($match.Value -ceq $Expected) { continue }
-        if (@($spans | Where-Object { $match.Index -ge $_.Start -and $match.Index -lt $_.Stop }).Count -gt 0) { continue }
-        $stale.Add($match)
+    foreach ($field in $BodyClosedInField.Matches($Body)) {
+        $value = $field.Groups['value']
+        if ($value.Value -ceq $Expected -or -not (& $outside $value.Index)) { continue }
+        $owner = $stageFields | Where-Object { $_.Index -lt $field.Index } | Select-Object -Last 1
+        if ($null -eq $owner) { continue }
+        $between = $Body.Substring($owner.Index, $field.Index - $owner.Index)
+        if ($between -match '\n[ \t]*\r?\n') { continue }
+        if ($StageIds -cnotcontains $owner.Groups['id'].Value) { continue }
+        $stale.Add($value)
     }
 
     return , $stale.ToArray()
@@ -262,9 +280,9 @@ function Get-CorrectedBody([string] $Body, [object[]] $Stale, [string] $Expected
 
 # After the fix commit is pushed: saves the body with closedIn set to pr-<n>. A failed edit is retryable, since
 # stages.yaml then already reads pr-<n> and -FixClosedIn corrects only the body, saved together with the gate evidence.
-function Repair-BodyClosedIn([object] $Pr, [string] $Expected) {
+function Repair-BodyClosedIn([object] $Pr, [string] $Expected, [string[]] $StageIds) {
     $body = "$(Get-Field $Pr 'body')"
-    $stale = Find-StaleBodyClosedIn $body $Expected
+    $stale = Find-StaleBodyClosedIn $body $Expected $StageIds
     if ($stale.Count -eq 0) { return }
 
     try {
@@ -302,9 +320,9 @@ function Resolve-Suiterun([string] $Root) {
     Stop-Finalize $ExitViolation 'suiterun was not found on PATH or under tests/bdd/bindings/dotnet/OpaNet.Acceptance.Cli/bin; build it (dotnet build OpaNet.sln) or pass -Suiterun'
 }
 
-# D-14 with -FixClosedIn: rewrite only the closedIn: line of each mismatched closing stage and the PR body's
-# `closedIn: pr-<old>` text, check the ledger, commit, push. Returns only by throwing (exit 3 or 1).
-function Repair-ClosedIn([object] $Pr, [object[]] $Mismatches, [string] $Expected) {
+# D-14 with -FixClosedIn: rewrite only the closedIn: line of each mismatched closing stage and the stale closedIn
+# fields of the closing stages' records in the PR body, check the ledger, commit, push. Returns only by throwing (exit 3 or 1).
+function Repair-ClosedIn([object] $Pr, [object[]] $Mismatches, [string] $Expected, [string[]] $StageIds) {
     $root = Invoke-Required 'git' @('rev-parse', '--show-toplevel')
     $branch = Invoke-Required 'git' @('-C', $root, 'rev-parse', '--abbrev-ref', 'HEAD')
     $head = Invoke-Required 'git' @('-C', $root, 'rev-parse', 'HEAD')
@@ -371,7 +389,7 @@ function Repair-ClosedIn([object] $Pr, [object[]] $Mismatches, [string] $Expecte
     [void] (Invoke-Required 'git' @('-C', $root, 'push', '--quiet', 'origin', "HEAD:refs/heads/$($Pr.headRefName)"))
     Write-Step "committed and pushed 'fix(stages): closedIn $Expected' to $($Pr.headRefName)"
 
-    [void] (Repair-BodyClosedIn $Pr $Expected)
+    [void] (Repair-BodyClosedIn $Pr $Expected $StageIds)
     Stop-Finalize $ExitCorrected "closedIn corrected to $Expected and pushed; run -Phase PreMerge again once build.yml has run on the new head"
 }
 
@@ -641,10 +659,11 @@ function Invoke-PreMerge {
     }
 
     $closing = Get-ClosingStages (Get-StagesAt $pr.headRefOid) (Get-StagesAt "origin/$($pr.baseRefName)")
+    $closingIds = [string[]] @($closing | ForEach-Object Id)
     $mismatches = @($closing | Where-Object { $_.ClosedIn -cne $expected })
     $body = "$(Get-Field $pr 'body')"
     $staleBody = @()
-    if ($closing.Count -gt 0) { $staleBody = Find-StaleBodyClosedIn $body $expected }
+    if ($closing.Count -gt 0) { $staleBody = Find-StaleBodyClosedIn $body $expected $closingIds }
     if ($mismatches.Count -gt 0 -or $staleBody.Count -gt 0) {
         if (-not $FixClosedIn) {
             $hint = "D-14; rerun with -FixClosedIn on a clean checkout of $($pr.headRefName)"
@@ -655,7 +674,7 @@ function Invoke-PreMerge {
                     }))
         }
 
-        if ($mismatches.Count -gt 0) { Repair-ClosedIn $pr $mismatches $expected }
+        if ($mismatches.Count -gt 0) { Repair-ClosedIn $pr $mismatches $expected $closingIds }
 
         # stages.yaml already reads pr-<n> (an earlier -FixClosedIn pushed it, then its body edit failed): correct the
         # body in memory only, commit nothing, and save it together with the gate evidence once every check below
@@ -681,7 +700,7 @@ function Invoke-PreMerge {
 
     $body = "$(Get-Field $fresh 'body')"
     if ($closing.Count -gt 0) {
-        $staleBody = Find-StaleBodyClosedIn $body $expected
+        $staleBody = Find-StaleBodyClosedIn $body $expected $closingIds
         if ($staleBody.Count -gt 0) {
             if (-not $FixClosedIn) {
                 Stop-Finalize $ExitViolation @($staleBody | ForEach-Object Value | Sort-Object -Unique | ForEach-Object {
