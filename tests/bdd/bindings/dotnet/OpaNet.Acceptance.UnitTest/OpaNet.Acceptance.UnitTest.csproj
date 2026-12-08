@@ -33,6 +33,9 @@
     <ProjectReference Include="..\OpaNet.Acceptance.MsTest\OpaNet.Acceptance.MsTest.csproj" />
     <!-- AcceptanceExpected (architecture 3.7), built by AcceptanceGuardTests for the gate selection. -->
     <ProjectReference Include="..\OpaNet.Acceptance.Cli\OpaNet.Acceptance.Cli.csproj" />
+    <!-- The builtin service seams ServiceSeamsTests reads; assembly-only, as in OpaNet.Acceptance.csproj (NU1107). -->
+    <ProjectReference Include="..\..\..\..\..\src\OpaNet.Runtime\OpaNet.Runtime.csproj" ReferenceOutputAssembly="false" OutputItemType="Reference" />
+    <ProjectReference Include="..\..\..\..\..\src\OpaNet.Syntax\OpaNet.Syntax.csproj" ReferenceOutputAssembly="false" OutputItemType="Reference" />
   </ItemGroup>
 
   <!-- The catalog copy CatalogShape checks handler captures against (ID-7). -->

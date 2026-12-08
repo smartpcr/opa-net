@@ -14,10 +14,35 @@
     <RootNamespace>OpaNet.Acceptance</RootNamespace>
     <AssemblyName>OpaNet.Acceptance</AssemblyName>
     <IsPackable>false</IsPackable>
+    <!-- Keep RAR from pulling OpaNet.Compiler and its JsonSchema.Net 9 in beside the seam assemblies (see below). -->
+    <_FindDependencies>false</_FindDependencies>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Smartpcr.BddSuite" />
+    <!-- ServiceSeams hands drivers a FakeTimeProvider, never the real clock (HC-8). -->
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+    <!-- IClock of the builtin service seams (ID-6). -->
+    <PackageReference Include="NodaTime" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
+      The builtin service seams (IRandom, IDnsResolver, IPrintSink, BuiltinServices) and Location, referenced as
+      assemblies only: ReferenceOutputAssembly="false" keeps the product's package graph out of restore, because
+      Smartpcr.BddSuite 0.8.1 pins JsonSchema.Net [7.4.0, 8.0.0) and YamlDotNet [16.2.1, 17.0.0), and validates
+      every suite it opens with the JsonSchema.Net 7 API (NU1107 against OpaNet.Compiler's JsonSchema.Net 9.7.1).
+      Only the seam types are used here; running the engine in-process is an open question for Stage 2.3.
+    -->
+    <ProjectReference Include="..\..\..\..\..\src\OpaNet.Runtime\OpaNet.Runtime.csproj" ReferenceOutputAssembly="false" OutputItemType="Reference" />
+    <ProjectReference Include="..\..\..\..\..\src\OpaNet.Syntax\OpaNet.Syntax.csproj" ReferenceOutputAssembly="false" OutputItemType="Reference" />
+    <!-- TempDirFixture for case workspaces (F-11) and EmbeddedResources for the catalog copy. -->
+    <ProjectReference Include="..\..\..\..\OpaNet.TestFixtures\OpaNet.TestFixtures.csproj" />
+  </ItemGroup>
+
+  <!-- The catalog copy StepReader and CaptureBuilder read parameters, defaults and capture keys from (HC-17, ID-7). -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\..\schema\actions.catalog.yaml" LogicalName="schema/actions.catalog.yaml" Link="Schema\actions.catalog.yaml" />
   </ItemGroup>
 
   <ItemGroup Label="BddSuites">

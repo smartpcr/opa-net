@@ -8,6 +8,7 @@ namespace OpaNet.Acceptance.Hosting;
 
 using System.Collections.Concurrent;
 using Bdd.Suite.Actions;
+using OpaNet.TestFixtures;
 
 /// <summary>
 /// The state of one suite run (architecture 3.4): created by <see cref="OpaNetExtension"/>'s <c>Start</c>, handed back
@@ -134,6 +135,20 @@ public sealed class AcceptanceRun
         return this.Cases.TryGetValue(key, out var context)
             ? context
             : throw ActionException.Failed($"{request.Action}: no active case: no case.begin for {key}");
+    }
+
+    /// <summary>
+    /// Creates a fresh workspace folder for <paramref name="context"/> under <see cref="FsRoot"/> when it is set, or
+    /// else under the shared <see cref="TempDirFixture"/> root, and registers it with the case so <c>case.end</c>
+    /// deletes it (F-11, F-13).
+    /// </summary>
+    /// <returns>The workspace; its <see cref="TempDirFixture.Path"/> is the case's working folder.</returns>
+    public TempDirFixture CreateWorkspace(AcceptanceCase context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        var workspace = this.FsRoot is null ? new TempDirFixture() : new TempDirFixture(this.FsRoot);
+        context.AddWorkspace(workspace.Path);
+        return workspace;
     }
 
     /// <summary>Removes the context of <paramref name="key"/> and disposes its resources, newest first.</summary>
