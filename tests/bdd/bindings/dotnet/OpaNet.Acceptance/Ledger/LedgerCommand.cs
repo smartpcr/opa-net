@@ -28,6 +28,11 @@ public static class LedgerCommand
         usage: suiterun ledger <apply|check|report> [options]
           apply [<suite.yml>...] [--dry-run]   add 'pending' to every case and the derived stage tag to every Cover/Merge
                                                case of the given suites (default: all), then refill 'owes' in stages.yaml
+          apply --activate <stage-id> --closed-in pr-<number> [--dry-run]
+                                               switch on the stage's cases ('pending' -> 'active') and close the stage
+                                               in stages.yaml; refused (exit 1, nothing written) when the HC-26 preflight
+                                               or 'ledger check' of the result reports anything; a rerun with the same
+                                               --closed-in is allowed, a different one is refused
           check                                check tag sets, stage tags, 'active' switches and 'owes' (exit 1 on error)
           report [--stage <id> [--assume-closed]]
                                                print the per-suite / per-stage table; with --stage, the HC-26 preflight
@@ -83,13 +88,24 @@ public static class LedgerCommand
 
         try
         {
+            if (args[0] != "apply" && (options.Activate is not null || options.ClosedIn is not null))
+            {
+                throw new UsageException("--activate and --closed-in apply to 'apply' only");
+            }
+
             return args[0] switch
             {
+                "apply" when options.Activate is not null || options.ClosedIn is not null => Activate(options, output, error, implemented),
                 "apply" => Apply(options, output, error),
                 "check" => Check(options, output, error),
                 "report" => Report(options, output, error, implemented),
                 _ => UnknownVerb(args[0], error),
             };
+        }
+        catch (UsageException exception)
+        {
+            error.WriteLine($"ledger {args[0]}: {exception.Message}");
+            return Usage;
         }
         catch (Exception exception) when (exception is FormatException or IOException or InvalidOperationException)
         {
@@ -163,6 +179,124 @@ public static class LedgerCommand
         return Success;
     }
 
+    // apply --activate: preflight, then switch on and close in memory, then 'ledger check' the result, then write.
+    private static int Activate(Options options, TextWriter output, TextWriter error, IReadOnlySet<string> implemented)
+    {
+        var stageId = options.Activate ?? throw new UsageException("--closed-in needs --activate <stage-id>");
+        var closedIn = options.ClosedIn ?? throw new UsageException(
+            $"--activate {stageId} needs --closed-in pr-<number>: 'ledger check' rejects an 'active' case under an open stage");
+        if (!StageLedger.IsClosedInValue(closedIn))
+        {
+            throw new UsageException($"--closed-in '{closedIn}' must be pr-<number>");
+        }
+
+        if (options.Files.Count > 0)
+        {
+            throw new UsageException($"--activate takes no suite files ({string.Join(", ", options.Files)}): it switches on the stage's cases in every suite");
+        }
+
+        if (options.Stage is not null || options.AssumeClosed)
+        {
+            throw new UsageException("--activate cannot be combined with --stage or --assume-closed");
+        }
+
+        var ledger = StageLedger.Load(options.StagesPath);
+        var stage = ledger.Find(stageId) ?? throw new UsageException($"stage '{stageId}' has no entry in {Path.GetFileName(options.StagesPath)}");
+        var paths = SuiteFiles(options.SuitesDirectory);
+        var suites = paths.Select(LedgerSuite.Load).ToArray();
+
+        // (1) HC-26 preflight, with the stage under closure counted as closed.
+        var violations = LedgerReport.Preflight(suites, ledger, stageId, assumeClosed: true, implemented);
+        if (violations.Count > 0)
+        {
+            var staged = suites.SelectMany(s => s.Cases).Where(c => c.Tags.Stages.Contains(stageId, StringComparer.Ordinal)).ToArray();
+            var pending = staged.Count(c => c.Tags.Switches.Contains(TagSet.Pending, StringComparer.Ordinal));
+            error.WriteLine($"HC-26 preflight of {stageId} ({staged.Length} case(s), {pending} would activate), assuming it alone is closed:");
+            foreach (var violation in violations)
+            {
+                error.WriteLine($"  {violation}");
+            }
+
+            error.WriteLine($"ledger apply --activate {stageId}: {violations.Count} preflight violation(s); nothing written");
+            return Violations;
+        }
+
+        // (2) Switch on and close, in memory.
+        var errors = new List<string>();
+        var activatedSuites = new LedgerSuite[suites.Length];
+        var activated = new List<string>();
+        for (var i = 0; i < suites.Length; i++)
+        {
+            var text = LedgerRules.Activate(suites[i], stageId, errors);
+            activatedSuites[i] = string.Equals(text, suites[i].Text, StringComparison.Ordinal)
+                ? suites[i]
+                : LedgerSuite.Parse(suites[i].Name, text);
+            for (var c = 0; c < suites[i].Cases.Count; c++)
+            {
+                if (suites[i].Cases[c].Tags.Switches.Contains(TagSet.Pending, StringComparer.Ordinal)
+                    && activatedSuites[i].Cases[c].Tags.Switches.Contains(TagSet.Active, StringComparer.Ordinal))
+                {
+                    var testCase = activatedSuites[i].Cases[c];
+                    activated.Add($"{testCase.Tags.CatalogId} ({testCase.Suite}/{testCase.Name})");
+                }
+            }
+        }
+
+        if (errors.Count > 0)
+        {
+            errors.ForEach(error.WriteLine);
+            error.WriteLine($"ledger apply --activate {stageId}: {errors.Count} error(s); nothing written");
+            return Violations;
+        }
+
+        var stagesText = ledger.WithClosed(stageId, closedIn);
+
+        // (3) The result must pass 'ledger check'.
+        var problems = LedgerReport.Check(activatedSuites, StageLedger.Parse(stagesText));
+        if (problems.Count > 0)
+        {
+            foreach (var problem in problems)
+            {
+                error.WriteLine(problem);
+            }
+
+            error.WriteLine($"ledger apply --activate {stageId}: 'ledger check' of the result reports {problems.Count} error(s); nothing written");
+            return Violations;
+        }
+
+        // (4) Write only what changed, or with --dry-run only say what would change.
+        foreach (var entry in activated)
+        {
+            output.WriteLine($"{(options.DryRun ? "would activate" : "activated")} {entry}");
+        }
+
+        for (var i = 0; i < suites.Length; i++)
+        {
+            if (!ReferenceEquals(activatedSuites[i], suites[i]))
+            {
+                output.WriteLine($"{(options.DryRun ? "would rewrite" : "rewrote")} {Path.GetFileName(paths[i])}");
+                if (!options.DryRun)
+                {
+                    WriteText(paths[i], activatedSuites[i].Text);
+                }
+            }
+        }
+
+        if (!string.Equals(stagesText, ledger.Text, StringComparison.Ordinal))
+        {
+            output.WriteLine($"{(options.DryRun ? "would close" : "closed")} {stageId} in {Path.GetFileName(options.StagesPath)}");
+            if (!options.DryRun)
+            {
+                WriteText(options.StagesPath, stagesText);
+            }
+        }
+
+        output.WriteLine(
+            $"ledger apply --activate {stageId}: {activated.Count} case(s) activated, stage {(stage.IsClosed ? "already closed" : "closed")} in {closedIn}"
+            + (options.DryRun ? " (dry run, nothing written)" : string.Empty));
+        return Success;
+    }
+
     private static int Check(Options options, TextWriter output, TextWriter error)
     {
         var ledger = StageLedger.Load(options.StagesPath);
@@ -225,11 +359,13 @@ public static class LedgerCommand
         IReadOnlyList<string> Files,
         string? Stage,
         bool AssumeClosed,
-        bool DryRun)
+        bool DryRun,
+        string? Activate,
+        string? ClosedIn)
     {
         public static Options Parse(IReadOnlyList<string> args)
         {
-            string? repo = null, suites = null, stages = null, stage = null;
+            string? repo = null, suites = null, stages = null, stage = null, activate = null, closedIn = null;
             bool assumeClosed = false, dryRun = false;
             var files = new List<string>();
             for (var i = 0; i < args.Count; i++)
@@ -254,6 +390,12 @@ public static class LedgerCommand
                     case "--dry-run":
                         dryRun = true;
                         break;
+                    case "--activate":
+                        activate = Value(args, ref i);
+                        break;
+                    case "--closed-in":
+                        closedIn = Value(args, ref i);
+                        break;
                     case var flag when flag.StartsWith("--", StringComparison.Ordinal):
                         throw new ArgumentException($"unknown option '{flag}'");
                     default:
@@ -273,7 +415,9 @@ public static class LedgerCommand
                 files,
                 stage,
                 assumeClosed,
-                dryRun);
+                dryRun,
+                activate,
+                closedIn);
         }
 
         private static string Value(IReadOnlyList<string> args, ref int i)
@@ -286,4 +430,7 @@ public static class LedgerCommand
             return args[++i];
         }
     }
+
+    // A command line that is well-formed but asks for something the verb does not allow; exit code 2.
+    private sealed class UsageException(string message) : Exception(message);
 }

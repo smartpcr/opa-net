@@ -117,12 +117,53 @@ public static class LedgerRules
             edits.AddRange(CaseEdits(testCase, derivation.StageId));
         }
 
-        if (edits.Count == 0)
+        return ApplyEdits(suite.Text, edits);
+    }
+
+    /// <summary>
+    /// Switches on the cases of <paramref name="stageId"/>: every case whose stage tag is <paramref name="stageId"/>
+    /// has its <c>pending</c> switch tag replaced by <c>active</c>, in place, so every other byte of the suite is kept.
+    /// A case already <c>active</c>, and every case without that stage tag (Defer, Out, other stages), is left alone,
+    /// so a second run returns its input unchanged.
+    /// </summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="stageId">The stage being closed.</param>
+    /// <param name="errors">Receives one message per case of the stage whose tag set is not well-formed; such a case is not switched on.</param>
+    /// <returns>The rewritten text; equal to <see cref="LedgerSuite.Text"/> when nothing changes.</returns>
+    public static string Activate(LedgerSuite suite, string stageId, List<string> errors)
+    {
+        ArgumentNullException.ThrowIfNull(suite);
+        ArgumentNullException.ThrowIfNull(stageId);
+        ArgumentNullException.ThrowIfNull(errors);
+        var edits = new List<(int Start, int End, string Replacement)>();
+        foreach (var testCase in suite.Cases.Where(c => c.Tags.Stages.Contains(stageId, StringComparer.Ordinal)))
         {
-            return suite.Text;
+            var problems = testCase.Tags.Validate(testCase.Name, requireLedgerTags: true);
+            if (problems.Count > 0)
+            {
+                errors.AddRange(problems.Select(p => $"{suite.Name}: {testCase.Name}: {p}"));
+                continue;
+            }
+
+            var index = IndexesOf(testCase.Tags.Kinds, TagKind.Switch)[0];
+            var item = testCase.TagsSpan.Items[index];
+            if (string.Equals(item.Value, TagSet.Pending, StringComparison.Ordinal))
+            {
+                edits.Add((item.Start, item.End, TagSet.Active));
+            }
         }
 
-        var text = new StringBuilder(suite.Text);
+        return ApplyEdits(suite.Text, edits);
+    }
+
+    private static string ApplyEdits(string original, List<(int Start, int End, string Replacement)> edits)
+    {
+        if (edits.Count == 0)
+        {
+            return original;
+        }
+
+        var text = new StringBuilder(original);
         foreach (var edit in edits.OrderByDescending(e => e.Start).ThenByDescending(e => e.End))
         {
             text.Remove(edit.Start, edit.End - edit.Start);

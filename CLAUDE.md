@@ -78,6 +78,16 @@ pwsh scripts/regen-goldens.ps1 -Opa ~/bin/opa-1.23.0 -Kind eval,cli
 ```
 The script refuses to run unless `opa version` is exactly 1.23.0. Review the diff like code; `StaleGoldenTests` fails when an input changed without regeneration. A conformance case that cannot pass yet goes into `testdata/opa-1.23.0/exclusions.json` with a `reason` (citing a `4.6-FU-<n>` follow-up) and an `owner`.
 
+### Acceptance ledger (`tests/bdd`)
+```bash
+suiterun=tests/bdd/bindings/dotnet/OpaNet.Acceptance.Cli/bin/Debug/net10.0/suiterun   # after dotnet build
+$suiterun ledger check                                                  # tags, stages, active => closed, owes
+$suiterun ledger report --stage stage-h1 --assume-closed                # HC-26 preflight of a closing candidate
+$suiterun ledger apply --activate stage-h1 --closed-in pr-123 --dry-run # preview the switch-on, writes nothing
+$suiterun ledger apply --activate stage-h1 --closed-in pr-123           # pending -> active for the stage, close it
+```
+`ledger apply --activate <stage-id> --closed-in pr-<number>` is the only way a closing candidate flips its cases from `pending` to `active` (harness and `stage-pg-NN` stages alike); it refuses, writing nothing, when the preflight or `ledger check` of the result fails. See `tests/bdd/README.md`.
+
 ## Project Structure
 
 - **Solution**: `OpaNet.sln` - Main solution file

@@ -64,7 +64,7 @@ checked by `ledger check`. Authored tags come first; `ledger apply` appends the 
 | Coverage | `existing`, `planned`, `new`, `scope-gated` | 1 or 2 |
 | **Vote** | `cover`, `defer`, `merge`, `out`: the recommendation of the [coverage vote](../../docs/parity/upstream-e2e-scenarios.md#3-coverage-vote) for the case's scenarios (the best one when there are several). Update it when the vote closes. | exactly one vote tag |
 | **Stage** | `stage-h1` ... `stage-h6`, `stage-pg-NN`: the stage that owes the case ([implementation.md section 7](../../docs/test-scenarios/implementation.md#7-case-ledger)), derived by `ledger apply` | exactly 1 for `cover`/`merge`; none for `defer`/`out` |
-| **Switch** | `pending` until the case is switched on, then `active` (only once its stage is `closed` in `stages.yaml`; `defer`/`out` cases stay `pending`) | exactly 1 |
+| **Switch** | `pending` until the case is switched on, then `active` (only once its stage is `closed` in `stages.yaml`, and only through `ledger apply --activate`; `defer`/`out` cases stay `pending`) | exactly 1 |
 
 Select what to run with tags, for example `--tags cover,gate`.
 
@@ -84,6 +84,8 @@ $suiterun = 'tests/bdd/bindings/dotnet/OpaNet.Acceptance.Cli/bin/Debug/net10.0/s
 & $suiterun ledger report                                 # per-suite / per-stage table in the layout of table 7.1
 & $suiterun ledger report --stage stage-h4 --assume-closed  # HC-26 preflight before the closing candidate
 & $suiterun ledger report --stage stage-h4                  # the full HC-26 check against the committed stages.yaml
+& $suiterun ledger apply --activate stage-h4 --closed-in pr-123 --dry-run  # switch-on preview: nothing written
+& $suiterun ledger apply --activate stage-h4 --closed-in pr-123            # switch on the stage's cases, close it
 ```
 
 A Cover/Merge case's stage is the product stage that lists its catalog id; otherwise the latest provider stage of the
@@ -92,6 +94,27 @@ steps it uses (`core.*`, `wait` and `case.*` are H0), no earlier than H5 for a `
 H6 when it reads `testdata/integration/`. `report --stage` lists every action a case of that stage uses that neither
 `OpaNetActions.Implemented` nor the runtime (`core.*`, `wait`) implements, and every provider stage that is not
 `closed`; `--assume-closed` exempts the stage under closure alone. Exit codes: 0 clean, 1 violations, 2 usage.
+
+#### Switching a stage's cases on
+
+`suiterun ledger apply --activate <stage-id> --closed-in pr-<number>` is the only way a closing candidate flips its
+stage's cases from `pending` to `active`; never edit the switch tag by hand. It works for harness (`stage-hN`) and
+product (`stage-pg-NN`) stages alike and runs in this order:
+
+1. The HC-26 preflight of `report --stage <stage-id> --assume-closed`. Any violation: exit 1, nothing written.
+2. In memory, every case tagged `<stage-id>` has `pending` replaced by `active` in its `tags` span (a case already
+   `active`, and every case of another stage, Defer or Out, is left alone), and the stage's `status: open` and
+   `closedIn: null` in `stages.yaml` become `closed` and `pr-<number>`. Every other byte is kept.
+3. `ledger check` of that result. Any error: exit 1, nothing written.
+4. The changed suites and `stages.yaml` are written (`--dry-run` only prints what would change). The output lists each
+   activated case and ends with `ledger apply --activate <stage-id>: <n> case(s) activated, stage closed in pr-<number>`.
+
+`--closed-in` is required, because `ledger check` rejects an `active` case under an open stage, and must be
+`pr-<number>`. `--activate` takes no suite files and no `--stage`/`--assume-closed`; a stage missing from
+`stages.yaml` is a usage error (exit 2). Rerunning with the same `--closed-in` (for example after rebasing the
+candidate) is allowed: it switches on any case of the stage that is still `pending`, writes only files whose text
+changed, and prints `0 case(s) activated, stage already closed in pr-<number>` when nothing changed. A
+`--closed-in` that differs from the stage's recorded `closedIn` exits 1 with nothing written.
 
 | Suite | Cases | Steps | cover | defer | merge | out | n/a (not cases) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |

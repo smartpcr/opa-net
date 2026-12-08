@@ -57,13 +57,13 @@ public sealed class StageLedger
 {
     private readonly Dictionary<string, StageEntry> byId;
 
-    private readonly IReadOnlyList<int> owesOffsets;
+    private readonly IReadOnlyList<ScalarOffsets> offsets;
 
-    private StageLedger(string text, IReadOnlyList<StageEntry> stages, IReadOnlyList<int> owesOffsets)
+    private StageLedger(string text, IReadOnlyList<StageEntry> stages, IReadOnlyList<ScalarOffsets> offsets)
     {
         this.Text = text;
         this.Stages = stages;
-        this.owesOffsets = owesOffsets;
+        this.offsets = offsets;
         this.byId = stages.ToDictionary(s => s.Id, StringComparer.Ordinal);
     }
 
@@ -105,7 +105,7 @@ public sealed class StageLedger
         }
 
         var stages = new List<StageEntry>(list.Count);
-        var owesOffsets = new List<int>(list.Count);
+        var offsets = new List<ScalarOffsets>(list.Count);
         var seen = new HashSet<string>(StringComparer.Ordinal);
         for (var i = 0; i < list.Count; i++)
         {
@@ -122,14 +122,15 @@ public sealed class StageLedger
             var owes = map.TryGet("owes", out var owesValue) && owesValue is not null
                 ? Convert.ToInt32(owesValue, CultureInfo.InvariantCulture)
                 : 0;
-            owesOffsets.Add(document.TryAt($"/stages/{i}/owes", out var position)
-                ? lineStarts[position.Value.Line - 1] + position.Value.Column - 1
-                : -1);
+            offsets.Add(new ScalarOffsets(
+                Offset(document, lineStarts, $"/stages/{i}/owes"),
+                Offset(document, lineStarts, $"/stages/{i}/status"),
+                Offset(document, lineStarts, $"/stages/{i}/closedIn")));
             stages.Add(new StageEntry(
                 id,
                 map.Text("kind") ?? "harness",
                 map.Text("status") ?? "open",
-                map.Text("closedIn"),
+                map.Text("closedIn") is { Length: > 0 } closedIn ? closedIn : null,
                 Strings(map, "needs"),
                 owes,
                 Strings(map, "provides"),
@@ -137,7 +138,7 @@ public sealed class StageLedger
                 Strings(map, "cases")));
         }
 
-        return new StageLedger(text, stages, owesOffsets);
+        return new StageLedger(text, stages, offsets);
     }
 
     /// <summary>Returns the stage with <paramref name="id"/>, or null.</summary>
@@ -218,23 +219,114 @@ public sealed class StageLedger
         var text = this.Text;
         for (var i = this.Stages.Count - 1; i >= 0; i--)
         {
-            var start = this.owesOffsets[i];
+            var start = this.offsets[i].Owes;
             if (start < 0)
             {
                 throw new FormatException($"stages.yaml: stage '{this.Stages[i].Id}' has no 'owes' field");
             }
 
-            var end = start;
-            while (end < text.Length && text[end] is not (' ' or '\t' or '\r' or '\n' or '#'))
-            {
-                end++;
-            }
-
             var value = owes.GetValueOrDefault(this.Stages[i].Id).ToString(CultureInfo.InvariantCulture);
+            text = string.Concat(text.AsSpan(0, start), value, text.AsSpan(ScalarEnd(text, start)));
+        }
+
+        return text;
+    }
+
+    /// <summary>Returns whether <paramref name="closedIn"/> is a well-formed <c>closedIn</c> value, <c>pr-&lt;number&gt;</c>.</summary>
+    /// <param name="closedIn">The value.</param>
+    /// <returns>True when it matches <c>^pr-[0-9]+$</c>.</returns>
+    public static bool IsClosedInValue(string? closedIn) =>
+        closedIn is { Length: > 3 } && closedIn.StartsWith("pr-", StringComparison.Ordinal) && closedIn.AsSpan(3).IndexOfAnyExceptInRange('0', '9') < 0;
+
+    /// <summary>
+    /// Returns the text with stage <paramref name="stageId"/> closed: its <c>status: open</c> becomes
+    /// <c>status: closed</c> and its <c>closedIn: null</c> becomes <c>closedIn: <paramref name="closedIn"/></c>; every
+    /// other byte is unchanged. A stage already closed in <paramref name="closedIn"/> is a repeat of the same closure,
+    /// so the text is returned unchanged.
+    /// </summary>
+    /// <param name="stageId">The stage to close.</param>
+    /// <param name="closedIn">The closing PR, <c>pr-&lt;number&gt;</c>.</param>
+    /// <returns>The rewritten text.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// <paramref name="closedIn"/> is not <c>pr-&lt;number&gt;</c>, the stage is unknown, it is already closed in a
+    /// different PR, or it is open but already records a <c>closedIn</c>.
+    /// </exception>
+    /// <exception cref="FormatException">The stage has no plain <c>status: open</c> or <c>closedIn: null</c> to rewrite.</exception>
+    public string WithClosed(string stageId, string closedIn)
+    {
+        ArgumentNullException.ThrowIfNull(stageId);
+        ArgumentNullException.ThrowIfNull(closedIn);
+        if (!IsClosedInValue(closedIn))
+        {
+            throw new InvalidOperationException($"closedIn '{closedIn}' must be pr-<number>");
+        }
+
+        var index = -1;
+        for (var i = 0; i < this.Stages.Count && index < 0; i++)
+        {
+            index = string.Equals(this.Stages[i].Id, stageId, StringComparison.Ordinal) ? i : -1;
+        }
+
+        if (index < 0)
+        {
+            throw new InvalidOperationException($"stage '{stageId}' has no entry in stages.yaml");
+        }
+
+        var stage = this.Stages[index];
+        if (stage.IsClosed)
+        {
+            return string.Equals(stage.ClosedIn, closedIn, StringComparison.Ordinal)
+                ? this.Text
+                : throw new InvalidOperationException(
+                    $"stage '{stageId}' is already closed in {stage.ClosedIn ?? "null"}; it cannot be closed again in {closedIn}");
+        }
+
+        if (stage.ClosedIn is not null)
+        {
+            throw new InvalidOperationException($"stage '{stageId}' is {stage.Status} but records closedIn {stage.ClosedIn}");
+        }
+
+        var (_, statusStart, closedInStart) = this.offsets[index];
+        var text = this.Text;
+        var statusEnd = PlainScalarEnd(text, statusStart, stageId, "status", "open");
+        var closedInEnd = PlainScalarEnd(text, closedInStart, stageId, "closedIn", "null");
+
+        // Replace the later scalar first so the earlier offset stays valid.
+        foreach (var (start, end, value) in new[] { (statusStart, statusEnd, "closed"), (closedInStart, closedInEnd, closedIn) }
+            .OrderByDescending(e => e.Item1))
+        {
             text = string.Concat(text.AsSpan(0, start), value, text.AsSpan(end));
         }
 
         return text;
+    }
+
+    private static int Offset(SuiteDocument document, List<int> lineStarts, string pointer) =>
+        document.TryAt(pointer, out var position)
+            ? lineStarts[position.Value.Line - 1] + position.Value.Column - 1
+            : -1;
+
+    private static int ScalarEnd(string text, int start)
+    {
+        var end = start;
+        while (end < text.Length && text[end] is not (' ' or '\t' or '\r' or '\n' or '#'))
+        {
+            end++;
+        }
+
+        return end;
+    }
+
+    // Returns the end of the plain scalar at start, which must read expected.
+    private static int PlainScalarEnd(string text, int start, string stageId, string key, string expected)
+    {
+        var end = start < 0 ? -1 : ScalarEnd(text, start);
+        if (end < 0 || !text.AsSpan(start, end - start).SequenceEqual(expected))
+        {
+            throw new FormatException($"stages.yaml: stage '{stageId}' has no plain '{key}: {expected}' to rewrite");
+        }
+
+        return end;
     }
 
     // Returns the more specific of two provides entries when some action matches both, or null.
@@ -253,4 +345,7 @@ public sealed class StageLedger
 
     private static string[] Strings(OrderedMap map, string key) =>
         map.List(key)?.Select(v => Convert.ToString(v, CultureInfo.InvariantCulture) ?? string.Empty).ToArray() ?? [];
+
+    // Text offsets of a stage's rewritable scalars; -1 when the field is absent.
+    private readonly record struct ScalarOffsets(int Owes, int Status, int ClosedIn);
 }
