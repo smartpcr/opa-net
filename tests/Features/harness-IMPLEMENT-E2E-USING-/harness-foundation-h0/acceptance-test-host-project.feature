@@ -44,6 +44,7 @@ Feature: harness_foundation_h0_acceptance_test_host_project
         And that dotnet test run exited 0
         When "OpaNet.Acceptance.UnitTest" runs under dotnet test with the TRX logger and the filter "FullyQualifiedName~CiOnlyFilterCanaryTests"
         Then the TRX for "OpaNet.Acceptance.UnitTest.dll" contains no result for "CiOnlyFilterCanaryTests"
-        When "OpaNet.Acceptance.UnitTest" runs under dotnet test with the TRX logger and the filter "TestCategory=ci-only"
+        When "OpaNet.Acceptance.UnitTest" runs under dotnet test with the TRX logger and         the filter "TestCategory=ci-only&FullyQualifiedName~CiOnlyFilterCanaryTests"
         Then the TRX for "OpaNet.Acceptance.UnitTest.dll" has exactly 1 "Failed" result for "CiOnlyFilterCanaryTests"
+                And the TRX for "OpaNet.Acceptance.UnitTest.dll" reports 1 executed, 1 failed and 0 inconclusive
         And that dotnet test run exited non-zero
