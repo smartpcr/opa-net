@@ -186,6 +186,16 @@ the journal line count, and the distinct journal `(suite, case)` count equals `l
 missing, `null` or of the wrong type, and a TRX `Counters` element without a valid `notExecuted` or `failed` count, are
 violations rather than zero or empty. It prints a `RunVerification` JSON and exits non-zero on any violation.
 
+The script verifies exactly one run, so locally start from an empty results folder. The journal is appended to and
+never truncated, and each `dotnet test --logger trx` adds another timestamped TRX. A second run into the same folder
+therefore fails with `journal duplicates` and `expected exactly one TRX ..., found 2`, even when both runs passed. CI
+starts from a fresh runner. Before the `dotnet test` run you want to verify, delete the folder (journal, manifest and
+`*.trx`):
+
+```powershell
+Remove-Item -Recurse -Force TestResults -ErrorAction SilentlyContinue
+```
+
 ## Authoring in VS Code
 
 1. Install the **Suite Authoring** extension at release 0.8.1 (the version of `Smartpcr.BddSuite` in
