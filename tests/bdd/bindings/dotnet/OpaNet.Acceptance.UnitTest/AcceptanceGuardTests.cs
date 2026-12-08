@@ -110,7 +110,7 @@ public sealed class AcceptanceGuardTests
             "gate",
             SuiteFiles.Value,
             AcceptanceExpected.Reflect(typeof(Suite_RegoLanguage).Assembly),
-            Environment.GetEnvironmentVariable("GITHUB_SHA"));
+            HeadSha.FromProcess());
         var directory = this.TestContext.TestResultsDirectory ?? AppContext.BaseDirectory;
         Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, "acceptance-expected.json");

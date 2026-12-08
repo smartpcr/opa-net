@@ -150,6 +150,11 @@ Mark test projects with:
 
 Test dependencies (MSTest, FluentAssertions, Moq, coverlet) are automatically added to test projects via Directory.Build.props.
 
+`TestHygieneTests` (`tests/OpaNet.Syntax.Tests`) runs `HygieneScanner` (`tests/OpaNet.TestFixtures`) over every project under
+`tests/`: no `DateTime.Now`/`UtcNow`, `DateTimeOffset.Now`/`UtcNow`, `Environment.TickCount`, unseeded `new Random()`,
+`Dns.*`, `Thread.Sleep`, non-loopback binds or fixed loopback ports. Fix a finding, or add it with a reason to
+`tests/OpaNet.TestFixtures/hygiene-allowlist.json`; an entry that no longer matches anything fails the test too.
+
 ## Common Package Dependencies
 
 The project includes centralized versions for:

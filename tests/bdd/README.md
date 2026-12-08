@@ -147,8 +147,11 @@ catalog, `schema/suite.schema.json`, `suites/*.yml` and `stages.yaml`, all found
 Each run logs the pending and active case count per stage and attaches `acceptance-expected.json`
 (`opanet-acceptance-expected/v1`, built by `AcceptanceExpected.Build("gate")`): the selected ledger cases, one expected
 row per examples row, and the generated MSTest methods carrying `active` and `gate`, matched 1:1 per case. `headSha` is
-taken from `GITHUB_SHA` (on a pull request that is the merge commit). Handler unit tests check a handler's capture
-against its catalog entry with `CatalogShape.AssertMatches(action, capture)`.
+the PR head commit, never GitHub's merge commit (D-12). `HeadSha.FromProcess()` resolves it in this order: on a
+`pull_request` run, `pull_request.head.sha` from the event file at `GITHUB_EVENT_PATH` (a missing file or field is an
+error, with no fallback, because `GITHUB_SHA` and `git rev-parse HEAD` both name the merge commit there); otherwise
+`GITHUB_SHA` (a `push` run); otherwise `git rev-parse HEAD` (a workstation); otherwise `null`. Handler unit tests check a
+handler's capture against its catalog entry with `CatalogShape.AssertMatches(action, capture)`.
 
 ## Authoring in VS Code
 
