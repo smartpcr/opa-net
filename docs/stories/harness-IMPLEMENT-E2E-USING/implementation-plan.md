@@ -10,9 +10,13 @@ checks AC-*). Binding refinements: `architecture.md` (AD-1 to AD-13, Test & Envi
 amended by `split-case-ownership`): harness stages H0-H6 plus HD-10 and HD-12, with the 190 harness ledger cases plus
 the 16 provisional in-scope split remainders (206 owed: H1 33, H2 60, H3 40, H4 48, H5 16, H6 9) active and passing.
 Product stages (PG-*), H7 and the Out cases are not in this plan. Phase N maps to source-plan stage H(N-1); Phase 8
-is the story close-out. Every switch-on stage ends with the source-plan 5.1 closing rule, flips `tests/bdd/stages.yaml`
-to `status: closed` with `closedIn: pr-<number>`, and writes the AC-08 evidence record (with `gateDurations[]`,
-HC-25). Proof labels follow architecture 9.1/9.2: `service:repo-tree` = files read from the `actions/checkout`
+is the story close-out. Every switch-on stage works in two halves. First, the stage's cases are rehearsed while they
+stay `pending`, with the command-line filter `TestCategory=stage-hN&TestCategory=gate` (Stage 1.1); binding fixes found
+there merge as ordinary PRs that leave every case `pending`. Second, one closing-candidate PR carries, together, every
+`pending` to `active` flip for the stage, `tests/bdd/stages.yaml` `status: closed` with `closedIn: pr-<number>`, and the
+AC-08 evidence record; the source-plan 5.1 closing rule runs on that candidate's `headSha`, and its `gateDurations[]`
+(HC-25) go into the record before merge. No PR activates a case of a stage that it does not also close (guarded in
+Stage 1.5). Proof labels follow architecture 9.1/9.2: `service:repo-tree` = files read from the `actions/checkout`
 working tree; `service:vstest-trx` = the gate's own TRX and journal; `service:local-fs` = `TempDirFixture`.
 
 # Phase 1: Harness Foundation H0
@@ -29,9 +33,10 @@ working tree; `service:vstest-trx` = the gate's own TRX and journal; `service:lo
 - [ ] Build the project and confirm the generator emits one `[TestClass] Suite_<id>` per suite (30) and one `[TestMethod]` per case or examples row, each with one `[TestCategory]` per effective tag; confirm the generated code compiles and reports on MSTest 3.6.4. If it does not, fix only through generator configuration, suite content or an upstream 0.8.x fix pinned under HC-2; otherwise stop H0 and return the blocker to the operator (AD-2, R-2).
 - [ ] Set `<VSTestTestCaseFilter>TestCategory=active&amp;TestCategory=gate</VSTestTestCaseFilter>` in the MsTest project (ID-2).
 - [ ] Create `tests/bdd/bindings/dotnet/OpaNet.Acceptance.UnitTest/OpaNet.Acceptance.UnitTest.csproj` (`net10.0` explicit, `IsTestProject=true`, `IsPackable=false`, references `OpaNet.Acceptance` and the MsTest project's generated assembly for reflection) with a `GeneratedSuitesTests` class that reflects over `OpaNet.Acceptance.Suites`.
+- [ ] Set `<VSTestTestCaseFilter>TestCategory!=ci-only</VSTestTestCaseFilter>` in `OpaNet.Acceptance.UnitTest.csproj`, so a plain solution run never executes driver integration tests that need `./packages`, a published host or a child process (HC-9); such tests (`ToolDriverIntegrationTests` in Stage 6.2, `HostDriverProcessIntegrationTests` in Stage 5.4) carry `[TestCategory("ci-only")]` on the class. Add `CiOnlyFilterCanaryTests` (one `ci-only` method that fails unless `OPANET_ACCEPTANCE_PROCESS=1`, which only the `acceptance-process` job sets), so a filter that stops working fails the gate instead of silently running integration tests.
 - [ ] Add both projects to `OpaNet.sln` with `dotnet sln add` and restore the solution file's original line endings in the same commit (precedent commit `b9fe77b`).
-- [ ] Verify on `windows-latest` and `ubuntu-latest` that a plain `dotnet test OpaNet.sln` honours the project-level filter at solution level (0 acceptance tests executed, 0 skipped); if either OS ignores it, commit `tests/bdd/bindings/dotnet/OpaNet.Acceptance.MsTest/acceptance.runsettings` with the same filter, wired through `RunSettingsFilePath` (R-3), and record which path was taken in the H0 evidence record.
-- [ ] Confirm a command-line `--filter` on `dotnet test tests/bdd/bindings/dotnet/OpaNet.Acceptance.MsTest` overrides the project filter (global property), which `acceptance-process` (Stage 6.5) and the manual `off-gate` run (AD-8) rely on; document both commands in `tests/bdd/README.md`.
+- [ ] Verify on `windows-latest` and `ubuntu-latest` that a plain `dotnet test OpaNet.sln` honours both project-level filters at solution level (0 acceptance tests executed, 0 skipped; 0 `ci-only` UnitTest methods executed); if either OS ignores a property, commit `acceptance.runsettings` beside that project with the same filter, wired through `RunSettingsFilePath` (R-3), and record which path was taken for each project in the H0 evidence record.
+- [ ] Confirm a command-line `--filter` overrides the project filter (global property) for both projects: `--filter "TestCategory=active&TestCategory=ci-only"` on `OpaNet.Acceptance.MsTest` and `--filter "TestCategory=ci-only"` on `OpaNet.Acceptance.UnitTest` (both used by `acceptance-process`, Stage 6.7), and `--filter "TestCategory=active&TestCategory=off-gate"` for the manual `off-gate` run (AD-8), and the stage rehearsal filter `--filter "TestCategory=stage-hN&TestCategory=gate"` used by every switch-on stage; document the commands in `tests/bdd/README.md`.
 
 ### Dependencies
 - _none -- start stage_
@@ -40,6 +45,7 @@ working tree; `service:vstest-trx` = the gate's own TRX and journal; `service:lo
 - [ ] Scenario: Generated suites compile on MSTest 3.6.4 -- Given the MsTest project built in Release, When `GeneratedSuitesTests` reflects over the loaded `OpaNet.Acceptance.Suites` namespace and the loaded `Microsoft.VisualStudio.TestTools.UnitTesting` assembly, Then it finds exactly 30 `Suite_*` classes and the MSTest framework assembly version is 3.6.4 [proof: in-process; deps: none -- reflection over loaded assemblies; package restore is a build step]
 - [ ] Scenario: Every generated method carries its effective tags as categories -- Given the generated `Suite_01` class (suite tags `opanet, ts_01, rego, language`), When `GeneratedSuitesTests` reads the `TestCategory` attributes of `REGO-001`, Then the set contains `opanet`, `ts_01`, `rego`, `language`, `REGO-001`, `in-process`, `gate` and `cover` [proof: in-process; deps: none -- reflection over the loaded generated assembly]
 - [ ] Scenario: Plain gate run executes no acceptance test and skips none -- Given no case carries the `active` tag, When `dotnet test OpaNet.sln -c Release --logger trx --results-directory TestResults` runs, Then the TRX for `OpaNet.Acceptance.MsTest.dll` reports total 0, notExecuted 0 and the rest of the gate reports 0 failed, on both `ubuntu-latest` and `windows-latest` [proof: service:vstest-trx; deps: TRX written by the `build-and-test` `dotnet test` step on both OS legs]
+- [ ] Scenario: Plain gate run excludes ci-only unit tests -- Given `CiOnlyFilterCanaryTests` committed with `[TestCategory("ci-only")]` and `OPANET_ACCEPTANCE_PROCESS` unset on the gate, When `dotnet test OpaNet.sln -c Release --logger trx` runs on both OS legs, Then the TRX for `OpaNet.Acceptance.UnitTest.dll` contains no result for `CiOnlyFilterCanaryTests` and 0 failed [proof: service:vstest-trx; deps: TRX written by the `build-and-test` `dotnet test` step on both OS legs]
 
 ## Stage 1.2: Per Case Lifecycle Actions
 
@@ -113,7 +119,8 @@ working tree; `service:vstest-trx` = the gate's own TRX and journal; `service:lo
 ## Stage 1.5: Acceptance Guards and Hygiene Scanner
 
 ### Implementation Steps
-- [ ] Add `GuardRules` (pure functions over in-memory documents) to `OpaNet.Acceptance.UnitTest`: catalog actions = registered actions = schema actions; every action used by an `active` case is in `OpaNetActions.Implemented`; every `active` case's stage is `closed`; a closed stage has no open `needs` stage; every action used by an `active` case has a closed provider stage (HC-26); tag grammar (3.1); every suite has the `case.begin`/`case.end` hooks; no suite-level `teardown` (AD-2); `closedIn` matches `^pr-[0-9]+$` iff closed.
+- [ ] Add `GuardRules` (pure functions over in-memory documents) to `OpaNet.Acceptance.UnitTest`: catalog actions = registered actions = schema actions; every action used by an `active` case is in `OpaNetActions.Implemented`; every `active` case's stage is `closed`; a closed stage has no open `needs` stage; every action used by an `active` case has a closed provider stage (HC-26); tag grammar (3.1); every suite has the `case.begin`/`case.end` hooks; no suite-level `teardown` (AD-2); `closedIn` matches `^pr-[0-9]+$` iff closed; a `closed` harness stage has no case of that stage still `pending` (activation and closure land together in one closing candidate, never in separate merges).
+- [ ] Add a reflection rule over the `OpaNet.Acceptance.UnitTest` assembly: every `[TestClass]` whose name ends in `IntegrationTests`, and `CiOnlyFilterCanaryTests`, carries `[TestCategory("ci-only")]`, so the project filter of Stage 1.1 keeps them off the gate.
 - [ ] Add a rule that the `OpaNet.Acceptance.MsTest` assembly carries no `ParallelizeAttribute` (AD-12, HC-10).
 - [ ] Add `AcceptanceGuardTests` applying `GuardRules` to the committed catalog, `suite.schema.json`, `suites/*.yml` and `stages.yaml`, located through a `RepoPath` helper that walks up to `OpaNet.sln`.
 - [ ] Have `AcceptanceGuardTests` run `suiterun lint --binding-check --binding csharp --strict` and fail on any finding (closing rule step 3).
@@ -131,6 +138,8 @@ working tree; `service:vstest-trx` = the gate's own TRX and journal; `service:lo
 - [ ] Scenario: Guard rejects an active case that reaches a stub -- Given in-memory documents where an `active` case uses `server.start`, which is not in `OpaNetActions.Implemented`, When `GuardRules` evaluates them, Then it reports the case id and the action [proof: in-process; deps: none]
 - [ ] Scenario: Guard rejects an active case of an open stage and a suite-level teardown -- Given in-memory documents with an `active` case tagged `stage-h1` while `stage-h1` is `open`, and a suite declaring `teardown`, When `GuardRules` evaluates them, Then both violations are reported [proof: in-process; deps: none]
 - [ ] Scenario: Guard rejects an active case whose action provider is open -- Given in-memory `stages.yaml` with `stage-h4` closed and `stage-h3` open, and an `active` `stage-h4` case using `cli.run`, When `GuardRules` evaluates them, Then the HC-26 violation names `cli.run` and `stage-h3` [proof: in-process; deps: none]
+- [ ] Scenario: Guard rejects split activation and closure -- Given in-memory documents where `stage-h1` is `closed` with `closedIn: pr-40` but one `stage-h1` case is still `pending`, When `GuardRules` evaluates them, Then it reports the stage and the pending case id [proof: in-process; deps: none]
+- [ ] Scenario: Integration test classes stay ci-only -- Given the loaded `OpaNet.Acceptance.UnitTest` assembly plus an in-memory type list containing a `FooIntegrationTests` class without the category, When the reflection rule runs, Then the committed assembly yields 0 findings and the in-memory list yields 1 finding naming `FooIntegrationTests` [proof: in-process; deps: none -- reflection over a loaded assembly]
 - [ ] Scenario: Expected set expands examples rows -- Given an in-memory `active`+`gate` case with five examples rows and one without examples, When `AcceptanceExpected` is built, Then `expectedCaseRows` has 6 entries and `ledgerCases` is 2 [proof: in-process; deps: none]
 - [ ] Scenario: Guards pass over the committed tree -- Given the checked-out catalog, schema, suites and `stages.yaml`, When `AcceptanceGuardTests` runs, Then catalog, registrations and schema each list the same 56 actions, lint is clean and the pending count per stage is logged [proof: service:repo-tree; deps: `actions/checkout` working tree, read-only]
 - [ ] Scenario: Hygiene scanner flags the real clock -- Given an in-memory source string calling `DateTime.UtcNow` in a test method, When `HygieneScanner.ScanSources` runs, Then it returns one finding with the file and line [proof: in-process; deps: none]
@@ -140,7 +149,7 @@ working tree; `service:vstest-trx` = the gate's own TRX and journal; `service:lo
 
 ### Implementation Steps
 - [ ] Add `scripts/verify-acceptance-run.ps1 -ResultsDirectory <dir>` implementing architecture 2.13 rules 1-4: journal set = `expectedCaseRows`; TRX `(className, testName)` set of the `OpaNet.Acceptance.MsTest.dll` results = `expectedTrxTests`; no missing, unexpected or duplicate entry in either; all `Passed`, `notExecuted = 0`, `failed = 0`; TRX count = journal count; distinct journal `(suite, case)` = `ledgerCases`; print a `RunVerification` JSON and exit non-zero on any violation.
-- [ ] Add `scripts/tests/verify-acceptance-run.Tests.ps1` (Pester) with sample TRX, journal and `acceptance-expected.json` files under `TestDrive:` covering pass, equal-count-wrong-subset, duplicate, missing, unexpected, failed and not-executed inputs.
+- [ ] Add `scripts/tests/verify-acceptance-run.Tests.ps1` (Pester) with sample TRX, journal and `acceptance-expected.json` files under `TestDrive:` covering pass, equal-count-wrong-subset, duplicate, missing, unexpected, failed and not-executed inputs, and add it to the existing `Invoke-Pester` step of `build.yml` beside `verify-packages.Tests.ps1`.
 - [ ] Change the `build-and-test` job in `.github/workflows/build.yml`: the `dotnet test` step gains `--logger trx --results-directory TestResults` and `OPANET_ACCEPTANCE_JOURNAL: TestResults/acceptance-executed.jsonl`; add the step `pwsh scripts/verify-acceptance-run.ps1 -ResultsDirectory TestResults` after it; no `continue-on-error` (HC-6).
 - [ ] Extend `tests/OpaNet.Syntax.Tests/WorkflowGuardTests.cs`: the gate test step carries the TRX logger and journal variable, the verification step follows it, and no workflow sets `OPANET_CAPTURE_BASELINES`.
 
@@ -157,12 +166,12 @@ working tree; `service:vstest-trx` = the gate's own TRX and journal; `service:lo
 ## Stage 1.7: Process Rules and H0 Closure
 
 ### Implementation Steps
-- [ ] Add the product-stage switch-on checklist to `.github/PULL_REQUEST_TEMPLATE.md` (HD-10): a PR completing `PG-NN` flips every `stage-pg-NN` case to `active` with `opanet-acceptance ledger`, implements any stub those cases reach, closes `stage-pg-NN` in `stages.yaml`, and merges only with the gate (and `acceptance-process` when a `ci-only` case is activated) green.
+- [ ] Add the product-stage switch-on checklist to `.github/PULL_REQUEST_TEMPLATE.md` (HD-10): a PR completing `PG-NN` is a single closing candidate that flips every `stage-pg-NN` case to `active` with `opanet-acceptance ledger`, implements any stub those cases reach, closes `stage-pg-NN` in `stages.yaml` in the same PR, and merges only with the gate (and `acceptance-process` when a `ci-only` case is activated) green on that PR's head commit; the same rule applies to the harness switch-on stages.
 - [ ] Add the same rule to `CLAUDE.md`, plus the new projects (`OpaNet.Acceptance.MsTest`, `OpaNet.Acceptance.UnitTest`) under Project Structure and the acceptance commands (`ledger report`, filtered `dotnet test`) under Build Commands.
 - [ ] Add a `ProcessTextGuardTests` rule to `AcceptanceGuardTests` asserting the PR template and `CLAUDE.md` contain the `stage-pg-NN` switch-on rule, so the text cannot silently disappear.
 - [ ] Update the `tests/bdd/README.md` status section from "specified, not implemented" to the running harness description (test host, tags, guard, how a case switches on).
-- [ ] Run the closing rule on the stage PR: `dotnet test OpaNet.sln` Debug and Release on `ubuntu-latest` and `windows-latest` (0 failed, 0 unclassified skipped), `npm ci && npm test` in `web/designer`, lint clean, `AcceptanceGuardTests` and `verify-acceptance-run.ps1` passing.
-- [ ] Set `stage-h0` to `status: closed`, `closedIn: pr-<number>` in `tests/bdd/stages.yaml`, and write the H0 evidence record (architecture 3.6) including the filter path taken (project property or `.runsettings`), the final split-remainder assignment and `gateDurations[]` per leg (HC-25); post the `mergeCommit`/`mainGateRun` confirmation after merge.
+- [ ] In the same H0 closing-candidate PR, set `stage-h0` to `status: closed`, `closedIn: pr-<number>` in `tests/bdd/stages.yaml` and write the H0 evidence record (architecture 3.6) including the filter path taken for each project (project property or `.runsettings`) and the final split-remainder assignment (H0 activates no case).
+- [ ] Run the closing rule on that candidate's `headSha`: `dotnet test OpaNet.sln` Debug and Release on `ubuntu-latest` and `windows-latest` (0 failed, 0 unclassified skipped), `npm ci && npm test` in `web/designer`, lint clean, `AcceptanceGuardTests` and `verify-acceptance-run.ps1` passing; add `gateDurations[]` per leg from that run (HC-25) before merge, and post the `mergeCommit`/`mainGateRun` confirmation after merge.
 
 ### Dependencies
 - phase-harness-foundation-h0/stage-acceptance-guards-and-hygiene-scanner
@@ -242,11 +251,11 @@ working tree; `service:vstest-trx` = the gate's own TRX and journal; `service:lo
 
 ### Implementation Steps
 - [ ] Confirm with `opanet-acceptance ledger report` that every action used by `stage-h1` cases is in `OpaNetActions.Implemented` and provided by H0 or H1 (HC-26).
-- [ ] Switch on the `stage-h1` cases of suites 01, 02, 03 and 04 (1 + 2 + 4 + 2) with `ledger apply --activate stage-h1 --suite ...`; fix every failure in the binding, or prove it a product defect and apply HC-23 (fix in one product type with its own unit test, or a reviewed move to the owning `PG-*` stage).
-- [ ] Switch on the `stage-h1` cases of suites 05, 06 and 13 (6 + 2 + 5), with the split remainders POL-006, POL-007 and POL-012; same failure handling.
-- [ ] Switch on the `stage-h1` cases of suites 14 and 18 (6 + 1), with the split remainder SDK-014; same failure handling.
-- [ ] Run the closing rule (source plan 5.1) on both OSes, Debug and Release; `verify-acceptance-run.ps1` must report the H1 ledger cases (33 provisional) with empty `missing`/`unexpected`/`duplicates`/`failed`.
-- [ ] Close `stage-h1` in `tests/bdd/stages.yaml` (`closedIn: pr-<number>`) and write the evidence record: `casesActivated[]`, `pendingByStage{}`, `movedCases[]`, `productDefects[]`, `gateDurations[]` (and `budgetOverrun` if any leg exceeds 10 minutes, HC-25).
+- [ ] Rehearse the `stage-h1` cases of suites 01, 02, 03 and 04 (1 + 2 + 4 + 2) while they stay `pending`, with `dotnet test tests/bdd/bindings/dotnet/OpaNet.Acceptance.MsTest -c Release --filter "TestCategory=stage-h1&TestCategory=gate"` on both OSes; fix every failure in the binding in a PR that leaves all cases `pending`, or prove it a product defect and apply HC-23 (fix in one product type with its own unit test, or a reviewed move to the owning `PG-*` stage).
+- [ ] Rehearse the `stage-h1` cases of suites 05, 06 and 13 (6 + 2 + 5), with the split remainders POL-006, POL-007 and POL-012; same filter and failure handling.
+- [ ] Rehearse the `stage-h1` cases of suites 14 and 18 (6 + 1), with the split remainder SDK-014; same filter and failure handling.
+- [ ] Open the single H1 closing-candidate PR containing, together: `ledger apply --activate stage-h1` for every owed case not moved under HC-23; `stage-h1` `status: closed` with `closedIn: pr-<number>` in `tests/bdd/stages.yaml`; and the evidence record (`casesActivated[]`, `pendingByStage{}`, `movedCases[]`, `productDefects[]`).
+- [ ] Run the closing rule (source plan 5.1) on the candidate's `headSha` on both OSes, Debug and Release; `verify-acceptance-run.ps1` must report the H1 ledger cases (33 provisional) with empty `missing`/`unexpected`/`duplicates`/`failed`; add `gateDurations[]` from that run (and `budgetOverrun` if any leg exceeds 10 minutes, HC-25) to the record, then merge and post `mergeCommit`/`mainGateRun`.
 
 ### Dependencies
 - phase-engine-and-fixture-actions-h1/stage-fixture-and-file-system-drivers
@@ -255,7 +264,7 @@ working tree; `service:vstest-trx` = the gate's own TRX and journal; `service:lo
 ### Test Scenarios
 - [ ] Scenario: H1 engine cases pass on the gate -- Given the `stage-h1` cases tagged `active` that use only `engine.*`, `compile.check` and `syntax.*` (for example STO-001), When the gate runs on all four legs, Then each of their expanded tests is `Passed` in the acceptance TRX [proof: in-process; deps: none -- generated tests run in the gate's test process]
 - [ ] Scenario: H1 file cases pass on the gate -- Given the `stage-h1` cases tagged `active` that use `fixture.*` and `fs.*`, When the gate runs, Then each expanded test passes and no workspace remains under the temp root afterwards [proof: service:local-fs; deps: TempDirFixture under the OS temp dir on every gate runner]
-- [ ] Scenario: Gate executed exactly the H1 set -- Given `stage-h1` closed and its cases active, When `verify-acceptance-run.ps1` reads the gate TRX and journal, Then `ledgerCases` equals the `stage-h1` `owes` and every list is empty [proof: service:vstest-trx; deps: TRX and journal from the `build-and-test` job]
+- [ ] Scenario: Gate executed exactly the H1 set -- Given the H1 closing candidate with `stage-h1` closed and its cases active in the same head commit, When `verify-acceptance-run.ps1` reads the gate TRX and journal of that commit, Then `ledgerCases` equals the `stage-h1` `owes` and every list is empty [proof: service:vstest-trx; deps: TRX and journal from the `build-and-test` job]
 - [ ] Scenario: No active H1 case reaches a stub -- Given the checked-out suites with H1 cases active, When `AcceptanceGuardTests` runs, Then every action they use is in `OpaNetActions.Implemented` and `stage-h1` is closed with `stage-h0` closed [proof: service:repo-tree; deps: `actions/checkout` working tree, read-only]
 
 # Phase 3: Corpus and Golden Actions H2
@@ -344,11 +353,11 @@ working tree; `service:vstest-trx` = the gate's own TRX and journal; `service:lo
 
 ### Implementation Steps
 - [ ] Confirm with `ledger report` that every action used by `stage-h2` cases is in `OpaNetActions.Implemented` and provided by H0, H1 or H2 (HC-26).
-- [ ] Switch on the 32 `stage-h2` cases of suite 01 (`01-rego-language.yml`) with `ledger apply --activate`; fix failures in the binding or apply HC-23.
-- [ ] Switch on the `stage-h2` cases of suites 02, 03 and 04 (4 + 3 + 13); same failure handling.
-- [ ] Switch on the `stage-h2` cases of suites 05, 06 and 28 (5 + 1 + 2); same failure handling.
-- [ ] Run the closing rule on both OSes, Debug and Release; `verify-acceptance-run.ps1` reports the cumulative active set with empty lists.
-- [ ] Close `stage-h2` in `stages.yaml` and write the evidence record including `goldenRegenLog`, `baselineCapture[]` for the conformance move with the reviewer's replay verdict, and `gateDurations[]`.
+- [ ] Rehearse the 32 `stage-h2` cases of suite 01 (`01-rego-language.yml`) while they stay `pending`, with `--filter "TestCategory=stage-h2&TestCategory=gate"` on the MsTest project on both OSes; fix failures in binding PRs that leave every case `pending`, or apply HC-23.
+- [ ] Rehearse the `stage-h2` cases of suites 02, 03 and 04 (4 + 3 + 13); same filter and failure handling.
+- [ ] Rehearse the `stage-h2` cases of suites 05, 06 and 28 (5 + 1 + 2); same filter and failure handling.
+- [ ] Open the single H2 closing-candidate PR containing, together: `ledger apply --activate stage-h2` for every owed case not moved under HC-23, `stage-h2` `status: closed` with `closedIn: pr-<number>`, and the evidence record including `goldenRegenLog` and `baselineCapture[]` for the conformance move with the reviewer's replay verdict.
+- [ ] Run the closing rule on the candidate's `headSha` on both OSes, Debug and Release; `verify-acceptance-run.ps1` reports the cumulative active set with empty lists; add `gateDurations[]` from that run to the record before merge.
 
 ### Dependencies
 - phase-corpus-and-golden-actions-h2/stage-conformance-and-golden-drivers
@@ -417,19 +426,19 @@ working tree; `service:vstest-trx` = the gate's own TRX and journal; `service:lo
 
 ### Test Scenarios
 - [ ] Scenario: Keys live only in the case workspace -- Given `fixture.keys` of an RSA 2048 pair, When `case.end` runs, Then the PEM files existed in the workspace before and the workspace is deleted after [proof: service:local-fs; deps: TempDirFixture under the OS temp dir]
-- [ ] Scenario: JWT verifies with the generated key -- Given `fixture.keys` ES256 and `fixture.jwt` with claim `sub: alice` at clock `2024-01-01T00:00:00Z`, When the token is verified with the public key in the test, Then the signature is valid and `iat` equals 1704067200 [proof: in-process; deps: none]
-- [ ] Scenario: Certificate validity follows the injected clock -- Given `services.clock` `2030-06-01T00:00:00Z` and `fixture.certificates` with a 1-day leaf, When the leaf is read, Then `NotBefore` is 2030-06-01 and `NotAfter` is 2030-06-02 [proof: in-process; deps: none]
+- [ ] Scenario: JWT verifies with the generated key -- Given `fixture.keys` ES256 and `fixture.jwt` with claim `sub: alice` at clock `2024-01-01T00:00:00Z`, When the token is verified with the public key read back from the workspace PEM file, Then the signature is valid and `iat` equals 1704067200 [proof: service:local-fs; deps: TempDirFixture under the OS temp dir holds the `fixture.keys` PEM/JWK files the catalog says the action writes]
+- [ ] Scenario: Certificate validity follows the injected clock -- Given `services.clock` `2030-06-01T00:00:00Z` and `fixture.certificates` with a 1-day leaf written into the workspace, When the leaf PEM file is loaded from the workspace, Then `NotBefore` is 2030-06-01 and `NotAfter` is 2030-06-02 [proof: service:local-fs; deps: TempDirFixture under the OS temp dir holds the certificate files `fixture.certificates` writes]
 - [ ] Scenario: JSON patch applies in order -- Given `{ "a": 1 }` and operations add `/b` 2, replace `/a` 3, remove `/b`, When `fixture.patchJson` runs, Then the result is `{ "a": 3 }` and an invalid `test` operation fails the step [proof: in-process; deps: none]
 
 ## Stage 4.4: H3 Case Switch On
 
 ### Implementation Steps
 - [ ] Confirm with `ledger report` that every action used by `stage-h3` cases is provided by H0 to H3 and implemented (HC-26); OBS-019 and CMP-024 also use H2 actions.
-- [ ] Switch on the `stage-h3` cases of suites 01, 02, 03 and 05 (3 + 3 + 5 + 4) plus the CMP-024 remainder; fix failures in the binding or apply HC-23.
-- [ ] Switch on the `stage-h3` cases of suites 09 and 16 (8 + 9); cases needing signing, verification or delta stay at `stage-pg-21` and are not activated here.
-- [ ] Switch on the `stage-h3` cases of suites 18, 21, 25 and 26 (1 + 1 + 2 + 1) plus the DAT-017 and OBS-019 remainders; same failure handling.
-- [ ] Run the closing rule on both OSes, Debug and Release; `verify-acceptance-run.ps1` reports the cumulative active set with empty lists.
-- [ ] Close `stage-h3` in `stages.yaml` and write the evidence record (`casesActivated[]` with the 40 provisional cases, `movedCases[]`, `productDefects[]`, `gateDurations[]`).
+- [ ] Rehearse the `stage-h3` cases of suites 01, 02, 03 and 05 (3 + 3 + 5 + 4) plus the CMP-024 remainder while they stay `pending`, with `--filter "TestCategory=stage-h3&TestCategory=gate"`; fix failures in binding PRs that leave every case `pending`, or apply HC-23.
+- [ ] Rehearse the `stage-h3` cases of suites 09 and 16 (8 + 9); cases needing signing, verification or delta stay at `stage-pg-21` and are not part of this stage.
+- [ ] Rehearse the `stage-h3` cases of suites 18, 21, 25 and 26 (1 + 1 + 2 + 1) plus the DAT-017 and OBS-019 remainders; same filter and failure handling.
+- [ ] Open the single H3 closing-candidate PR containing, together: `ledger apply --activate stage-h3` for every owed case not moved under HC-23, `stage-h3` `status: closed` with `closedIn: pr-<number>`, and the evidence record (`casesActivated[]` with the 40 provisional cases, `movedCases[]`, `productDefects[]`).
+- [ ] Run the closing rule on the candidate's `headSha` on both OSes, Debug and Release; `verify-acceptance-run.ps1` reports the cumulative active set with empty lists; add `gateDurations[]` from that run to the record before merge.
 
 ### Dependencies
 - phase-cli-bundle-and-key-actions-h3/stage-cli-and-bundle-drivers
@@ -503,16 +512,16 @@ working tree; `service:vstest-trx` = the gate's own TRX and journal; `service:lo
 - [ ] Add `host.lsp` over `ConnectLspAsync()` (initialize, didOpen, request/response pairs, close).
 - [ ] Add `host.start` `mode: process`: launch `dotnet <published OpaNet.Designer.Host.dll> --urls http://127.0.0.1:0`, poll for `Now listening on:` (never sleep), fail fast with a clear message when the published host is absent (ID-3, HC-9).
 - [ ] Replace the `OpaNetActions.Host.cs` stubs with thin handlers; add the four actions to `OpaNetActions.Implemented`.
-- [ ] Add `HostDriverTests` (parameters, error results, capture shape, disposal through `case.end`).
+- [ ] Add `HostDriverTests` (parameters, error results, capture shape, disposal through `case.end`) and `HostDriverProcessIntegrationTests` with class-level `[TestCategory("ci-only")]`, excluded from the gate by the UnitTest project filter (Stage 1.1) and run by `acceptance-process`.
 
 ### Dependencies
 - phase-network-host-telemetry-and-store-actions-h4/stage-designer-host-factory-move
 
 ### Test Scenarios
-- [ ] Scenario: Request through the in-memory host -- Given `host.start` `mode: testServer` with a workspace holding `policy.rego`, When `host.request` `GET /api/health` runs, Then the capture has status 200 and JSON body [proof: service:designer-host; deps: DesignerHostFactory on TestServer, in memory]
+- [ ] Scenario: Request through the in-memory host -- Given `host.start` `mode: testServer` with a workspace holding `policy.rego`, When `host.request` `GET /healthz` runs (the route `src/OpaNet.Designer.Host/Program.cs` maps to `HealthResponse`), Then the capture has status 200 and `json.status` equals `ok` with a non-empty `json.version` and `json.opaCapabilities` [proof: service:designer-host; deps: DesignerHostFactory on TestServer, in memory]
 - [ ] Scenario: LSP session opens and closes -- Given a started test-server host, When `host.lsp` runs `initialize` and closes, Then the capture shows the server capabilities and `case.end` reports no leak [proof: service:designer-host; deps: DesignerHostFactory on TestServer]
 - [ ] Scenario: Process mode fails fast without a published host -- Given `host.start` `mode: process` and no published host path, When it runs, Then `ActionException.Failed` names the missing host path, no child process was started and `case.end` reports `leaks: []` [proof: in-process; deps: none]
-- [ ] Scenario: Process mode serves on loopback in CI -- Given the published host in `acceptance-process`, When a ci-only driver test starts `mode: process` and requests `/api/health`, Then the base address is `127.0.0.1` with an OS-assigned port and the status is 200 [proof: service:designer-host-process; deps: CI job `acceptance-process` publishes the host in the same job (Stage 6.5)]
+- [ ] Scenario: Process mode serves on loopback in CI -- Given the published host in `acceptance-process`, When `HostDriverProcessIntegrationTests` (class tagged `ci-only`) starts `mode: process` and requests `GET /healthz`, Then the base address is `127.0.0.1` with an OS-assigned port, the status is 200 and `json.status` equals `ok` [proof: service:designer-host-process; deps: CI job `acceptance-process` publishes the host in the same job (Stage 6.7)]
 
 ### Cross-Stage Dependencies
 - phase-packed-tool-fuzz-and-repository-actions-h5/stage-acceptance-process-ci-job
@@ -540,12 +549,12 @@ working tree; `service:vstest-trx` = the gate's own TRX and journal; `service:lo
 
 ### Implementation Steps
 - [ ] Confirm with `ledger report` that every action used by `stage-h4` cases is provided by a closed stage (HC-26); DEP-016 and BND-010 use H3's `cli.run` and `bundle.*`.
-- [ ] Switch on the `stage-h4` cases of suites 02, 05, 09 and 13 (1 + 6 + 2 + 3) plus the BND-010 remainder (unless the split moved it to H5); fix failures in the binding or apply HC-23.
-- [ ] Switch on the `stage-h4` cases of suites 14, 18 and 19 (8 + 5 + 8); same failure handling.
-- [ ] Switch on the `stage-h4` cases of suites 20, 21, 24, 25 and 29 (1 + 3 + 1 + 1 + 1); same failure handling.
-- [ ] Switch on the split remainders POL-001, POL-002, POL-004, POL-005, POL-010, POL-011 (`06-policy-management.yml`) and DEP-016 (`26-deployment-lifecycle.yml`); same failure handling.
-- [ ] Run the closing rule on both OSes, Debug and Release; record each leg's acceptance duration and, if any leg exceeds 10 minutes, a reviewed `budgetOverrun` note with a remedy before closing (HC-25, R-7).
-- [ ] Close `stage-h4` in `stages.yaml` and write the evidence record including `baselineCapture[]` for the designer move with the reviewer's replay verdict.
+- [ ] Rehearse the `stage-h4` cases of suites 02, 05, 09 and 13 (1 + 6 + 2 + 3) plus the BND-010 remainder (unless the split moved it to H5) while they stay `pending`, with `--filter "TestCategory=stage-h4&TestCategory=gate"`; fix failures in binding PRs that leave every case `pending`, or apply HC-23.
+- [ ] Rehearse the `stage-h4` cases of suites 14, 18 and 19 (8 + 5 + 8); same filter and failure handling.
+- [ ] Rehearse the `stage-h4` cases of suites 20, 21, 24, 25 and 29 (1 + 3 + 1 + 1 + 1); same filter and failure handling.
+- [ ] Rehearse the split remainders POL-001, POL-002, POL-004, POL-005, POL-010, POL-011 (`06-policy-management.yml`) and DEP-016 (`26-deployment-lifecycle.yml`); same filter and failure handling.
+- [ ] Open the single H4 closing-candidate PR containing, together: `ledger apply --activate stage-h4` for every owed case not moved under HC-23, `stage-h4` `status: closed` with `closedIn: pr-<number>`, and the evidence record including `baselineCapture[]` for the designer move with the reviewer's replay verdict.
+- [ ] Run the closing rule on the candidate's `headSha` on both OSes, Debug and Release; record each leg's acceptance duration in `gateDurations[]` and, if any leg exceeds 10 minutes, a reviewed `budgetOverrun` note with a remedy before merge (HC-25, R-7).
 
 ### Dependencies
 - phase-network-host-telemetry-and-store-actions-h4/stage-designer-host-driver
@@ -590,7 +599,7 @@ working tree; `service:vstest-trx` = the gate's own TRX and journal; `service:lo
 - [ ] Add `tool.run` (process with redirected streams, environment passed explicitly, loopback-only arguments) and `tool.uninstall`; installs register on the case `ResourceStack`.
 - [ ] Fail fast with a clear message naming `PackagesDir` when `./packages` or the `OpaNet.Cli` package is absent, instead of relying on a generator guard (ID-3, HC-9).
 - [ ] Replace the `OpaNetActions.Tool.cs` stubs with thin handlers; add the three actions to `OpaNetActions.Implemented`.
-- [ ] Add `ToolDriverTests` (gate: parameters, fail-fast, capture shape) and `ToolDriverIntegrationTests` tagged `TestCategory=ci-only`, excluded from the gate filter and run by `acceptance-process`.
+- [ ] Add `ToolDriverTests` (gate: parameters, fail-fast, capture shape) and `ToolDriverIntegrationTests` with class-level `[TestCategory("ci-only")]`; the `OpaNet.Acceptance.UnitTest` project filter `TestCategory!=ci-only` (Stage 1.1) excludes them from a plain solution run, and `acceptance-process` selects them with `--filter "TestCategory=ci-only"` (Stage 6.7).
 
 ### Dependencies
 - _none -- start stage_
@@ -607,23 +616,68 @@ working tree; `service:vstest-trx` = the gate's own TRX and journal; `service:lo
 
 ### Implementation Steps
 - [ ] Create `tests/OpaNet.Fuzz/OpaNet.Fuzz.csproj` (library, explicit `net10.0`, `IsPackable=false`) and add it to `OpaNet.sln` (HC-1, NG-S8).
-- [ ] Add seeded fuzz targets for the surfaces the `stage-h5` fuzz cases name (lexer/parser, formatter round-trip, bundle reader, JSON input), each deterministic for a given seed and iteration count, with a `replay` entry point for a single input.
-- [ ] Commit the seeds and regression inputs the owed cases name under `testdata/fuzz/` (the PG-35 part the harness needs; HC-13 `-text`), with a short `README.md` describing their provenance.
-- [ ] Add `FuzzDriver` for `fuzz.run` (target, seed, iterations, `replay`), reading seeds through `RepoPath`; capture crashes, hangs (by iteration budget, not wall time) and the minimised input.
-- [ ] Replace the `OpaNetActions.Fuzz.cs` stub; add `fuzz.run` to `OpaNetActions.Implemented`; add `FuzzDriverTests`.
+- [ ] Add the runner contract in `OpaNet.Fuzz`: `IFuzzTarget` (`Name`, `Generate(Random, int iteration)`, `Execute(input, CancellationToken)` returning `ok`, `expectedError:<code>`, `crash` or `timeout`) and `FuzzRunner` (driver-owned `System.Random(seed)`, fixed `budget` of iterations, a per-input watchdog through the token whose expiry is counted in `timeouts`, never asserted as a duration, HC-8); each finding records the target, iteration, input bytes and exception type.
+- [ ] Add the `parser` target (`Lexer`, `Parser`, `AstLowerer` over generated and mutated source, FUZ-001) and the `compiler` target with a seeded Rego program generator (`CompilerPipeline`, FUZ-002); the generator is public so the `differential` target of Stage 6.5 reuses it.
+- [ ] Add the `evaluator` target (prepared queries over generated programs and inputs through `RegoEngineBuilder`, FUZ-003) and the `json` target (generated and mutated JSON input documents through the runtime value conversion, FUZ-004).
+- [ ] Add the `hostApi` target (FUZ-006): seeded HTTP requests sent through the `HttpClient` of the host the case started with `host.start mode: testServer` (Stage 5.4); a 5xx status or an unhandled host exception is a finding.
+- [ ] Commit seeds for these five targets under `testdata/fuzz/<target>/seeds/` (the PG-35 part the harness cases name; HC-13 `-text`) and `testdata/fuzz/README.md` describing the layout (`seeds/`, `regressions/` with `.meta.json`) and provenance.
+- [ ] Add `FuzzDriver` for `fuzz.run` (`target`, `seed` default 42, `budget`, `replay`), reading seeds through `RepoPath`; capture `iterations`, `crashes`, `timeouts`, `findings`; a target name with no registered `IFuzzTarget` fails the step with `ActionException.Failed` naming it, never an empty pass.
+- [ ] Replace the `OpaNetActions.Fuzz.cs` stub; add `fuzz.run` to `OpaNetActions.Implemented`; add `FuzzRunnerTests` and `FuzzDriverTests` (parameters, error results, capture shape).
 
 ### Dependencies
-- _none -- start stage_
+- phase-network-host-telemetry-and-store-actions-h4/stage-designer-host-driver
 
 ### Test Scenarios
-- [ ] Scenario: Same seed, same inputs -- Given the parser target with `seed: 11` and 500 iterations, When run twice, Then the SHA-256 of the generated input sequence is equal [proof: in-process; deps: none]
-- [ ] Scenario: Committed regression inputs replay clean -- Given every file under `testdata/fuzz/regressions/`, When `fuzz.run` with `replay` runs each, Then each reports `crashes: 0` [proof: service:repo-tree; deps: `actions/checkout` working tree, read-only]
-- [ ] Scenario: Seeded run over committed seeds -- Given the committed parser seeds, When `fuzz.run` runs 1000 iterations with `seed: 1`, Then it reports `crashes: 0` and the iteration count 1000 [proof: service:repo-tree; deps: `actions/checkout` working tree, read-only]
+- [ ] Scenario: Same seed, same inputs -- Given the `compiler` target with `seed: 11` and budget 500, When run twice, Then the SHA-256 of the generated program sequence is equal [proof: in-process; deps: none]
+- [ ] Scenario: A planted crash is reported -- Given a test-only `IFuzzTarget` whose `Execute` throws `InvalidOperationException` for input `boom` and a generator that emits `boom` at iteration 3, When `FuzzRunner` runs budget 10, Then `crashes` is 1 and the finding records iteration 3, input `boom` and the exception type [proof: in-process; deps: none]
+- [ ] Scenario: Unregistered target fails the step -- Given a fake `fuzz.run` request with `target: nosuch`, When `FuzzDriver` runs, Then `ActionException.Failed` names `nosuch` and no capture is produced [proof: in-process; deps: none]
+- [ ] Scenario: Seeded run over committed parser seeds -- Given the committed `testdata/fuzz/parser/seeds/`, When `fuzz.run` runs budget 1000 with `seed: 1`, Then it reports `iterations: 1000` and `crashes: 0` [proof: service:repo-tree; deps: `actions/checkout` working tree, read-only]
+- [ ] Scenario: hostApi target fuzzes through the in-memory host -- Given `host.start mode: testServer`, When `fuzz.run target: hostApi budget: 50 seed: 42` runs, Then `iterations` is 50 and `findings` is empty [proof: service:designer-host; deps: DesignerHostFactory on TestServer, in memory]
 
-## Stage 6.4: Repository Check and Bench Drivers
+## Stage 6.4: Fuzz Replay Targets and Regression Corpus
+
+### Implementation Steps
+- [ ] Add the `yaml` target (bundle `data.yaml` through `BundleReader`'s YAML data path) and the `bundle` target (generated and mutated bundle archives through `BundleReader`).
+- [ ] Add the `regex`, `jsonPatch` and `dataPath` targets (regex builtins, `json.patch`, and data-path reads and writes through `InMemoryStore`), each through the public engine or store API.
+- [ ] Add the `jwt` and `crypto` targets (`io.jwt.*` and `crypto.*` builtins from `OpaNet.Builtins.Crypto` over generated tokens and inputs).
+- [ ] Add the `schema`, `capabilities` and `designerOptions` targets (`OpaNet.Builtins.JsonSchema` schema builtins, capabilities JSON loading in `OpaNet.Compiler`, and the designer host's options binding).
+- [ ] Commit `testdata/fuzz/<target>/regressions/` for all 15 non-differential targets of the catalog enum, at least one input per target, each with `<input>.meta.json` recording `fixedIn` and `expectedOutcome` (`ok` or `error:<code>`); inputs come from existing defect unit tests where they exist, otherwise from a seeded run whose observed outcome is reviewed in the PR.
+- [ ] Add `FuzzRegressionTests` to `OpaNet.Acceptance.UnitTest` (gate): for every target directory it replays each input through its target with the watchdog, requires a sibling `.meta.json` and compares the outcome; a failure names the file (the negative half of FUZ-017).
+- [ ] Extend `FuzzDriver` `replay: true` to every registered target and add unit tests that the registry holds exactly the 15 non-differential names of the embedded catalog's `fuzz.run` `target` enum.
+
+### Dependencies
+- phase-packed-tool-fuzz-and-repository-actions-h5/stage-fuzz-harness-and-seeds
+
+### Test Scenarios
+- [ ] Scenario: Registry matches the catalog -- Given the embedded copy of `actions.catalog.yaml`, When the test compares the `fuzz.run` `target` enum with the `FuzzDriver` registry, Then they are equal apart from `differential` (registered by Stage 6.5) [proof: in-process; deps: none -- embedded resource]
+- [ ] Scenario: Input without meta fails naming the file -- Given a temp tree with `parser/regressions/a.rego` and no `a.rego.meta.json`, When `FuzzRegressionTests`' replay check runs with that root, Then it fails naming `parser/regressions/a.rego` [proof: service:local-fs; deps: TempDirFixture as a fake `testdata/fuzz` root]
+- [ ] Scenario: Different outcome fails naming the file -- Given a temp tree with an input the parser rejects and a `.meta.json` with `expectedOutcome: ok`, When the replay check runs, Then it fails naming the file and both outcomes [proof: service:local-fs; deps: TempDirFixture as a fake `testdata/fuzz` root]
+- [ ] Scenario: Every committed regression replays clean -- Given the checked-out `testdata/fuzz/*/regressions/` for the 15 targets FUZ-017 lists, When `fuzz.run` with `replay: true` runs per target, Then 15 captures report `crashes: 0` and empty `findings` [proof: service:repo-tree; deps: `actions/checkout` working tree, read-only]
+
+## Stage 6.5: Differential Fuzz Script
+
+### Implementation Steps
+- [ ] Add `scripts/fuzz-differential.ps1 -ProgramsDir <dir> -Opanet <path> [-Opa opa] -OutDir <dir>` (named by FUZ-019): refuse unless `opa version` is exactly 1.23.0 (the guard of `regen-goldens.ps1`); for each program run `opa eval --format json` and `opanet eval --format json`; compare JSON-normalised stdout and exit code; count programs where `opanet` exits 2 with `opanet_missing_builtins` separately; save each mismatch (program and both outputs) as a candidate fixture under `-OutDir`; print a JSON summary (`iterations`, `crashes`, `findings`, `missingBuiltins`) and exit non-zero on any mismatch. The PD-1 re-sync mode (`-OldOpa`, `-NewOpa`) is not part of FUZ-019 and is not added.
+- [ ] Add `scripts/tests/fuzz-differential.Tests.ps1` (Pester) with fake `opa` and `opanet` shim scripts under `TestDrive:` (equal outputs, one mismatch, a missing-builtin exit, a wrong `opa` version) and add it to the `Invoke-Pester` step of `build.yml`.
+- [ ] Add the `differential` target to `FuzzDriver`: write `budget` programs from the Stage 6.3 generator with `seed` into `<workspace>/programs`, run `pwsh scripts/fuzz-differential.ps1` with the tool path from the case's `tool.install` and `-OutDir TestResults/fuzz/differential`, and map the JSON summary into the `fuzz.run` capture; fail fast naming `pwsh`, `opa` or the tool when one is absent (HC-9).
+- [ ] Document the script under Scripts in `CLAUDE.md` and in the off-gate section of `tests/bdd/README.md`.
+
+### Dependencies
+- phase-packed-tool-fuzz-and-repository-actions-h5/stage-fuzz-harness-and-seeds
+- phase-packed-tool-fuzz-and-repository-actions-h5/stage-packed-tool-driver
+
+### Test Scenarios
+- [ ] Scenario: A mismatch is saved and fails the run -- Given shims where `opa` prints `{"result":true}` and `opanet` prints `{"result":false}` for one of three programs, When the Pester test runs `fuzz-differential.ps1`, Then it exits non-zero, the summary has `findings` of length 1 and `-OutDir` holds one candidate fixture [proof: service:local-fs; deps: Pester `TestDrive:` temp directory on the runner]
+- [ ] Scenario: Missing builtins are counted separately -- Given an `opanet` shim exiting 2 with `opanet_missing_builtins` for one program and equal outputs otherwise, When the script runs, Then it exits 0 with `missingBuiltins: 1` and empty `findings` [proof: service:local-fs; deps: Pester `TestDrive:` temp directory on the runner]
+- [ ] Scenario: Wrong opa version is refused -- Given an `opa` shim reporting version 1.22.0, When the script runs, Then it exits non-zero before running any program and names the required 1.23.0 [proof: service:local-fs; deps: Pester `TestDrive:` temp directory on the runner]
+- [ ] Scenario: differential target fails fast without opa -- Given a fake `fuzz.run target: differential` whose executable search path is an empty TempDirFixture directory, When `FuzzDriver` runs, Then `ActionException.Failed` names `opa` and no process was started [proof: service:local-fs; deps: TempDirFixture as the only search-path directory]
+
+## Stage 6.6: Repository Check and Bench Drivers
 
 ### Implementation Steps
 - [ ] Add `RepositoryCheckDriver` for `repo.check` with checks `testHygiene` (`HygieneScanner`), `workflowGuard` (the `WorkflowGuardTests` rule functions), `parityMap`, `exclusions` (`exclusions.json` reasons and owners) and `packages` (the `verify-packages.ps1` expectations), reading the checkout through `RepoPath` read-only.
+- [ ] Add `testHygiene` args `test` and `requireMeta` (FUZ-017): every file matching the `requireMeta` glob (`testdata/fuzz/*/regressions/*`, excluding `*.meta.json`) has a sibling `.meta.json`, and the named test class (`FuzzRegressionTests`) exists in a scanned test project; each miss is one finding naming the file or class.
+- [ ] Add `apiBaseline` reflection mode for SDK-016 (`args.types`, `args.mustNotImplement`): resolve each type and interface name against the assemblies loaded in the test process (`OpaNet`, `OpaNet.Runtime`, `OpaNet.Compiler`, `OpaNet.Syntax`, `OpaNet.Bundles`, the BCL); one finding per `(type, interface)` pair where the type is assignable to the interface, and one per name that does not resolve; `ok` is `findingCount == 0`. The snapshot mode CPT-012 uses (`snapshots`, `simulate`, `raiseMajor`, `sample`) belongs to PG-40 and fails the step with `ActionException.Failed("repo.check apiBaseline: snapshot mode not supported by the harness yet (PG-40)")`.
 - [ ] Extract the `WorkflowGuardTests` rule functions into a reusable `WorkflowGuard` class in `tests/OpaNet.TestFixtures` so the test and the driver share one implementation.
 - [ ] Add `BenchDriver` for `bench.run` over an in-process dry job of `tests/OpaNet.Benchmarks`; it reports numbers only and never fails on timing (NG-8).
 - [ ] Replace the `OpaNetActions.Repository.cs` and `OpaNetActions.Bench.cs` stubs; add `repo.check` and `bench.run` to `OpaNetActions.Implemented`.
@@ -636,15 +690,20 @@ working tree; `service:vstest-trx` = the gate's own TRX and journal; `service:lo
 - [ ] Scenario: Hygiene check finds an injected violation -- Given a temp tree containing a test file that calls `DateTime.Now`, When `repo.check check: testHygiene` runs with that root, Then it returns one finding with file and line [proof: service:local-fs; deps: TempDirFixture as a fake repository root]
 - [ ] Scenario: Checkout passes every repository check -- Given the checked-out repository, When `repo.check` runs `testHygiene`, `workflowGuard`, `exclusions` and `parityMap`, Then each returns 0 findings [proof: service:repo-tree; deps: `actions/checkout` working tree, read-only]
 - [ ] Scenario: bench.run reports and never fails on time -- Given `bench.run` of one benchmark in dry mode, When it runs, Then the capture has a numeric `meanNs` and the step succeeds regardless of the value [proof: in-process; deps: none]
+- [ ] Scenario: apiBaseline reports a forbidden interface -- Given `repo.check check: apiBaseline` with `types: [System.IO.MemoryStream]` and `mustNotImplement: [System.IDisposable]`, When it runs, Then the capture has `ok: false`, `findingCount: 1` and the finding names `System.IO.MemoryStream` and `System.IDisposable` [proof: in-process; deps: none -- reflection over loaded assemblies]
+- [ ] Scenario: apiBaseline passes for the facade and rejects unknown names -- Given `types: [OpaNet.Rego.RegoEngine, OpaNet.Rego.PreparedQuery]` with `mustNotImplement: [System.IDisposable, System.IAsyncDisposable]`, and separately `types: [OpaNet.Rego.NoSuchType]`, When both run, Then the first has `ok: true`, `findingCount: 0` and the second `findingCount: 1` naming the unresolved type [proof: in-process; deps: none -- reflection over loaded assemblies]
+- [ ] Scenario: apiBaseline snapshot mode fails loudly -- Given `repo.check check: apiBaseline` with `args.snapshots`, When it runs, Then `ActionException.Failed` names PG-40 and no `ok: false` capture is fabricated [proof: in-process; deps: none]
+- [ ] Scenario: requireMeta finds an input without meta -- Given a temp tree with `testdata/fuzz/json/regressions/x.json` and no `x.json.meta.json`, When `repo.check check: testHygiene` runs with `requireMeta: testdata/fuzz/*/regressions/*` on that root, Then `findingCount` is 1 naming `x.json` [proof: service:local-fs; deps: TempDirFixture as a fake repository root]
 
-## Stage 6.5: Acceptance Process CI Job
+## Stage 6.7: Acceptance Process CI Job
 
 ### Implementation Steps
-- [ ] Add job `acceptance-process` to `.github/workflows/build.yml` (Release, matrix `ubuntu-latest` and `windows-latest`): checkout, restore, build, `dotnet pack` the packable set into `./packages` exactly as the Release/ubuntu leg does, `scripts/verify-packages.ps1`, and the offline tool install smoke check.
+- [ ] Add job `acceptance-process` to `.github/workflows/build.yml` (Release, matrix `ubuntu-latest` and `windows-latest`, job-level `OPANET_ACCEPTANCE_PROCESS: '1'`): checkout, restore, build, `dotnet pack` the packable set into `./packages` exactly as the Release/ubuntu leg does, `scripts/verify-packages.ps1`, and the offline tool install smoke check.
 - [ ] In the same job publish the designer host (`dotnet publish src/OpaNet.Designer.Host -c Release -o artifacts/designer-host`) and pass the published path and `./packages` to the acceptance run through environment variables read by `AcceptanceRun`.
-- [ ] Run `dotnet test tests/bdd/bindings/dotnet/OpaNet.Acceptance.MsTest -c Release --filter "TestCategory=active&TestCategory=ci-only" --logger trx` and `dotnet test tests/bdd/bindings/dotnet/OpaNet.Acceptance.UnitTest -c Release --filter "TestCategory=ci-only" --logger trx` (AD-8, HC-21; not `&process`).
+- [ ] Run `dotnet test tests/bdd/bindings/dotnet/OpaNet.Acceptance.MsTest -c Release --filter "TestCategory=active&TestCategory=ci-only" --logger trx` and `dotnet test tests/bdd/bindings/dotnet/OpaNet.Acceptance.UnitTest -c Release --filter "TestCategory=ci-only" --logger trx` (AD-8, HC-21; not `&process`); the command-line filters replace the project filters of Stage 1.1.
+- [ ] Extend `AcceptanceExpected` to write `expectedTrxTests` per selection (`gate`, `ci-only`, `off-gate`) and `verify-acceptance-run.ps1` with `-Selection gate|ci-only|off-gate` (default `gate`), so the identity rules of Stage 1.6 also apply to this job's MsTest TRX and to the off-gate TRX; a selection whose expected set is non-empty fails on a TRX with 0 results. Run it in this job with `-Selection ci-only`; extend the Pester tests with the zero-result case.
 - [ ] Upload the TRX files, the runtime's `results.xml` (`BDD_SUITE_RECORD_PATH`) and tool and host logs as artifacts; no `continue-on-error`.
-- [ ] Extend `WorkflowGuardTests`: the job exists on both OSes, its filter is exactly `TestCategory=active&TestCategory=ci-only`, its pack list equals the Release/ubuntu pack list, and no workflow sets `OPANET_CAPTURE_BASELINES`.
+- [ ] Extend `WorkflowGuardTests`: the job exists on both OSes, its MsTest filter is exactly `TestCategory=active&TestCategory=ci-only`, its UnitTest filter is exactly `TestCategory=ci-only`, it sets `OPANET_ACCEPTANCE_PROCESS`, no other job sets it, its pack list equals the Release/ubuntu pack list, and no workflow sets `OPANET_CAPTURE_BASELINES`.
 - [ ] Mark `acceptance-process` as required for PRs that activate a `ci-only` case (PR template checklist line and `CLAUDE.md` GitHub Actions section).
 
 ### Dependencies
@@ -654,31 +713,38 @@ working tree; `service:vstest-trx` = the gate's own TRX and journal; `service:lo
 - [ ] Scenario: Workflow rule rejects the process-only filter -- Given an in-memory `build.yml` whose `acceptance-process` filter is `TestCategory=active&TestCategory=ci-only&TestCategory=process`, When the `WorkflowGuard` rule evaluates it, Then it fails naming the expected filter [proof: in-process; deps: none]
 - [ ] Scenario: Committed workflow keeps the job in sync -- Given the checked-out `.github/workflows/build.yml`, When `WorkflowGuardTests` runs, Then `acceptance-process` exists for both OSes with the `active&ci-only` filter and the same pack list as the Release/ubuntu leg [proof: service:repo-tree; deps: `actions/checkout` working tree, read-only]
 - [ ] Scenario: Job packs and installs the tool offline -- Given a PR run of `acceptance-process`, When the pack, verify and offline install steps run on both OSes, Then `verify-packages.ps1` passes and the installed `opanet --version` exits 0 [proof: service:opanet-tool; deps: CI job `acceptance-process` packs `./packages` in the same job]
+- [ ] Scenario: Committed workflow sets the UnitTest filter and override -- Given the checked-out `.github/workflows/build.yml`, When `WorkflowGuardTests` runs, Then the `acceptance-process` UnitTest step filter is exactly `TestCategory=ci-only`, the job sets `OPANET_ACCEPTANCE_PROCESS` and no other job does [proof: service:repo-tree; deps: `actions/checkout` working tree, read-only]
+- [ ] Scenario: Zero-result TRX is rejected for a non-empty selection -- Given a sample expected file whose `off-gate` set lists `Suite_30.FUZ-019` and a TRX with 0 results, When the Pester test runs `verify-acceptance-run.ps1 -Selection off-gate`, Then it exits non-zero with `missing: [Suite_30.FUZ-019]` [proof: service:local-fs; deps: Pester `TestDrive:` temp directory on the runner]
 
-## Stage 6.6: H5 Case Switch On
+## Stage 6.8: H5 Case Switch On
 
 ### Implementation Steps
 - [ ] Confirm with `ledger report` that every action used by `stage-h5` cases has a closed provider stage (HC-26); FUZ cases also use H4's `host.*` and `httpstub.*`, WASM-013 uses H2's `conformance.run`.
-- [ ] Switch on the gate `stage-h5` cases of suites 01, 07, 14 and 25 (1 + 1 + 1 + 2); fix failures in the binding or apply HC-23.
-- [ ] Switch on the gate `stage-h5` cases of suite 30 (9), except FUZ-019; same failure handling.
-- [ ] Switch on the `ci-only` `stage-h5` cases (DEP-009 in suite 26, the WASM-013 remainder, and BND-010 if the split moved it here) and confirm they pass in `acceptance-process` on both OSes.
-- [ ] Switch on FUZ-019 (`off-gate`) after the stage owner runs `dotnet test tests/bdd/bindings/dotnet/OpaNet.Acceptance.MsTest -c Release --filter "TestCategory=active&TestCategory=off-gate" --logger trx` and attaches the TRX as `offGateTrx` (AD-8, HC-22).
-- [ ] Run the closing rule on both OSes plus `acceptance-process`; close `stage-h5` in `stages.yaml` and write the evidence record with `acceptanceProcessRun`, `offGateTrx` and `gateDurations[]`.
+- [ ] Rehearse the gate `stage-h5` cases of suites 01, 07, 14 and 25 (1 + 1 + 1 + 2) while they stay `pending`, with `--filter "TestCategory=stage-h5&TestCategory=gate"`; merge binding fixes or HC-23 deferrals with the cases still `pending`.
+- [ ] Rehearse the 8 gate `stage-h5` cases of suite 30 (FUZ-001 to FUZ-006, FUZ-017, FUZ-018) the same way; a failing target is fixed in Stage 6.3 or 6.4 code, not by editing the corpus outcome to match.
+- [ ] Rehearse the `ci-only` `stage-h5` cases (DEP-009 in suite 26, the WASM-013 remainder, and BND-010 if the split moved it here) locally with `OPANET_ACCEPTANCE_PROCESS=1`, packages packed from the same commit and `--filter "TestCategory=stage-h5&TestCategory=ci-only"`.
+- [ ] Open the single H5 closing-candidate PR containing, together: `status: active` for every `stage-h5` case including FUZ-019, `stage-h5` `closed` with `closedIn` in `stages.yaml`, and the evidence record; no earlier PR activates an H5 case.
+- [ ] Run the closing rule on the candidate's `headSha`: the gate on both OSes and both configurations, and `acceptance-process` on both OSes with `verify-acceptance-run.ps1 -Selection ci-only`.
+- [ ] On the same candidate `headSha`, where FUZ-019 is already `active`, the stage owner runs `dotnet test tests/bdd/bindings/dotnet/OpaNet.Acceptance.MsTest -c Release --filter "TestCategory=active&TestCategory=off-gate" --logger trx` with `opa` 1.23.0 on `PATH` and `./packages` packed from that commit, then `verify-acceptance-run.ps1 -Selection off-gate`; the result must list `Suite_30.FUZ-019` executed and `Passed`, total at least 1 and notExecuted 0, so a zero-test TRX cannot pass (AD-8, HC-22).
+- [ ] Attach that TRX to the evidence record as `offGateTrx` with the `headSha` it ran on, plus `acceptanceProcessRun` and `gateDurations[]`, before merge; if FUZ-019 fails, fix it or move it out with HC-23 in the same candidate and rerun, never merge with FUZ-019 active and unproven.
 
 ### Dependencies
 - phase-packed-tool-fuzz-and-repository-actions-h5/stage-background-cli-runs
 - phase-packed-tool-fuzz-and-repository-actions-h5/stage-packed-tool-driver
 - phase-packed-tool-fuzz-and-repository-actions-h5/stage-fuzz-harness-and-seeds
+- phase-packed-tool-fuzz-and-repository-actions-h5/stage-fuzz-replay-targets-and-regression-corpus
+- phase-packed-tool-fuzz-and-repository-actions-h5/stage-differential-fuzz-script
 - phase-packed-tool-fuzz-and-repository-actions-h5/stage-repository-check-and-bench-drivers
 - phase-packed-tool-fuzz-and-repository-actions-h5/stage-acceptance-process-ci-job
 - phase-network-host-telemetry-and-store-actions-h4/stage-h4-case-switch-on
 
 ### Test Scenarios
-- [ ] Scenario: H5 gate cases pass -- Given the active gate `stage-h5` cases using `cli.start/output/stop` and `bench.run`, When the gate runs on all four legs, Then each expanded test passes [proof: in-process; deps: none]
-- [ ] Scenario: H5 fuzz and repository cases pass -- Given the active `stage-h5` cases using `fuzz.run` and `repo.check`, When the gate runs, Then each expanded test passes [proof: service:repo-tree; deps: `actions/checkout` working tree with `testdata/fuzz/**`, read-only]
-- [ ] Scenario: Non-process ci-only case runs in the CI job -- Given DEP-009 (`local-fs, ci-only`) active, When `acceptance-process` runs on both OSes, Then DEP-009 is present in its TRX as `Passed` and absent from the gate TRX [proof: service:local-fs; deps: TempDirFixture on the `acceptance-process` job runner]
+- [ ] Scenario: H5 gate cases pass -- Given the closing candidate with the gate `stage-h5` cases using `cli.start/output/stop` and `bench.run` active, When the gate runs on all four legs, Then each expanded test passes [proof: in-process; deps: none]
+- [ ] Scenario: H5 fuzz and repository cases pass -- Given the closing candidate with the `stage-h5` cases using `fuzz.run` and `repo.check` active, When the gate runs, Then each expanded test passes and SDK-016 reports `findingCount: 0` [proof: service:repo-tree; deps: `actions/checkout` working tree with `testdata/fuzz/**`, read-only]
+- [ ] Scenario: Non-process ci-only case runs in the CI job -- Given DEP-009 (`local-fs, ci-only`) active in the candidate, When `acceptance-process` runs on both OSes, Then DEP-009 is present in its TRX as `Passed` and absent from the gate TRX [proof: service:local-fs; deps: TempDirFixture on the `acceptance-process` job runner]
 - [ ] Scenario: Packed-tool cases pass in the CI job -- Given the active `stage-h5` cases using `tool.*`, When `acceptance-process` runs on both OSes, Then each is `Passed` with notExecuted 0 [proof: service:opanet-tool; deps: CI job `acceptance-process` packs `./packages` in the job]
-- [ ] Scenario: Off-gate case evidence -- Given FUZ-019 active, When the stage owner's manual `active&off-gate` run completes, Then its TRX shows FUZ-019 `Passed` and is attached as `offGateTrx` [proof: golden; deps: manual off-gate run by the stage owner (AD-8); not a gate dependency]
+- [ ] Scenario: Override selects the ci-only unit tests -- Given the candidate's `acceptance-process` run, When the `OpaNet.Acceptance.UnitTest` step runs with `--filter "TestCategory=ci-only"`, Then its TRX contains `CiOnlyFilterCanaryTests`, `ToolDriverIntegrationTests` and `HostDriverProcessIntegrationTests`, all `Passed`, with notExecuted 0 [proof: service:opanet-tool; deps: CI job `acceptance-process` packs `./packages`, publishes the host and sets `OPANET_ACCEPTANCE_PROCESS=1`]
+- [ ] Scenario: Off-gate evidence names an executed FUZ-019 -- Given the candidate `headSha` with FUZ-019 active, When `verify-acceptance-run.ps1 -Selection off-gate` checks the attached `offGateTrx`, Then it reports FUZ-019 `Passed`, total at least 1, notExecuted 0, and the recorded `headSha` equals the candidate's [proof: golden; deps: manual off-gate run by the stage owner with `opa` 1.23.0 (AD-8); not a gate dependency]
 
 # Phase 7: Integration Fixtures H6
 
@@ -729,9 +795,10 @@ working tree; `service:vstest-trx` = the gate's own TRX and journal; `service:lo
 
 ### Implementation Steps
 - [ ] Confirm with `ledger report` that every action used by `stage-h6` cases has a closed provider stage (HC-26); suite 28 cases also use `cli.run`, `conformance.run`, `fixture.keys` and `httpstub.*`.
-- [ ] Switch on the `stage-h6` cases of suites 26 and 27 (1 + 2); fix failures in the fixtures or binding, or apply HC-23.
-- [ ] Switch on the `stage-h6` cases of suite 28 (6); same failure handling.
-- [ ] Run the closing rule on both OSes; close `stage-h6` in `stages.yaml` and write the evidence record with `gateDurations[]`.
+- [ ] Rehearse the `stage-h6` cases of suites 26 and 27 (1 + 2) while they stay `pending`, with `--filter "TestCategory=stage-h6&TestCategory=gate"`; fix failures in fixture or binding PRs that leave every case `pending`, or apply HC-23.
+- [ ] Rehearse the `stage-h6` cases of suite 28 (6); same filter and failure handling.
+- [ ] Open the single H6 closing-candidate PR containing, together: `ledger apply --activate stage-h6` for every owed case not moved under HC-23, `stage-h6` `status: closed` with `closedIn: pr-<number>`, and the evidence record.
+- [ ] Run the closing rule on the candidate's `headSha` on both OSes, Debug and Release; add `gateDurations[]` from that run to the record before merge.
 
 ### Dependencies
 - phase-integration-fixtures-h6/stage-kubernetes-admission-fixtures
