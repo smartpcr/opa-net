@@ -240,8 +240,9 @@ public sealed class GuardRulesTests
             Switch-on rule (HD-10): a PR completing `PG-NN` is a single closing candidate that flips every `stage-pg-NN` case to
             `active` with `suiterun ledger apply --activate stage-pg-NN --closed-in pr-<number>`, implements any stub those cases
             reach, closes `stage-pg-NN` in `tests/bdd/stages.yaml` in the same PR (the same command writes it), and merges only
-            with the gate (and `acceptance-process` when a `ci-only` case is activated) green on the PR's head commit. The same
-            rule applies to the harness switch-on stages (`stage-hN`).
+            with the gate (and `acceptance-process` when a `ci-only` case is activated) green on the PR's head commit, as
+            recorded in the PR body by `scripts/finalize-closing-pr.ps1 -Phase PreMerge` (D-13), with `closedIn` checked
+            against the PR number (D-14). The same rule applies to the harness switch-on stages (`stage-hN`).
             """;
         var template = $"**What this PR does**:\n\n{Rule}\n\n**Release notes**:\n";
 

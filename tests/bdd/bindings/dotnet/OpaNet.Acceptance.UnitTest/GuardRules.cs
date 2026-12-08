@@ -78,7 +78,8 @@ public static partial class GuardRules
     /// <summary>
     /// Gets the clauses of the HD-10 stage switch-on rule, compared after code spans are unwrapped and whitespace runs
     /// are collapsed: one closing candidate, the activation command, stubs implemented, the stage closed in the same
-    /// PR, the gate green on the PR head, and the harness stages under the same rule.
+    /// PR, the gate green on the PR head as recorded by finalize-closing-pr.ps1 (D-13), closedIn checked against the PR
+    /// number (D-14), and the harness stages under the same rule.
     /// </summary>
     public static IReadOnlyList<string> SwitchOnRuleClauses { get; } =
     [
@@ -88,6 +89,8 @@ public static partial class GuardRules
         "implements any stub those cases reach",
         "closes stage-pg-NN in tests/bdd/stages.yaml in the same PR",
         "merges only with the gate (and acceptance-process when a ci-only case is activated) green on the PR's head commit",
+        "as recorded in the PR body by scripts/finalize-closing-pr.ps1 -Phase PreMerge",
+        "with closedIn checked against the PR number",
         "The same rule applies to the harness switch-on stages",
     ];
 
