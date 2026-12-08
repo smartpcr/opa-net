@@ -4,7 +4,8 @@ Feature: harness_foundation_h0_gate_execution_identity_check
     scripts/verify-acceptance-run.ps1 proves a gate run executed exactly the expected acceptance tests by identity
     (architecture 2.13, C1c): the journal equals expectedCaseRows and the OpaNet.Acceptance.MsTest.dll TRX
     (className, testName) pairs equal expectedTrxTests as sets, with no missing, unexpected or duplicate entry, every
-    result Passed, notExecuted = 0 and failed = 0, and the counts agree. A count match alone never passes. The
+    result Passed, notExecuted = 0 and failed = 0, and the counts agree. An examples row is identified as
+    suite/case#row, and the ledger-case count treats all expanded rows of one catalogId as one case. A count match alone never passes. The
     build-and-test job of build.yml logs TRX, sets OPANET_ACCEPTANCE_JOURNAL and runs the check right after the one
     dotnet test step, never with continue-on-error (HC-6); WorkflowGuardTests' gate identity rule enforces that wiring.
     Gate provisioning: no docker and no service. The verifier scenarios write a synthetic acceptance-expected.json,
@@ -14,6 +15,38 @@ Feature: harness_foundation_h0_gate_execution_identity_check
     gate-run scenario runs the real `dotnet test --no-build` of both acceptance projects (no command-line filter, as the
     gate runs them) with the TRX logger and OPANET_ACCEPTANCE_JOURNAL pointing into a TempDirFixture, then the verifier
     over that folder (service:vstest-trx); the outer run's journal is never written.
+
+    @service:local-fs @gate @ES-1.17
+    Scenario: Verifier passes a matching run whose examples rows count as one ledger case
+        PAR-002 expands to 5 examples rows and STO-001 has none: 6 journal lines and 6 TRX results, but 2 ledger cases.
+        Label P2-without-row is the P2 case name journaled without its row, so row identity alone tells them apart.
+        Given a verification results directory with the sample cases of suite "rego-language" and test class "OpaNet.Acceptance.Suites.Suite_RegoLanguage":
+            | label          | case                        | row |
+            | P0             | PAR-002 parses a rule [n=0] | 0   |
+            | P1             | PAR-002 parses a rule [n=1] | 1   |
+            | P2             | PAR-002 parses a rule [n=2] | 2   |
+            | P3             | PAR-002 parses a rule [n=3] | 3   |
+            | P4             | PAR-002 parses a rule [n=4] | 4   |
+            | S              | STO-001 stores a document   |     |
+            | P2-without-row | PAR-002 parses a rule [n=2] |     |
+        And an acceptance-expected.json for selection "gate" expecting the cases "P0, P1, P2, P3, P4, S" as 2 ledger cases
+        And the acceptance journal holds the cases "P0, P1, P2, P3, P4, S"
+        And the "OpaNet.Acceptance.MsTest.dll" TRX holds Passed results for the cases "P0, P1, P2, P3, P4, S" with notExecuted 0
+        When "scripts/verify-acceptance-run.ps1" verifies the results directory
+        Then the verifier exits 0 with no violation
+        And the verifier counts 2 ledger cases over 6 journal lines and 6 TRX results
+        When the acceptance journal holds the cases "P0, P1, P2-without-row, P3, P4, S"
+        And "scripts/verify-acceptance-run.ps1" verifies the results directory
+        Then the verifier exits non-zero
+        And the verifier's caseRows comparison has missing "P2", unexpected "P2-without-row" and duplicates ""
+        And the verifier's trxTests comparison has missing "", unexpected "" and duplicates ""
+        When the acceptance journal holds the cases "P0, P1, P2, P3, P4, S"
+        And an acceptance-expected.json for selection "gate" expecting the cases "P0, P1, P2, P3, P4, S" as 6 ledger cases
+        And "scripts/verify-acceptance-run.ps1" verifies the results directory
+        Then the verifier exits non-zero
+        And the verifier annotates "journal names 2 distinct (suite, case), expected ledgerCases 6"
+        When the committed Pester test "passes when the journal and the TRX are exactly the expected sets" of "scripts/tests/verify-acceptance-run.Tests.ps1" runs
+        Then Pester 5 reports that test Passed as the only selected test, with 0 failed or skipped
 
     @service:local-fs @gate @ES-1.18
     Scenario: Verifier rejects an equal-count wrong subset

@@ -9,6 +9,7 @@ namespace Forge.Tests.Stories.harness_IMPLEMENT_E2E_USING_.harness_foundation_h0
 
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Runtime.Loader;
@@ -46,7 +47,7 @@ public sealed class GateExecutionIdentityCheckSteps
 
     private readonly IReqnrollOutputHelper output;
     private readonly List<IDisposable> disposables = [];
-    private readonly Dictionary<string, string> sampleCases = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, SampleCase> sampleCases = new(StringComparer.Ordinal);
     private readonly List<ProcessRun> gateRuns = [];
 
     private string? resultsDirectory;
@@ -89,6 +90,8 @@ public sealed class GateExecutionIdentityCheckSteps
     }
 
     // ---------------- Verifier over synthetic files (service:local-fs) ----------------
+    // The optional "row" column marks an examples row: the case is then the runtime's expanded name ("<case> [n=<row>]"),
+    // journaled as { suite, case, row } and identified as suite/case#row; the catalogId is the case's first word.
     [Given("a verification results directory with the sample cases of suite {string} and test class {string}:")]
     public void GivenAResultsDirectoryWithSampleCases(string suite, string testClass, DataTable table)
     {
@@ -97,7 +100,10 @@ public sealed class GateExecutionIdentityCheckSteps
         this.sampleClass = testClass;
         foreach (var row in table.Rows)
         {
-            this.sampleCases.Add(row["label"], row["case"]);
+            int? examplesRow = row.TryGetValue("row", out var text) && !string.IsNullOrWhiteSpace(text)
+                ? int.Parse(text, NumberStyles.None, CultureInfo.InvariantCulture)
+                : null;
+            this.sampleCases.Add(row["label"], new SampleCase(row["case"], examplesRow));
         }
 
         this.sampleCases.Should().NotBeEmpty();
@@ -105,6 +111,7 @@ public sealed class GateExecutionIdentityCheckSteps
     }
 
     [Given("an acceptance-expected.json for selection {string} expecting the cases {string} as {int} ledger cases")]
+    [When("an acceptance-expected.json for selection {string} expecting the cases {string} as {int} ledger cases")]
     public void GivenAnExpectedManifest(string selection, string labels, int ledgerCases)
     {
         var cases = this.Cases(labels);
@@ -114,18 +121,18 @@ public sealed class GateExecutionIdentityCheckSteps
             ["selection"] = selection,
             ["headSha"] = "e2e0000000000000000000000000000000000016",
             ["ledgerCases"] = ledgerCases,
-            ["expectedCaseRows"] = new JsonArray(cases.Select(name => (JsonNode)new JsonObject
+            ["expectedCaseRows"] = new JsonArray(cases.Select(c => (JsonNode)new JsonObject
             {
-                ["catalogId"] = name.Split(' ')[0],
+                ["catalogId"] = c.CatalogId,
                 ["suite"] = this.sampleSuite,
-                ["case"] = name,
-                ["row"] = null,
+                ["case"] = c.Name,
+                ["row"] = c.Row,
                 ["stage"] = "stage-h1",
             }).ToArray()),
-            ["expectedTrxTests"] = new JsonArray(cases.Select(name => (JsonNode)new JsonObject
+            ["expectedTrxTests"] = new JsonArray(cases.Select(c => (JsonNode)new JsonObject
             {
                 ["testClass"] = this.sampleClass,
-                ["displayName"] = name,
+                ["displayName"] = c.Name,
             }).ToArray()),
         };
         File.WriteAllText(this.ResultsPath(ExpectedFile), manifest.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
@@ -135,11 +142,11 @@ public sealed class GateExecutionIdentityCheckSteps
     [When("the acceptance journal holds the cases {string}")]
     public void GivenTheJournalHolds(string labels)
     {
-        var lines = this.Cases(labels).Select(name => new JsonObject
+        var lines = this.Cases(labels).Select(c => new JsonObject
         {
             ["suite"] = this.sampleSuite,
-            ["case"] = name,
-            ["row"] = null,
+            ["case"] = c.Name,
+            ["row"] = c.Row,
         }.ToJsonString());
         File.WriteAllLines(this.ResultsPath(JournalFile), lines);
     }
@@ -208,6 +215,16 @@ public sealed class GateExecutionIdentityCheckSteps
         ((int?)this.Verification["journalLines"]).Should().Be(journalLines);
         Strings(this.Verification["violations"])
             .Should().NotContain(v => v.Contains("differs from journal line count", StringComparison.Ordinal), "the counts agree");
+    }
+
+    // Rule 4 counts ledger cases (suite, catalogId), so the examples rows of one case count once.
+    [Then("the verifier counts {int} ledger cases over {int} journal lines and {int} TRX results")]
+    public void ThenTheVerifierCountsLedgerCases(int ledgerCases, int journalLines, int trxResults)
+    {
+        ((int?)this.Verification["ledgerCases"]).Should().Be(ledgerCases, this.Verifier.Describe());
+        ((int?)this.Verification["journalCases"]).Should().Be(ledgerCases, "the journal's distinct ledger cases.\n{0}", this.Verifier.Describe());
+        ((int?)this.Verification["journalLines"]).Should().Be(journalLines, this.Verifier.Describe());
+        ((int?)this.Verification["trxResults"]).Should().Be(trxResults, this.Verifier.Describe());
     }
 
     [Then("the verifier's failed list names the case {string} as Failed, with TRX failed count {int}")]
@@ -667,8 +684,8 @@ public sealed class GateExecutionIdentityCheckSteps
 
     private void WriteTrx(string dll, string labels, string failedLabel, int notExecuted)
     {
-        var cases = this.Cases(labels);
-        var failedNames = SplitList(failedLabel).Select(this.Case).ToHashSet(StringComparer.Ordinal);
+        var cases = this.Cases(labels).Select(c => c.Name).ToList();
+        var failedNames = this.Cases(failedLabel).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
         XNamespace ns = TrxNamespace;
         var storage = $"/repo/tests/bdd/bindings/dotnet/bin/{BuildConfiguration.ToLowerInvariant()}/net10.0/{dll.ToLowerInvariant()}";
         var tests = cases.Select(name => (Name: name, Id: Guid.NewGuid().ToString(), Outcome: failedNames.Contains(name) ? "Failed" : "Passed")).ToList();
@@ -714,14 +731,16 @@ public sealed class GateExecutionIdentityCheckSteps
         trx.Save(this.ResultsPath(SampleTrxFile));
     }
 
-    private string Case(string label) =>
-        this.sampleCases.TryGetValue(label, out var name) ? name : throw new ArgumentException($"No sample case labelled '{label}'.");
+    private SampleCase Case(string label) =>
+        this.sampleCases.TryGetValue(label, out var sample) ? sample : throw new ArgumentException($"No sample case labelled '{label}'.");
 
-    private List<string> Cases(string labels) => SplitList(labels).Select(this.Case).ToList();
+    private List<SampleCase> Cases(string labels) => SplitList(labels).Select(this.Case).ToList();
 
-    private string CaseRowId(string name) => $"{this.sampleSuite}/{name}";
+    // The verifier's journal id: suite/case, or suite/case#row for an examples row.
+    private string CaseRowId(SampleCase sample) =>
+        sample.Row is int row ? $"{this.sampleSuite}/{sample.Name}#{row}" : $"{this.sampleSuite}/{sample.Name}";
 
-    private string TrxTestId(string name) => $"{this.sampleClass}::{name}";
+    private string TrxTestId(SampleCase sample) => $"{this.sampleClass}::{sample.Name}";
 
     /// <summary>
     /// <c>WorkflowGuardTests.GateIdentityFindings(string)</c> of the built <c>OpaNet.Syntax.Tests</c> (built in this
@@ -782,6 +801,11 @@ public sealed class GateExecutionIdentityCheckSteps
         public string Describe() => $"{this.Command} exited {this.ExitCode}\n{Tail(this.Stdout)}\n{Tail(this.Stderr)}";
 
         private static string Tail(string text) => text.Length <= 4000 ? text : "..." + text[^4000..];
+    }
+
+    private sealed record SampleCase(string Name, int? Row)
+    {
+        public string CatalogId => this.Name.Split(' ')[0];
     }
 
     private sealed record PesterSummary(string Version, int Passed, int Failed, int Skipped, int NotRun, IReadOnlyList<string> Tests, ProcessRun Run);
