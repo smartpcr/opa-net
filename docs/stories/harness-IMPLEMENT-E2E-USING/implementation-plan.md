@@ -39,7 +39,7 @@ working tree; `service:vstest-trx` = the gate's own TRX and journal; `service:lo
   - **Shared implementation.** `AmbientOtlpEnvironment.Clear` in `tests/OpaNet.TestFixtures` removes every `OTEL_EXPORTER_OTLP_*` variable (case-insensitive) and leaves other `OTEL_*` variables. Both test projects already reference this assembly.
   - **Per-assembly hook.** Each of the two projects has a one-line `[ModuleInitializer]` in `AmbientTelemetryIsolation.cs` that calls it. The hook is per assembly because a module initializer runs only for the assembly that defines it.
 
-  Tests that exercise export set `Telemetry:OtlpEndpoint` explicitly. Child processes started by these assemblies inherit the cleared environment. A future scenario that checks environment-driven OTLP export from a spawned host must therefore set the variable on `ProcessStartInfo.Environment` and point it at its own collector; it must not rely on the runner's value. Proved by `AmbientTelemetryIsolationTests`.
+  Tests that exercise export set `Telemetry:OtlpEndpoint` explicitly. Child processes started by these assemblies inherit the cleared environment. A future scenario that checks environment-driven OTLP export from a spawned host must therefore set the variable on `ProcessStartInfo.Environment` and point it at its own collector; it must not rely on the runner's value. Proved by `AmbientTelemetryIsolationTests` (shared implementation and the `OpaNet.Designer.Host.Tests` hook) and by the `acceptance-test-host-project.feature` scenario "Runner OTLP variables do not reach the in-process host" (the `OpaNet.E2E.Tests` hook).
 - [ ] Verify on `windows-latest` and `ubuntu-latest` that a plain `dotnet test OpaNet.sln` honours both project-level filters at solution level (0 acceptance tests executed, 0 skipped; 0 `ci-only` UnitTest methods executed); if either OS ignores a property, commit `acceptance.runsettings` beside that project with the same filter, wired through `RunSettingsFilePath` (R-3), and record which path was taken for each project in the H0 evidence record.
 - [ ] Confirm a command-line `--filter` overrides the project filter (global property) for both projects: `--filter "TestCategory=active&TestCategory=ci-only"` on `OpaNet.Acceptance.MsTest` and `--filter "TestCategory=ci-only"` on `OpaNet.Acceptance.UnitTest` (both used by `acceptance-process`, Stage 6.8), and `--filter "TestCategory=active&TestCategory=off-gate"` for the manual `off-gate` run (AD-8), and the stage rehearsal filter `--filter "TestCategory=stage-hN&TestCategory=gate"` used by every switch-on stage; document the commands in `tests/bdd/README.md`.
 
@@ -60,7 +60,7 @@ working tree; `service:vstest-trx` = the gate's own TRX and journal; `service:lo
   - `/healthz` returns 200;
   - the host's configuration has no `OTEL_EXPORTER_OTLP_ENDPOINT`, and `HostTelemetry.ExportedSignals` is `(false, false)`.
 
-  A control test shows that an uncleared ambient variable does reach the host's configuration [proof: in-process; deps: none].
+  A control test shows that an uncleared ambient variable does reach the host's configuration [proof: in-process; deps: none]. The same scenario in `tests/Features/harness-IMPLEMENT-E2E-USING-/harness-foundation-h0/acceptance-test-host-project.feature` proves the `OpaNet.E2E.Tests` hook: it finds that assembly's `[ModuleInitializer]` calling `AmbientOtlpEnvironment.Clear`, runs it instead of calling `Clear` directly, starts the host on `TestServer` and asserts the same results [proof: in-process; deps: none].
 
 ## Stage 1.2: Per Case Lifecycle Actions
 

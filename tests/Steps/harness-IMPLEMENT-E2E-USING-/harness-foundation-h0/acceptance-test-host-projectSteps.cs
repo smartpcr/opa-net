@@ -10,12 +10,17 @@ namespace Forge.Tests.Stories.harness_IMPLEMENT_E2E_USING_.harness_foundation_h0
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using FluentAssertions;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using OpaNet.TestFixtures;
 using Reqnroll;
+using DesignerProgram = OpaNet.Rego.Designer.Program;
 using MsTest = Microsoft.VisualStudio.TestTools.UnitTesting;
 
 /// <summary>
@@ -24,7 +29,8 @@ using MsTest = Microsoft.VisualStudio.TestTools.UnitTesting;
 /// (the E2E project references <c>OpaNet.Acceptance.MsTest</c>); the TRX scenarios run the real
 /// <c>dotnet test --no-build</c> of each acceptance project into a <see cref="TempDirFixture"/> and parse the TRX it
 /// writes (<c>service:vstest-trx</c>). Reqnroll creates a new instance per scenario; only the nested runs are cached
-/// (per project, filter and unset variables) so scenarios that make the same run share it.
+/// (per project, filter and unset variables) so scenarios that make the same run share it. The OTLP isolation scenario
+/// invokes this assembly's own <c>[ModuleInitializer]</c> hook and starts the real designer host on <c>TestServer</c>.
 /// </summary>
 [Binding]
 public sealed class AcceptanceTestHostProjectSteps
@@ -33,6 +39,8 @@ public sealed class AcceptanceTestHostProjectSteps
     private const string GeneratedAssemblyName = "OpaNet.Acceptance.MsTest";
     private const string BindingsDirectory = "tests/bdd/bindings/dotnet";
     private const string TrxNamespace = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010";
+    private const string FeatureTitle = "harness_foundation_h0_acceptance_test_host_project";
+    private const string HostTelemetryType = "OpaNet.Rego.Designer.HostTelemetry";
     private static readonly TimeSpan RunTimeout = TimeSpan.FromMinutes(10);
 
     // The journal of an outer CI run must not receive lines from the nested runs.
@@ -49,12 +57,17 @@ public sealed class AcceptanceTestHostProjectSteps
     private readonly IReqnrollOutputHelper output;
     private readonly SortedSet<string> unsetVariables = new(StringComparer.Ordinal);
 
+    // The OTLP scenario's process-wide variables, with their values before the scenario, restored after it.
+    private readonly Dictionary<string, string?> savedVariables = new(StringComparer.Ordinal);
+
     private Assembly? generated;
     private List<Type> suiteClasses = [];
     private Assembly? msTestFramework;
     private Type? suiteClass;
     private HashSet<string> categories = [];
     private TrxRun? lastRun;
+    private MethodInfo? moduleInitializer;
+    private WebApplicationFactory<DesignerProgram>? designerHost;
 
     public AcceptanceTestHostProjectSteps(IReqnrollOutputHelper output)
     {
@@ -75,6 +88,24 @@ public sealed class AcceptanceTestHostProjectSteps
             runFixture?.Dispose();
             runFixture = null;
         }
+    }
+
+    [AfterScenario]
+    [Scope(Feature = FeatureTitle)]
+    public async Task RestoreAmbientTelemetryAsync()
+    {
+        if (this.designerHost is not null)
+        {
+            await this.designerHost.DisposeAsync();
+            this.designerHost = null;
+        }
+
+        foreach (var (name, value) in this.savedVariables)
+        {
+            Environment.SetEnvironmentVariable(name, value);
+        }
+
+        this.savedVariables.Clear();
     }
 
     // ---------------- Generated suites compile on MSTest 3.6.4 ----------------
@@ -266,6 +297,149 @@ public sealed class AcceptanceTestHostProjectSteps
     {
         this.lastRun.Should().NotBeNull();
         this.lastRun!.ExitCode.Should().NotBe(0, this.lastRun.Describe());
+    }
+
+    // ---------------- Runner OTLP variables do not reach the in-process host ----------------
+    [Given("this E2E assembly declares a module initializer that calls {string}")]
+    public void GivenTheAssemblyDeclaresAModuleInitializer(string callee)
+    {
+        var clear = typeof(AmbientOtlpEnvironment).GetMethod(nameof(AmbientOtlpEnvironment.Clear), BindingFlags.Public | BindingFlags.Static, Type.EmptyTypes)!;
+        callee.Should().Be($"{nameof(AmbientOtlpEnvironment)}.{clear.Name}");
+
+        // A module initializer runs only for the assembly that defines it, so the hook must be in this one (Stage 1.1).
+        var assembly = typeof(AcceptanceTestHostProjectSteps).Assembly;
+        var initializers = assembly.GetTypes()
+            .SelectMany(type => type.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly))
+            .Where(method => method.GetCustomAttribute<ModuleInitializerAttribute>() is not null)
+            .ToList();
+        var hooks = initializers.Where(method => Calls(method, clear)).ToList();
+        hooks.Should().ContainSingle(
+            "{0} has one [ModuleInitializer] that calls {1}; found initializers: {2}",
+            assembly.GetName().Name, callee, string.Join(", ", initializers.Select(m => $"{m.DeclaringType!.FullName}.{m.Name}")));
+        this.moduleInitializer = hooks[0];
+        this.moduleInitializer.GetParameters().Should().BeEmpty();
+        this.output.WriteLine($"module initializer: {this.moduleInitializer.DeclaringType!.FullName}.{this.moduleInitializer.Name}");
+    }
+
+    [Given("the test process has no {string} variable left after this assembly loaded")]
+    public void GivenNoOtlpVariableIsLeft(string prefix)
+    {
+        prefix.Should().Be(AmbientOtlpEnvironment.Prefix);
+        OtlpVariables().Should().BeEmpty("the module initializer removed every {0}* variable when this assembly loaded", prefix);
+    }
+
+    [Given("the test process sets {string} to {string}")]
+    public void GivenTheTestProcessSets(string name, string value)
+    {
+        this.savedVariables.TryAdd(name, Environment.GetEnvironmentVariable(name));
+        Environment.SetEnvironmentVariable(name, value);
+    }
+
+    [Given("environment-variable configuration would make the host export traces and metrics")]
+    public void GivenEnvironmentConfigurationWouldExport()
+    {
+        // Control: the host reads unprefixed environment variables, so without the hook these values would reach it.
+        var configuration = new ConfigurationBuilder().AddEnvironmentVariables().Build();
+        ExportedSignals(configuration).Should().Be((true, true));
+    }
+
+    [When("this E2E assembly's module initializer method runs")]
+    public void WhenTheModuleInitializerRuns()
+    {
+        this.moduleInitializer.Should().NotBeNull();
+        this.moduleInitializer!.Invoke(null, null);
+    }
+
+    [When("an in-process designer host is started on TestServer")]
+    public void WhenADesignerHostIsStarted()
+    {
+        this.designerHost = new WebApplicationFactory<DesignerProgram>();
+        this.designerHost.Server.Should().NotBeNull();
+    }
+
+    [Then("{string} are removed from the test process")]
+    public void ThenTheVariablesAreRemoved(string names)
+    {
+        foreach (var name in SplitList(names))
+        {
+            Environment.GetEnvironmentVariable(name).Should().BeNull("the hook removes {0}", name);
+        }
+
+        OtlpVariables().Should().BeEmpty();
+    }
+
+    [Then("{string} is still {string} in the test process")]
+    public void ThenTheVariableIsStill(string name, string value)
+    {
+        Environment.GetEnvironmentVariable(name).Should().Be(value, "the hook keeps OTEL_* variables other than {0}*", AmbientOtlpEnvironment.Prefix);
+    }
+
+    [Then("GET {string} on the in-process host returns {int}")]
+    public async Task ThenGetReturns(string path, int status)
+    {
+        this.designerHost.Should().NotBeNull();
+        using var client = this.designerHost!.CreateClient();
+        using var response = await client.GetAsync(path);
+        ((int)response.StatusCode).Should().Be(status, await response.Content.ReadAsStringAsync());
+    }
+
+    [Then("the in-process host's configuration has no {string}")]
+    public void ThenTheHostConfigurationHasNo(string key)
+    {
+        this.HostConfiguration()[key].Should().BeNull();
+    }
+
+    [Then(@"^HostTelemetry\.ExportedSignals over the in-process host's configuration is \((true|false), (true|false)\)$")]
+    public void ThenTheExportedSignalsAre(bool traces, bool metrics)
+    {
+        ExportedSignals(this.HostConfiguration()).Should().Be((traces, metrics));
+    }
+
+    private static List<string> OtlpVariables() =>
+        Environment.GetEnvironmentVariables().Keys.Cast<string>()
+            .Where(name => name.StartsWith(AmbientOtlpEnvironment.Prefix, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+    // HostTelemetry is internal to the host, whose InternalsVisibleTo names only OpaNet.Designer.Host.Tests.
+    private static (bool Traces, bool Metrics) ExportedSignals(IConfiguration configuration)
+    {
+        var method = typeof(DesignerProgram).Assembly.GetType(HostTelemetryType, throwOnError: true)!
+            .GetMethod("ExportedSignals", BindingFlags.NonPublic | BindingFlags.Static, [typeof(IConfiguration)])
+            ?? throw new MissingMethodException(HostTelemetryType, "ExportedSignals");
+        return ((bool, bool))method.Invoke(null, [configuration])!;
+    }
+
+    // True when the method body has a call/callvirt (0x28/0x6F) whose token resolves to the target.
+    private static bool Calls(MethodInfo method, MethodInfo target)
+    {
+        var il = method.GetMethodBody()?.GetILAsByteArray() ?? [];
+        for (var i = 0; i + 4 < il.Length; i++)
+        {
+            if (il[i] is not (0x28 or 0x6F))
+            {
+                continue;
+            }
+
+            try
+            {
+                if (method.Module.ResolveMethod(BitConverter.ToInt32(il, i + 1)) == target)
+                {
+                    return true;
+                }
+            }
+            catch (ArgumentException)
+            {
+                // Not a method token: the byte was part of another instruction's operand.
+            }
+        }
+
+        return false;
+    }
+
+    private IConfiguration HostConfiguration()
+    {
+        this.designerHost.Should().NotBeNull();
+        return this.designerHost!.Services.GetRequiredService<IConfiguration>();
     }
 
     private static List<Type> GeneratedSuiteClasses() =>
