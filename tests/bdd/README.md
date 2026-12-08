@@ -152,7 +152,13 @@ Two project-level filters decide what a plain `dotnet test OpaNet.sln` runs:
 | `OpaNet.Acceptance.MsTest` | `TestCategory=active&TestCategory=gate` | Only switched-on gate cases run. Every other case is filtered out before execution, so it is not reported as skipped. |
 | `OpaNet.Acceptance.UnitTest` | `TestCategory!=ci-only` | Driver integration tests that need `./packages`, a published host or a child process do not run. `CiOnlyFilterCanaryTests` fails if this filter ever stops applying. |
 
-A command-line `--filter` is a global property and replaces the project filter:
+A command-line `--filter` reaches each project as the global property `VSTestTestCaseFilter`. Both projects declare it
+with `TreatAsLocalProperty` and compose it with their default:
+
+- A filter that names a `TestCategory` **replaces** the default. Every job and stage filter below does this.
+- Any other filter (a `FullyQualifiedName` or `Name` selection, such as a gate runner's
+  `--filter "FullyQualifiedName!~CloudVsrDiscovery&FullyQualifiedName!~PostUpdateOperation"`) is **ANDed** with the
+  default, `(<filter>)&<default>`, so it can narrow the gate but never pull in pending cases or `ci-only` tests.
 
 ```powershell
 $ms = 'tests/bdd/bindings/dotnet/OpaNet.Acceptance.MsTest/OpaNet.Acceptance.MsTest.csproj'
@@ -168,10 +174,10 @@ dotnet test $ms --filter "TestCategory=active&TestCategory=off-gate"
 # Stage rehearsal: a stage's gate cases while they are still pending (replace hN with the stage)
 dotnet test $ms --filter "TestCategory=stage-hN&TestCategory=gate"
 
-# One suite, one case or one examples row while working on it (pending cases included)
-dotnet test $ms --filter "FullyQualifiedName~OpaNet.Acceptance.Suites.Suite_RegoLanguage."
+# One suite, one case or one examples row while working on it (pending cases included: name a TestCategory)
+dotnet test $ms --filter "TestCategory=ts_01"
 dotnet test $ms --filter "TestCategory=REGO-001"
-dotnet test $ms --filter "Name=par-002-reject-invalid-syntax [source\=package, row\=1]"
+dotnet test $ms --filter "TestCategory=PAR-002&Name=par-002-reject-invalid-syntax [source\=package, row\=1]"
 ```
 
 In an MSTest `Name=` filter, escape `= ( ) ! ~ & |` with a backslash. VSTest reports zero tests and exits 0
@@ -181,8 +187,10 @@ handler.
 **Blocked on MSTest 3.6.4 (H0, R-2).** The repository stays on MSTest 3.6.4 (AD-2). `Smartpcr.BddSuite.Testing`
 0.8.1 generates two MSTest 4-only constructs: `[TestMethod(DisplayName = "...")]` (CS0617 on 3.x, where the display
 name is a constructor argument) and `TestContext.Properties.TryGetValue` in `BddSuite.Run.g.cs` (CS1061: 3.x exposes
-a non-generic `IDictionary`). Neither generator configuration (`provider` is `mstest`, `nunit` or `xunit`;
-`output.host` is `taef`) nor suite content changes either construct, and there is no later 0.8.x release. Until the
+a non-generic `IDictionary`). No available generator configuration removes both. `output.host: taef` selects a
+run-context template that does not call `Properties.TryGetValue`, but every host still emits the `DisplayName`
+assignment, and `provider` (`mstest`, `nunit`, `xunit`) only switches framework. Suite content changes neither
+construct, and there is no later 0.8.x release. Until the
 operator decides the fix, `OpaNet.Acceptance.MsTest` is not in `OpaNet.sln`, and the reflection tests over its
 generated assembly (`GeneratedSuitesTests`) are not written yet.
 

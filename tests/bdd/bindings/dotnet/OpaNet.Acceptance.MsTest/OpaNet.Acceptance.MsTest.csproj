@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="VSTestTestCaseFilter">
 
   <!--
     The YAML acceptance suites as MSTest tests (tests/bdd/README.md). No hand-written tests: at every build the
@@ -10,8 +10,10 @@
 
     BLOCKED (R-2), so this project is not in OpaNet.sln yet: Smartpcr.BddSuite.Testing 0.8.1 generates MSTest 4-only
     code, `[TestMethod(DisplayName = ...)]` (CS0617 on 3.6.4) and `TestContext.Properties.TryGetValue` in
-    BddSuite.Run.g.cs (CS1061). Neither bddsuite.tests.yaml (provider mstest|nunit|xunit, output.host taef) nor suite
-    content changes either construct, and no later 0.8.x exists. The operator decides the fix (iteration notes, H0).
+    BddSuite.Run.g.cs (CS1061). No available configuration removes both: `output.host: taef` selects a run-context
+    template without Properties.TryGetValue, but every host still emits the DisplayName assignment, and `provider`
+    only switches framework (mstest|nunit|xunit). Suite content changes neither construct, and no later 0.8.x exists.
+    The operator decides the fix (iteration notes, H0).
   -->
   <PropertyGroup>
     <!-- Explicit override: Directory.Build.props would otherwise give Windows legs net462;net10.0 (C-20, HC-1). -->
@@ -22,10 +24,20 @@
     <IsPackable>false</IsPackable>
     <!--
       The gate runs only switched-on gate cases (ID-2): a plain `dotnet test OpaNet.sln` selects
-      TestCategory=active&TestCategory=gate and reports nothing, not even skipped, for the rest. A command-line
-      filter is a global property and overrides this one (tests/bdd/README.md, "Running the suites as tests").
+      TestCategory=active&TestCategory=gate and reports nothing, not even skipped, for the rest. A command-line filter
+      arrives as the global property VSTestTestCaseFilter; TreatAsLocalProperty lets this project compose it with the
+      default: a filter that names a TestCategory replaces it (acceptance-process, off-gate, stage rehearsal), and any
+      other filter is ANDed with it (tests/bdd/README.md, "Running the suites as tests").
     -->
-    <VSTestTestCaseFilter>TestCategory=active&amp;TestCategory=gate</VSTestTestCaseFilter>
+    <AcceptanceDefaultTestCaseFilter>TestCategory=active&amp;TestCategory=gate</AcceptanceDefaultTestCaseFilter>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(VSTestTestCaseFilter)' != '' and '$(VSTestTestCaseFilter.ToLowerInvariant().Contains(`testcategory`))' != 'true'">
+    <VSTestTestCaseFilter>($(VSTestTestCaseFilter))&amp;$(AcceptanceDefaultTestCaseFilter)</VSTestTestCaseFilter>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(VSTestTestCaseFilter)' == ''">
+    <VSTestTestCaseFilter>$(AcceptanceDefaultTestCaseFilter)</VSTestTestCaseFilter>
   </PropertyGroup>
 
   <ItemGroup>

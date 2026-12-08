@@ -11,8 +11,10 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 /// <summary>
 /// Proves the project filter <c>TestCategory!=ci-only</c> still applies on the gate (HC-9). The gate never sets
 /// <c>OPANET_ACCEPTANCE_PROCESS</c>; only the <c>acceptance-process</c> job does, and it selects this class with
-/// <c>--filter "TestCategory=ci-only"</c>. If a plain <c>dotnet test OpaNet.sln</c> ever runs this test, the filter
-/// stopped working and the gate fails here instead of silently running driver integration tests.
+/// <c>--filter "TestCategory=ci-only"</c>. A gate filter that names no <c>TestCategory</c> (for example a
+/// <c>FullyQualifiedName!~</c> exclusion) is ANDed with the default by the project, so it never selects this class.
+/// If a plain or category-free <c>dotnet test OpaNet.sln</c> ever runs this test, the filter stopped working and the
+/// gate fails here instead of silently running driver integration tests.
 /// </summary>
 [TestClass]
 [TestCategory("ci-only")]
