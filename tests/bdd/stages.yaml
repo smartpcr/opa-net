@@ -196,6 +196,8 @@ stages:
     cases: [CPT-016]
   # PG-25, PG-28, PG-29 and PG-32 are scope-gated: their 18 cases were split in H0 (ID-10). Each gated part is an out
   # case; each remainder belongs to the harness stage it derives, except BND-026 and SEC-015, which moved to PG-21.
+  # The four stages stay with owes: 0 and cases: [] (D-9): the source plan still names them, and a later product PR
+  # may add cases to them.
   - id: stage-pg-25
     kind: product
     status: open

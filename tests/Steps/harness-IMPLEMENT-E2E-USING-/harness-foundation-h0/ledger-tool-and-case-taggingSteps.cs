@@ -113,6 +113,7 @@ public sealed class LedgerToolAndCaseTaggingSteps
     private object? repoLedger;
     private List<object> repoCases = [];
     private IReadOnlyDictionary<string, int>? stageCounts;
+    private Dictionary<string, int>? preSplitTotals;
 
     private HashSet<string>? implemented;
     private TempDirFixture? workspace;
@@ -412,7 +413,7 @@ public sealed class LedgerToolAndCaseTaggingSteps
         this.stageCounts!.Keys.Should().BeSubsetOf(stages.Select(s => (string)Acceptance.Get(s, "Id")!), "every stage tag names a ledger stage");
     }
 
-    [Then("the harness stages H1 to H6 owe {string} before the split")]
+    [Then("the harness stages H1 to H6 owe {string} after the split")]
     public void ThenTheHarnessStagesOwe(string totals)
     {
         var expected = ParseTotals(totals);
@@ -426,13 +427,42 @@ public sealed class LedgerToolAndCaseTaggingSteps
         this.HarnessOwes().Should().Equal(LoadTable71Total(document)[..6]);
     }
 
-    [Then("the first-version totals {string} reconcile to them through the moves of table 7.1:")]
+    [Then("the pre-split totals {string} reconcile to them through the split remainders of table 7.1:")]
+    public void ThenThePreSplitTotalsReconcile(string preSplit, Table remainders)
+    {
+        var plan = File.ReadAllText(Path.Combine(RepoRoot, "docs", "test-scenarios", "implementation.md"));
+        plan.Should().Contain($"pre-split harness totals ({preSplit})");
+
+        var totals = Enumerable.Range(1, 6).ToDictionary(h => $"stage-h{h}", h => this.stageCounts!.GetValueOrDefault($"stage-h{h}"));
+        this.Reconcile(plan, totals, remainders);
+        remainders.Rows.SelectMany(r => SplitList(r["cases"])).Should().OnlyHaveUniqueItems().And.HaveCount(18, "ID-10 splits 18 cases");
+        foreach (var id in remainders.Rows.SelectMany(r => SplitList(r["cases"])))
+        {
+            var prefix = $"{id.ToLowerInvariant()}-";
+            this.repoCases.Where(c => (string?)Acceptance.Get(Acceptance.Get(c, "Tags")!, "CatalogId") == id)
+                .Select(c => (string)Acceptance.Get(c, "Name")!)
+                .Where(n => n.StartsWith(prefix, StringComparison.Ordinal) && n.EndsWith("-scope-gated", StringComparison.Ordinal))
+                .Should().ContainSingle("{0} has one gated out case", id);
+        }
+
+        Enumerable.Range(1, 6).Select(h => totals[$"stage-h{h}"]).Should().Equal(ParseTotals(preSplit));
+        this.preSplitTotals = totals;
+    }
+
+    [Then("the first-version totals {string} reconcile to the pre-split totals through the moves of table 7.1:")]
     public void ThenTheFirstVersionReconciles(string firstVersion, Table moves)
     {
         var plan = File.ReadAllText(Path.Combine(RepoRoot, "docs", "test-scenarios", "implementation.md"));
         plan.Should().Contain($"first version of this table ({firstVersion})");
+        this.preSplitTotals.Should().NotBeNull("the pre-split totals are reconciled first");
 
-        var totals = Enumerable.Range(1, 6).ToDictionary(h => $"stage-h{h}", h => this.stageCounts!.GetValueOrDefault($"stage-h{h}"));
+        var totals = new Dictionary<string, int>(this.preSplitTotals!);
+        this.Reconcile(plan, totals, moves);
+        Enumerable.Range(1, 6).Select(h => totals[$"stage-h{h}"]).Should().Equal(ParseTotals(firstVersion));
+    }
+
+    private void Reconcile(string plan, Dictionary<string, int> totals, Table moves)
+    {
         foreach (var row in moves.Rows)
         {
             var ids = SplitList(row["cases"]);
@@ -442,22 +472,23 @@ public sealed class LedgerToolAndCaseTaggingSteps
             plan.Should().Contain($"| {row["cases"]} (", "table 7.1 lists the move of {0}", row["cases"]);
             foreach (var id in ids)
             {
-                var c = this.repoCases.Where(x => (string?)Acceptance.Get(Acceptance.Get(x, "Tags")!, "CatalogId") == id).Should().ContainSingle().Subject;
+                // A split out case shares its remainder's catalog id but carries no stage tag (ID-10).
+                var c = this.repoCases.Where(x => (string?)Acceptance.Get(Acceptance.Get(x, "Tags")!, "CatalogId") == id && StagesOf(x).Count != 0)
+                    .Should().ContainSingle("{0} has one staged case", id).Subject;
                 StagesOf(c).Should().Equal([now], "{0} now derives {1}", id, now);
             }
 
+            // Product stages are tracked too so a move between a product and a harness stage moves the harness count.
             foreach (var stage in Enumerable.Repeat(now, ids.Count))
             {
-                totals[stage]--;
+                totals[stage] = totals.GetValueOrDefault(stage) - 1;
             }
 
             foreach (var stage in was)
             {
-                totals[stage]++;
+                totals[stage] = totals.GetValueOrDefault(stage) + 1;
             }
         }
-
-        Enumerable.Range(1, 6).Select(h => totals[$"stage-h{h}"]).Should().Equal(ParseTotals(firstVersion));
     }
 
     // ---------------- Pre-close report exempts only the stage under closure ----------------

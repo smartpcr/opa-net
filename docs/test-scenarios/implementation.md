@@ -226,8 +226,8 @@ whose coverage is *existing* (the behavior is proven today) need no product stag
 206 cases close with the harness stages alone (H1 to H6); 126 wait for a product stage; 72 wait for the vote; 305
 are out of scope.
 
-The H0 `ledger apply` derived four stages that differ from the first version of this table (29/60/37/40/15/9); the
-table above is the reconciled ledger that `tests/bdd/stages.yaml` mirrors:
+The H0 `ledger apply` derived four stages that differ from the first version of this table (29/60/37/40/15/9),
+giving the pre-split harness totals (29/58/39/40/14/10):
 
 | Case | Was | Now | Cause |
 | --- | --- | --- | --- |
@@ -238,17 +238,22 @@ table above is the reconciled ledger that `tests/bdd/stages.yaml` mirrors:
 The H0 split (ID-10) then added 18 cases: each of the 18 Cover/Merge cases that also exercised a scope-gated product
 keeps its id and in-scope steps as a remainder, and its gated part became a new `out` case named
 `<case>-scope-gated` (first step `core.skip`, no stage tag). The remainders take the stage their remaining actions
-derive:
+derive, which gives the harness totals of the table above (33/58/42/48/15/10) that `tests/bdd/stages.yaml` mirrors:
 
 | Remainder (suite) | Gated part moved to the out case | Was | Now |
 | --- | --- | --- | --- |
-| POL-006, POL-007, POL-012 (06), SDK-014 (14) | OPA server policies API (PAR-SRV-04); v1/sdk plugin reconfiguration | PG-25, PG-28 | H1 |
-| DAT-017 (07), OBS-019 (24), CMP-024 (03) | Server data API (PAR-SRV-02), server explain (PAR-SRV-07), Wasm and `-O` builds (PAR-CLI-23) | PG-25, PG-32 | H3 |
+| POL-006, POL-007, POL-012 (06) | OPA server policies API (PAR-SRV-04) | PG-25 | H1 |
+| SDK-014 (14) | v1/sdk plugin reconfiguration | PG-28 | H1 |
+| DAT-017 (07) | Server data API (PAR-SRV-02) | PG-25 | H3 |
+| OBS-019 (24) | Server explain (PAR-SRV-07) | PG-25 | H3 |
+| CMP-024 (03) | Wasm and `-O` builds (PAR-CLI-23) | PG-32 | H3 |
 | POL-001, POL-002, POL-004, POL-005, POL-010 (06) | OPA server policies API (PAR-SRV-04) | PG-25 | H4 |
 | POL-011 (06) | Concurrent designer load (`load.run`) | PG-25 | H4 |
-| BND-010 (09), DEP-016 (26) | Server bundle polling and status (PAR-CP-02, PAR-OBS-10); plugin activation (PAR-CP-02) | PG-29 | H4 |
+| BND-010 (09) | Server bundle polling and status (PAR-CP-02, PAR-OBS-10) | PG-29 | H4 |
+| DEP-016 (26) | Plugin activation (PAR-CP-02) | PG-29 | H4 |
 | WASM-013 (15) | Wasm target run (PAR-CMP-05) | PG-32 | H5 |
-| BND-026 (09), SEC-015 (18) | Control-plane verification of downloaded bundles (PAR-CP-05) | PG-29 | PG-21 |
+| BND-026 (09) | Control-plane verification of downloaded bundles (PAR-CP-05) | PG-29 | PG-21 |
+| SEC-015 (18) | Control-plane verification of downloaded bundles (PAR-CP-05) | PG-29 | PG-21 |
 
 ### 7.2 Cases owned by product stages
 
