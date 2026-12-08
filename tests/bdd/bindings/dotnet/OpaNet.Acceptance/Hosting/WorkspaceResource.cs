@@ -30,7 +30,7 @@ public sealed class WorkspaceResource : IAsyncDisposable
     /// <param name="time">Times the wait between attempts.</param>
     /// <param name="maxAttempts">How many times the delete is attempted, at least 1.</param>
     /// <param name="retryDelay">The wait between two attempts; <see cref="DefaultRetryDelay"/> by default.</param>
-    /// <param name="delete">Deletes the directory; a recursive <see cref="Directory.Delete(string, bool)"/> by default.</param>
+    /// <param name="delete">Deletes the directory; by default clears read-only attributes under it, then deletes it recursively.</param>
     public WorkspaceResource(string path, TimeProvider time, int maxAttempts = DefaultAttempts, TimeSpan? retryDelay = null, Action<string>? delete = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
@@ -75,9 +75,29 @@ public sealed class WorkspaceResource : IAsyncDisposable
 
     private static void DeleteDirectory(string path)
     {
-        if (Directory.Exists(path))
+        var root = new DirectoryInfo(path);
+        if (!root.Exists)
         {
-            Directory.Delete(path, recursive: true);
+            return;
+        }
+
+        // A read-only entry makes a recursive delete fail deterministically on Windows, which retrying cannot fix.
+        ClearReadOnly(root);
+        var entries = root.EnumerateFileSystemInfos("*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0 });
+        foreach (var entry in entries)
+        {
+            ClearReadOnly(entry);
+        }
+
+        root.Delete(recursive: true);
+    }
+
+    private static void ClearReadOnly(FileSystemInfo entry)
+    {
+        var attributes = entry.Attributes;
+        if ((attributes & FileAttributes.ReadOnly) != 0 && (attributes & FileAttributes.ReparsePoint) == 0)
+        {
+            entry.Attributes = attributes & ~FileAttributes.ReadOnly;
         }
     }
 }

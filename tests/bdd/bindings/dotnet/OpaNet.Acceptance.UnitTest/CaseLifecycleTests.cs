@@ -332,6 +332,29 @@ public sealed class CaseLifecycleTests
     }
 
     [TestMethod]
+    public async Task Workspace_DeletesReadOnlyEntries_OnTheFirstAttempt()
+    {
+        using var temp = new TempDirFixture();
+        var workspace = temp.Combine("ro-workspace");
+        var nested = Path.Combine(workspace, "bundle");
+        Directory.CreateDirectory(nested);
+        var topFile = Path.Combine(workspace, "policy.rego");
+        var nestedFile = Path.Combine(nested, "data.json");
+        File.WriteAllText(topFile, "package p\n");
+        File.WriteAllText(nestedFile, "{}");
+        File.SetAttributes(topFile, FileAttributes.ReadOnly);
+        File.SetAttributes(nestedFile, FileAttributes.ReadOnly | FileAttributes.Hidden);
+        new DirectoryInfo(nested).Attributes |= FileAttributes.ReadOnly;
+
+        var resource = new WorkspaceResource(workspace, TimeProvider.System, maxAttempts: 1);
+
+        await resource.DisposeAsync();
+
+        Directory.Exists(workspace).Should().BeFalse("read-only entries are cleared before the recursive delete");
+        resource.Attempts.Should().Be(1);
+    }
+
+    [TestMethod]
     public void CleanupStillRuns_AfterAFailingStep()
     {
         using var temp = new TempDirFixture();
