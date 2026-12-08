@@ -181,7 +181,25 @@ Feature: harness_foundation_h0_closing_pr_finalization_tooling
         And the run's output names each of "'OPEN'; needs it MERGED"
         And the run posted no comment
         And the run's gh log has no "run list" call
+        When the shimmed "gh pr view 97" instead returns a "MERGED" PR with mergeCommit "ccc333" and no comment
+        And the shimmed push run on "ccc333" instead concludes "failure" at the same run URL
+        And finalize-closing-pr.ps1 runs with "-PullRequest 97 -Phase PostMerge"
+        Then the run exits 1
+        And the run posted 1 comment containing "<!-- post-merge-evidence -->", "mergeCommit: ccc333", the run URL and "conclusion: failure"
+        And the run's output names each of "concluded 'failure'"
+        When the shimmed push run on "ccc333" instead concludes "success" at the same run URL
+        And finalize-closing-pr.ps1 runs again with "-PullRequest 97 -Phase PostMerge"
+        Then the run exits 0
+        And the run posted 1 comment containing "<!-- post-merge-evidence -->", "mergeCommit: ccc333", the run URL and "conclusion: success"
+        When finalize-closing-pr.ps1 runs again with "-PullRequest 97 -Phase PostMerge"
+        Then the run exits 0
+        And the run posted no comment
+        And the PR carries 2 "<!-- post-merge-evidence -->" comments whose conclusion lines read "conclusion: failure; conclusion: success"
         When the committed Pester test "posts one post-merge-evidence comment, and none on a rerun" of "scripts/tests/finalize-closing-pr.Tests.ps1" runs
         Then Pester 5 reports that test Passed as the only selected test, with 0 failed or skipped
         When the committed Pester test "exits 1 when the PR is not merged, posting nothing" of "scripts/tests/finalize-closing-pr.Tests.ps1" runs
+        Then Pester 5 reports that test Passed as the only selected test, with 0 failed or skipped
+        When the committed Pester test "posts the comment for a red main run and exits 1" of "scripts/tests/finalize-closing-pr.Tests.ps1" runs
+        Then Pester 5 reports that test Passed as the only selected test, with 0 failed or skipped
+        When the committed Pester test "records a red-then-green rerun of the same main run with a new comment, then posts none" of "scripts/tests/finalize-closing-pr.Tests.ps1" runs
         Then Pester 5 reports that test Passed as the only selected test, with 0 failed or skipped

@@ -256,6 +256,7 @@ public sealed class ClosingPrFinalizationToolingSteps
 
     [Given("the shimmed {string} returns a {string} PR with mergeCommit {string}")]
     [When("the shimmed {string} instead returns an {string} PR with mergeCommit {string} and no comment")]
+    [When("the shimmed {string} instead returns a {string} PR with mergeCommit {string} and no comment")]
     public void GivenAMergedPr(string command, string prState, string mergeCommit)
     {
         command.Should().Be("gh pr view 97");
@@ -330,6 +331,17 @@ public sealed class ClosingPrFinalizationToolingSteps
     {
         this.runHeadSha = mergeCommit;
         this.runEvent = "push";
+        this.runConclusion = conclusion;
+        this.WriteRun();
+    }
+
+    // `gh run rerun --failed` keeps databaseId 1001 and its URL; only the conclusion changes.
+    [When("the shimmed push run on {string} instead concludes {string} at the same run URL")]
+    public void WhenThePushRunConcludes(string mergeCommit, string conclusion)
+    {
+        this.runHeadSha = mergeCommit;
+        this.runEvent = "push";
+        this.runStatus = "completed";
         this.runConclusion = conclusion;
         this.WriteRun();
     }
@@ -639,6 +651,32 @@ public sealed class ClosingPrFinalizationToolingSteps
     public void ThenTheRunPostedNone()
     {
         this.AssertNoComment(this.LastRun);
+    }
+
+    [Then("the run posted {int} comment containing {string}, {string}, the run URL and {string}")]
+    public void ThenTheRunPosted(int count, string marker, string mergeCommit, string conclusion)
+    {
+        var run = this.LastRun;
+        run.Comments.Should().HaveCount(count, run.Describe());
+        run.GhCalls.Count(c => Verb(c) == "pr comment").Should().Be(count, run.Describe());
+        foreach (var comment in run.Comments)
+        {
+            Normalize(comment).Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                .Should().Equal([marker, mergeCommit, $"mainGateRun: {RunUrl}", conclusion], run.Describe());
+        }
+    }
+
+    [Then("the PR carries {int} {string} comments whose conclusion lines read {string}")]
+    public void ThenThePrCarriesComments(int count, string marker, string conclusions)
+    {
+        var pr = JsonNode.Parse(File.ReadAllText(Path.Combine(this.State, "pr.json"), Utf8))!;
+        var comments = (pr["comments"] as JsonArray ?? new JsonArray())
+            .Select(c => Normalize((string?)c?["body"] ?? string.Empty))
+            .Where(b => b.StartsWith(marker, StringComparison.Ordinal))
+            .ToList();
+        comments.Should().HaveCount(count);
+        comments.Select(b => b.Split('\n').Single(l => l.StartsWith("conclusion:", StringComparison.Ordinal)))
+            .Should().Equal(conclusions.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
     }
 
     // ---------------- committed Pester test ----------------
