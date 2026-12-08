@@ -8,7 +8,7 @@ Source plan: `docs/test-scenarios/implementation.md` (outcomes IO-*, decisions I
 checks AC-*). Binding refinements: `architecture.md` (AD-1 to AD-13, Test & Environment Contract section 9) and
 `tech-spec.md` (S-1 to S-13, HC-1 to HC-26, split remainders section 3.3). Scope is operator-pinned (`story-scope` as
 amended by `split-case-ownership`): harness stages H0-H6 plus HD-10 and HD-12, with the 190 harness ledger cases plus
-the 16 provisional in-scope split remainders (206 owed: H1 33, H2 60, H3 40, H4 48, H5 16, H6 9) active and passing.
+the 16 provisional in-scope split remainders (206 owed: H1 33, H2 58, H3 42, H4 48, H5 15, H6 10) active and passing.
 Product stages (PG-*), H7 and the Out cases are not in this plan. Phase N maps to source-plan stage H(N-1); Phase 8
 is the story close-out. Every switch-on stage works in two halves. First, the stage's cases are rehearsed while they
 stay `pending`, with the command-line filter `TestCategory=stage-hN&TestCategory=gate` (Stage 1.1); binding fixes found
@@ -97,7 +97,7 @@ working tree; `service:vstest-trx` = the gate's own TRX and journal; `service:lo
 - [ ] Implement harness-stage derivation in `ledger apply`: a Cover/Merge case gets the latest provider stage of the actions it uses (H1 < ... < H6, `core.*`/`wait`/`case.*` = H0), a `ci-only` case no earlier than H5 (HC-21), and a product stage when its id is listed for a PG stage in source plan 7.2; Defer and Out cases get no stage tag.
 - [ ] Run `ledger apply` on suites 01 to 15: every case gets `pending`, every Cover/Merge case its stage tag, appended after the vote tag.
 - [ ] Run `ledger apply` on suites 16 to 30 with the same rules.
-- [ ] Run `ledger report` and reconcile it with source plan 7.1 (per suite and per stage: H1 29, H2 60, H3 37, H4 40, H5 15, H6 9, product 142, Defer 72, Out 287; 691 total); fill `owes` in `stages.yaml`; list any difference with its cause in the PR description (A-6).
+- [ ] Run `ledger report` and reconcile it with source plan 7.1 (per suite and per stage: H1 29, H2 58, H3 39, H4 40, H5 14, H6 10, product 142, Defer 72, Out 287; 691 total); fill `owes` in `stages.yaml`; list any difference with its cause in the PR description and correct source plan 7.1 to match in the same PR (A-6; the H0 differences are DEP-010/DEP-017 H6 to H3, AUTH-013/AUTH-014 H2 to H6, FUZ-005 H5 to H3).
 - [ ] Add `LedgerTests` to `OpaNet.Acceptance.UnitTest` covering tag parsing, byte-preserving rewrite, stage derivation and `owes` reconciliation.
 - [ ] Update `tests/bdd/README.md`: add the `stage` and `switch` tag rows and replace "the vote is the last tag" with "exactly one vote tag" (AD-6).
 
@@ -109,7 +109,7 @@ working tree; `service:vstest-trx` = the gate's own TRX and journal; `service:lo
 - [ ] Scenario: Rewrite preserves every other byte -- Given an in-memory suite string with comments, CRLF line ends and a wrapped `tags:` flow sequence, When `ledger apply` adds `pending` and `stage-h1` to one case, Then the output differs from the input only inside that case's `tags` span [proof: in-process; deps: none -- in-memory strings]
 - [ ] Scenario: Stage derivation follows the latest provider -- Given an in-memory Cover case using `engine.build`, `golden.compare` and `cli.run`, When the stage is derived, Then it is `stage-h3`; and a Cover case tagged `ci-only` using only `engine.*` derives `stage-h5` [proof: in-process; deps: none]
 - [ ] Scenario: Committed suites carry well-formed ledger tags -- Given the checked-out `tests/bdd/suites/*.yml`, When `LedgerTests` parses every case, Then each has exactly one vote tag and exactly one `pending` switch tag, every Cover/Merge case has exactly one stage tag, and Defer/Out cases have none [proof: service:repo-tree; deps: `actions/checkout` working tree, read-only]
-- [ ] Scenario: Owed counts mirror the source-plan ledger -- Given the checked-out suites and `tests/bdd/stages.yaml`, When `LedgerTests` counts stage tags, Then each stage's count equals its `owes` and the harness totals are 29/60/37/40/15/9 before the split [proof: service:repo-tree; deps: `actions/checkout` working tree, read-only]
+- [ ] Scenario: Owed counts mirror the source-plan ledger -- Given the checked-out suites and `tests/bdd/stages.yaml`, When `LedgerTests` counts stage tags, Then each stage's count equals its `owes` and the harness totals are 29/58/39/40/14/10 before the split, matching the reconciled source plan 7.1 [proof: service:repo-tree; deps: `actions/checkout` working tree, read-only]
 - [ ] Scenario: Pre-close report exempts only the stage under closure -- Given in-memory `stages.yaml` with `stage-h3` closed and `stage-h2` and `stage-h4` open, and a `stage-h4` case using `host.start` (provided by H4), `cli.run` (H3) and `conformance.run` (H2), all in `OpaNetActions.Implemented`, When `ledger report --stage stage-h4 --assume-closed` runs, Then it reports exactly one violation, `conformance.run` with open provider `stage-h2`; and without `--assume-closed` it also reports `host.start` with open provider `stage-h4` [proof: in-process; deps: none]
 
 ## Stage 1.4: Scope Gated Case Split
@@ -857,7 +857,7 @@ working tree; `service:vstest-trx` = the gate's own TRX and journal; `service:lo
 - phase-packed-tool-fuzz-and-repository-actions-h5/stage-h5-case-switch-on
 
 ### Test Scenarios
-- [ ] Scenario: H6 integration cases pass -- Given the 9 active `stage-h6` cases, When the gate runs on all four legs, Then each expanded test passes [proof: service:local-fs; deps: `fixture.copy` of committed fixtures into a TempDirFixture workspace]
+- [ ] Scenario: H6 integration cases pass -- Given the 10 active `stage-h6` cases, When the gate runs on all four legs, Then each expanded test passes [proof: service:local-fs; deps: `fixture.copy` of committed fixtures into a TempDirFixture workspace]
 - [ ] Scenario: H6 fixtures come from the tree -- Given the active `stage-h6` cases, When `AcceptanceGuardTests` checks their `fixture.copy` sources, Then every source is under `testdata/integration/` and exists [proof: service:repo-tree; deps: `actions/checkout` working tree, read-only]
 - [ ] Scenario: Gate executed exactly the active set after H6 -- Given H0 to H6 closed, When `verify-acceptance-run.ps1` reads the gate TRX and journal, Then `ledgerCases` equals the gate part of the H1 to H6 `owes` and every list is empty [proof: service:vstest-trx; deps: TRX and journal from the `build-and-test` job]
 

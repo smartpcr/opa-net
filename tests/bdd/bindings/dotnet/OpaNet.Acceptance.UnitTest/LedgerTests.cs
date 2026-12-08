@@ -93,20 +93,19 @@ public sealed class LedgerTests
         [0, 0, 9, 0, 0, 0, 10, 3, 4], [0, 0, 0, 0, 0, 0, 20, 2, 0], [1, 0, 1, 5, 0, 0, 7, 0, 15],
         [0, 0, 0, 8, 0, 0, 1, 0, 5], [0, 0, 0, 1, 0, 0, 9, 7, 8], [0, 0, 1, 3, 0, 0, 0, 0, 10],
         [0, 0, 0, 0, 0, 0, 0, 0, 25], [0, 0, 0, 0, 0, 0, 0, 0, 15], [0, 0, 0, 1, 0, 0, 3, 6, 11],
-        [0, 0, 2, 1, 2, 0, 5, 3, 3], [0, 0, 1, 0, 1, 1, 2, 3, 12], [0, 0, 0, 0, 0, 2, 0, 23, 5],
-        [0, 2, 0, 0, 0, 6, 4, 18, 3], [0, 0, 0, 1, 0, 0, 1, 1, 15], [0, 0, 0, 0, 9, 0, 7, 2, 2],
+        [0, 0, 2, 1, 2, 0, 5, 3, 3], [0, 0, 2, 0, 1, 0, 2, 3, 12], [0, 0, 0, 0, 0, 2, 0, 23, 5],
+        [0, 0, 0, 0, 0, 8, 4, 18, 3], [0, 0, 0, 1, 0, 0, 1, 1, 15], [0, 0, 1, 0, 8, 0, 7, 2, 2],
     ];
 
     /// <summary>
-    /// Where the rule-derived stages differ from table 7.1 (A-6), as (suite prefix, from column, to column, case ids).
-    /// Columns index <see cref="SourcePlan71"/> (0 = H1 ... 5 = H6).
+    /// The cases whose rule-derived stage corrected the first version of table 7.1 in H0 (A-6), as (case ids, stage).
+    /// The table now records the corrected stages; these pin each correction to its cause.
     /// </summary>
-    private static readonly (string Suite, int From, int To, string[] Cases)[] KnownDifferences =
+    private static readonly (string[] Cases, string Stage)[] ReconciledMoves =
     [
-        ("26-", 5, 2, ["DEP-010", "DEP-017"]), // one of the two counted H6 in 7.1; both use only H1/H3 actions and no integration fixture
-        ("28-", 1, 5, ["AUTH-013"]), // copies testdata/integration/authz, which only H6 vendors
-        ("28-", 1, 5, ["AUTH-014"]), // same
-        ("30-", 4, 2, ["FUZ-005"]), // bundle.write/bundle.read only, gate and in-process: H3, not H5
+        (["DEP-010", "DEP-017"], "stage-h3"), // was one H3 and one H6; both use only H1/H3 actions and no integration fixture
+        (["AUTH-013", "AUTH-014"], "stage-h6"), // was H2; both copy testdata/integration/authz, which only H6 vendors
+        (["FUZ-005"], "stage-h3"), // was H5; bundle.write/bundle.read only, gate and in-process
     ];
 
     private static readonly IReadOnlySet<string> AllImplemented =
@@ -376,16 +375,13 @@ public sealed class LedgerTests
         var counts = LedgerReport.StageCounts(suites);
 
         ledger.Stages.Should().OnlyContain(s => s.Owes == counts.GetValueOrDefault(s.Id), "owes equals the tag-derived count");
-        Enumerable.Range(0, 6).Select(c => SourcePlan71.Sum(row => row[c])).Should().Equal([29, 60, 37, 40, 15, 9], "the 7.1 harness totals before the split");
+        Enumerable.Range(0, 6).Select(c => SourcePlan71.Sum(row => row[c])).Should().Equal([29, 58, 39, 40, 14, 10], "the 7.1 harness totals before the split");
 
-        var expected = SourcePlan71.Select(row => (int[])row.Clone()).ToArray();
-        foreach (var (prefix, from, to, cases) in KnownDifferences)
+        var all = suites.SelectMany(s => s.Cases).ToArray();
+        foreach (var (cases, stage) in ReconciledMoves)
         {
-            var index = Array.FindIndex(suites, s => s.Name.StartsWith(prefix, StringComparison.Ordinal));
-            expected[index][from] -= 1;
-            expected[index][to] += 1;
-            suites[index].Cases.Where(c => cases.Contains(c.Tags.CatalogId)).Select(c => c.Tags.Stages.Single())
-                .Should().Contain($"stage-h{to + 1}", $"{string.Join("/", cases)} derive stage-h{to + 1} (A-6)");
+            all.Where(c => cases.Contains(c.Tags.CatalogId)).Select(c => c.Tags.Stages.Single())
+                .Should().Equal(Enumerable.Repeat(stage, cases.Length), $"{string.Join("/", cases)} derive {stage} (A-6)");
         }
 
         var rows = LedgerReport.Count(suites);
@@ -399,7 +395,7 @@ public sealed class LedgerTests
                 columns.GetValueOrDefault(LedgerReport.Defer),
                 columns.GetValueOrDefault(LedgerReport.Out),
             ];
-            actual.Should().Equal(expected[i], $"{rows[i].Suite} matches table 7.1 after the known differences");
+            actual.Should().Equal(SourcePlan71[i], $"{rows[i].Suite} matches table 7.1");
         }
 
         Enumerable.Range(1, 6).Select(h => counts.GetValueOrDefault($"stage-h{h}")).Should().Equal([29, 58, 39, 40, 14, 10]);

@@ -6,7 +6,7 @@
 | Operator prompt | "follow docs\test-scenarios\implementation.md" (the **source plan**) |
 | This document | The QA scenario catalogue. It lists the Feature / Scenario / Given-When-Then checks that QA runs to accept each stage of the story, grouped by the phases of `implementation-plan.md`. |
 | Sibling documents | `architecture.md` (components, AD-1..AD-13, the Test and Environment Contract in section 9 with proof labels C1a..C17b), `tech-spec.md` (S-1..S-13, PF-* proof rows, HC-1..HC-26, rollback in section 9), `implementation-plan.md` (Phase 1..8, Stage n.m checklists) |
-| Scope | Harness stages H0..H6 plus HD-10 and HD-12 of the source plan. The story owes **206** cases: 190 base-ledger harness cases (H1 29, H2 60, H3 37, H4 40, H5 15, H6 9) plus 16 provisional split remainders (tech-spec 3.3), giving H1 33, H2 60, H3 40, H4 48, H5 16, H6 9. |
+| Scope | Harness stages H0..H6 plus HD-10 and HD-12 of the source plan. The story owes **206** cases: 190 base-ledger harness cases (H1 29, H2 58, H3 39, H4 40, H5 14, H6 10, after the four H0 reconciliation moves recorded under source plan 7.1) plus 16 provisional split remainders (tech-spec 3.3), giving H1 33, H2 58, H3 42, H4 48, H5 15, H6 10. |
 | Out of scope | Every `PG-*` product stage, H7, `Defer` and `Out` cases, and the `server.*` (4), `container.*` (2) and `load.run` handlers, which stay `NotImplementedException` stubs. |
 
 The scenarios in this document check **behaviour that the harness must have**. They do not repeat the
@@ -147,11 +147,11 @@ these names. Loopback services always bind `127.0.0.1:0` and report the OS-assig
 | --- | --- | --- | --- | --- |
 | 1 | H0 | Harness Foundation | 0 (activates nothing) | - |
 | 2 | H1 | Engine and Fixture Actions | 33 | H0 |
-| 3 | H2 | Corpus and Golden Actions | 60 | H1 |
-| 4 | H3 | CLI, Bundle and Key Actions | 40 | H1 |
+| 3 | H2 | Corpus and Golden Actions | 58 | H1 |
+| 4 | H3 | CLI, Bundle and Key Actions | 42 | H1 |
 | 5 | H4 | Network, Host, Telemetry and Store Actions | 48 | H1 |
-| 6 | H5 | Packed Tool, Fuzz and Repository Actions | 16 | H3 |
-| 7 | H6 | Integration Fixtures | 9 | H1 |
+| 6 | H5 | Packed Tool, Fuzz and Repository Actions | 15 | H3 |
+| 7 | H6 | Integration Fixtures | 10 | H1 |
 | 8 | - | Story Close-Out | 206 total | H0..H6 |
 
 ### 1.6 Traceability to the source plan
@@ -268,7 +268,7 @@ split of the 18 scope-gated cases (implementation-plan Phase 1, Stages 1.1..1.4)
 - **Scenario:** ES-1.10 The H0 split produces 709 cases with 206 owed by the harness
   - Given the 18 scope-gated cases listed in tech-spec 3.3
   - When the split is applied and `ledger report` runs
-  - Then the ledger totals 709 cases (206 harness, 126 product, 72 Defer, 305 Out), the harness `owes` are H1 33, H2 60, H3 40, H4 48, H5 16, H6 9, and BND-026 and SEC-015, in-scope remainders that still need bundle signing, stay owed by `stage-pg-21`. Every split-out half is a separate case with vote `out`, switch `pending`, a first step `core.skip` and no stage tag, so no harness or `PG-*` stage owes it.
+  - Then the ledger totals 709 cases (206 harness, 126 product, 72 Defer, 305 Out), the harness `owes` are H1 33, H2 58, H3 42, H4 48, H5 15, H6 10, and BND-026 and SEC-015, in-scope remainders that still need bundle signing, stay owed by `stage-pg-21`. Every split-out half is a separate case with vote `out`, switch `pending`, a first step `core.skip` and no stage tag, so no harness or `PG-*` stage owes it.
   - Proof: service:repo-tree [`actions/checkout` working tree, read-only]; Runner: gate
   - Refs: S-4, split-case-ownership, Stage 1.4
 - **Scenario:** ES-1.11 A hand-edited tag is caught
@@ -504,7 +504,7 @@ POL-006, POL-007, POL-012 and SDK-014 (implementation-plan Stages 2.1..2.4).
 # Phase 3: Corpus and Golden Actions H2
 
 H2 moves the conformance runner into `OpaNet.Conformance.Core` behind preservation baselines. It adds `conformance.run` and
-`golden.compare`, vendors `compilecases` and `scheduler`, commits the missing goldens and switches on the 60 owed cases
+`golden.compare`, vendors `compilecases` and `scheduler`, commits the missing goldens and switches on the 58 owed cases
 (implementation-plan Stages 3.1..3.5).
 
 ### Setup
@@ -592,7 +592,7 @@ H2 moves the conformance runner into `OpaNet.Conformance.Core` behind preservati
   - Proof: review [H2 evidence record `goldenRegenLog` and the golden diff]; Runner: review
   - Refs: AC-08, HC-12
 
-**Feature:** H2 closes with exactly its 60 owed cases added to the active set.
+**Feature:** H2 closes with exactly its 58 owed cases added to the active set.
 
 - **Scenario:** ES-3.12 Vendored sources load
   - Given `ConformanceCorpus.Load(ConformanceSource.Scheduler)` and `Load(ConformanceSource.CompileCases)`
@@ -614,7 +614,7 @@ H2 moves the conformance runner into `OpaNet.Conformance.Core` behind preservati
 
 H3 adds the only planned product change: the additive `CliApp.Run(args, CliRunContext)` overload in `OpaNet.Rego.Cli`.
 It adds `cli.run` over that overload, `bundle.write/read/sign/applyDelta` over `OpaNet.Bundles`, and
-`fixture.keys/certificates/jwt/patchJson`. It then switches on the 40 owed cases, which include the split remainders DAT-017, OBS-019 and CMP-024
+`fixture.keys/certificates/jwt/patchJson`. It then switches on the 42 owed cases, which include the split remainders DAT-017, OBS-019 and CMP-024
 (implementation-plan Stages 4.1..4.4).
 
 ### Setup
@@ -712,7 +712,7 @@ It adds `cli.run` over that overload, `bundle.write/read/sign/applyDelta` over `
 - **Scenario:** ES-4.12 Cumulative identity after H3
   - Given H1, H2 and H3 closed in the H3 closing candidate
   - When `verify-acceptance-run.ps1` runs on all four legs
-  - Then `ledgerCases` equals the H1 + H2 + H3 `owes` minus recorded moves, every list is empty, and the evidence record lists `casesActivated[]` (40 provisional) and `gateDurations[]`
+  - Then `ledgerCases` equals the H1 + H2 + H3 `owes` minus recorded moves, every list is empty, and the evidence record lists `casesActivated[]` (42 provisional) and `gateDurations[]`
   - Proof: service:vstest-trx [gate TRX and journal, read by `verify-acceptance-run.ps1`]; Runner: gate; Checks: `ledgerCases` equals the H1..H3 `owes` minus moves, lists empty
   - Proof: review [H3 evidence record]; Runner: review; Checks: `casesActivated[]` and `gateDurations[]` present
   - Refs: AC-01, AC-04, AC-08, Stage 4.4
@@ -854,7 +854,7 @@ POL-011, DEP-016 and BND-010 (implementation-plan Stages 5.1..5.6).
 H5 completes the background CLI (`cli.start/output/stop` with `CliRunContext.Cancellation`). It adds `tool.install/run/uninstall`
 over `./packages`, `fuzz.run` over `tests/OpaNet.Fuzz` with committed seeds and regressions, `repo.check` and `bench.run`,
 the selection-scoped verification (`run-acceptance-selection.ps1`), and the `acceptance-process` CI job. It then switches on the
-16 owed cases, which include WASM-013 (implementation-plan Stages 6.1..6.9).
+15 owed cases, which include WASM-013 (implementation-plan Stages 6.1..6.9).
 
 ### Setup
 - **Type**: compose
@@ -1012,7 +1012,7 @@ the selection-scoped verification (`run-acceptance-selection.ps1`), and the `acc
 
 # Phase 7: Integration Fixtures H6
 
-H6 adds `testdata/integration/{k8s,authz,terraform,cicd,cloud}` with the policies, data and inputs that the 9 owed cases
+H6 adds `testdata/integration/{k8s,authz,terraform,cicd,cloud}` with the policies, data and inputs that the 10 owed cases
 name. They use only builtins that OpaNet registers. H6 then switches the cases on (implementation-plan Stages 7.1..7.4).
 H6 adds no handler. Its cases use actions from H1..H5.
 
