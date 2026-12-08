@@ -62,10 +62,20 @@ jobs:
             echo "has-tests=false" >> "$GITHUB_OUTPUT"
           fi
 
-      # The plain gate: no --filter, so each acceptance project's own VSTestTestCaseFilter applies.
+      # The plain gate: no --filter, so each acceptance project's own VSTestTestCaseFilter applies. Every case.begin
+      # appends to the journal, and AcceptanceGuardTests writes acceptance-expected.json beside it (architecture 2.13).
       - name: Test
         if: steps.detect-tests.outputs.has-tests == 'true'
+        env:
+          OPANET_ACCEPTANCE_JOURNAL: TestResults/acceptance-executed.jsonl
         run: dotnet test ${{ env.SOLUTION_FILE }} --configuration ${{ matrix.configuration }} --no-build --verbosity normal --logger trx --results-directory TestResults
+
+      # Story harness:IMPLEMENT-E2E-USING- Stage 1.6 (C1c, HC-6): the run executed exactly the expected acceptance tests,
+      # by identity (journal = expectedCaseRows, TRX (className, testName) = expectedTrxTests, all passed, counts agree).
+      - name: Verify acceptance run identity
+        if: always() && steps.detect-tests.outputs.has-tests == 'true'
+        shell: pwsh
+        run: pwsh scripts/verify-acceptance-run.ps1 -ResultsDirectory TestResults
 
       # Story harness:IMPLEMENT-E2E-USING- ES-1.02/ES-1.03 (service:vstest-trx): the OpaNet.Acceptance.MsTest TRX reports
       # total 0 and notExecuted 0, and the OpaNet.Acceptance.UnitTest TRX has no CiOnlyFilterCanaryTests result and 0 failed.
@@ -107,7 +117,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: test-results-${{ matrix.os }}-${{ matrix.configuration }}
-          path: TestResults/*.trx
+          path: |
+            TestResults/*.trx
+            TestResults/acceptance-expected.json
+            TestResults/acceptance-executed.jsonl
           if-no-files-found: ignore
 
       - name: Skip tests (no test projects found)
@@ -144,14 +157,14 @@ jobs:
         if: matrix.configuration == 'Release' && matrix.os == 'ubuntu-latest'
         run: find ./packages -maxdepth 1 -name '*.nupkg' -print
 
-      # Regression tests for the verify-packages.ps1 gate, so a broken check cannot pass silently (Pester 5 ships on
-      # ubuntu-latest; -CI fails the step on any test failure).
+      # Regression tests for the verify-packages.ps1 gate and the verify-acceptance-run.ps1 identity check, so a broken
+      # check cannot pass silently (Pester 5 ships on ubuntu-latest; -CI fails the step on any test failure).
       - name: Test verify-packages script
         if: matrix.configuration == 'Release' && matrix.os == 'ubuntu-latest'
         shell: pwsh
         run: |
           Import-Module Pester -MinimumVersion 5.0
-          Invoke-Pester scripts/tests/verify-packages.Tests.ps1 -CI
+          Invoke-Pester scripts/tests/verify-packages.Tests.ps1, scripts/tests/verify-acceptance-run.Tests.ps1 -CI
 
       # E2E-P9-09: exactly one .nupkg per packable project, each carrying its assembly (tool: DotnetToolSettings.xml).
       - name: Verify packages

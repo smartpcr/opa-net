@@ -176,6 +176,15 @@ error, with no fallback, because `GITHUB_SHA` and `git rev-parse HEAD` both name
 `GITHUB_SHA` (a `push` run); otherwise `git rev-parse HEAD` (a workstation); otherwise `null`. Handler unit tests check a
 handler's capture against its catalog entry with `CatalogShape.AssertMatches(action, capture)`.
 
+When `OPANET_ACCEPTANCE_JOURNAL` is set, the guard writes `acceptance-expected.json` into the journal's folder (MSTest
+deletes its own results folder before the TRX logger copies attachments). The gate sets the journal to
+`TestResults/acceptance-executed.jsonl`, and `pwsh scripts/verify-acceptance-run.ps1 -ResultsDirectory TestResults`
+then checks the run's identity (architecture 2.13): the journal equals `expectedCaseRows` and the
+`OpaNet.Acceptance.MsTest.dll` TRX `(className, testName)` pairs equal `expectedTrxTests` as sets (no missing,
+unexpected or duplicate entry), every result passed with `notExecuted = 0` and `failed = 0`, the TRX result count equals
+the journal line count, and the distinct journal `(suite, case)` count equals `ledgerCases`. It prints a
+`RunVerification` JSON and exits non-zero on any violation.
+
 ## Authoring in VS Code
 
 1. Install the **Suite Authoring** extension at release 0.8.1 (the version of `Smartpcr.BddSuite` in

@@ -111,7 +111,12 @@ public sealed class AcceptanceGuardTests
             SuiteFiles.Value,
             AcceptanceExpected.Reflect(typeof(Suite_RegoLanguage).Assembly),
             HeadSha.FromProcess());
-        var directory = this.TestContext.TestResultsDirectory ?? AppContext.BaseDirectory;
+        // MSTest deletes its Deploy_* folder before the TRX logger copies attachments, so on the gate the manifest is
+        // written beside the journal, where scripts/verify-acceptance-run.ps1 reads it.
+        var journal = ExecutionJournal.FromEnvironment(Environment.GetEnvironmentVariable, RepoPath.Root);
+        var directory = journal is not null
+            ? Path.GetDirectoryName(journal.Path)!
+            : this.TestContext.TestResultsDirectory ?? AppContext.BaseDirectory;
         Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, "acceptance-expected.json");
         File.WriteAllText(path, expected.ToJson());
