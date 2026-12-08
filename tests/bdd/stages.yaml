@@ -1,6 +1,7 @@
 # Machine-readable mirror of docs/test-scenarios/implementation.md section 7 (AD-7): one entry per harness stage
 # (stage-h0 to stage-h7) and per product stage of section 7.2. Read and rewritten by the ledger verb of the
-# acceptance CLI (`suiterun ledger apply|check|report`, tests/bdd/README.md); only `owes` is rewritten by the tool.
+# acceptance CLI (`suiterun ledger apply|check|report`, tests/bdd/README.md); `ledger apply` rewrites only `owes`, and
+# `ledger apply --activate <id> --closed-in pr-<number>` only that stage's `status` and `closedIn`.
 #
 #   id        stage tag value
 #   kind      harness | product
