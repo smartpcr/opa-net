@@ -173,20 +173,35 @@ tests:
         action: core.noop
   - name: wasm-013-compare-wasm-and-native-evaluation-results
     description: >-
-      WASM-013 Compare Wasm and native evaluation results. OpaNet scenario(s): PAR-ENG-01. The packed tool builds one corpus
-      directory natively; running every corpus case through the packed tool needs a conformance.run target parameter
-      (15.proposals.md). Split under ID-10: the Wasm target run (PAR-CMP-05, PG-32) is the out case
-      wasm-013-compare-wasm-and-native-evaluation-results-scope-gated.
+      WASM-013 Compare Wasm and native evaluation results. OpaNet scenario(s): PAR-ENG-01. The corpus is evaluated
+      natively in-process; the packed tool builds the WASM-012 policy (entry points x/allow and x/deny) natively and
+      evaluates the built bundle, since the corpus files are YAML test cases rather than bundle modules and running every
+      corpus case through the packed tool needs a conformance.run target parameter (15.proposals.md). Split under ID-10:
+      the Wasm target run (PAR-CMP-05, PG-32) is the out case wasm-013-compare-wasm-and-native-evaluation-results-scope-gated.
     tags: [WASM-013, p0, PAR-ENG-01, process, ci-only, planned, cover, pending, stage-h5]
     steps:
       - given: the vendored v1 corpus
         action: fixture.copy
         from: corpus:aggregates
-        to: policy
+        to: corpus
         captureAs: corpus
         asserts:
           - var: corpus.files
             isNotNull: true
+      - and: the policy with entry points x/allow and x/deny and the input {"user":"ann"}
+        action: fixture.writeFiles
+        files:
+          policy/x.rego: |
+            package x
+
+            default allow := false
+
+            default deny := false
+
+            allow if input.user == "ann"
+
+            deny if not allow
+          input.json: '{"user":"ann"}'
       - and: the packed opanet tool installed from ./packages
         action: tool.install
         captureAs: tool
@@ -197,20 +212,32 @@ tests:
         action: conformance.run
         all: true
         captureAs: native
-      - and: the packed tool builds the same corpus directory natively
+      - and: the packed tool builds the policy directory natively
         action: tool.run
         toolPath: ${capture.tool.toolPath}
         args: [build, -o, b.tar.gz, policy]
         captureAs: nativeBuild
-      - then: every case gives the corpus expectation and the packed tool's native build succeeds
+        asserts:
+          - var: nativeBuild.exitCode
+            equals: 0
+      - and: the packed tool evaluates "data.x" from the built bundle with that input
+        action: tool.run
+        toolPath: ${capture.tool.toolPath}
+        args: [eval, -b, b.tar.gz, -i, input.json, data.x, --format, json]
+        captureAs: nativeEval
+      - then: every case gives the corpus expectation and the built bundle decides allow true and deny false
         action: core.noop
         asserts:
           - var: native.fail
             equals: 0
           - var: native.pass
             gt: 0
-          - var: nativeBuild.exitCode
+          - var: nativeEval.exitCode
             equals: 0
+          - var: nativeEval.json.result.0.expressions.0.value.allow
+            equals: true
+          - var: nativeEval.json.result.0.expressions.0.value.deny
+            equals: false
   - name: wasm-013-compare-wasm-and-native-evaluation-results-scope-gated
     description: >-
       WASM-013 Compare Wasm and native evaluation results, the part split off under ID-10: the Wasm target run (PG-32).
