@@ -6,6 +6,7 @@
 
 namespace OpaNet.Acceptance.UnitTest;
 
+using System.ComponentModel;
 using System.Diagnostics;
 using FluentAssertions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -43,6 +44,7 @@ public sealed class ChildProcessTests
         var directory = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "opanet-childprocess-" + Guid.NewGuid().ToString("N")));
         var processId = 0;
         var startedAt = default(DateTime);
+        Exception? failure = null;
         try
         {
             var project = Path.Combine(directory.FullName, "hang.proj");
@@ -65,10 +67,24 @@ public sealed class ChildProcessTests
             processId.Should().NotBe(0);
             IsStillRunning(processId, startedAt).Should().BeFalse("the timed-out child is killed and reaped");
         }
+        catch (Exception exception)
+        {
+            failure = exception;
+            throw;
+        }
         finally
         {
-            // Whatever the helper did, the deliberately endless child must not outlive the test.
-            KillIfStillRunning(processId, startedAt);
+            // Whatever the helper did, the deliberately endless child must not outlive the test. A cleanup failure is
+            // reported, together with the test's own failure when there is one.
+            try
+            {
+                KillIfStillRunning(processId, startedAt);
+            }
+            catch (Exception cleanup) when (failure is not null)
+            {
+                throw new AggregateException("The test failed and its endless child could not be cleaned up.", failure, cleanup);
+            }
+
             try
             {
                 directory.Delete(recursive: true);
@@ -80,22 +96,40 @@ public sealed class ChildProcessTests
         }
     }
 
-    private static bool IsStillRunning(int processId, DateTime startedAt)
+    private static bool IsStillRunning(int processId, DateTime startedAt) => !HasConfirmedExit(processId, startedAt);
+
+    /// <summary>
+    /// True only when the process with this id and start time has provably ended. A process whose state cannot be read
+    /// (for example access denied) is not a confirmed exit.
+    /// </summary>
+    private static bool HasConfirmedExit(int processId, DateTime startedAt)
     {
         try
         {
             using var process = Process.GetProcessById(processId);
-            return !process.HasExited && process.StartTime == startedAt;
+            return process.HasExited || process.StartTime != startedAt;
         }
         catch (ArgumentException)
+        {
+            return true; // No process has this id any more.
+        }
+        catch (InvalidOperationException)
+        {
+            return true; // It exited while being inspected.
+        }
+        catch (Win32Exception)
         {
             return false;
         }
     }
 
+    /// <summary>
+    /// Kills and reaps the child tree if it is still running. Only a confirmed exit race is suppressed: a kill that
+    /// fails (access denied, part of the tree survives) or a child that is not reaped within the deadline throws.
+    /// </summary>
     private static void KillIfStillRunning(int processId, DateTime startedAt)
     {
-        if (processId == 0)
+        if (processId == 0 || HasConfirmedExit(processId, startedAt))
         {
             return;
         }
@@ -103,15 +137,22 @@ public sealed class ChildProcessTests
         try
         {
             using var process = Process.GetProcessById(processId);
-            if (!process.HasExited && process.StartTime == startedAt)
+            if (process.StartTime != startedAt)
             {
-                process.Kill(entireProcessTree: true);
-                process.WaitForExit(TestDeadline);
+                return; // The id now belongs to another process: ours has ended.
+            }
+
+            process.Kill(entireProcessTree: true);
+            if (!process.WaitForExit(TestDeadline))
+            {
+                throw new InvalidOperationException($"Child process {processId} was killed but had not exited after {TestDeadline}.");
             }
         }
-        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        catch (Exception exception) when (
+            exception is ArgumentException or InvalidOperationException or Win32Exception
+            && HasConfirmedExit(processId, startedAt))
         {
-            // Already gone.
+            // It exited between the check and the kill.
         }
     }
 }
