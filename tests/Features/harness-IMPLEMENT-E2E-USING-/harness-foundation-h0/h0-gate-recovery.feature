@@ -7,12 +7,17 @@ Feature: harness_foundation_h0_h0_gate_recovery
     every ubuntu-latest leg since Stage 1.1). GeneratedSuitesRewriteTests pins every copy to its source after the two
     AD-14 rewrites, byte for byte. The PreMerge closedIn check of scripts/finalize-closing-pr.ps1 now also checks a
     re-closure: a stage closed at head and, at the merge base, either not closed or closed with a different closedIn.
-    Gate provisioning: no docker, no network and no GitHub login. The repo-tree scenario reads the obj output that the
+    Gate provisioning: no docker, and neither network nor a GitHub login is needed. The repo-tree scenario reads the obj output that the
     build-order reference of this project wrote for OpaNet.Acceptance.MsTest in this configuration, runs the committed
     rewrite task (copied verbatim from the csproj) under this OS's MSBuild over a synthetic source in a TempDirFixture,
     and runs the committed GeneratedSuitesRewriteTests with `dotnet test --no-build`. The gate scenario parses the
-    copies with Roslyn and runs the gate's `dotnet test --no-build` of both acceptance projects with the TRX logger and
-    OPANET_ACCEPTANCE_JOURNAL in a TempDirFixture, then the verifier (service:vstest-trx). The closedIn scenarios run the
+    copies with Roslyn, then runs this host's leg of build-and-test now (rebuild of OpaNet.Acceptance.MsTest, the
+    gate's `dotnet test --no-build` of both acceptance projects with the TRX logger and OPANET_ACCEPTANCE_JOURNAL in a
+    TempDirFixture, then the verifier). Its leg evidence (job status and conclusion, log, test-results artifact; service:
+    vstest-trx) comes from the completed pull_request run of build.yml on this head, read with `gh`, when GitHub has
+    one; until then this host's leg stands in for each of the four legs and the log says so. The evidence is checked
+    by the steps and by the committed gate check of finalize-closing-pr.ps1 (D-13) through gh and git shims, and a
+    cancelled leg and a CS1026 log line are each shown to fail it. The closedIn scenarios run the
     committed script under pwsh with gh, git and suiterun shims (and, for -FixClosedIn, a git repository with a bare
     origin) in a TempDirFixture, then the matching committed Pester tests. The e2e workflow runs every scenario on
     ubuntu-latest and windows-latest, Debug and Release. Nothing is skipped: a missing pwsh, git or Pester 5 fails.
@@ -36,13 +41,21 @@ Feature: harness_foundation_h0_h0_gate_recovery
         Then no copy reports any of "CS1026, CS1003, CS1002, CS1513"
         When each copy's escaped quotes are turned into slash-quotes, as MSBuild on Unix did before D-15, and the copies are parsed again
         Then the corrupted copies report at least one of "CS1026, CS1003, CS1002, CS1513"
-        When the gate's dotnet test runs "OpaNet.Acceptance.MsTest, OpaNet.Acceptance.UnitTest" with the TRX logger into a fresh results directory, with OPANET_ACCEPTANCE_JOURNAL set to "acceptance-executed.jsonl" there
-        And "scripts/verify-acceptance-run.ps1" verifies the results directory
-        Then every gate dotnet test run exited 0
-        And the "OpaNet.Acceptance.MsTest.dll" TRX reports 0 failed and 0 not executed
-        And the "OpaNet.Acceptance.UnitTest.dll" TRX reports 0 failed and 0 not executed
-        And the "OpaNet.Acceptance.UnitTest.dll" TRX reports the tests "EveryMsTest3Copy_EqualsItsSourceAfterTheTwoRewrites, TheMsTest3Copies_ContainEscapedQuotes" Passed
-        And the verifier exits 0
+        When this host's leg of "build-and-test" runs now: "OpaNet.Acceptance.MsTest" rebuilt, then "OpaNet.Acceptance.MsTest, OpaNet.Acceptance.UnitTest" tested with the TRX logger and "scripts/verify-acceptance-run.ps1" over the results directory
+        And the leg evidence of this head is gathered: the four "build-and-test" jobs of the completed pull_request run of "build.yml" when GitHub has one, else this host's leg standing in for each
+        Then the evidence holds the jobs "build-and-test (ubuntu-latest, Debug); build-and-test (ubuntu-latest, Release); build-and-test (windows-latest, Debug); build-and-test (windows-latest, Release)" once each
+        And every leg is "completed" and concluded "success", and no leg concluded "cancelled"
+        And no leg's log reports any of "CS1026, CS1003, CS1002, CS1513" for a "BddSuite.MsTest3" file
+        And every leg's "OpaNet.Acceptance.MsTest.dll" TRX reports 0 failed and 0 not executed
+        And every leg's "OpaNet.Acceptance.UnitTest.dll" TRX reports 0 failed and the tests "EveryMsTest3Copy_EqualsItsSourceAfterTheTwoRewrites, TheMsTest3Copies_ContainEscapedQuotes" Passed
+        And "scripts/verify-acceptance-run.ps1" exits 0 on every leg's artifact
+        When the committed gate check of "scripts/finalize-closing-pr.ps1" reads that evidence for PR 99 through shimmed "gh" and "git"
+        Then the gate check exits 0 and its gate-evidence block reads this head and lists the four legs
+        When the evidence's "build-and-test (ubuntu-latest, Release)" job instead concluded "cancelled"
+        Then the evidence check names "build-and-test (ubuntu-latest, Release)" and "cancelled"
+        And the committed gate check exits 1 naming "build-and-test (ubuntu-latest, Release)" and "cancelled"
+        When the evidence's "build-and-test (ubuntu-latest, Debug)" log instead reports "error CS1026: ) expected" for a "BddSuite.MsTest3" file
+        Then the evidence check names "build-and-test (ubuntu-latest, Debug)" and "CS1026"
 
     @service:local-fs @gate
     Scenario: A re-closure on an already closed stage is checked

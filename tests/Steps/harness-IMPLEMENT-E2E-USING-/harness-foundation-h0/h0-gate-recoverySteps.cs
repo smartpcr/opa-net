@@ -24,9 +24,11 @@ using Reqnroll;
 /// Step definitions for <c>h0-gate-recovery.feature</c> (story harness:IMPLEMENT-E2E-USING-, Phase "Harness Foundation
 /// H0", Stage 1.10 H0 Gate Recovery, D-15). The MSTest 3 copies under <c>obj/&lt;cfg&gt;/net10.0/BddSuite.MsTest3/</c>
 /// written by this project's build-order reference are compared with their sources and parsed with Roslyn; the
-/// committed <c>BddSuiteMsTest3Rewrite</c> task runs under this OS's MSBuild in a <see cref="TempDirFixture"/>; the
-/// acceptance projects run with <c>dotnet test --no-build</c> and the TRX logger (service:vstest-trx); and the
-/// committed <c>scripts/finalize-closing-pr.ps1</c> runs under <c>pwsh</c> with <c>gh</c>, <c>git</c> and
+/// committed <c>BddSuiteMsTest3Rewrite</c> task runs under this OS's MSBuild in a <see cref="TempDirFixture"/>; this
+/// host's leg of build-and-test runs now, and the four legs' job conclusions, logs and TRX (service:vstest-trx) are read
+/// with <c>gh</c> from the completed pull_request run of build.yml on this head, or stood in for by this host's leg when
+/// GitHub has none, then checked by the steps and by the committed gate check of <c>scripts/finalize-closing-pr.ps1</c>
+/// under <c>pwsh</c> with <c>gh</c>, <c>git</c> and
 /// <c>suiterun</c> shims first on <c>PATH</c> (service:local-fs). Nothing is skipped.
 /// </summary>
 [Binding]
@@ -48,6 +50,7 @@ public sealed class H0GateRecoverySteps
     private static readonly UTF8Encoding Utf8 = new(false);
     private static readonly string[] GateOses = ["ubuntu-latest", "windows-latest"];
     private static readonly string[] GateConfigurations = ["Debug", "Release"];
+    private static readonly Regex JobName = new(@"^build-and-test \((?<os>[^,()]+), (?<cfg>[^,()]+)\)$");
 
     // The two literal AD-14 rewrites, kept independent of the csproj and of GeneratedSuitesRewriteTests.
     private static readonly (string From, string To)[] Rewrites =
@@ -71,8 +74,8 @@ public sealed class H0GateRecoverySteps
 
         """;
 
-    // gh: logs argv to gh.log; replays pr.json, run-list.json, run-view.json and artifacts/<name>/; `pr edit` stores
-    // the body under edits/ and updates pr.json. Anything else exits 9.
+    // gh: logs argv to gh.log; replays pr.json, run-list.json, run-view.json, logs/<job>.log (`run view --job <id>
+    // --log`) and artifacts/<name>/; `pr edit` stores the body under edits/ and updates pr.json. Anything else exits 9.
     private const string GhShim = """
         Set-StrictMode -Off
         $ErrorActionPreference = 'Continue'
@@ -101,7 +104,12 @@ public sealed class H0GateRecoverySteps
                 exit 0
             }
             'run list' { [System.IO.File]::ReadAllText((Join-Path $state 'run-list.json'), $utf8); exit 0 }
-            'run view' { [System.IO.File]::ReadAllText((Join-Path $state 'run-view.json'), $utf8); exit 0 }
+            'run view' {
+                $job = Get-Option '--job'
+                if ($job) { [System.IO.File]::ReadAllText((Join-Path $state "logs/$job.log"), $utf8); exit 0 }
+                [System.IO.File]::ReadAllText((Join-Path $state 'run-view.json'), $utf8)
+                exit 0
+            }
             'run download' {
                 $source = Join-Path $state "artifacts/$(Get-Option '--name')"
                 if (-not (Test-Path -LiteralPath $source)) { [Console]::Error.WriteLine("no artifact $(Get-Option '--name')"); exit 1 }
@@ -153,8 +161,8 @@ public sealed class H0GateRecoverySteps
 
     private readonly IReqnrollOutputHelper output;
     private readonly List<IDisposable> disposables = [];
-    private readonly List<ProcessRun> gateRuns = [];
     private readonly List<FinalizeRun> finalizeRuns = [];
+    private readonly List<Func<IReadOnlyList<Leg>, IEnumerable<string>>> evidenceChecks = [];
 
     private string[] sources = [];
     private string[] copies = [];
@@ -166,7 +174,11 @@ public sealed class H0GateRecoverySteps
     private string? probeTarget;
     private ProcessRun? classRun;
     private string? resultsDirectory;
-    private ProcessRun? verifier;
+    private Leg? localLeg;
+    private List<Leg> legs = [];
+    private List<Leg> shimLegs = [];
+    private string? headSha;
+    private string? evidenceSource;
     private string? state;
     private string? work;
     private string? origin;
@@ -356,51 +368,200 @@ public sealed class H0GateRecoverySteps
         this.corruptedDiagnostics.Should().Contain(d => SplitList(ids).Any(id => d.Contains(id, StringComparison.Ordinal)), "the parse catches the D-15 corruption");
     }
 
-    [When("the gate's dotnet test runs {string} with the TRX logger into a fresh results directory, with OPANET_ACCEPTANCE_JOURNAL set to {string} there")]
-    public async Task WhenTheGateRuns(string projects, string journal)
+    [When("this host's leg of {string} runs now: {string} rebuilt, then {string} tested with the TRX logger and {string} over the results directory")]
+    public async Task WhenThisHostsLegRuns(string job, string rebuilt, string projects, string verifierScript)
     {
-        journal.Should().Be("acceptance-executed.jsonl");
+        job.Should().Be("build-and-test");
+
+        // A Rebuild of this one project (its references stay built), so its log shows this OS's compile of the copies.
+        var runs = new List<ProcessRun>
+        {
+            await RunDotnetAsync(
+                ["build", RepoPath($"{BindingsDirectory}/{rebuilt}/{rebuilt}.csproj"), "--configuration", BuildConfiguration, "--no-restore",
+                    "--no-dependencies", "--no-incremental", "-nodeReuse:false", "-v:n"],
+                null),
+        };
         this.resultsDirectory = this.NewDirectory();
         foreach (var project in SplitList(projects))
         {
-            var run = await RunGateProjectAsync(project, this.resultsDirectory, filter: null);
+            runs.Add(await RunGateProjectAsync(project, this.resultsDirectory, filter: null));
+        }
+
+        runs.Add(await RunPwshAsync(["-File", RepoPath(verifierScript), "-ResultsDirectory", this.resultsDirectory], RepoRoot, null));
+        foreach (var run in runs)
+        {
             this.output.WriteLine($"{run.Command} -> exit {run.ExitCode}");
-            this.gateRuns.Add(run);
+        }
+
+        // The leg's artifact holds what build.yml's "Upload test results" step uploads from the results directory.
+        var artifact = this.NewDirectory();
+        foreach (var file in Directory.GetFiles(this.resultsDirectory, "*.trx")
+                     .Concat(new[] { "acceptance-expected.json", "acceptance-executed.jsonl" }.Select(f => Path.Combine(this.resultsDirectory, f)).Where(File.Exists)))
+        {
+            File.Copy(file, Path.Combine(artifact, Path.GetFileName(file)));
+        }
+
+        var os = OperatingSystem.IsWindows() ? "windows-latest" : "ubuntu-latest";
+        this.localLeg = new Leg(
+            $"{job} ({os}, {BuildConfiguration})",
+            "completed",
+            runs.All(r => r.ExitCode == 0) ? "success" : "failure",
+            $"local://this-host/{os}/{BuildConfiguration}",
+            string.Join('\n', runs.Select(r => r.Describe())),
+            artifact);
+    }
+
+    [When("the leg evidence of this head is gathered: the four {string} jobs of the completed pull_request run of {string} when GitHub has one, else this host's leg standing in for each")]
+    public async Task WhenTheLegEvidenceIsGathered(string job, string workflow)
+    {
+        job.Should().Be("build-and-test");
+        workflow.Should().Be("build.yml");
+        var manifest = Path.Combine(this.localLeg!.ArtifactDirectory!, "acceptance-expected.json");
+        File.Exists(manifest).Should().BeTrue("this host's leg writes {0} (AcceptanceGuardTests)\n{1}", manifest, this.localLeg.Log);
+        this.headSha = (string?)JsonNode.Parse(File.ReadAllText(manifest))!["headSha"];
+        this.headSha.Should().MatchRegex("^[0-9a-f]{40}$");
+
+        var (hosted, source) = await this.GatherHostedAsync(RunGhAsync, this.headSha!);
+        if (hosted is not null)
+        {
+            this.legs = hosted;
+            this.evidenceSource = $"GitHub {source}";
+        }
+        else
+        {
+            this.legs = GateOses.SelectMany(os => GateConfigurations.Select(cfg => this.localLeg with { Name = $"{job} ({os}, {cfg})" })).ToList();
+            this.evidenceSource = $"this host's leg {this.localLeg.Name} standing in for each of the four legs ({source})";
+        }
+
+        this.output.WriteLine($"leg evidence of {this.headSha}: {this.evidenceSource}");
+        foreach (var leg in this.legs)
+        {
+            this.output.WriteLine($"  {leg.Name}: {leg.Status}/{leg.Conclusion} {leg.Url} artifact={leg.ArtifactDirectory ?? "(none)"}");
         }
     }
 
-    [When("{string} verifies the results directory")]
-    public async Task WhenTheVerifierRuns(string script)
+    [Then("the evidence holds the jobs {string} once each")]
+    public void ThenTheEvidenceHoldsTheJobs(string jobs)
     {
-        this.verifier = await RunPwshAsync(["-File", RepoPath(script), "-ResultsDirectory", this.resultsDirectory!], RepoRoot, null);
-        this.output.WriteLine(this.verifier.Describe());
+        var expected = jobs.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        expected.Should().Equal(GateOses.SelectMany(os => GateConfigurations.Select(cfg => $"build-and-test ({os}, {cfg})")));
+        this.Check(legs => expected
+            .Select(name => (name, count: legs.Count(l => l.Name == name)))
+            .Where(p => p.count != 1)
+            .Select(p => $"job '{p.name}' appears {p.count} time(s), expected once")
+            .Concat(legs.Where(l => !expected.Contains(l.Name)).Select(l => $"job '{l.Name}' is not a gate leg")));
     }
 
-    [Then("every gate dotnet test run exited {int}")]
-    public void ThenEveryGateRunExited(int exitCode)
+    [Then("every leg is {string} and concluded {string}, and no leg concluded {string}")]
+    public void ThenEveryLegSucceeded(string status, string conclusion, string cancelled)
     {
-        this.gateRuns.Should().HaveCount(2);
-        foreach (var run in this.gateRuns)
+        this.localLeg!.Conclusion.Should().Be(conclusion, "this host's leg ran green\n{0}", this.localLeg.Log);
+        this.Check(legs => legs
+            .Where(l => l.Status != status || l.Conclusion != conclusion || l.Conclusion == cancelled)
+            .Select(l => $"job '{l.Name}' is '{l.Status}' and concluded '{l.Conclusion}' ({l.Url}), expected '{status}' and '{conclusion}'"));
+        this.legs.Should().NotContain(l => l.Conclusion == cancelled);
+    }
+
+    [Then("no leg's log reports any of {string} for a {string} file")]
+    public void ThenNoLegLogReports(string ids, string folder)
+    {
+        var pattern = new Regex($@"\b({string.Join('|', SplitList(ids))})\b");
+        this.Check(legs => legs.SelectMany(l => string.IsNullOrEmpty(l.Log)
+            ? new[] { $"job '{l.Name}' has no log to read ({l.Url})" }
+            : l.Log.Split('\n').Where(line => line.Contains(folder, StringComparison.Ordinal) && pattern.IsMatch(line))
+                .Take(3).Select(line => $"job '{l.Name}' reports {pattern.Match(line).Value} for a {folder} file: {line.Trim()}")));
+    }
+
+    [Then("every leg's {string} TRX reports {int} failed and {int} not executed")]
+    public void ThenEveryLegTrxCounters(string dll, int failed, int notExecuted) =>
+        this.Check(legs => legs.SelectMany(l => TrxViolations(l, dll, failed, notExecuted, [])));
+
+    [Then("every leg's {string} TRX reports {int} failed and the tests {string} Passed")]
+    public void ThenEveryLegTrxPassed(string dll, int failed, string tests) =>
+        this.Check(legs => legs.SelectMany(l => TrxViolations(l, dll, failed, null, SplitList(tests))));
+
+    [Then("{string} exits {int} on every leg's artifact")]
+    public async Task ThenTheVerifierExitsOnEveryLeg(string script, int exitCode)
+    {
+        foreach (var artifact in this.legs.Select(l => l.ArtifactDirectory).Distinct())
         {
+            artifact.Should().NotBeNull("every leg has a test-results artifact");
+            var run = await RunPwshAsync(["-File", RepoPath(script), "-ResultsDirectory", artifact!], RepoRoot, null);
             run.ExitCode.Should().Be(exitCode, run.Describe());
         }
     }
 
-    [Then("the {string} TRX reports {int} failed and {int} not executed")]
-    public void ThenTheTrxCounters(string dll, int failed, int notExecuted) => AssertCounters(this.FindTrx(dll), failed, notExecuted);
-
-    [Then("the {string} TRX reports the tests {string} Passed")]
-    public void ThenTheTrxReportsPassed(string dll, string tests)
+    [When("the committed gate check of {string} reads that evidence for PR {int} through shimmed {string} and {string}")]
+    public Task WhenTheGateCheckReadsTheEvidence(string script, int pullRequest, string gh, string git)
     {
-        var outcomes = Outcomes(this.FindTrx(dll));
-        foreach (var test in SplitList(tests))
-        {
-            outcomes.Should().ContainKey(test).WhoseValue.Should().Be("Passed");
-        }
+        script.Should().Be(FinalizeScript);
+        pullRequest.Should().Be(99);
+        this.GivenAShimDirectory(gh, git, "suiterun");
+        this.WritePr("OPEN", this.headSha!, "ws/stage-h0-gate-recovery", "main", $"## Evidence\n\n{GateBegin}pending-ci{GateEnd}\n");
+        this.WriteText("merge-base.txt", "mmm000");
+
+        // stage-h0 closed alike at base and head: the PR closes no stage, so only the gate evidence is checked.
+        this.WriteText($"git-show/{this.headSha}.yaml", StagesYaml("closed", "pr-96"));
+        this.WriteText("git-show/mmm000.yaml", StagesYaml("closed", "pr-96"));
+        this.WriteEvidence(this.legs);
+        return this.RunFinalizeAsync($"-PullRequest {pullRequest} -Phase PreMerge", this.State);
     }
 
-    [Then("the verifier exits {int}")]
-    public void ThenTheVerifierExits(int exitCode) => this.verifier!.ExitCode.Should().Be(exitCode, this.verifier.Describe());
+    [Then("the gate check exits {int} and its gate-evidence block reads this head and lists the four legs")]
+    public void ThenTheGateCheckRecordsTheLegs(int exitCode)
+    {
+        this.LastRun.ExitCode.Should().Be(exitCode, this.LastRun.Describe());
+        this.LastRun.Edits.Should().ContainSingle(this.LastRun.Describe());
+        var block = Normalize(Block(this.LastRun.Edits[0])).Split('\n');
+        block.Should().Contain($"headSha: {this.headSha}");
+        var runs = block.SkipWhile(l => l != "gateRuns[]:").Skip(1).TakeWhile(l => l.StartsWith("  - ", StringComparison.Ordinal)).ToList();
+        runs.Should().Equal(this.legs.Select(l =>
+        {
+            var parts = JobName.Match(l.Name);
+            return $"  - {{ os: {parts.Groups["os"].Value}, configuration: {parts.Groups["cfg"].Value}, url: {l.Url} }}";
+        }));
+    }
+
+    [When("the evidence's {string} job instead concluded {string}")]
+    public Task WhenALegConcluded(string job, string conclusion)
+    {
+        this.WriteEvidence(this.legs);
+        var path = Path.Combine(this.State, "run-view.json");
+        var run = JsonNode.Parse(File.ReadAllText(path, Utf8))!;
+        run["jobs"]!.AsArray().Single(j => (string?)j!["name"] == job)!["conclusion"] = conclusion;
+        this.WriteJson("run-view.json", run);
+        return this.RegatherThroughShimAsync();
+    }
+
+    [When("the evidence's {string} log instead reports {string} for a {string} file")]
+    public Task WhenALegLogReports(string job, string error, string folder)
+    {
+        this.WriteEvidence(this.legs);
+        var index = this.legs.FindIndex(l => l.Name == job) + 1;
+        index.Should().BePositive();
+        File.AppendAllText(
+            Path.Combine(this.State, "logs", $"{index}.log"),
+            $"\n/home/runner/work/opa-net/opa-net/{MsTestProject}/obj/Debug/net10.0/{folder}/Suite_Probe.g.cs(12,34): {error} [{MsTestProject}/OpaNet.Acceptance.MsTest.csproj]\n",
+            Utf8);
+        return this.RegatherThroughShimAsync();
+    }
+
+    [Then("the evidence check names {string} and {string}")]
+    public void ThenTheEvidenceCheckNames(string job, string text)
+    {
+        this.evidenceChecks.Should().HaveCount(5, "every evidence check of the scenario is applied to the changed evidence");
+        var violations = this.evidenceChecks.SelectMany(c => c(this.shimLegs)).ToList();
+        violations.Should().ContainSingle().Which.Should().Contain($"'{job}'").And.Contain(text);
+    }
+
+    [Then("the committed gate check exits {int} naming {string} and {string}")]
+    public async Task ThenTheGateCheckFails(int exitCode, string job, string conclusion)
+    {
+        await this.RunFinalizeAsync("-PullRequest 99 -Phase PreMerge", this.State);
+        this.LastRun.ExitCode.Should().Be(exitCode, this.LastRun.Describe());
+        this.LastRun.Output.Should().Contain($"job '{job}' concluded '{conclusion}'", this.LastRun.Describe());
+        this.LastRun.Edits.Should().BeEmpty(this.LastRun.Describe());
+    }
 
     // ---------------- finalize-closing-pr.ps1 closedIn (service:local-fs) ----------------
     [Given("a fresh finalize-closing-pr shim directory with {string}, {string} and {string} shims first on PATH")]
@@ -690,15 +851,162 @@ public sealed class H0GateRecoverySteps
 
     private XDocument FindTrx(string dll)
     {
+        var found = TrxFiles(this.resultsDirectory!, dll);
+        found.Should().ContainSingle("the run writes one TRX for {0}", dll);
+        return found[0];
+    }
+
+    private static List<XDocument> TrxFiles(string directory, string dll)
+    {
         XNamespace ns = TrxNamespace;
-        var found = Directory.GetFiles(this.resultsDirectory!, "*.trx")
+        return Directory.GetFiles(directory, "*.trx", SearchOption.AllDirectories)
             .Select(XDocument.Load)
             .Where(x => x.Descendants(ns + "UnitTest").Select(u => (string?)u.Attribute("storage") ?? string.Empty)
                 .Concat(x.Descendants(ns + "RunInfo").Select(r => r.Value))
                 .Any(m => m.Contains(dll, StringComparison.OrdinalIgnoreCase)))
             .ToList();
-        found.Should().ContainSingle("the run writes one TRX for {0}", dll);
-        return found[0];
+    }
+
+    // One leg's TRX of dll: exactly one, the failed (and, when given, notExecuted) counters, and each named test Passed.
+    private static IEnumerable<string> TrxViolations(Leg leg, string dll, int failed, int? notExecuted, List<string> passed)
+    {
+        if (leg.ArtifactDirectory is null)
+        {
+            return [$"job '{leg.Name}' has no test-results artifact"];
+        }
+
+        var found = TrxFiles(leg.ArtifactDirectory, dll);
+        if (found.Count != 1)
+        {
+            return [$"job '{leg.Name}' has {found.Count} {dll} TRX, expected one"];
+        }
+
+        var violations = new List<string>();
+        var counters = found[0].Descendants(XName.Get("Counters", TrxNamespace)).Single();
+        if ((int)counters.Attribute("failed")! != failed || (notExecuted is { } n && (int)counters.Attribute("notExecuted")! != n))
+        {
+            violations.Add($"job '{leg.Name}' {dll} TRX reports {counters.Attribute("failed")!.Value} failed and {counters.Attribute("notExecuted")!.Value} not executed");
+        }
+
+        var outcomes = Outcomes(found[0]);
+        violations.AddRange(passed.Where(t => outcomes.GetValueOrDefault(t) != "Passed")
+            .Select(t => $"job '{leg.Name}' {dll} TRX reports {t} as '{outcomes.GetValueOrDefault(t) ?? "missing"}'"));
+        return violations;
+    }
+
+    // Applies one evidence check to the gathered legs and keeps it for the negative cases.
+    private void Check(Func<IReadOnlyList<Leg>, IEnumerable<string>> check)
+    {
+        this.evidenceChecks.Add(check);
+        check(this.legs).Should().BeEmpty("the leg evidence ({0}) passes the gate", this.evidenceSource);
+    }
+
+    // The build-and-test jobs of the latest completed pull_request run of build.yml on head, with each job's log and
+    // test-results artifact, read through gh; null (and why) when gh cannot run or there is no such run.
+    private async Task<(List<Leg>? Legs, string Source)> GatherHostedAsync(Func<string[], Task<ProcessRun>> gh, string head)
+    {
+        var repo = Environment.GetEnvironmentVariable("GITHUB_REPOSITORY") is { Length: > 0 } r ? r : "smartpcr/opa-net";
+        ProcessRun list;
+        try
+        {
+            list = await gh(["run", "list", "--repo", repo, "--workflow", "build.yml", "--event", "pull_request", "--commit", head, "--status", "completed",
+                "--limit", "50", "--json", "databaseId,status,conclusion,url,headSha"]);
+        }
+        catch (InvalidOperationException exception)
+        {
+            return (null, exception.Message);
+        }
+
+        if (list.ExitCode != 0)
+        {
+            return (null, $"'{list.Command}' exited {list.ExitCode}: {list.Stderr.Trim().Split('\n')[0]}");
+        }
+
+        var run = JsonNode.Parse(list.Stdout)!.AsArray()
+            .Where(n => (string?)n!["headSha"] == head && (string?)n["status"] == "completed")
+            .MaxBy(n => (long)n!["databaseId"]!);
+        if (run is null)
+        {
+            return (null, $"GitHub has no completed pull_request run of build.yml on {head}");
+        }
+
+        var id = run["databaseId"]!.ToJsonString();
+        var view = await gh(["run", "view", id, "--repo", repo, "--json", "databaseId,status,conclusion,url,headSha,jobs"]);
+        view.ExitCode.Should().Be(0, view.Describe());
+        var legs = new List<Leg>();
+        foreach (var job in JsonNode.Parse(view.Stdout)!["jobs"]!.AsArray().Where(j => ((string?)j!["name"])?.StartsWith("build-and-test (", StringComparison.Ordinal) == true))
+        {
+            var name = (string)job!["name"]!;
+            var log = await gh(["run", "view", id, "--repo", repo, "--job", job["databaseId"]!.ToJsonString(), "--log"]);
+            string? artifact = null;
+            var parts = JobName.Match(name);
+            if (parts.Success)
+            {
+                var directory = this.NewDirectory();
+                var download = await gh(["run", "download", id, "--repo", repo, "--name", $"test-results-{parts.Groups["os"].Value}-{parts.Groups["cfg"].Value}", "--dir", directory]);
+                artifact = download.ExitCode == 0 ? directory : null;
+            }
+
+            legs.Add(new Leg(name, (string?)job["status"] ?? string.Empty, (string?)job["conclusion"] ?? string.Empty, (string?)job["url"] ?? string.Empty,
+                log.ExitCode == 0 ? Normalize(log.Stdout) : string.Empty, artifact));
+        }
+
+        return (legs, $"run {(string?)run["url"]}");
+    }
+
+    private async Task RegatherThroughShimAsync()
+    {
+        var (gathered, source) = await this.GatherHostedAsync(
+            args => RunPwshAsync(new[] { "-File", Path.Combine(this.State, "bin", "gh.ps1") }.Concat(args), this.State, new() { ["FINALIZE_SHIM_STATE"] = this.State }),
+            this.headSha!);
+        gathered.Should().NotBeNull(source);
+        this.shimLegs = gathered!;
+    }
+
+    // The legs as the shimmed gh serves them: run-list.json, run-view.json (job i has databaseId i), logs/i.log and
+    // artifacts/test-results-<os>-<cfg>/.
+    private void WriteEvidence(IReadOnlyList<Leg> evidence)
+    {
+        var jobs = new JsonArray();
+        for (var i = 0; i < evidence.Count; i++)
+        {
+            var leg = evidence[i];
+            jobs.Add(new JsonObject { ["databaseId"] = i + 1, ["name"] = leg.Name, ["status"] = leg.Status, ["conclusion"] = leg.Conclusion, ["url"] = leg.Url });
+            this.WriteText($"logs/{i + 1}.log", leg.Log);
+            var parts = JobName.Match(leg.Name);
+            var target = Path.Combine(this.State, "artifacts", $"test-results-{parts.Groups["os"].Value}-{parts.Groups["cfg"].Value}");
+            if (parts.Success && leg.ArtifactDirectory is not null && !Directory.Exists(target))
+            {
+                foreach (var file in Directory.GetFiles(leg.ArtifactDirectory, "*", SearchOption.AllDirectories))
+                {
+                    var copy = Path.Combine(target, Path.GetRelativePath(leg.ArtifactDirectory, file));
+                    Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+                    File.Copy(file, copy);
+                }
+            }
+        }
+
+        var run = new JsonObject
+        {
+            ["databaseId"] = 1001, ["status"] = "completed", ["conclusion"] = evidence.All(l => l.Conclusion == "success") ? "success" : "failure",
+            ["url"] = RunUrl, ["headSha"] = this.headSha,
+        };
+        this.WriteJson("run-list.json", new JsonArray(run.DeepClone()));
+        run["jobs"] = jobs;
+        this.WriteJson("run-view.json", run);
+    }
+
+    private static Task<ProcessRun> RunGhAsync(string[] args)
+    {
+        var info = NewStartInfo("gh", RepoRoot);
+        foreach (var arg in args)
+        {
+            info.ArgumentList.Add(arg);
+        }
+
+        info.Environment["GH_PROMPT_DISABLED"] = "1";
+        info.Environment["NO_COLOR"] = "1";
+        return RunAsync(info);
     }
 
     private static void AssertCounters(XDocument trx, int failed, int notExecuted)
@@ -1021,4 +1329,7 @@ public sealed class H0GateRecoverySteps
     }
 
     private sealed record PesterSummary(string Version, int Passed, int Failed, int Skipped, List<string> Tests, ProcessRun Run);
+
+    // One build-and-test leg: its job status, conclusion and URL, its log and its downloaded test-results artifact.
+    private sealed record Leg(string Name, string Status, string Conclusion, string Url, string Log, string? ArtifactDirectory);
 }
