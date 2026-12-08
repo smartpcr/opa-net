@@ -173,49 +173,20 @@ tests:
         action: core.noop
   - name: wasm-013-compare-wasm-and-native-evaluation-results
     description: >-
-      WASM-013 Compare Wasm and native evaluation results. OpaNet scenario(s): PAR-CMP-05, PAR-ENG-01. Scope-gated (D6, PD-4):
-      opanet has no Wasm target, so the packed tool's Wasm build fails until one exists. The Wasm leg runs one corpus directory
-      through the packed tool; running every corpus case through a Wasm target needs a conformance.run target parameter (15.proposals.md).
-    tags: [WASM-013, p0, PAR-CMP-05, PAR-ENG-01, process, ci-only, planned, scope-gated, cover, pending, stage-pg-32]
+      WASM-013 Compare Wasm and native evaluation results. OpaNet scenario(s): PAR-CMP-05, PAR-ENG-01. Not split under
+      ID-10: the comparison needs a Wasm result (PAR-CMP-05, PG-32), so nothing in scope remains and the case went back to
+      the vote as out. The native corpus run on its own is PAR-ENG-01, which the CMP-024 and REGO cases already prove.
+    tags: [WASM-013, p0, PAR-CMP-05, PAR-ENG-01, process, ci-only, planned, scope-gated, out, pending]
     steps:
-      - given: the vendored v1 corpus
-        action: fixture.copy
-        from: corpus:aggregates
-        to: policy
-        captureAs: corpus
-        asserts:
-          - var: corpus.files
-            isNotNull: true
-      - and: the packed opanet tool installed from ./packages
-        action: tool.install
-        captureAs: tool
-        asserts:
-          - var: tool.exitCode
-            equals: 0
-      - when: every case is evaluated natively (PAR-ENG-01)
-        action: conformance.run
-        all: true
-        captureAs: native
-      - and: through the Wasm target (PAR-CMP-05)
-        action: tool.run
-        toolPath: ${capture.tool.toolPath}
-        args: [build, -t, wasm, -e, x/allow, -o, b.tar.gz, policy]
-        captureAs: wasmBuild
-      - and: the Wasm bundle holds the compiled policy
-        action: fs.list
-        path: b.tar.gz
-        captureAs: wasmFiles
-      - then: both runs give the corpus expectation for every case, so their results are equal
+      - given: the vendored v1 corpus and the packed opanet tool
+        action: core.skip
+        message: 'out of scope: nothing in scope remains for an ID-10 split (docs/test-scenarios/implementation.md); the coverage
+          vote recommends Out for the Wasm target run PAR-CMP-05 (Wasm target PG-32, excluded area PD-4; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: every case is evaluated natively (PAR-ENG-01) and through the Wasm target (PAR-CMP-05)
         action: core.noop
-        asserts:
-          - var: native.fail
-            equals: 0
-          - var: native.pass
-            gt: 0
-          - var: wasmBuild.exitCode
-            equals: 0
-          - var: wasmFiles.entries
-            contains: policy.wasm
+      - then: the Wasm bundle holds policy.wasm and both runs give the corpus expectation for every case, so their results are equal
+        action: core.noop
   - name: wasm-014-handle-invalid-wasm-module
     description: 'WASM-014 Handle invalid Wasm module. OpaNet scenario(s): PAR-CMP-11.'
     tags: [WASM-014, p0, PAR-CMP-11, in-process, gate, scope-gated, out, pending]

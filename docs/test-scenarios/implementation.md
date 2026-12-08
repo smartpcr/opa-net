@@ -11,7 +11,7 @@ exercise (builtins, `opanet test`, bundle signing and so on) are planned in
 | --- | --- |
 | Document status | **Plan.** Nothing in it is implemented or has been run. Case counts come from the suites at `main` `b9fe77b` plus the suite tags added with this plan. |
 | Audience | Engineers implementing the binding or a product deliverable, reviewers closing a stage, CI owners |
-| Scope | The 332 cases recommended **Cover** or **Merge** by the [coverage vote](../parity/upstream-e2e-scenarios.md#3-coverage-vote). The 72 **Defer** cases join after a later vote (stage H7). The 287 **Out** cases are never switched on by this plan. |
+| Scope | The 331 cases recommended **Cover** or **Merge** by the [coverage vote](../parity/upstream-e2e-scenarios.md#3-coverage-vote) (332 before WASM-013 went back to the vote under ID-10). The 72 **Defer** cases join after a later vote (stage H7). The 305 **Out** cases are never switched on by this plan. |
 | Closing rule | **No stage closes unless every test in the repository passes**: the whole gate, every switched-on case, and every check this plan adds. A case that cannot pass is not switched on; it never counts as passed (section 6). |
 
 **Contents:** [1. Goal (A)](#1-what-we-want-to-achieve-a) · [2. Vocabulary](#2-vocabulary) ·
@@ -24,7 +24,7 @@ exercise (builtins, `opanet test`, bundle signing and so on) are planned in
 
 ### 1.1 The problem
 
-The suites describe 691 cases in the format of the Suite Authoring extension, and they lint clean against the
+The suites describe 708 cases in the format of the Suite Authoring extension, and they lint clean against the
 54-action catalog. None of them can run: every handler in `tests/bdd/bindings/dotnet/OpaNet.Acceptance` is a stub,
 there is no test host that turns suites into tests, some fixtures and goldens the cases name do not exist, and many
 cases exercise product features that are not built yet. Switching everything on at once would turn the gate red for
@@ -36,8 +36,8 @@ months; switching nothing on proves nothing.
 | --- | --- | --- | --- |
 | <a id="io-1"></a>IO-1 | `dotnet test OpaNet.sln` runs every switched-on case as an MSTest test, alongside the existing gate, and the gate is green. | HD-01, HD-02 | AC-01, AC-02 |
 | <a id="io-2"></a>IO-2 | Every action used by a Cover or Merge case has a real handler with its own unit tests; actions used only by Out cases stay stubs. | HD-04 to HD-08 | AC-03 |
-| <a id="io-3"></a>IO-3 | All 190 Cover/Merge cases that need no new product feature are switched on and pass, in stages H1 to H6. | HD-04 to HD-09 | AC-04 |
-| <a id="io-4"></a>IO-4 | Each of the 142 Cover/Merge cases that waits for a product deliverable is switched on by that deliverable's stage, which cannot close until those cases pass. | HD-10 | AC-05 |
+| <a id="io-3"></a>IO-3 | All 205 Cover/Merge cases that need no new product feature are switched on and pass, in stages H1 to H6. | HD-04 to HD-09 | AC-04 |
+| <a id="io-4"></a>IO-4 | Each of the 126 Cover/Merge cases that waits for a product deliverable is switched on by that deliverable's stage, which cannot close until those cases pass. | HD-10 | AC-05 |
 | <a id="io-5"></a>IO-5 | Catalog, registrations, schema, suites, tags and the ledger cannot drift apart: a guard test fails the gate when they do. | HD-03 | AC-06 |
 | <a id="io-6"></a>IO-6 | Process-tier cases (the packed `opanet` tool) run in a named CI job and pass there. | HD-08, HD-12 | AC-07 |
 
@@ -147,10 +147,10 @@ Each stage lists at most 20 steps. Counts are the cases the stage switches on (s
 | Stage | Result | Entry | Steps | Exit evidence |
 | --- | --- | --- | --- | --- |
 | **H0** (P1) | Suites run under `dotnet test`; every case is tagged; drift fails the gate. 0 cases switched on. | – | 1. Restore `Smartpcr.BddSuite.Testing` at the runtime's release (ID-1). 2. Create `OpaNet.Acceptance.MsTest` and `bddsuite.tests.yaml`. 3. Add it to `OpaNet.sln`. 4. Set `VSTestTestCaseFilter`; verify it on Windows and Linux, else use `.runsettings` (ID-2). 5. Prove a plain `dotnet test OpaNet.sln` runs 0 acceptance tests and reports 0 skipped. 6. Script the tags: `pending` on every case, stage tags on Cover/Merge cases (section 7). 7. Add `case.begin`/`case.end` to the catalog and every suite's hooks (ID-4); regenerate schema and stubs. 8. Implement `case.begin`/`case.end` and `CaseContext`. 9. Split the 18 mixed cases (ID-10); update the coverage map. 10. Create `OpaNet.Acceptance.UnitTest` with `AcceptanceGuardTests` (HD-03). 11. Add the `OpaNetActions.Implemented` list (empty but for `case.*`). 12. Add the PR-template checklist and `CLAUDE.md` rule (HD-10). 13. Confirm `TestHygieneTests` scans the new projects. 14. Run the closing rule. | Closing rule; `dotnet test` log shows the acceptance project with 0 tests run and the guard tests passing |
-| **H1** (P1) | Engine, compiler, syntax, fixture and file actions; 29 cases on. | H0 | 1. `fixture.workspace` over `TempDirFixture`. 2. `fixture.writeFiles`, `fixture.copy` (incl. `corpus:` sources via `EmbeddedCorpus`). 3. `fixture.generate` (seeded). 4. `fs.read/list/mutate`. 5. `services` translation (ID-6). 6. `engine.build` (modules, data, bundles, versions, capabilities, plug-in packages, options). 7. `engine.eval` (results, errors, trace, metrics, print, cancellation, `traceCounts`). 8. `engine.inspect`, `engine.dispose`. 9. `compile.check`. 10. `syntax.parse`, `syntax.format`. 11. Shape unit test per handler (ID-7). 12. Switch on the 29 `stage-h1` cases one suite at a time. 13. Fix every failure in the binding, or prove it a product defect and record it. 14. Run the closing rule. | Closing rule; 29 active cases pass |
+| **H1** (P1) | Engine, compiler, syntax, fixture and file actions; 33 cases on. | H0 | 1. `fixture.workspace` over `TempDirFixture`. 2. `fixture.writeFiles`, `fixture.copy` (incl. `corpus:` sources via `EmbeddedCorpus`). 3. `fixture.generate` (seeded). 4. `fs.read/list/mutate`. 5. `services` translation (ID-6). 6. `engine.build` (modules, data, bundles, versions, capabilities, plug-in packages, options). 7. `engine.eval` (results, errors, trace, metrics, print, cancellation, `traceCounts`). 8. `engine.inspect`, `engine.dispose`. 9. `compile.check`. 10. `syntax.parse`, `syntax.format`. 11. Shape unit test per handler (ID-7). 12. Switch on the 33 `stage-h1` cases one suite at a time. 13. Fix every failure in the binding, or prove it a product defect and record it. 14. Run the closing rule. | Closing rule; 33 active cases pass |
 | **H2** (P1) | Corpus and golden actions; missing goldens committed; 58 cases on. | H1 | 1. Move the conformance runner into `OpaNet.Conformance.Core`; keep `OpaNet.Conformance` green. 2. `conformance.run` for categories and case ids. 3. `source: compilecases`, `scheduler`, `authz` (vendor the testdata, PG-01). 4. `golden.compare` with normalizers. 5. Extend `regen-goldens.ps1` kinds. 6. Add `commands.json` entries for the new CLI goldens. 7. Generate goldens off-gate with `opa` 1.23.0. 8. Review and commit goldens. 9. Confirm `StaleGoldenTests` covers the new goldens. 10. Shape unit tests. 11. Switch on the 58 `stage-h2` cases. 12. Run the closing rule. | Closing rule; 58 active cases pass; golden regeneration log attached |
-| **H3** (P1) | CLI, bundle and key actions; 39 cases on. | H1 | 1. `cli.run` over `CliApp` with injected `IConsole`/`IFileSystemView`. 2. `cli.run` `env`, `services`, `customBuiltins`. 3. `bundle.write` incl. `rawEntries`. 4. `bundle.read` incl. verification parameters (returns "not supported" until PG-21). 5. `bundle.sign`, `bundle.applyDelta` (same). 6. `fixture.keys`. 7. `fixture.certificates`. 8. `fixture.jwt`, `fixture.patchJson`. 9. Shape unit tests. 10. Switch on the 39 `stage-h3` cases. 11. Run the closing rule. | Closing rule; 39 active cases pass |
-| **H4** (P2) | Network, host, telemetry, concurrency and store actions; 40 cases on. | H1 | 1. `LoopbackHttpFixture` in `OpaNet.TestFixtures` (allow-listed by `TestHygieneTests`). 2. `httpstub.start/requests/update` (routes, delays, faults, TLS). 3. Move `DesignerHostFactory` into `OpaNet.TestFixtures`. 4. `host.start/stop` (TestServer). 5. `host.request`. 6. `host.lsp`. 7. `host.start mode: process` (published host on `127.0.0.1:0`). 8. `telemetry.listen/collect` incl. OTLP receiver. 9. `engine.evalMany` (swap, cancellation, expectations). 10. `store.create/transact/contend`. 11. Shape unit tests. 12. Switch on the 40 `stage-h4` cases. 13. Run the closing rule. | Closing rule; 40 active cases pass |
+| **H3** (P1) | CLI, bundle and key actions; 43 cases on. | H1 | 1. `cli.run` over `CliApp` with injected `IConsole`/`IFileSystemView`. 2. `cli.run` `env`, `services`, `customBuiltins`. 3. `bundle.write` incl. `rawEntries`. 4. `bundle.read` incl. verification parameters (returns "not supported" until PG-21). 5. `bundle.sign`, `bundle.applyDelta` (same). 6. `fixture.keys`. 7. `fixture.certificates`. 8. `fixture.jwt`, `fixture.patchJson`. 9. Shape unit tests. 10. Switch on the 43 `stage-h3` cases. 11. Run the closing rule. | Closing rule; 43 active cases pass |
+| **H4** (P2) | Network, host, telemetry, concurrency and store actions; 47 cases on. | H1 | 1. `LoopbackHttpFixture` in `OpaNet.TestFixtures` (allow-listed by `TestHygieneTests`). 2. `httpstub.start/requests/update` (routes, delays, faults, TLS). 3. Move `DesignerHostFactory` into `OpaNet.TestFixtures`. 4. `host.start/stop` (TestServer). 5. `host.request`. 6. `host.lsp`. 7. `host.start mode: process` (published host on `127.0.0.1:0`). 8. `telemetry.listen/collect` incl. OTLP receiver. 9. `engine.evalMany` (swap, cancellation, expectations). 10. `store.create/transact/contend`. 11. Shape unit tests. 12. Switch on the 47 `stage-h4` cases. 13. Run the closing rule. | Closing rule; 47 active cases pass |
 | **H5** (P2) | Packed tool, background CLI, fuzz and repository checks; 14 cases on; `acceptance-process` job. | H3 | 1. `tool.install/run/uninstall` with the offline config. 2. Clear failure when `./packages` is absent (ID-3). 3. `cli.start/output/stop`. 4. `tests/OpaNet.Fuzz` harness with seeds and regression inputs (PG-35). 5. `fuzz.run` incl. `replay`. 6. `repo.check` checks. 7. `bench.run` (report only). 8. `acceptance-process` job in `build.yml` (HD-12); update `WorkflowGuardTests`. 9. Shape unit tests. 10. Switch on the 14 `stage-h5` cases. 11. Run the closing rule, including the `acceptance-process` job. | Closing rule; 14 active cases pass; `acceptance-process` run URL |
 | **H6** (P3) | Integration fixtures; 10 cases on. | H1 | 1. Kubernetes AdmissionReview fixtures and policies. 2. Application-authorization policies, data and inputs. 3. Terraform, CI/CD and cloud fixtures named by the cases. 4. Check every fixture uses only registered builtins. 5. Switch on the 10 `stage-h6` cases. 6. Run the closing rule. | Closing rule; 10 active cases pass |
 | **PG-NN** (product) | The deliverable's cases on (section 7.2). | The product work, and the harness stages listed for its cases | 1. Implement the product change. 2. Implement any stub its cases still reach. 3. Switch on its `stage-pg-NN` cases. 4. Run the closing rule. | Closing rule; its cases pass |
@@ -183,7 +183,7 @@ cases still pending, deferred or out.
 
 ## 7. Case ledger
 
-How each of the 691 cases is owed. A case belongs to the latest stage it needs: the harness stage of its
+How each of the 708 cases is owed. A case belongs to the latest stage it needs: the harness stage of its
 most-advanced action, or, if it exercises a product feature not built yet, that product deliverable's stage. Cases
 whose coverage is *existing* (the behavior is proven today) need no product stage.
 
@@ -193,41 +193,41 @@ whose coverage is *existing* (the behavior is proven today) need no product stag
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | [01-rego-language](../../tests/bdd/suites/01-rego-language.yml) | 1 | 32 | 3 | 0 | 1 | 0 | 3 | 0 | 0 | 40 |
 | [02-parser](../../tests/bdd/suites/02-parser.yml) | 2 | 4 | 3 | 1 | 0 | 0 | 3 | 1 | 0 | 14 |
-| [03-compiler](../../tests/bdd/suites/03-compiler.yml) | 4 | 3 | 5 | 0 | 0 | 0 | 5 | 0 | 7 | 24 |
+| [03-compiler](../../tests/bdd/suites/03-compiler.yml) | 4 | 3 | 6 | 0 | 0 | 0 | 4 | 0 | 8 | 25 |
 | [04-built-in-functions](../../tests/bdd/suites/04-built-in-functions.yml) | 2 | 13 | 0 | 0 | 0 | 0 | 28 | 0 | 0 | 43 |
 | [05-policy-evaluation-engine](../../tests/bdd/suites/05-policy-evaluation-engine.yml) | 6 | 5 | 4 | 6 | 0 | 0 | 8 | 0 | 1 | 30 |
-| [06-policy-management](../../tests/bdd/suites/06-policy-management.yml) | 2 | 1 | 0 | 0 | 0 | 0 | 9 | 0 | 3 | 15 |
-| [07-data-management](../../tests/bdd/suites/07-data-management.yml) | 0 | 0 | 0 | 0 | 1 | 0 | 1 | 0 | 16 | 18 |
+| [06-policy-management](../../tests/bdd/suites/06-policy-management.yml) | 5 | 1 | 0 | 6 | 0 | 0 | 0 | 0 | 12 | 24 |
+| [07-data-management](../../tests/bdd/suites/07-data-management.yml) | 0 | 0 | 1 | 0 | 1 | 0 | 0 | 0 | 17 | 19 |
 | [08-rest-api](../../tests/bdd/suites/08-rest-api.yml) | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 32 | 33 |
-| [09-bundle-management](../../tests/bdd/suites/09-bundle-management.yml) | 0 | 0 | 8 | 2 | 0 | 0 | 11 | 0 | 14 | 35 |
+| [09-bundle-management](../../tests/bdd/suites/09-bundle-management.yml) | 0 | 0 | 9 | 2 | 0 | 0 | 10 | 0 | 16 | 37 |
 | [10-discovery](../../tests/bdd/suites/10-discovery.yml) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 15 | 15 |
 | [11-decision-logging](../../tests/bdd/suites/11-decision-logging.yml) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 22 | 22 |
 | [12-status-reporting-and-health](../../tests/bdd/suites/12-status-reporting-and-health.yml) | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 13 | 14 |
 | [13-storage-and-transactions](../../tests/bdd/suites/13-storage-and-transactions.yml) | 5 | 0 | 0 | 3 | 0 | 0 | 0 | 3 | 9 | 20 |
-| [14-go-sdk](../../tests/bdd/suites/14-go-sdk.yml) | 6 | 0 | 0 | 8 | 1 | 0 | 2 | 0 | 3 | 20 |
-| [15-webassembly](../../tests/bdd/suites/15-webassembly.yml) | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 19 | 20 |
+| [14-go-sdk](../../tests/bdd/suites/14-go-sdk.yml) | 7 | 0 | 0 | 8 | 1 | 0 | 1 | 0 | 4 | 21 |
+| [15-webassembly](../../tests/bdd/suites/15-webassembly.yml) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 20 | 20 |
 | [16-command-line-interface](../../tests/bdd/suites/16-command-line-interface.yml) | 0 | 0 | 9 | 0 | 0 | 0 | 10 | 3 | 4 | 26 |
 | [17-policy-testing-framework](../../tests/bdd/suites/17-policy-testing-framework.yml) | 0 | 0 | 0 | 0 | 0 | 0 | 20 | 2 | 0 | 22 |
-| [18-security](../../tests/bdd/suites/18-security.yml) | 1 | 0 | 1 | 5 | 0 | 0 | 7 | 0 | 15 | 29 |
+| [18-security](../../tests/bdd/suites/18-security.yml) | 1 | 0 | 1 | 5 | 0 | 0 | 7 | 0 | 16 | 30 |
 | [19-concurrency](../../tests/bdd/suites/19-concurrency.yml) | 0 | 0 | 0 | 8 | 0 | 0 | 1 | 0 | 5 | 14 |
 | [20-reliability-and-fault-injection](../../tests/bdd/suites/20-reliability-and-fault-injection.yml) | 0 | 0 | 0 | 1 | 0 | 0 | 9 | 7 | 8 | 25 |
 | [21-high-availability](../../tests/bdd/suites/21-high-availability.yml) | 0 | 0 | 1 | 3 | 0 | 0 | 0 | 0 | 10 | 14 |
 | [22-performance](../../tests/bdd/suites/22-performance.yml) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 25 | 25 |
 | [23-scalability](../../tests/bdd/suites/23-scalability.yml) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 15 | 15 |
-| [24-observability](../../tests/bdd/suites/24-observability.yml) | 0 | 0 | 0 | 1 | 0 | 0 | 3 | 6 | 11 | 21 |
+| [24-observability](../../tests/bdd/suites/24-observability.yml) | 0 | 0 | 1 | 1 | 0 | 0 | 2 | 6 | 12 | 22 |
 | [25-compatibility](../../tests/bdd/suites/25-compatibility.yml) | 0 | 0 | 2 | 1 | 2 | 0 | 5 | 3 | 3 | 16 |
-| [26-deployment-lifecycle](../../tests/bdd/suites/26-deployment-lifecycle.yml) | 0 | 0 | 2 | 0 | 1 | 0 | 2 | 3 | 12 | 20 |
+| [26-deployment-lifecycle](../../tests/bdd/suites/26-deployment-lifecycle.yml) | 0 | 0 | 2 | 1 | 1 | 0 | 1 | 3 | 13 | 21 |
 | [27-kubernetes-integration](../../tests/bdd/suites/27-kubernetes-integration.yml) | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 23 | 5 | 30 |
 | [28-application-and-authorization-integration](../../tests/bdd/suites/28-application-and-authorization-integration.yml) | 0 | 0 | 0 | 0 | 0 | 8 | 4 | 18 | 3 | 33 |
 | [29-extensibility-and-plugins](../../tests/bdd/suites/29-extensibility-and-plugins.yml) | 0 | 0 | 0 | 1 | 0 | 0 | 1 | 1 | 15 | 18 |
 | [30-fuzz-and-regression-testing](../../tests/bdd/suites/30-fuzz-and-regression-testing.yml) | 0 | 0 | 1 | 0 | 8 | 0 | 7 | 2 | 2 | 20 |
-| **Total** | **29** | **58** | **39** | **40** | **14** | **10** | **142** | **72** | **287** | **691** |
+| **Total** | **33** | **58** | **43** | **47** | **14** | **10** | **126** | **72** | **305** | **708** |
 
-190 cases close with the harness stages alone (H1 to H6); 142 wait for a product stage; 72 wait for the vote; 287
+205 cases close with the harness stages alone (H1 to H6); 126 wait for a product stage; 72 wait for the vote; 305
 are out of scope.
 
-The H0 `ledger apply` derived four stages that differ from the first version of this table (29/60/37/40/15/9); the
-table above is the reconciled ledger that `tests/bdd/stages.yaml` mirrors:
+The H0 `ledger apply` derived four stages that differ from the first version of this table (29/60/37/40/15/9),
+giving the pre-split harness totals (29/58/39/40/14/10):
 
 | Case | Was | Now | Cause |
 | --- | --- | --- | --- |
@@ -235,11 +235,35 @@ table above is the reconciled ledger that `tests/bdd/stages.yaml` mirrors:
 | AUTH-013, AUTH-014 (28) | H2 | H6 | Both copy `testdata/integration/authz`, which only H6 vendors. |
 | FUZ-005 (30) | H5 | H3 | Uses only `bundle.write`/`bundle.read`, gate and in-process; no fuzz or process action. |
 
+The H0 split (ID-10) then added 17 cases. Of the 18 Cover/Merge cases that also exercised a scope-gated product, 17
+keep their id and in-scope steps as a remainder, and each gated part became a new `out` case named
+`<case>-scope-gated` (first step `core.skip`, no stage tag). WASM-013 is not split: comparing Wasm with native
+results needs a Wasm result (PAR-CMP-05, PG-32), and the native corpus run alone is PAR-ENG-01, which other cases
+already prove. With nothing in scope left, it went back to the vote and is one `out` case with no stage tag (Cover/Merge
+332 to 331). The remainders take the stage their remaining actions derive, which gives the harness totals of the table
+above (33/58/43/47/14/10) that `tests/bdd/stages.yaml` mirrors:
+
+| Remainder (suite) | Gated part moved to the out case | Was | Now |
+| --- | --- | --- | --- |
+| POL-006, POL-007, POL-012 (06) | OPA server policies API (PAR-SRV-04) | PG-25 | H1 |
+| SDK-014 (14) | v1/sdk plugin reconfiguration | PG-28 | H1 |
+| DAT-017 (07) | Server data API (PAR-SRV-02) | PG-25 | H3 |
+| OBS-019 (24) | Server explain (PAR-SRV-07) | PG-25 | H3 |
+| CMP-024 (03) | Wasm and `-O` builds (PAR-CLI-23) | PG-32 | H3 |
+| BND-010 (09) | Server bundle polling, the published revision and status (PAR-CP-02, PAR-OBS-10) | PG-29 | H3 |
+| POL-001, POL-002, POL-004, POL-005, POL-010 (06) | OPA server policies API (PAR-SRV-04) | PG-25 | H4 |
+| POL-011 (06) | Concurrent designer load (`load.run`) | PG-25 | H4 |
+| DEP-016 (26) | Plugin activation (PAR-CP-02) | PG-29 | H4 |
+| BND-026 (09) | Control-plane verification of downloaded bundles (PAR-CP-05) | PG-29 | PG-21 |
+| SEC-015 (18) | Control-plane verification of downloaded bundles (PAR-CP-05) | PG-29 | PG-21 |
+
 ### 7.2 Cases owned by product stages
 
 Each row's cases switch on in that deliverable's stage (ID-9). "Harness stages also needed" must have closed first.
-The rows for PG-25, PG-28, PG-29 and PG-32 are scope-gated areas: their 18 cases are split in H0 (ID-10), so most
-of them move to the harness stages and only the scope-gated remainder stays here, tagged `out`.
+The rows for PG-25, PG-28, PG-29 and PG-32 are scope-gated areas: 17 of their 18 cases were split in H0 (ID-10). Each
+remainder moved to the harness stage it derives (7.1), except BND-026 and SEC-015, which need bundle signing and moved
+to PG-21; each gated part is a separate `out` case that no stage owes. WASM-013 had nothing in scope left and is out as
+a whole.
 
 | Product deliverable | Cases | Harness stages also needed | Case ids |
 | --- | ---: | --- | --- |
@@ -258,16 +282,16 @@ of them move to the harness stages and only the scope-gated remainder stays here
 | PG-18 | 7 | H1, H3 | CLI-017, CLI-019, CLI-020, CMP-013, EVA-018, EVA-028, OBS-020 |
 | PG-19 | 21 | H3 | CLI-004, TST-001 to TST-019, TST-022 |
 | PG-20 | 12 | H2, H3, H4 | BND-035, CLI-009, CLI-011, CLI-012, CLI-013, CLI-015, CLI-016, CMP-011, PAR-003, PAR-011, PAR-012, REGO-040 |
-| PG-21 | 13 | H3, H5 | BND-006, BND-009, BND-013, BND-022, BND-023, BND-024, BND-025, BND-027, CPT-010, CPT-014, CPT-017, FUZ-007, FUZ-008 |
+| PG-21 | 15 | H3, H5 | BND-006, BND-009, BND-013, BND-022, BND-023, BND-024, BND-025, BND-026, BND-027, CPT-010, CPT-014, CPT-017, FUZ-007, FUZ-008, SEC-015 |
 | PG-22 | 1 | H3 | CPT-016 |
 | PG-37 | 3 | H4 | API-031, OBS-004, STS-011 |
 | PG-40 | 3 | H5 | CPT-012, DEP-001, SEC-029 |
-| *PG-25 (scope-gated, split in H0)* | 11 | H1, H3, H4, H5 | DAT-017, OBS-019, POL-001, POL-002, POL-004, POL-005, POL-006, POL-007, POL-010, POL-011, POL-012 |
-| *PG-28 (scope-gated, split in H0)* | 1 | H1 | SDK-014 |
-| *PG-29 (scope-gated, split in H0)* | 4 | H3, H5, H6 | BND-010, BND-026, DEP-016, SEC-015 |
-| *PG-32 (scope-gated, split in H0)* | 2 | H3, H5 | CMP-024, WASM-013 |
+| *PG-25 (scope-gated, split in H0)* | 0 | - | none: DAT-017, OBS-019 and the POL remainders moved to H1, H3 and H4 |
+| *PG-28 (scope-gated, split in H0)* | 0 | - | none: the SDK-014 remainder moved to H1 |
+| *PG-29 (scope-gated, split in H0)* | 0 | - | none: BND-010 moved to H3, DEP-016 to H4, BND-026 and SEC-015 to PG-21 |
+| *PG-32 (scope-gated, split in H0)* | 0 | - | none: CMP-024 moved to H3; WASM-013 had nothing in scope left and is out (ID-10) |
 
-Product stages with the most cases waiting: `opanet test` (PG-19, 21 cases), bundle signing (PG-21, 13), caches and
+Product stages with the most cases waiting: `opanet test` (PG-19, 21 cases), bundle signing (PG-21, 15), caches and
 embedding options (PG-17, 12), CLI flag parity (PG-20, 12), `http.send` (PG-12, 11), JWT (PG-10, 10).
 
 ---

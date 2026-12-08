@@ -592,114 +592,14 @@ tests:
             contains: 'manifest has overlapped roots: ''a'' and ''a/b'''
   - name: bnd-010-validate-bundle-revision
     description: >-
-      BND-010 Validate bundle revision. OpaNet scenario(s): E2E-P5-02, PAR-CP-02, PAR-OBS-10, PAR-BND-06. Scope-gated (D6,
-      PG-25, PG-29): OpaNet.Server does not exist yet, so server.start fails with "not implemented". The stub serves the archive
-      through a route bodyFile key (08/09 proposals: httpstub route bodyFile).
-    tags: [BND-010, p0, E2E-P5-02, PAR-CP-02, PAR-OBS-10, PAR-BND-06, loopback-http, process, ci-only, planned, scope-gated,
-      cover, pending, stage-pg-29]
+      BND-010 Validate bundle revision. OpaNet scenario(s): E2E-P5-02, PAR-BND-06. Locally, "opanet build --revision" sets
+      the manifest revision and BundleReader round-trips it. Split under ID-10: the server bundle polling, the published
+      revision and the status report (PAR-CP-02, PAR-OBS-10) are the out case bnd-010-validate-bundle-revision-scope-gated.
+    tags: [BND-010, p0, E2E-P5-02, PAR-BND-06, local-fs, gate, planned, cover, pending, stage-h3]
     steps:
-      - given: '"opanet run --server" polling a loopback bundle service with status.console=true, active revision "r1"'
+      - given: a workspace
         action: fixture.workspace
-      - and: bundle revision r1 is built
-        action: bundle.write
-        output: r1.tar.gz
-        files:
-          x/x.rego: 'package x
-
-
-            allow := true
-
-            '
-        manifest:
-          revision: r1
-          roots: [x]
-        captureAs: r1
-      - and: revision r2 is built
-        action: bundle.write
-        output: r2.tar.gz
-        files:
-          x/x.rego: 'package x
-
-
-            allow := true
-
-            '
-        manifest:
-          revision: r2
-          roots: [x]
-        captureAs: r2
-      - and: the loopback bundle service serves r1
-        action: httpstub.start
-        name: bundles
-        routes:
-          - method: GET
-            path: /bundles/main.tar.gz
-            status: 200
-            headers:
-              Content-Type: application/gzip
-            bodyFile: ${capture.r1.path}
-        captureAs: svc
-      - and: the server polls it every second with console status
-        action: server.start
-        args: [run, --server, --addr, '127.0.0.1:0', --log-format, json]
-        config:
-          services:
-            bundles:
-              url: ${capture.svc.url}
-          bundles:
-            main:
-              service: bundles
-              resource: bundles/main.tar.gz
-              polling:
-                min_delay_seconds: 1
-                max_delay_seconds: 1
-          status:
-            console: true
-        captureAs: server
-        asserts:
-          - var: server.baseUrl
-            isNotNull: true
-      - when: the service publishes revision "r2"
-        action: httpstub.update
-        name: bundles
-        routes:
-          - method: GET
-            path: /bundles/main.tar.gz
-            status: 200
-            headers:
-              Content-Type: application/gzip
-            bodyFile: ${capture.r2.path}
-        captureAs: published
-        asserts:
-          - var: published.ok
-            isTrue: true
-      - then: '"r2" activates and the next status report names revision "r2" with its activation time'
-        action: wait
-        timeoutSec: 60
-        intervalSec: 1
-        forStep:
-          action: server.logs
-          contains: '"active_revision":"r2"'
-          captureAs: polled
-        until:
-          var: polled.count
-          gte: 1
-        captureAs: activated
-        asserts:
-          - var: activated.waited
-            isTrue: true
-          - var: polled.count
-            gte: 1
-      - and: the status report carries the activation time
-        action: server.logs
-        contains: '"active_revision":"r2"'
-        captureAs: status
-        asserts:
-          - var: status.events.0.bundles.main.active_revision
-            equals: r2
-          - var: status.events.0.bundles.main.last_successful_activation
-            isNotNull: true
-      - and: locally "opanet build --revision r2" writes a manifest whose revision is "r2"
+      - and: a policy directory with "package x" and "allow := true"
         action: fixture.writeFiles
         files:
           policy/x.rego: 'package x
@@ -708,23 +608,35 @@ tests:
             allow := true
 
             '
-      - and: the build runs
+      - when: locally "opanet build --revision r2" runs
         action: cli.run
         args: [build, -b, policy/, --revision, r2, -o, local.tar.gz]
         captureAs: localBuild
         asserts:
           - var: localBuild.exitCode
             equals: 0
-      - and: BundleReader reads it back
+      - then: BundleReader reads it back with a manifest whose revision is "r2"
         action: bundle.read
         path: local.tar.gz
         captureAs: local
         asserts:
           - var: local.manifest.revision
             equals: r2
-    cleanup:
-      - action: server.signal
-        signal: interrupt
+  - name: bnd-010-validate-bundle-revision-scope-gated
+    description: >-
+      BND-010 Validate bundle revision, the part split off under ID-10: the server bundle polling and status plugins (PG-29).
+      OpaNet scenario(s): PAR-CP-02, PAR-OBS-10. The in-scope remainder is bnd-010-validate-bundle-revision.
+    tags: [BND-010, p0, PAR-CP-02, PAR-OBS-10, loopback-http, process, ci-only, scope-gated, out, pending]
+    steps:
+      - given: '"opanet run --server" polling a loopback bundle service with status.console=true, active revision "r1"'
+        action: core.skip
+        message: 'out of scope: split from BND-010 under ID-10 (docs/test-scenarios/implementation.md); the coverage vote recommends
+          Out for PAR-CP-02, PAR-OBS-10 (OPA server and plugins PG-25, PG-29, excluded area D6; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the service publishes revision "r2"
+        action: core.noop
+      - then: '"r2" activates and the next status report names revision "r2" with its activation time'
+        action: core.noop
   - name: bnd-011-activate-updated-bundle-atomically
     description: 'BND-011 Activate updated bundle atomically. OpaNet scenario(s): PAR-CON-02.'
     tags: [BND-011, p0, PAR-CON-02, in-process, gate, new, cover, pending, stage-h4]
@@ -1494,8 +1406,10 @@ tests:
           - var: read.error.message
             contains: bundle missing .signatures.json file
   - name: bnd-026-reject-tampered-signed-bundle
-    description: 'BND-026 Reject tampered signed bundle. OpaNet scenario(s): PAR-BND-01, PAR-CP-05.'
-    tags: [BND-026, p0, PAR-BND-01, PAR-CP-05, local-fs, golden, gate, planned, cover, pending, stage-pg-29]
+    description: >-
+      BND-026 Reject tampered signed bundle. OpaNet scenario(s): PAR-BND-01. Split under ID-10: the control-plane bundle
+      plugin's verification of downloaded bundles (PAR-CP-05) is the out case bnd-026-reject-tampered-signed-bundle-scope-gated.
+    tags: [BND-026, p0, PAR-BND-01, local-fs, golden, gate, planned, cover, pending, stage-pg-21]
     steps:
       - given: a bundle signed with "opanet sign" and its public key
         action: fixture.workspace
@@ -1573,6 +1487,20 @@ tests:
         asserts:
           - var: verified.stdout
             notContains: result
+  - name: bnd-026-reject-tampered-signed-bundle-scope-gated
+    description: >-
+      BND-026 Reject tampered signed bundle, the part split off under ID-10: the control-plane bundle plugin (PG-29). OpaNet
+      scenario(s): PAR-CP-05. The in-scope remainder is bnd-026-reject-tampered-signed-bundle.
+    tags: [BND-026, p0, PAR-CP-05, loopback-http, process, ci-only, scope-gated, out, pending]
+    steps:
+      - given: a loopback bundle service serving a correctly signed bundle, then a tampered one, and the server's signing.keyid
+        action: core.skip
+        message: 'out of scope: split from BND-026 under ID-10 (docs/test-scenarios/implementation.md); the coverage vote recommends
+          Out for PAR-CP-05 (bundle plugin PG-29, excluded area D6; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: the server polls both
+        action: core.noop
+      - then: the first activates and the tampered one is rejected with the digest error while the first stays active
+        action: core.noop
   - name: bnd-027-bundle-signing-key-rotation
     description: 'BND-027 Bundle signing key rotation. OpaNet scenario(s): PAR-BND-01, PAR-BND-11.'
     tags: [BND-027, p1, PAR-BND-01, PAR-BND-11, local-fs, gate, new, cover, pending, stage-pg-21]

@@ -618,8 +618,10 @@ tests:
       - and: starting with {} fails with the factory's validation error and creates no plugin
         action: core.noop
   - name: sdk-014-reconfigure-embedded-instance
-    description: 'SDK-014 Reconfigure embedded instance. OpaNet scenario(s): PAR-EMB-02, PAR-EMB-10.'
-    tags: [SDK-014, p0, PAR-EMB-02, PAR-EMB-10, in-process, gate, new, merge, pending, stage-pg-28]
+    description: >-
+      SDK-014 Reconfigure embedded instance. OpaNet scenario(s): PAR-EMB-02, PAR-EMB-10. Split under ID-10: v1/sdk Configure
+      with plugin config (PG-28) is the out case sdk-014-reconfigure-embedded-instance-scope-gated.
+    tags: [SDK-014, p0, PAR-EMB-02, PAR-EMB-10, in-process, gate, new, merge, pending, stage-h1]
     steps:
       - given: 'engine A built with data {"cfg": {"mode": "a"}} and its prepared query "data.cfg.mode"'
         action: engine.build
@@ -657,6 +659,20 @@ tests:
         asserts:
           - var: modeA2.value
             equals: a2
+  - name: sdk-014-reconfigure-embedded-instance-scope-gated
+    description: >-
+      SDK-014 Reconfigure embedded instance, the part split off under ID-10: v1/sdk Configure with plugin config (PG-28).
+      The in-scope remainder is sdk-014-reconfigure-embedded-instance.
+    tags: [SDK-014, p0, in-process, gate, scope-gated, out, pending]
+    steps:
+      - given: an embedded instance started with a bundle plugin config
+        action: core.skip
+        message: 'out of scope: split from SDK-014 under ID-10 (docs/test-scenarios/implementation.md); the plugin manager PG-28
+          is an excluded area (D6; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: Configure is called with a changed plugin config
+        action: core.noop
+      - then: the plugins are reconfigured and decisions follow the new config
+        action: core.noop
   - name: sdk-015-initialize-multiple-isolated-instances
     description: >-
       SDK-015 Initialize multiple isolated instances. OpaNet scenario(s): PAR-EMB-10. An expected value of null in engine.evalMany

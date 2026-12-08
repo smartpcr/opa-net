@@ -470,8 +470,9 @@ tests:
             equals: 200
   - name: sec-015-bundle-integrity-verification
     description: >-
-      SEC-015 Bundle integrity verification. OpaNet scenario(s): PAR-BND-01, PAR-BND-03, PAR-CP-05.
-    tags: [SEC-015, p0, PAR-BND-01, PAR-BND-03, PAR-CP-05, local-fs, gate, planned, cover, pending, stage-pg-29]
+      SEC-015 Bundle integrity verification. OpaNet scenario(s): PAR-BND-01, PAR-BND-03. Split under ID-10: the control-plane
+      bundle plugin's verification of downloaded bundles (PAR-CP-05) is the out case sec-015-bundle-integrity-verification-scope-gated.
+    tags: [SEC-015, p0, PAR-BND-01, PAR-BND-03, local-fs, gate, planned, cover, pending, stage-pg-21]
     steps:
       - given: a bundle directory signed with "opanet sign bundle/ --signing-key priv.pem --signing-alg RS256 --bundle"
         action: fixture.workspace
@@ -547,6 +548,20 @@ tests:
             notContains: 'true'
           - var: b2.exists
             isFalse: true
+  - name: sec-015-bundle-integrity-verification-scope-gated
+    description: >-
+      SEC-015 Bundle integrity verification, the part split off under ID-10: the control-plane bundle plugin (PG-29). OpaNet
+      scenario(s): PAR-CP-05. The in-scope remainder is sec-015-bundle-integrity-verification.
+    tags: [SEC-015, p0, PAR-CP-05, loopback-http, process, ci-only, scope-gated, out, pending]
+    steps:
+      - given: a loopback bundle service serving a signed bundle and the server configured with its public key
+        action: core.skip
+        message: 'out of scope: split from SEC-015 under ID-10 (docs/test-scenarios/implementation.md); the coverage vote recommends
+          Out for PAR-CP-05 (bundle plugin PG-29, excluded area D6; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: the service replaces the bundle with one whose signed digest no longer matches
+        action: core.noop
+      - then: the download is rejected with the digest error and the previously activated bundle stays active
+        action: core.noop
   - name: sec-016-jwt-expiration-validation
     description: 'SEC-016 JWT expiration validation. OpaNet scenario(s): PAR-BI-09.'
     tags: [SEC-016, p0, PAR-BI-09, in-process, gate, planned, cover, pending, stage-pg-10]

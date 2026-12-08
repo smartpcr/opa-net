@@ -314,8 +314,10 @@ tests:
           - var: bench.decisionsCorrect
             isTrue: true
   - name: dat-017-evaluate-updated-data-immediately
-    description: 'DAT-017 Evaluate updated data immediately. OpaNet scenario(s): PAR-EMB-07, PAR-SRV-02.'
-    tags: [DAT-017, p0, PAR-EMB-07, PAR-SRV-02, local-fs, gate, new, cover, pending, stage-pg-25]
+    description: >-
+      DAT-017 Evaluate updated data immediately. OpaNet scenario(s): PAR-EMB-07. Split under ID-10: the OPA server data API
+      part (PAR-SRV-02) is the out case dat-017-evaluate-updated-data-immediately-scope-gated.
+    tags: [DAT-017, p0, PAR-EMB-07, local-fs, gate, new, cover, pending, stage-h3]
     steps:
       - given: 'engine E1 built with data {"example": {"a": 1}} and module "allow if data.example.a == 2", and its prepared
           query Q1'
@@ -405,6 +407,20 @@ tests:
             equals: 0
           - var: after.json.result.0.expressions.0.value
             isTrue: true
+  - name: dat-017-evaluate-updated-data-immediately-scope-gated
+    description: >-
+      DAT-017 Evaluate updated data immediately, the part split off under ID-10: the OPA server data API. OpaNet scenario(s):
+      PAR-SRV-02. The in-scope remainder is dat-017-evaluate-updated-data-immediately.
+    tags: [DAT-017, p0, PAR-SRV-02, process, ci-only, scope-gated, out, pending]
+    steps:
+      - given: 'the OPA server runs with data {"example": {"a": 1}} and a policy "allow if data.example.a == 2"'
+        action: core.skip
+        message: 'out of scope: split from DAT-017 under ID-10 (docs/test-scenarios/implementation.md); the coverage vote recommends
+          Out for PAR-SRV-02 (OPA server PG-25, excluded area D6; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: 'PUT /v1/data/example is sent with {"a": 2}'
+        action: core.noop
+      - then: 'the next POST /v1/data/p/allow returns {"result": true}'
+        action: core.noop
   - name: dat-018-read-consistency-during-data-update
     description: 'DAT-018 Read consistency during data update. OpaNet scenario(s): PAR-SRV-19, E2E-P1-14.'
     tags: [DAT-018, p0, PAR-SRV-19, E2E-P1-14, process, ci-only, scope-gated, out, pending]
