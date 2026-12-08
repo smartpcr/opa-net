@@ -30,6 +30,11 @@ public sealed record ResourceDisposal(int Disposed, IReadOnlyList<ResourceLeak> 
 /// it throws, the stack never takes the resource, and the caller still owns it. A refusal that happens before
 /// cleanup finishes is also reported as a leak in that cleanup's result, so cleanup cannot report success while a
 /// late resource had no owner.
+/// <para>
+/// Last-in first-out order holds only for resources that stop within their budget. A resource that overruns its
+/// budget is reported as a leak and abandoned: its disposal keeps running in the background while older resources
+/// are disposed, and any fault it raises later is observed and discarded rather than reported.
+/// </para>
 /// </remarks>
 public sealed class ResourceStack
 {
@@ -168,6 +173,9 @@ public sealed class ResourceStack
         return new ResourceDisposal(disposed, leaks);
     }
 
+    private static ResourceLeak Threw(Entry entry, Exception exception) =>
+        new(entry.Name, $"{exception.GetType().Name}: {exception.Message}");
+
     private Entry? Pop()
     {
         lock (this.gate)
@@ -185,19 +193,44 @@ public sealed class ResourceStack
 
     private async Task<ResourceLeak?> DisposeAsync(Entry entry)
     {
+        Task disposal;
         try
         {
-            await entry.Resource.DisposeAsync().AsTask().WaitAsync(entry.StopBudget, this.time).ConfigureAwait(false);
-        }
-        catch (TimeoutException)
-        {
-            return new ResourceLeak(
-                entry.Name,
-                string.Create(CultureInfo.InvariantCulture, $"did not stop within its {entry.StopBudget.TotalSeconds:0.###}s budget"));
+            disposal = entry.Resource.DisposeAsync().AsTask();
         }
         catch (Exception exception)
         {
-            return new ResourceLeak(entry.Name, $"{exception.GetType().Name}: {exception.Message}");
+            return Threw(entry, exception);
+        }
+
+        // Race against a budget timer instead of WaitAsync, so a TimeoutException the resource throws itself is
+        // reported with its own message rather than mistaken for a missed budget.
+        using (var budget = new CancellationTokenSource())
+        {
+            var timer = Task.Delay(entry.StopBudget, this.time, budget.Token);
+            if (await Task.WhenAny(disposal, timer).ConfigureAwait(false) != disposal)
+            {
+                // The abandoned disposal keeps running; observe a later fault so it never goes unobserved.
+                _ = disposal.ContinueWith(
+                    static task => _ = task.Exception,
+                    CancellationToken.None,
+                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
+                return new ResourceLeak(
+                    entry.Name,
+                    string.Create(CultureInfo.InvariantCulture, $"did not stop within its {entry.StopBudget.TotalSeconds:0.###}s budget"));
+            }
+
+            budget.Cancel();
+        }
+
+        try
+        {
+            await disposal.ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            return Threw(entry, exception);
         }
 
         try

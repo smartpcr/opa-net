@@ -90,6 +90,21 @@ public sealed class CaseLifecycleTests
     }
 
     [TestMethod]
+    public async Task ResourceStack_ReportsATimeoutTheResourceThrowsItself_NotAsAMissedBudget()
+    {
+        var stack = new ResourceStack(TimeProvider.System);
+        stack.Push(
+            "process",
+            new DelegateResource(() => ValueTask.FromException(new TimeoutException("process wait timed out"))),
+            stopBudget: TimeSpan.FromSeconds(30));
+
+        var result = await stack.DisposeAllAsync();
+
+        result.Disposed.Should().Be(0);
+        result.Leaks.Should().ContainSingle().Which.Should().Be(new ResourceLeak("process", "TimeoutException: process wait timed out"));
+    }
+
+    [TestMethod]
     public async Task ResourceStack_RefusesARegistrationAfterCleanup()
     {
         var stack = new ResourceStack(TimeProvider.System);
