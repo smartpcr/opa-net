@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Unit tests of the acceptance harness (architecture 2.8): the guard over the suites, catalog and stage ledger, and
+    the driver and handler tests. Everything here runs on the gate except classes tagged ci-only (driver integration
+    tests that need ./packages, a published host or a child process; HC-9), which only the acceptance-process job runs.
+  -->
+  <PropertyGroup>
+    <!-- Explicit override: Directory.Build.props would otherwise give Windows legs net462;net10.0 (C-20, HC-1). -->
+    <TargetFrameworks>net10.0</TargetFrameworks>
+    <RootNamespace>OpaNet.Acceptance.UnitTest</RootNamespace>
+    <AssemblyName>OpaNet.Acceptance.UnitTest</AssemblyName>
+    <IsTestProject>true</IsTestProject>
+    <IsPackable>false</IsPackable>
+    <!--
+      A plain `dotnet test OpaNet.sln` never runs ci-only tests. A command-line filter is a global property and
+      overrides this one: acceptance-process runs them with TestCategory=ci-only (tests/bdd/README.md).
+      CiOnlyFilterCanaryTests fails if this filter ever stops applying on the gate.
+    -->
+    <VSTestTestCaseFilter>TestCategory!=ci-only</VSTestTestCaseFilter>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\OpaNet.Acceptance\OpaNet.Acceptance.csproj" />
+  </ItemGroup>
+
+</Project>
