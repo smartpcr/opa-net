@@ -11,25 +11,26 @@ Feature: harness_foundation_h0_closing_pr_finalization_tooling
     edited), 2 run not completed without -Wait, 3 closedIn corrected and pushed.
     Gate provisioning: no docker, no network and no GitHub login. Each scenario builds a fresh TempDirFixture in the OS
     temp directory holding gh, git and suiterun shims (PowerShell scripts put at the front of PATH for the child pwsh
-    that runs the committed script); they log argv and replay canned PR JSON, run JSON, artifacts (manifest and TRX)
-    and stages.yaml, and `gh pr edit` / `gh pr comment` store the body and update the canned PR, so a second run reads
-    what the first one wrote. The -FixClosedIn scenario uses a real git repository and a bare origin in the same
-    directory, with a git shim that logs argv and forwards to the real git. Each scenario then runs the matching
-    committed Pester test of scripts/tests/finalize-closing-pr.Tests.ps1 (which builds its own files in TestDrive:).
-    Nothing is skipped: a missing pwsh, git or Pester 5 fails.
+    that runs the committed script); they log argv and replay canned PR JSON, run JSON, artifacts (manifest and TRX),
+    the merge base and stages.yaml, and `gh pr edit` / `gh pr comment` store the body and update the canned PR, so a
+    second run reads what the first one wrote. The -FixClosedIn scenario uses a real git repository and a bare origin
+    in the same directory, with a git shim that logs argv and forwards to the real git. Each scenario then runs the
+    matching committed Pester test of scripts/tests/finalize-closing-pr.Tests.ps1 (which builds its own files in
+    TestDrive:). Nothing is skipped: a missing pwsh, git or Pester 5 fails.
 
     @service:local-fs @gate
     Scenario: Mismatched closedIn is refused
         Given a fresh finalize-closing-pr shim directory with "gh", "git" and "suiterun" shims first on PATH
         And the shimmed "gh pr view 97" returns an "OPEN" PR on head "hhh111" of branch "ws/stage-h0" into "main"
-        And the shimmed "git show" returns a stages.yaml where "stage-h0" is "open" with closedIn "null" at "origin/main"
+        And the shimmed "git merge-base origin/main hhh111" prints the merge base "mmm000"
+        And the shimmed "git show" returns a stages.yaml where "stage-h0" is "open" with closedIn "null" at "mmm000"
         And the shimmed "git show" returns a stages.yaml where "stage-h0" is "closed" with closedIn "pr-96" at "hhh111"
         When finalize-closing-pr.ps1 runs with "-PullRequest 97 -Phase PreMerge"
         Then the run exits 1
         And the run's output names each of "stage 'stage-h0'; pr-96; pr-97"
         And the run's gh log has no "pr edit" call
         And the run's gh log has no "run list" call
-        And the run's git log shows "show" of "hhh111:tests/bdd/stages.yaml" and "origin/main:tests/bdd/stages.yaml"
+        And the run's git log shows "show" of "hhh111:tests/bdd/stages.yaml" and "mmm000:tests/bdd/stages.yaml"
         When the committed Pester test "refuses a mismatched closedIn, naming the stage, the found value and pr-<n>, and edits nothing" of "scripts/tests/finalize-closing-pr.Tests.ps1" runs
         Then Pester 5 reports that test Passed as the only selected test, with 0 failed or skipped
 
