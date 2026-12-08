@@ -25,12 +25,14 @@ public sealed class TestCaseFilterCompositionTests
     private const string MsTestDefault = "TestCategory=active&TestCategory=gate";
     private const string GateFilter = "FullyQualifiedName!~CloudVsrDiscovery&FullyQualifiedName!~PostUpdateOperation";
 
+    private static readonly TimeSpan EvaluationDeadline = TimeSpan.FromMinutes(2);
+
     [TestMethod]
     [DataRow(UnitTestProject, UnitTestDefault)]
     [DataRow(MsTestProject, MsTestDefault)]
-    public void NoFilter_AppliesTheProjectDefault(string project, string expected)
+    public async Task NoFilter_AppliesTheProjectDefault(string project, string expected)
     {
-        EvaluateFilter(project, commandLineFilter: null).Should().Be(expected);
+        (await EvaluateFilterAsync(project, commandLineFilter: null)).Should().Be(expected);
     }
 
     [TestMethod]
@@ -40,9 +42,9 @@ public sealed class TestCaseFilterCompositionTests
     [DataRow(MsTestProject, "FullyQualifiedName!~TestCategory", "(FullyQualifiedName!~TestCategory)&" + MsTestDefault)]
     [DataRow(UnitTestProject, @"Name=a\|TestCategory=ci-only", @"(Name=a\|TestCategory=ci-only)&" + UnitTestDefault)]
     [DataRow(UnitTestProject, "Name~TestCategory|Name~Other", "(Name~TestCategory|Name~Other)&" + UnitTestDefault)]
-    public void FilterWithoutCategoryPredicate_IsAndedWithTheDefault(string project, string filter, string expected)
+    public async Task FilterWithoutCategoryPredicate_IsAndedWithTheDefault(string project, string filter, string expected)
     {
-        EvaluateFilter(project, filter).Should().Be(expected);
+        (await EvaluateFilterAsync(project, filter)).Should().Be(expected);
     }
 
     [TestMethod]
@@ -54,39 +56,31 @@ public sealed class TestCaseFilterCompositionTests
     [DataRow(MsTestProject, "TestCategory=active&TestCategory=off-gate")]
     [DataRow(MsTestProject, "TestCategory=stage-h1&TestCategory=gate")]
     [DataRow(MsTestProject, "Name~par-002|TestCategory~REGO")]
-    public void FilterWithCategoryPredicate_ReplacesTheDefault(string project, string filter)
+    public async Task FilterWithCategoryPredicate_ReplacesTheDefault(string project, string filter)
     {
-        EvaluateFilter(project, filter).Should().Be(filter);
+        (await EvaluateFilterAsync(project, filter)).Should().Be(filter);
     }
 
-    private static string EvaluateFilter(string project, string? commandLineFilter)
+    private static async Task<string> EvaluateFilterAsync(string project, string? commandLineFilter)
     {
         var projectFile = Path.Combine(FindBindingsDirectory(), project, project + ".csproj");
         File.Exists(projectFile).Should().BeTrue($"the acceptance project {projectFile} exists");
 
-        var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-        };
+        var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet");
         start.ArgumentList.Add("msbuild");
         start.ArgumentList.Add(projectFile);
         start.ArgumentList.Add("-nologo");
+        start.ArgumentList.Add("-nodeReuse:false");
         start.ArgumentList.Add("-getProperty:VSTestTestCaseFilter");
         if (commandLineFilter is not null)
         {
             start.ArgumentList.Add("-property:VSTestTestCaseFilter=" + commandLineFilter);
         }
 
-        using var process = Process.Start(start)!;
-        var stderr = process.StandardError.ReadToEndAsync();
-        var stdout = process.StandardOutput.ReadToEnd();
-        process.WaitForExit(TimeSpan.FromMinutes(2)).Should().BeTrue("dotnet msbuild evaluates a project in seconds");
-        process.ExitCode.Should().Be(0, "dotnet msbuild evaluated {0}: {1}{2}", projectFile, stdout, stderr.Result);
-        return stdout.Trim();
+        var (exitCode, output, error) = await ChildProcess.RunAsync(start, EvaluationDeadline);
+        exitCode.Should().Be(0, "dotnet msbuild evaluated {0}: {1}{2}", projectFile, output, error);
+        return output.Trim();
     }
-
     private static string FindBindingsDirectory()
     {
         for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)

@@ -17,7 +17,7 @@ list and `--dry-run` work today.
 | `suites/NN-<category>.yml` | One suite per category of the [OPA test catalog](../../docs/test-scenarios/README.md), one case per catalog id |
 | `bindings/dotnet/OpaNet.Acceptance` | The C# extension: `OpaNetExtension` (one registration line per action) and `OpaNetActions.<Family>.cs` (one stub per action) |
 | `bindings/dotnet/OpaNet.Acceptance.Cli` | `suiterun` = the runtime (`Smartpcr.BddSuite`, namespace `Bdd.Suite`) + OpaNet's extension |
-| `bindings/dotnet/OpaNet.Acceptance.MsTest` | The suites as MSTest tests: `Smartpcr.BddSuite.Testing` generates them from `bddsuite.tests.yaml` at every build. **Not in `OpaNet.sln` yet**: 0.8.1 generates MSTest 4-only code and the repository stays on MSTest 3.6.4 (see below) |
+| `bindings/dotnet/OpaNet.Acceptance.MsTest` | The suites as MSTest tests: `Smartpcr.BddSuite.Testing` generates them from `bddsuite.tests.yaml` at every build, and the project rewrites two MSTest 4-only constructs so they compile on MSTest 3.6.4 (see below) |
 | `bindings/dotnet/OpaNet.Acceptance.UnitTest` | Unit tests of the harness (guard, drivers, handlers); `ci-only` classes run only in the `acceptance-process` job |
 | `bindings/dotnet/AcceptanceTestCaseFilter.targets` | Composes a command-line `--filter` with each acceptance project's default filter (see "Running the suites as tests") |
 
@@ -190,15 +190,16 @@ In an MSTest `Name=` filter, escape `= ( ) ! ~ & |` with a backslash. VSTest rep
 when a filter matches nothing, so check the count. `BDD_SUITE_DRY_RUN=1` runs the selected cases without calling any
 handler.
 
-**Blocked on MSTest 3.6.4 (H0, R-2).** The repository stays on MSTest 3.6.4 (AD-2). `Smartpcr.BddSuite.Testing`
+**MSTest 3.6.4 compatibility (H0, R-2).** The repository stays on MSTest 3.6.4 (AD-2). `Smartpcr.BddSuite.Testing`
 0.8.1 generates two MSTest 4-only constructs: `[TestMethod(DisplayName = "...")]` (CS0617 on 3.x, where the display
 name is a constructor argument) and `TestContext.Properties.TryGetValue` in `BddSuite.Run.g.cs` (CS1061: 3.x exposes
-a non-generic `IDictionary`). No available generator configuration removes both. `output.host: taef` selects a
-run-context template that does not call `Properties.TryGetValue`, but every host still emits the `DisplayName`
-assignment, and `provider` (`mstest`, `nunit`, `xunit`) only switches framework. Suite content changes neither
-construct, and there is no later 0.8.x release. Until the
-operator decides the fix, `OpaNet.Acceptance.MsTest` is not in `OpaNet.sln`, and the reflection tests over its
-generated assembly (`GeneratedSuitesTests`) are not written yet.
+a non-generic `IDictionary`). No generator configuration, suite content or later 0.8.x removes both, so, as the
+operator decided, the project's `BddSuiteMsTest3Compatibility` target compiles rewritten copies from
+`obj/<cfg>/net10.0/BddSuite.MsTest3/` instead: `[TestMethod("...")]` and `Properties.Contains(name) ?
+Properties[name]`. Nothing else changes; the build fails if a copy still has either construct. Remove the target
+once an upstream 0.8.x emits MSTest 3-compatible code. `GeneratedSuitesTests` in `OpaNet.Acceptance.UnitTest`
+reflects over the generated assembly: 30 `Suite_*` classes, display names kept, effective tags as categories, and
+MSTest 3.6.4 (`AssemblyInformationalVersion`; its `AssemblyVersion` is 14.0.0.0).
 
 **Fixtures and goldens the suites name but that do not exist yet.** They are owed by the deliverable in brackets
 ([feature-parity.md §4.2](../../docs/parity/feature-parity.md#42-deliverables)):
