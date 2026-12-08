@@ -72,6 +72,25 @@ public static partial class GuardRules
 
     private static readonly OrderedMap Empty = new();
 
+    /// <summary>Gets the repository-relative files that must state the HD-10 stage switch-on rule (Stage 1.7).</summary>
+    public static IReadOnlyList<string> ProcessTextFiles { get; } = [".github/PULL_REQUEST_TEMPLATE.md", "CLAUDE.md"];
+
+    /// <summary>
+    /// Gets the clauses of the HD-10 stage switch-on rule, compared after code spans are unwrapped and whitespace runs
+    /// are collapsed: one closing candidate, the activation command, stubs implemented, the stage closed in the same
+    /// PR, the gate green on the PR head, and the harness stages under the same rule.
+    /// </summary>
+    public static IReadOnlyList<string> SwitchOnRuleClauses { get; } =
+    [
+        "PR completing PG-NN is a single closing candidate",
+        "flips every stage-pg-NN case to active",
+        "suiterun ledger apply --activate stage-pg-NN --closed-in pr-<number>",
+        "implements any stub those cases reach",
+        "closes stage-pg-NN in tests/bdd/stages.yaml in the same PR",
+        "merges only with the gate (and acceptance-process when a ci-only case is activated) green on the PR's head commit",
+        "The same rule applies to the harness switch-on stages",
+    ];
+
     /// <summary>Runs every document rule.</summary>
     /// <param name="documents">The documents.</param>
     /// <returns>Every violation.</returns>
@@ -186,6 +205,23 @@ public static partial class GuardRules
                 ? $"stages.yaml: {s.Id} is closed but closedIn '{s.ClosedIn ?? "null"}' is not pr-<number>"
                 : $"stages.yaml: {s.Id} is {s.Status} but closedIn is '{s.ClosedIn}'; only a closed stage has one")
             .ToArray();
+
+    /// <summary>
+    /// The HD-10 stage switch-on rule (Stage 1.7): <paramref name="file"/> states, in prose, every clause of
+    /// <see cref="SwitchOnRuleClauses"/>. Line wrapping, repeated whitespace and Markdown code spans do not matter.
+    /// </summary>
+    /// <param name="file">The repository-relative file name, for the message.</param>
+    /// <param name="text">The file's text.</param>
+    /// <returns>One message per missing clause, naming the file.</returns>
+    public static IReadOnlyList<string> SwitchOnRuleStated(string file, string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var prose = Whitespace().Replace(text.Replace("`", string.Empty, StringComparison.Ordinal), " ");
+        return SwitchOnRuleClauses
+            .Where(clause => !prose.Contains(clause, StringComparison.Ordinal))
+            .Select(clause => $"{file}: the stage-pg-NN switch-on rule (HD-10) is missing \"{clause}\"")
+            .ToArray();
+    }
 
     /// <summary>A closed harness stage has no case of its own still <c>pending</c>: activation and closure land together.</summary>
     /// <param name="suites">The suites.</param>
@@ -392,6 +428,9 @@ public static partial class GuardRules
 
     [GeneratedRegex("^pr-[0-9]+$")]
     private static partial Regex ClosedInPattern();
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex Whitespace();
 
     [GeneratedRegex(@"\$\{\s*(?<root>row|param)\.(?<name>[A-Za-z_][A-Za-z0-9_]*)\s*\}")]
     private static partial Regex Reference();

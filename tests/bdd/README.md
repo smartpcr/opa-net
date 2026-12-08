@@ -5,11 +5,28 @@ extension and its `suiterun` runtime ([bdd-code-extension](https://github.com/sm
 is the same layout and tooling the Update Service uses for its BVTs. Every step names an **action**; OpaNet's
 actions are declared in one catalog and implemented in C#.
 
-**Status: specified, not implemented.** The plan to make them run, stage by stage, with every test passing before a
-stage closes, is [docs/test-scenarios/implementation.md](../../docs/test-scenarios/implementation.md). The 708 cases are authored and lint clean. Apart from
-the per-case lifecycle (`case.begin`, `case.end`), every C# action handler is a stub that throws
-`NotImplementedException`, so a real run fails at the first OpaNet step of every case. Lint,
-list and `--dry-run` work today.
+**Status: running harness; stage H0 (harness foundation) closed, no case switched on yet.** The 708 cases are
+authored and lint clean, and they run as tests:
+
+- **Test host.** `OpaNet.Acceptance.MsTest` generates one MSTest test per case or examples row at every build. A plain
+  `dotnet test OpaNet.sln` runs only the cases tagged `active` and `gate`; everything else is filtered out before
+  execution, not skipped (see "Running the suites as tests").
+- **Tags.** Every case carries its ledger tags: one vote, the stage that owes it (Cover/Merge only) and one switch,
+  `pending` or `active` (see "Case tags"). `stages.yaml` records each stage's status, prerequisites and owed cases.
+- **Guard.** `AcceptanceGuardTests` runs on the gate and keeps the catalog, handlers, schema, suites, ledger and the
+  stage switch-on rule in the PR template and `CLAUDE.md` consistent; `scripts/verify-acceptance-run.ps1` then checks
+  that the gate ran exactly the expected cases (see "The acceptance guard").
+- **Switching a case on.** A case runs on the gate only once its stage closes. The stage's closing-candidate PR
+  implements every handler its cases reach, runs `suiterun ledger apply --activate <stage-id> --closed-in
+  pr-<number>` (which flips the cases to `active` and closes the stage in `stages.yaml` together, see "Switching a
+  stage's cases on"), and merges only with the gate green on its head commit. Product stages (`stage-pg-NN`) follow
+  the same rule inside the product PR.
+
+H0 delivered the host, the tags, the ledger tool, the guard and the run verification, and activated no case. Apart
+from the per-case lifecycle (`case.begin`, `case.end`), every C# action handler is still a stub that throws
+`NotImplementedException` until its stage (H1 to H6) implements it, so every case is `pending` today. The plan is
+[docs/test-scenarios/implementation.md](../../docs/test-scenarios/implementation.md), staged in
+[docs/stories/harness-IMPLEMENT-E2E-USING/implementation-plan.md](../../docs/stories/harness-IMPLEMENT-E2E-USING/implementation-plan.md).
 
 | Path | What it is |
 | --- | --- |
@@ -220,7 +237,9 @@ catalog, `schema/suite.schema.json`, `suites/*.yml` and `stages.yaml`, all found
 - an `active` case copies a `testdata/` fixture that is not in the checkout;
 - a `*IntegrationTests` class or `CiOnlyFilterCanaryTests` lacks `[TestCategory("ci-only")]`, or the generated
   `OpaNet.Acceptance.MsTest` assembly carries `[Parallelize]` (AD-12);
-- `suiterun lint --binding-check --binding csharp --strict` reports any finding.
+- `suiterun lint --binding-check --binding csharp --strict` reports any finding;
+- `.github/PULL_REQUEST_TEMPLATE.md` or `CLAUDE.md` no longer states every clause of the stage switch-on rule (HD-10;
+  `ProcessTextGuardTests`, clauses in `GuardRules.SwitchOnRuleClauses`).
 
 Each run logs the pending and active case count per stage and attaches `acceptance-expected.json`
 (`opanet-acceptance-expected/v1`, built by `AcceptanceExpected.Build("gate")`): the selected ledger cases, one expected

@@ -1,6 +1,7 @@
 # E2E for story harness:IMPLEMENT-E2E-USING-, Phase 1 "Harness Foundation H0", Stages 1.1 Acceptance Test Host Project,
 # 1.2 Per Case Lifecycle Actions, 1.3 Ledger Tool and Case Tagging, 1.4 Scope Gated Case Split, 1.5 Acceptance
-# Guards and Hygiene Scanner, 1.6 Gate Execution Identity Check and 1.8 Ledger Case Activation.
+# Guards and Hygiene Scanner, 1.6 Gate Execution Identity Check, 1.7 Process Rules and H0 Closure and 1.8 Ledger Case
+# Activation.
 # Setup (docs/stories/harness-IMPLEMENT-E2E-USING/e2e-scenarios.md, Phase 1): Type compose, but no CI job runs docker or
 # the compose file; every dependency self-provisions in the test process (Stage 1.2's journal and lifecycle scenarios and
 # Stage 1.3's ledger CLI runs write under a TempDirFixture in the OS temp dir; Stage 1.3's repo-tree scenarios read the
@@ -9,8 +10,10 @@
 # checked-out tree and builds its other documents in memory; Stage 1.6 runs scripts/verify-acceptance-run.ps1 and its
 # Pester 5 tests over synthetic TRX and journal files in a TempDirFixture, evaluates the gate identity rule on mutated
 # in-memory copies of build.yml, and runs a nested dotnet test of the two acceptance projects built in the same job with
-# OPANET_ACCEPTANCE_JOURNAL in a TempDirFixture; Stage 1.8's apply --activate runs write a minimal synthetic repository
-# to a TempDirFixture). GitHub-hosted runners only, no secrets, nothing here publishes packages.
+# OPANET_ACCEPTANCE_JOURNAL in a TempDirFixture; Stage 1.7 runs ProcessTextGuardTests and GuardRules over the
+# checked-out PR template, CLAUDE.md and stages.yaml (plus in-memory variants), the built suiterun ledger check, and the
+# same nested acceptance gate run and verifier with stage-h0 closed; Stage 1.8's apply --activate runs write a minimal
+# synthetic repository to a TempDirFixture). GitHub-hosted runners only, no secrets, nothing here publishes packages.
 #   - e2e: the Reqnroll scenarios of tests/Features/harness-IMPLEMENT-E2E-USING-/harness-foundation-h0 on both OSes,
 #          Debug and Release.
 # The plain solution gate and its acceptance TRX check (ES-1.02/ES-1.03, service:vstest-trx) run once, in the

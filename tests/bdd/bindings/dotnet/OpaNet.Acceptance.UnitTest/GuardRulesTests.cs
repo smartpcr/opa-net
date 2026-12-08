@@ -225,6 +225,35 @@ public sealed class GuardRulesTests
     }
 
     [TestMethod]
+    public void AnOpenStageWithAClosedIn_FailsTheGuard()
+    {
+        var stages = Stages(Stage("stage-h0", "open", "pr-12", owes: 0, provides: "case.begin, case.end"));
+
+        GuardRules.Evaluate(Documents(stages)).Should().ContainSingle()
+            .Which.Should().Contain("stage-h0").And.Contain("open").And.Contain("pr-12");
+    }
+
+    [TestMethod]
+    public void TheSwitchOnRule_PassesWrappedProse_AndANamedFileFailsWithoutIt()
+    {
+        const string Rule = """
+            Switch-on rule (HD-10): a PR completing `PG-NN` is a single closing candidate that flips every `stage-pg-NN` case to
+            `active` with `suiterun ledger apply --activate stage-pg-NN --closed-in pr-<number>`, implements any stub those cases
+            reach, closes `stage-pg-NN` in `tests/bdd/stages.yaml` in the same PR (the same command writes it), and merges only
+            with the gate (and `acceptance-process` when a `ci-only` case is activated) green on the PR's head commit. The same
+            rule applies to the harness switch-on stages (`stage-hN`).
+            """;
+        var template = $"**What this PR does**:\n\n{Rule}\n\n**Release notes**:\n";
+
+        GuardRules.SwitchOnRuleStated(".github/PULL_REQUEST_TEMPLATE.md", template).Should().BeEmpty();
+        GuardRules.SwitchOnRuleStated(".github/PULL_REQUEST_TEMPLATE.md", template.Replace(Rule, string.Empty, StringComparison.Ordinal))
+            .Should().HaveCount(GuardRules.SwitchOnRuleClauses.Count)
+            .And.OnlyContain(e => e.StartsWith(".github/PULL_REQUEST_TEMPLATE.md: ", StringComparison.Ordinal));
+        GuardRules.SwitchOnRuleStated("CLAUDE.md", Rule.Replace("in the same PR", "in a later PR", StringComparison.Ordinal))
+            .Should().ContainSingle().Which.Should().StartWith("CLAUDE.md: ").And.Contain("in the same PR");
+    }
+
+    [TestMethod]
     public void HooksMustOpenAndCloseTheCase()
     {
         var suite = GuardSuite.Parse("demo", """

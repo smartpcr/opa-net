@@ -88,6 +88,22 @@ $suiterun ledger apply --activate stage-h1 --closed-in pr-123           # pendin
 ```
 `ledger apply --activate <stage-id> --closed-in pr-<number>` is the only way a closing candidate flips its cases from `pending` to `active` (harness and `stage-pg-NN` stages alike); it refuses, writing nothing, when the preflight or `ledger check` of the result fails. See `tests/bdd/README.md`.
 
+### Acceptance tests (`tests/bdd/bindings/dotnet`)
+```bash
+ms=tests/bdd/bindings/dotnet/OpaNet.Acceptance.MsTest/OpaNet.Acceptance.MsTest.csproj
+ut=tests/bdd/bindings/dotnet/OpaNet.Acceptance.UnitTest/OpaNet.Acceptance.UnitTest.csproj
+dotnet test $ms                                                          # gate default: TestCategory=active&TestCategory=gate
+dotnet test $ut                                                          # gate default: TestCategory!=ci-only (guard, ledger, harness tests)
+dotnet test $ms --filter "TestCategory=stage-h1&TestCategory=gate"       # rehearse a stage's cases while still pending
+dotnet test $ms --filter "TestCategory=active&TestCategory=ci-only"      # acceptance-process job (needs ./packages)
+OPANET_ACCEPTANCE_PROCESS=1 dotnet test $ut --filter "TestCategory=ci-only"
+dotnet test $ms --filter "TestCategory=active&TestCategory=off-gate"     # manual off-gate evidence run
+```
+A `--filter` with a positive `TestCategory` predicate replaces the project's default filter; any other filter is ANDed with it (`tests/bdd/README.md`).
+
+### Stage switch-on rule (HD-10)
+A PR completing `PG-NN` is a single closing candidate that flips every `stage-pg-NN` case to `active` with `suiterun ledger apply --activate stage-pg-NN --closed-in pr-<number>`, implements any stub those cases reach, closes `stage-pg-NN` in `tests/bdd/stages.yaml` in the same PR (the same command writes it), and merges only with the gate (and `acceptance-process` when a `ci-only` case is activated) green on the PR's head commit. The same rule applies to the harness switch-on stages (`stage-hN`). Never edit a `pending`/`active` tag by hand, and never activate a stage's cases in one PR and close it in another. The PR template carries the matching checklist; `AcceptanceGuardTests` (`ProcessTextGuardTests`) fails if this rule disappears from either file.
+
 ## Project Structure
 
 - **Solution**: `OpaNet.sln` - Main solution file
