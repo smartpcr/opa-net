@@ -82,13 +82,15 @@ switch ("$($argv[0]) $($argv[1])") {
 exit 9
 '@
 
-    # git: logs argv to git.log; `git show <rev>:<path>` replays git-show/<rev with / as _>.yaml, everything else succeeds.
+    # git: logs argv to git.log; `git merge-base` prints mmm000; `git show <rev>:<path>` replays
+    # git-show/<rev with / as _>.yaml; everything else succeeds.
     $script:GitShim = @'
 Set-StrictMode -Off
 $ErrorActionPreference = 'Continue'
 $argv = @($args | ForEach-Object { "$_" })
 $state = $env:FINALIZE_SHIM_STATE
 Add-Content -LiteralPath (Join-Path $state 'git.log') -Value (ConvertTo-Json -Compress -InputObject $argv)
+if ($argv[0] -eq 'merge-base') { 'mmm000'; exit 0 }
 if ($argv[0] -eq 'show') {
     $revision = ($argv[1] -split ':', 2)[0]
     $file = Join-Path $state "git-show/$($revision -replace '[\\/]', '_').yaml"
@@ -162,9 +164,11 @@ stages:
         Write-Json (Join-Path $State $File) $pr
     }
 
-    function Set-Stages([string] $State, [string] $Base, [string] $Head, [string] $HeadSha = 'hhh111') {
-        Write-Text (Join-Path $State 'git-show/origin_main.yaml') $Base
+    # $Base is stages.yaml at the merge base (mmm000); $BaseTip, when given, at origin/main.
+    function Set-Stages([string] $State, [string] $Base, [string] $Head, [string] $HeadSha = 'hhh111', [string] $BaseTip) {
+        Write-Text (Join-Path $State 'git-show/mmm000.yaml') $Base
         Write-Text (Join-Path $State "git-show/$HeadSha.yaml") $Head
+        if ($BaseTip) { Write-Text (Join-Path $State 'git-show/origin_main.yaml') $BaseTip }
     }
 
     function New-Trx([double] $Seconds, [string] $Assembly = 'opanet.acceptance.mstest.dll') {
@@ -298,8 +302,10 @@ Describe 'finalize-closing-pr.ps1 -Phase PreMerge: closedIn (D-14)' {
         $result.Output | Should -Match 'pr-97'
         (Get-CallsOf $state 'pr edit').Count | Should -Be 0
         (Get-CallsOf $state 'run list').Count | Should -Be 0
+        @((Get-Calls $state 'git') | Where-Object { $_[0] -eq 'merge-base' } | ForEach-Object { $_ -join ' ' }) |
+            Should -Be @('merge-base origin/main hhh111')
         @((Get-Calls $state 'git') | Where-Object { $_[0] -eq 'show' } | ForEach-Object { $_[1] }) |
-            Should -Be @('hhh111:tests/bdd/stages.yaml', 'origin/main:tests/bdd/stages.yaml')
+            Should -Be @('hhh111:tests/bdd/stages.yaml', 'mmm000:tests/bdd/stages.yaml')
     }
 
     It 'ignores a stage that was already closed at the base' {
@@ -336,6 +342,22 @@ Describe 'finalize-closing-pr.ps1 -Phase PreMerge: closedIn (D-14)' {
         $result.Output | Should -Match 'stages closed by this PR: \(none\)'
         $result.Output | Should -Not -Match "stage 'stage-h0'"
         $result.Output | Should -Not -Match 'expected pr-99'
+    }
+
+    It 'reads the base at the merge base: a stage the base branch re-closed after the PR branched is not closed by the PR' {
+        $state = New-GreenScenario
+        Set-Pr $state @{ number = 99; body = "## Evidence`n`n$script:GateBegin" + "pending-ci$script:GateEnd`n" }
+        Set-Stages $state (New-StagesYaml 'closed' 'pr-96') (New-StagesYaml 'closed' 'pr-96') -BaseTip (New-StagesYaml 'closed' 'pr-98')
+
+        $result = Invoke-Finalize $state @('-PullRequest', '99', '-Phase', 'PreMerge', '-FixClosedIn')
+
+        $result.ExitCode | Should -Be 0 -Because $result.Output
+        $result.Output | Should -Match 'stages closed by this PR: \(none\)'
+        $result.Output | Should -Not -Match "stage 'stage-h0'"
+        @((Get-Calls $state 'git') | Where-Object { $_[0] -eq 'show' } | ForEach-Object { $_[1] }) |
+            Should -Not -Contain 'origin/main:tests/bdd/stages.yaml'
+        @((Get-Calls $state 'git') | Where-Object { $_ -contains 'commit' -or $_ -contains 'push' }).Count | Should -Be 0
+        (Get-Calls $state 'suiterun').Count | Should -Be 0
     }
 
     It 'refuses a stale PR body closedIn; -FixClosedIn edits nothing until the gate passes, then saves body and evidence once' {
@@ -561,6 +583,56 @@ Describe 'finalize-closing-pr.ps1 -Phase PreMerge: closedIn (D-14)' {
             $edits[0] | Should -Not -Match 'pr-98'
             Invoke-Git $work @('log', '-1', '--format=%s') | Should -Be 'fix(stages): closedIn pr-99'
             Invoke-Git $origin @('rev-parse', 'refs/heads/ws/stage-h0') | Should -Be (Invoke-Git $work @('rev-parse', 'HEAD'))
+        }
+    }
+
+    Context 'with -FixClosedIn when the base branch re-closed a stage after the PR branched, in a real git checkout' {
+        It 'reads the merge base, closes nothing, leaves stages.yaml alone and records the gate evidence' {
+            $state = New-Scenario
+            $origin = Join-Path $state 'origin.git'
+            $work = Join-Path $state 'work'
+            [void] (Invoke-Git $state @('init', '--quiet', '--bare', '-b', 'main', $origin))
+            [void] (Invoke-Git $state @('init', '--quiet', '-b', 'main', $work))
+            foreach ($setting in @('user.name=finalize-test', 'user.email=finalize-test@example.invalid', 'core.autocrlf=false', 'commit.gpgsign=false')) {
+                $key, $value = $setting -split '=', 2
+                [void] (Invoke-Git $work @('config', $key, $value))
+            }
+
+            $stagesFile = Join-Path $work 'tests/bdd/stages.yaml'
+            Write-Text $stagesFile (New-StagesYaml 'closed' 'pr-96')
+            [void] (Invoke-Git $work @('add', '.'))
+            [void] (Invoke-Git $work @('commit', '--quiet', '-m', 'base: stage-h0 closed in pr-96'))
+            [void] (Invoke-Git $work @('remote', 'add', 'origin', $origin))
+            [void] (Invoke-Git $work @('push', '--quiet', 'origin', 'main'))
+            [void] (Invoke-Git $work @('checkout', '--quiet', '-b', 'ws/other'))
+            Write-Text (Join-Path $work 'other.txt') 'unrelated'
+            [void] (Invoke-Git $work @('add', '.'))
+            [void] (Invoke-Git $work @('commit', '--quiet', '-m', 'unrelated change'))
+            [void] (Invoke-Git $work @('push', '--quiet', 'origin', 'ws/other'))
+            $headSha = Invoke-Git $work @('rev-parse', 'HEAD')
+            [void] (Invoke-Git $work @('checkout', '--quiet', 'main'))
+            Write-Text $stagesFile (New-StagesYaml 'closed' 'pr-98')
+            [void] (Invoke-Git $work @('commit', '--quiet', '-am', 'main re-closes stage-h0 in pr-98'))
+            [void] (Invoke-Git $work @('push', '--quiet', 'origin', 'main'))
+            [void] (Invoke-Git $work @('checkout', '--quiet', 'ws/other'))
+            $before = [System.IO.File]::ReadAllText($stagesFile)
+            Set-Pr $state @{ number = 99; headRefOid = $headSha; headRefName = 'ws/other'; body = "## Evidence`n`n$script:GateBegin" + "pending-ci$script:GateEnd`n" }
+            Set-Run $state -HeadSha $headSha
+            Set-Artifacts $state -ManifestSha $headSha
+
+            $result = Invoke-Finalize $state @('-PullRequest', '99', '-Phase', 'PreMerge', '-FixClosedIn') -WorkingDirectory $work -RealGit
+
+            $result.ExitCode | Should -Be 0 -Because $result.Output
+            $result.Output | Should -Match 'stages closed by this PR: \(none\)'
+            $result.Output | Should -Not -Match "stage 'stage-h0'"
+            [System.IO.File]::ReadAllText($stagesFile) | Should -BeExactly $before
+            Invoke-Git $work @('rev-parse', 'HEAD') | Should -Be $headSha
+            Invoke-Git $origin @('rev-parse', 'refs/heads/ws/other') | Should -Be $headSha
+            (Get-Calls $state 'suiterun').Count | Should -Be 0
+            $edits = Get-Written $state
+            $edits.Count | Should -Be 1
+            $edits[0] | Should -Match "headSha: $headSha"
+            $edits[0] | Should -Not -Match 'closedIn'
         }
     }
 }

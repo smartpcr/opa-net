@@ -15,9 +15,10 @@
 
     -Phase PreMerge
       1. closedIn (D-14): the PR must be OPEN. The stages it closes are those with `status: closed` in
-         tests/bdd/stages.yaml at headRefOid and, at origin/<baseRefName>, either not `closed` or `closed` with a
-         different closedIn (a re-closure, D-15); a stage closed with the same closedIn at base and at head is not
-         closed by this PR. Each stage it closes must carry `closedIn: pr-<n>`.
+         tests/bdd/stages.yaml at headRefOid and, at the merge base (`git merge-base origin/<baseRefName> headRefOid`),
+         either not `closed` or `closed` with a different closedIn (a re-closure, D-15); a stage closed with the same
+         closedIn at the merge base and at head is not closed by this PR, even when the base branch changed that stage
+         after the PR branched. Each stage it closes must carry `closedIn: pr-<n>`.
          A mismatch exits 1, as does a stale `closedIn: pr-<m>` field of a closing stage's record in the PR body (the
          nearest `stage:` field before it in the same paragraph names one of those stages; a cited earlier stage's
          closedIn is history and left alone). With -FixClosedIn (on a clean checkout of headRefName at headRefOid) only
@@ -217,8 +218,10 @@ function Format-Found([object] $Value) {
     return "$Value"
 }
 
-# The stages this PR closes: closed at head and, at base, either not closed or closed with a different closedIn (a
-# re-closure, D-15). A stage closed with the same closedIn at base and at head is not closed by this PR.
+# The stages this PR closes: closed at head and, at the merge base, either not closed or closed with a different
+# closedIn (a re-closure, D-15). A stage closed with the same closedIn at the merge base and at head is not closed by
+# this PR. BaseText is read at the merge base, not the base tip: a stage the base branch re-closed after this PR
+# branched differs between head and the base tip although this PR never touched it.
 function Get-ClosingStages([string] $HeadText, [string] $BaseText) {
     $head = Read-Stages $HeadText
     $base = Read-Stages $BaseText
@@ -662,7 +665,13 @@ function Invoke-PreMerge {
         [void] (Invoke-Required 'git' @('fetch', '--quiet', 'origin', "pull/$PullRequest/head"))
     }
 
-    $closing = Get-ClosingStages (Get-StagesAt $pr.headRefOid) (Get-StagesAt "origin/$($pr.baseRefName)")
+    $mergeBase = Invoke-Required 'git' @('merge-base', "origin/$($pr.baseRefName)", $pr.headRefOid)
+    if (-not $mergeBase) {
+        Stop-Finalize $ExitViolation "'git merge-base origin/$($pr.baseRefName) $($pr.headRefOid)' printed no commit"
+    }
+
+    Write-Step "merge base of origin/$($pr.baseRefName) and $($pr.headRefOid): $mergeBase"
+    $closing = Get-ClosingStages (Get-StagesAt $pr.headRefOid) (Get-StagesAt $mergeBase)
     $closingIds = [string[]] @($closing | ForEach-Object Id)
     $mismatches = @($closing | Where-Object { $_.ClosedIn -cne $expected })
     $body = "$(Get-Field $pr 'body')"

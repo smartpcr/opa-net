@@ -214,9 +214,11 @@ it again. After merge, once the `push` run of `build.yml` on the merge commit ha
 
 **`closedIn` correction (D-14).** Before the PR exists its number is predicted, so a closing stage may carry the wrong
 `pr-<p>`, and `ledger apply` refuses a different `--closed-in` on a closed stage. `PreMerge` finds the stages the PR
-closes (`status: closed` at `headRefOid` and, at `origin/<baseRefName>`, either not `closed` or `closed` with a
-different `closedIn`, so a re-closure such as D-15's is checked too; a stage closed with the same `closedIn` at base
-and at head is not closed by this PR) and exits 1 naming each one whose
+closes (`status: closed` at `headRefOid` and, at the merge base `git merge-base origin/<baseRefName> <headRefOid>`,
+either not `closed` or `closed` with a different `closedIn`, so a re-closure such as D-15's is checked too; a stage
+closed with the same `closedIn` at the merge base and at head is not closed by this PR, even when `main` re-closed that
+stage after the PR branched, because the base tip would then differ from a head that never touched it) and exits 1
+naming each one whose
 `closedIn` is not `pr-<n>`, and each stale `closedIn: pr-<old>` field of those stages' records in the PR body (outside
 the generated block and the reviewed note), editing nothing. A body `closedIn:` field belongs to the nearest `stage:`
 field before it in the same paragraph; a field of another stage's record and a prose citation such as
