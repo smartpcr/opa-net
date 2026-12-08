@@ -255,6 +255,7 @@ every Cover/Merge case, from a CSV derived from source-plan section 7), `ledger 
 | `HygieneScanner` | new: scans `.cs` files of every `IsTestProject` and of `OpaNet.Acceptance` for fixed loopback ports, `DateTime.Now`/`UtcNow`, `DateTimeOffset.Now`/`UtcNow`, `Dns.`, `new Random(` without seed, non-loopback literals; allow-list for `LoopbackHttpFixture` and `ServiceSeams` | `TestHygieneTests`, `repo.check` |
 | `GoldenComparer` | new, framework-free (no MSTest reference in its code path): `GoldenComparison Compare(ReadOnlySpan<byte> expected, ReadOnlySpan<byte> actual, IReadOnlyList<GoldenNormalization> normalize)` -> `{ Match, Diff }`; raw byte equality when `normalize` is empty | `golden.compare` (4.2, S3) |
 | `ApiSurface` | new: `string Describe(IEnumerable<Type> types)`: one line per public/protected member signature, ordinal-sorted, `\n`-terminated | preservation baselines (9.5) |
+| `TestInventory`, `BaselineInfrastructureAttribute` | new: `string Describe(Assembly)`: every `[TestMethod]`/`DataRow` name, ordinal-sorted, excluding classes marked `[BaselineInfrastructure]`; `Missing(baseline, fresh)` for the containment check | `moved-test-inventory` baselines (9.5 "Test inventory rule") |
 | `EmbeddedCorpus`, `GoldenSidecar`, `GoldenSet` | unchanged | `fixture.copy corpus:`, `golden.compare` (name resolution and staleness check only) |
 | `SnapshotAssert` | unchanged; **not** used by any action handler (it throws MSTest `AssertFailedException` and normalizes CRLF) | existing hand-written tests only |
 
@@ -935,7 +936,7 @@ Providers used by harness self-tests rather than by case tier tags:
 | C1a | AC-01 (logic): tag selection (`TagSet.IsGateSelected`); expansion of a ledger case into expanded tests (`max(1, examples.Count)` `ExpectedCaseRow`s, for example 5 for a PAR-002-shaped case, 1 without examples); grouping of generated display names per case (`<case name>` or `<case name> [`); `GuardRules` over in-memory documents | `in-process` | `OpaNet.Acceptance.UnitTest` over in-memory suite models and reflection over the loaded generated `OpaNet.Acceptance.Suites` types. No file read |
 | C1b | AC-01 (expected set): from the committed suites, the `expectedCaseRows` (one per examples row of every `active`+`gate` case) and from the generated assembly the `expectedTrxTests`. The guard asserts a 1:1 count per `(suite, case)` and no extra `active`+`gate` method, and records `ledgerCases` separately (case-based, comparable with `stages.yaml`) | `service:repo-tree` | `AcceptanceGuardTests` reads `tests/bdd/suites/*.yml` from the checkout (`actions/checkout`) and attaches `acceptance-expected.json` (3.7) with `TestContext.AddResultFile` |
 | C1c | AC-01 (execution identity): the plain `dotnet test OpaNet.sln` executed exactly the expected expanded tests. Journal set = `expectedCaseRows` and TRX `(className, testName)` set = `expectedTrxTests`, each with no missing, unexpected or duplicate entry; all passed; `notExecuted = 0`; TRX count = journal count | `service:vstest-trx` | `build-and-test` step `pwsh scripts/verify-acceptance-run.ps1 -ResultsDirectory TestResults` after the `--logger trx` test step, which ran with `OPANET_ACCEPTANCE_JOURNAL` set. Its Pester tests in `scripts/tests/` cover the equal-count-wrong-subset, duplicate, missing, unexpected and not-executed cases with sample TRX and journal files under `TestDrive:` (`service:local-fs`) |
-| C2a | AC-02 (preservation, conformance move H2): the runner's outcomes and public surface are unchanged | `golden` | Baselines `testdata/harness-baselines/conformance/` (9.5), captured off-gate at the merged capture-tooling commit on `main` (unmoved code plus `HarnessBaselineCapture`), embedded, compared with raw bytes. The compared text is produced from the embedded corpus and reflection (`in-process`) |
+| C2a | AC-02 (preservation, conformance move H2): the runner's outcomes and public surface are unchanged | `golden` | Baselines `testdata/harness-baselines/conformance/` (9.5), captured off-gate at the merged capture-tooling commit on `main` (unmoved code plus `HarnessBaselineCapture`), embedded, compared with raw bytes (outcomes, API); the test inventory is compared by containment (every original test still present, 9.5). The compared text is produced from the embedded corpus and reflection (`in-process`) |
 | C2b | AC-02 (regression): the existing conformance tests and designer tests still pass after the moves | `in-process` (conformance: embedded corpus) + `service:designer-host` (designer: `TestServer`) | Existing test classes, assertions unchanged, run by the gate. This shows the tests pass; C2a/C2c show behaviour and surface did not change. Never `inline` for the designer part |
 | C2c | AC-02 (preservation, `DesignerHostFactory` move H4): behaviour of `ConfigureWebHost` and `ConnectLspAsync`, not only signatures, is unchanged | `golden` compared against text produced with `service:designer-host` + `service:local-fs`; source baseline with `service:repo-tree` | Baselines `testdata/harness-baselines/designer-host/` (9.5), captured at the merged capture-tooling commit on `main` (unmoved factory plus `HarnessBaselineCapture`). The behaviour probe builds the factory on `TestServer` (in memory, no socket) with a `TempDirFixture` web root. The source baseline reads the moved `.cs` file from the checkout. Never `inline` |
 | C3a | AC-03: handler/driver unit tests for parameter parsing, error results, capture shape vs catalog, `case.end` cleanup of in-memory resources | `in-process` | `OpaNet.Acceptance.UnitTest`; drivers called directly with fake `ActionRequest`s; catalog shapes taken from the embedded copy of `actions.catalog.yaml` |
@@ -970,7 +971,8 @@ extension question for any service.
 2. A criterion proven by any `service:*` is never marked `inline`.
 3. "Same as OPA" claims are proven by `golden`; the gate never runs `opa`.
 4. "Unchanged after the move" (C2a, C2c) is proven by `golden`: the preservation baselines of 9.5, captured from the
-   pre-move code before the move commit and compared byte-for-byte afterwards. For `DesignerHostFactory` that
+   pre-move code before the move commit and compared byte-for-byte afterwards (the test inventory by containment,
+   with baseline infrastructure excluded on both sides). For `DesignerHostFactory` that
    includes a behaviour baseline, because an API or test-name snapshot cannot detect a changed `ConfigureWebHost`.
    Running the existing tests after the
    move (C2b) is a separate regression proof and never substitutes for the baselines, because the pre-move code no
@@ -1000,7 +1002,7 @@ each move in its own directory with its own provenance file.
 | `conformance-outcomes.v1.txt` | One line per corpus case `<id>\t<ConformanceOutcomeKind>\t<message>`, then `ConformanceSummary.MetricLines()` | `ConformanceRunner.Run(case, FacadeConformanceTarget, exclusions)` over the whole embedded corpus |
 | `conformance-api.v1.txt` | `ApiSurface.Describe(...)` of every type that moves (`ConformanceCase`, `ConformanceCaseLoader`, `ConformanceCorpus`, `ConformanceRunner`, `ConformanceSummary`, `ExclusionsFile`, `IConformanceTarget`, `FacadeConformanceTarget`, `EvaluatorConformanceTarget`, `NotReadyTarget`, `ResultComparer`, `CaseBuiltins`) | Reflection over the pre-move `OpaNet.Conformance` assembly |
 | `conformance-api.additions.txt` | The only lines allowed to appear after the move (`ConformanceCorpus.Load(ConformanceSource)`, the `ConformanceSource` enum) | Hand-written in the capture commit, reviewed |
-| `moved-test-inventory.v1.txt` | Fully qualified name of every `[TestMethod]` (with `DataRow` display names) in `OpaNet.Conformance` | Reflection over the pre-move test assembly |
+| `moved-test-inventory.v1.txt` | `TestInventory.Describe(assembly)` (9.5 "Test inventory rule"): fully qualified name of every `[TestMethod]` (with `DataRow` display names) in `OpaNet.Conformance`, excluding `[BaselineInfrastructure]` classes | Reflection over the test assembly at `capturedAtCommit` |
 | `baselines.meta.json` | Provenance for this directory only (schema below) | Capture tool |
 
 **`testdata/harness-baselines/designer-host/`** (captured in the H4 move PR):
@@ -1010,7 +1012,7 @@ each move in its own directory with its own provenance file.
 | `designer-host-factory-behavior.v1.txt` | `key\tvalue` lines, ordinal-sorted, paths made relative to the probe's temp root (`<root>`), see the probe below | `DesignerHostBehaviorProbe` run against the pre-move factory |
 | `designer-host-factory.premove.cs.txt` | The exact bytes of the pre-move `tests/OpaNet.Designer.Host.Tests/DesignerHostFactory.cs` | Copied by the capture tool |
 | `designer-host-factory-api.v1.txt` | `ApiSurface.Describe(...)` of `DesignerHostFactory` and the public types its members expose | Reflection over the pre-move `OpaNet.Designer.Host.Tests` assembly |
-| `moved-test-inventory.v1.txt` | Fully qualified name of every `[TestMethod]` in `OpaNet.Designer.Host.Tests` | Reflection over the pre-move test assembly |
+| `moved-test-inventory.v1.txt` | `TestInventory.Describe(assembly)`: fully qualified name of every `[TestMethod]` in `OpaNet.Designer.Host.Tests`, excluding `[BaselineInfrastructure]` classes | Reflection over the test assembly at `capturedAtCommit` |
 | `baselines.meta.json` | Provenance for this directory only | Capture tool |
 
 **Behaviour probe** (`DesignerHostBehaviorProbe`, in `OpaNet.Designer.Host.Tests`, called by both
@@ -1062,11 +1064,30 @@ captured at always contains the code that captured it:
 
 | Class (per affected test project) | Lands in | Without `OPANET_CAPTURE_BASELINES` (gate) | With `OPANET_CAPTURE_BASELINES=<dir>` (off-gate) |
 | --- | --- | --- | --- |
-| `HarnessBaselineCapture` (one `[TestMethod]` per move: `CaptureConformanceBaselines`, `CaptureDesignerHostFactoryBaselines`) | **capture-tooling PR**, before the move PR | Writes every baseline file into a `TempDirFixture`. Asserts each expected file exists and is non-empty, and that two consecutive runs are byte-equal (determinism). No skip and no `Inconclusive` | Writes the same files into `<dir>` |
-| `HarnessBaselineTests` (`Compare*`, `MetaMatchesFiles`) | move PR, capture commit | Compares the embedded baselines with fresh output using `GoldenComparer.Compare(..., [])` (raw bytes) | Not affected |
+| `HarnessBaselineCapture` (one `[TestMethod]` per move: `CaptureConformanceBaselines`, `CaptureDesignerHostFactoryBaselines`), marked `[BaselineInfrastructure]` | **capture-tooling PR**, before the move PR | Writes every baseline file into a `TempDirFixture`. Asserts each expected file exists and is non-empty, and that two consecutive runs are byte-equal (determinism). No skip and no `Inconclusive` | Writes the same files into `<dir>` |
+| `HarnessBaselineTests` (`Compare*`, `InventoryContainsBaseline`, `InfrastructureMarkerIsClosed`, `MetaMatchesFiles`), marked `[BaselineInfrastructure]` | move PR, capture commit | Compares the embedded baselines with fresh output: `GoldenComparer.Compare(..., [])` (raw bytes) for outcome, API, behaviour and source files; the containment rule below for the test inventory | Not affected |
 
-The tooling PR also adds `ApiSurface`, `GoldenComparer` (2.10) and `DesignerHostBehaviorProbe`. It changes no
-moved file.
+The tooling PR also adds `ApiSurface`, `GoldenComparer` (2.10), `TestInventory`, the `BaselineInfrastructureAttribute`
+(class-level, in `OpaNet.TestFixtures`) and `DesignerHostBehaviorProbe`. It changes no moved file.
+
+**Test inventory rule.** The inventory must not change just because the baseline machinery adds its own tests, yet
+it must catch a lost or renamed original test:
+
+1. **One filter on both sides.** Capture and comparison call the same `TestInventory.Describe(assembly)`. It lists
+   every `[TestMethod]` (and `DataRow` display name) of the assembly, except methods of classes carrying
+   `[BaselineInfrastructure]`. `HarnessBaselineCapture` already exists at `C`, and `HarnessBaselineTests` is added
+   only afterwards, but both carry the marker. So the inventory at `C` and on every later commit contains original
+   tests only.
+2. **Containment, not equality.** `InventoryContainsBaseline` fails, listing each name, when any line of
+   `moved-test-inventory.v1.txt` is missing from the fresh inventory (a removed, renamed or no longer discovered
+   original test). Fresh lines that are not in the baseline (tests added later) are written to the test log and do
+   not fail. The raw-byte rule applies to the other baseline files, not to this one.
+3. **The marker cannot hide real tests.** `InfrastructureMarkerIsClosed` asserts that the types carrying
+   `[BaselineInfrastructure]` in the assembly are exactly `{ HarnessBaselineCapture, HarnessBaselineTests }`.
+   Marking an original test class to drop it from the inventory fails the gate.
+
+Unit tests for `TestInventory` (in `OpaNet.Acceptance.UnitTest`, `in-process`, reflection over in-memory sample
+types) cover the exclusion and the missing, added and renamed cases.
 
 Lifecycle (per move):
 
@@ -1079,10 +1100,12 @@ Lifecycle (per move):
    `command` with its `environment`. They copy the produced files to `testdata/harness-baselines/<dir>/` and write
    `baselines.meta.json` with `capturedAtCommit = C`. That commit also adds `HarnessBaselineTests` and the embedding.
    `WorkflowGuardTests` asserts no workflow sets `OPANET_CAPTURE_BASELINES`, so the gate can only compare.
-3. **Gate on the capture commit.** `HarnessBaselineTests` must pass on the still-unmoved code, and
+3. **Gate on the capture commit.** `HarnessBaselineTests` must pass on the still-unmoved code. Its own methods are
+   excluded from the inventory by the marker, so the inventory at the capture commit equals the captured one.
    `HarnessBaselineCapture` keeps passing.
-4. **Move commits.** `HarnessBaselineTests` keeps its assertions and must still pass byte-for-byte against the
-   moved code (API lines minus `conformance-api.additions.txt`; source baseline with the namespace line replaced).
+4. **Move commits.** `HarnessBaselineTests` keeps its assertions and must still pass against the moved code: byte for
+   byte for the outcome, API (minus `conformance-api.additions.txt`), behaviour and source baselines (namespace line
+   replaced in the source), and by containment for the test inventory.
    `HarnessBaselineCapture` moves with the code and stays green.
 5. **Afterwards** the baselines stay as permanent regression goldens; changing them needs a new `v2` file, a new
    meta entry (with its own `capturedAtCommit` that contains its capture tooling) and a reviewed reason, like any
