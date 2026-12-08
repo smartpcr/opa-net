@@ -8,7 +8,9 @@ Feature: harness_foundation_h0_per_case_lifecycle_actions
     runtime are loaded from OpaNet.Acceptance.MsTest's own output folder in a separate AssemblyLoadContext (this project
     keeps their YamlDotNet and JsonSchema.Net ranges out of its graph), and the real handlers, AcceptanceRun and
     SuiteSession run in-process. The failing step is a core.set step whose own assert fails (the core catalog has no
-    core.assert action; a step's asserts are how a suite asserts). The journal scenario writes under a TempDirFixture and
+    core.assert action; a step's asserts are how a suite asserts). The cleanup scenario registers a TempDirFixture
+    workspace on the begun case's ResourceStack and proves case.end deleted it after the failed step (assumption A-3).
+    The journal scenario writes under a TempDirFixture and
     hands OPANET_ACCEPTANCE_JOURNAL to AcceptanceRun.Start through its environment function, so the process environment
     and the journal of an outer CI run are untouched.
 
@@ -43,16 +45,21 @@ Feature: harness_foundation_h0_per_case_lifecycle_actions
         And the disposal log is "server background, A"
         And AcceptanceRun.Cases is empty
 
-    @in-process @gate @ES-1.06
+    @service:local-fs @gate @ES-1.06
     Scenario: Cleanup still runs after a failing step
         Given an in-memory suite whose only case has a failing asserting step between the "case.begin" and "case.end" hooks
         And a SuiteSession opened over it with the opanet extension and a step observer
-        When the case runs through the SuiteSession hooks
+        When the case begins through the SuiteSession beforeEach hook
+        And a TempDirFixture workspace "workspace" holding a file is registered on the begun case's resource stack
+        And the case's steps and afterEach hook run through the SuiteSession
         Then AcceptanceRun.Cases held the case's key while its steps ran
         And the case is reported "failed" with a message containing "deliberate failure"
+        And the temp workspace still existed when the failing step finished
         And the afterEach hook did not fail
         And the trace shows "case.end" "passed" in phase "after-each"
         And the trace has no "core.noop" step
+        And the disposal log is "workspace"
+        And the temp workspace no longer exists
         And AcceptanceRun.Cases is empty
 
     @in-process @gate @ES-1.07

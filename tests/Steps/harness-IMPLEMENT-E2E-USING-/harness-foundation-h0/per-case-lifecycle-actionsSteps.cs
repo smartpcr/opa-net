@@ -45,6 +45,8 @@ public sealed class PerCaseLifecycleActionsSteps
     private object? trace;
     private object? caseResult;
     private List<object> casesWhileStepsRan = [];
+    private string? workspacePath;
+    private bool workspaceExistedAfterSteps;
 
     private string? journalPath;
     private string? journalVariable;
@@ -174,14 +176,48 @@ public sealed class PerCaseLifecycleActionsSteps
         Acceptance.Get(this.session!, "Cases").Should().BeAssignableTo<IEnumerable<string>>().Which.Should().ContainSingle();
     }
 
-    [When("the case runs through the SuiteSession hooks")]
-    public void WhenTheCaseRunsThroughTheHooks()
+    [When("the case begins through the SuiteSession beforeEach hook")]
+    public void WhenTheCaseBeginsThroughBeforeEach()
     {
         Acceptance.Call(this.session!, "BeforeEach", 0);
+        this.CaseKeys().Should().ContainSingle("the beforeEach case.begin opened the case");
+    }
+
+    [When("a TempDirFixture workspace {string} holding a file is registered on the begun case's resource stack")]
+    public void WhenATempWorkspaceIsRegistered(string name)
+    {
+        var workspace = new TempDirFixture();
+
+        // Safety net only: if case.end never runs, the scenario still removes the directory (Dispose is idempotent).
+        this.disposables.Add(workspace);
+        workspace.WriteFile(Path.Combine("state", "disk.vhdx"), "case data");
+        this.workspacePath = workspace.Path;
+
+        var begun = ((IDictionary)Acceptance.Get(this.run!, "Cases")!).Values.Cast<object>().Single();
+        Acceptance.Call(Acceptance.Get(begun, "Resources")!, "Push", name, new TempWorkspace(name, workspace, this.disposalLog), null);
+    }
+
+    [When("the case's steps and afterEach hook run through the SuiteSession")]
+    public void WhenTheStepsAndAfterEachRun()
+    {
         Acceptance.Call(this.session!, "RunCase", 0);
         this.casesWhileStepsRan = this.CaseKeys();
+        this.workspaceExistedAfterSteps = Directory.Exists(this.workspacePath);
         this.caseResult = Acceptance.Call(this.session!, "AfterEach", 0);
         Acceptance.Call(this.session!, "Teardown");
+    }
+
+    [Then("the temp workspace still existed when the failing step finished")]
+    public void ThenTheWorkspaceExistedAfterTheSteps()
+    {
+        this.workspaceExistedAfterSteps.Should().BeTrue("only case.end disposes the case's resources");
+    }
+
+    [Then("the temp workspace no longer exists")]
+    public void ThenTheWorkspaceNoLongerExists()
+    {
+        this.workspacePath.Should().NotBeNull();
+        Directory.Exists(this.workspacePath).Should().BeFalse("case.end disposed the workspace after the failed step");
     }
 
     [Then("AcceptanceRun.Cases held the case's key while its steps ran")]
@@ -496,6 +532,21 @@ public sealed class PerCaseLifecycleActionsSteps
             }
 
             return fault is null ? ValueTask.CompletedTask : ValueTask.FromException(fault);
+        }
+    }
+
+    /// <summary>A <see cref="TempDirFixture"/> as a case resource: disposal logs its name and deletes the directory.</summary>
+    private sealed class TempWorkspace(string name, TempDirFixture fixture, List<string> log) : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync()
+        {
+            lock (log)
+            {
+                log.Add(name);
+            }
+
+            fixture.Dispose();
+            return ValueTask.CompletedTask;
         }
     }
 
