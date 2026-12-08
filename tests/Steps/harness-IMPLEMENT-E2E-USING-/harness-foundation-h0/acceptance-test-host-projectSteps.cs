@@ -43,8 +43,9 @@ public sealed class AcceptanceTestHostProjectSteps
     private const string HostTelemetryType = "OpaNet.Rego.Designer.HostTelemetry";
     private static readonly TimeSpan RunTimeout = TimeSpan.FromMinutes(10);
 
-    // The journal of an outer CI run must not receive lines from the nested runs.
-    private static readonly string[] AlwaysUnset = ["OPANET_ACCEPTANCE_JOURNAL"];
+    // The journal of an outer CI run must not receive lines from the nested runs, and an outer acceptance-process job
+    // must not make the ci-only canary pass. Unsetting both always also lets ES-1.02 and ES-1.03 share one cached run.
+    private static readonly string[] AlwaysUnset = ["OPANET_ACCEPTANCE_JOURNAL", "OPANET_ACCEPTANCE_PROCESS"];
 
     private static readonly HashSet<string> ExcludedScanDirectories = new(["bin", "obj", "node_modules"], StringComparer.OrdinalIgnoreCase);
     private static readonly HashSet<string> PinMetadata = new(["Version", "VersionOverride"], StringComparer.OrdinalIgnoreCase);
