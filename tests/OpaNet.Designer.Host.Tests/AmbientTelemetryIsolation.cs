@@ -8,26 +8,16 @@ namespace OpaNet.Designer.Host.Tests;
 
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
+using OpaNet.TestFixtures;
 
 /// <summary>
-/// Keeps the in-process designer host hermetic: a runner that exports <c>OTEL_EXPORTER_OTLP_*</c> for its own collector
-/// (possibly without a scheme, such as <c>localhost:4317</c>) would otherwise make every <c>WebApplicationFactory</c> host
-/// add an OTLP exporter, or fail to start. Tests that exercise export set <c>Telemetry:OtlpEndpoint</c> explicitly.
+/// Stage 1.1 hook: runs <see cref="AmbientOtlpEnvironment.Clear"/> before any in-process designer host is built, so the
+/// gate runner's <c>OTEL_EXPORTER_OTLP_*</c> variables cannot reach it. Tests that exercise export set
+/// <c>Telemetry:OtlpEndpoint</c> explicitly; see <see cref="AmbientOtlpEnvironment"/> for the effect on child processes.
 /// </summary>
 internal static class AmbientTelemetryIsolation
 {
-    private const string Prefix = "OTEL_EXPORTER_OTLP_";
-
     [ModuleInitializer]
     [SuppressMessage("Usage", "CA2255:The 'ModuleInitializer' attribute should not be used in libraries", Justification = "Test assembly; must run before any host is built, whatever the test framework hooks.")]
-    internal static void ClearAmbientOtlpEnvironment()
-    {
-        foreach (var name in Environment.GetEnvironmentVariables().Keys.Cast<object>().Select(key => (string)key).ToList())
-        {
-            if (name.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase))
-            {
-                Environment.SetEnvironmentVariable(name, null);
-            }
-        }
-    }
+    internal static void ClearAmbientOtlpEnvironment() => AmbientOtlpEnvironment.Clear();
 }
