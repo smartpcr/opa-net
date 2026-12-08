@@ -182,8 +182,9 @@ deletes its own results folder before the TRX logger copies attachments). The ga
 then checks the run's identity (architecture 2.13): the journal equals `expectedCaseRows` and the
 `OpaNet.Acceptance.MsTest.dll` TRX `(className, testName)` pairs equal `expectedTrxTests` as sets (no missing,
 unexpected or duplicate entry), every result passed with `notExecuted = 0` and `failed = 0`, the TRX result count equals
-the journal line count, and the distinct journal `(suite, case)` count equals `ledgerCases`. It prints a
-`RunVerification` JSON and exits non-zero on any violation.
+the journal line count, and the distinct journal `(suite, case)` count equals `ledgerCases`. A manifest field that is
+missing, `null` or of the wrong type, and a TRX `Counters` element without a valid `notExecuted` or `failed` count, are
+violations rather than zero or empty. It prints a `RunVerification` JSON and exits non-zero on any violation.
 
 ## Authoring in VS Code
 

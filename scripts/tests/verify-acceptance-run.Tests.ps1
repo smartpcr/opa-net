@@ -73,6 +73,21 @@ BeforeAll {
         Set-Content -LiteralPath (Join-Path $Directory $FileName) -Value $xml
     }
 
+    # Rewrites acceptance-expected.json through $Edit, which receives the manifest as a hashtable.
+    function Edit-Expected([string] $Directory, [scriptblock] $Edit) {
+        $path = Join-Path $Directory 'acceptance-expected.json'
+        $manifest = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json -AsHashtable
+        & $Edit $manifest
+        Set-Content -LiteralPath $path -Value ($manifest | ConvertTo-Json -Depth 5)
+    }
+
+    # Replaces the ResultSummary/Counters element of a TRX written by Write-Trx.
+    function Set-TrxCounters([string] $Directory, [string] $Element, [string] $FileName = 'acceptance.trx') {
+        $path = Join-Path $Directory $FileName
+        $text = (Get-Content -LiteralPath $path -Raw) -replace '<Counters [^>]*/>', $Element
+        Set-Content -LiteralPath $path -Value $text
+    }
+
     function Invoke-Verify([string] $Directory) {
         $lines = @(& pwsh -NoProfile -File $script:VerifyScript -ResultsDirectory $Directory 2>&1 | ForEach-Object { "$_" })
         $exitCode = $LASTEXITCODE
@@ -240,5 +255,71 @@ Describe 'verify-acceptance-run.ps1' {
 
         $noTrx.ExitCode | Should -Not -Be 0
         $noTrx.Log | Should -Match 'expected exactly one TRX of OpaNet\.Acceptance\.MsTest\.dll'
+    }
+
+    # An empty set with no journal and a zero-test TRX passes (above); the same run must fail when the manifest only
+    # omits or nulls a field that would otherwise read as zero or empty.
+    It 'rejects a manifest whose <Name>' -ForEach @(
+        @{ Name = 'ledgerCases is missing'; Edit = { param($m) $m.Remove('ledgerCases') }; Message = 'ledgerCases is missing' }
+        @{ Name = 'ledgerCases is null'; Edit = { param($m) $m['ledgerCases'] = $null }; Message = "ledgerCases is '', expected a non-negative integer" }
+        @{ Name = 'ledgerCases is a string'; Edit = { param($m) $m['ledgerCases'] = '0' }; Message = "ledgerCases is '0', expected a non-negative integer" }
+        @{ Name = 'ledgerCases is negative'; Edit = { param($m) $m['ledgerCases'] = -1 }; Message = "ledgerCases is '-1', expected a non-negative integer" }
+        @{ Name = 'expectedCaseRows is missing'; Edit = { param($m) $m.Remove('expectedCaseRows') }; Message = 'expectedCaseRows is missing' }
+        @{ Name = 'expectedCaseRows is null'; Edit = { param($m) $m['expectedCaseRows'] = $null }; Message = 'expectedCaseRows is null, expected an array' }
+        @{ Name = 'expectedTrxTests is missing'; Edit = { param($m) $m.Remove('expectedTrxTests') }; Message = 'expectedTrxTests is missing' }
+        @{ Name = 'expectedTrxTests is null'; Edit = { param($m) $m['expectedTrxTests'] = $null }; Message = 'expectedTrxTests is null, expected an array' }
+    ) {
+        Write-Expected $script:Dir @() 0
+        Edit-Expected $script:Dir $Edit
+        Write-Trx $script:Dir @()
+
+        $run = Invoke-Verify $script:Dir
+
+        $run.ExitCode | Should -Not -Be 0
+        $run.Result.passed | Should -BeFalse
+        $run.Result.ledgerCases | Should -BeNullOrEmpty -Because 'an incomplete manifest establishes no count'
+        $run.Result.violations | Should -Contain "acceptance-expected.json: $Message"
+        $run.Log | Should -Match 'no identity comparison was made'
+    }
+
+    It 'rejects a manifest entry whose <Name>' -ForEach @(
+        @{ Name = 'row is missing'; Edit = { param($m) $m['expectedCaseRows'][0].Remove('row') }; Message = 'expectedCaseRows[0].row is missing, expected null or a non-negative integer' }
+        @{ Name = 'row is a string'; Edit = { param($m) $m['expectedCaseRows'][0]['row'] = '0' }; Message = "expectedCaseRows[0].row is '0', expected null or a non-negative integer" }
+        @{ Name = 'catalogId is null'; Edit = { param($m) $m['expectedCaseRows'][0]['catalogId'] = $null }; Message = "expectedCaseRows[0].catalogId is '', expected a non-empty string" }
+        @{ Name = 'suite is missing'; Edit = { param($m) $m['expectedCaseRows'][0].Remove('suite') }; Message = 'expectedCaseRows[0].suite is missing, expected a non-empty string' }
+        @{ Name = 'displayName is missing'; Edit = { param($m) $m['expectedTrxTests'][0].Remove('displayName') }; Message = 'expectedTrxTests[0].displayName is missing, expected a non-empty string' }
+    ) {
+        # row null (a case without examples) is valid: the unedited manifest of this case passes.
+        Write-Expected $script:Dir @($script:A) 1
+        Edit-Expected $script:Dir $Edit
+        Write-Journal $script:Dir @($script:A)
+        Write-Trx $script:Dir @($script:A)
+
+        $run = Invoke-Verify $script:Dir
+
+        $run.ExitCode | Should -Not -Be 0
+        $run.Result.violations | Should -Contain "acceptance-expected.json: $Message"
+    }
+
+    It 'rejects a TRX whose <Name>' -ForEach @(
+        @{ Name = 'Counters has no attribute'; Counters = '<Counters />'; Messages = @('Counters@notExecuted is missing', 'Counters@failed is missing') }
+        @{ Name = 'Counters lacks notExecuted'; Counters = '<Counters total="0" failed="0" />'; Messages = @('Counters@notExecuted is missing') }
+        @{ Name = 'Counters lacks failed'; Counters = '<Counters total="0" notExecuted="0" />'; Messages = @('Counters@failed is missing') }
+        @{ Name = 'notExecuted is empty'; Counters = '<Counters notExecuted="" failed="0" />'; Messages = @("Counters@notExecuted is ''") }
+        @{ Name = 'notExecuted is not a number'; Counters = '<Counters notExecuted="x" failed="0" />'; Messages = @("Counters@notExecuted is 'x'") }
+        @{ Name = 'failed is negative'; Counters = '<Counters notExecuted="0" failed="-1" />'; Messages = @("Counters@failed is '-1'") }
+    ) {
+        Write-Expected $script:Dir @() 0
+        Write-Trx $script:Dir @()
+        Set-TrxCounters $script:Dir $Counters
+
+        $run = Invoke-Verify $script:Dir
+
+        $run.ExitCode | Should -Not -Be 0
+        $run.Result.passed | Should -BeFalse
+        $run.Result.violations.Count | Should -Be $Messages.Count -Because $run.Log
+        foreach ($message in $Messages) {
+            $run.Log | Should -Match ([regex]::Escape("acceptance.trx: ResultSummary/$message"))
+        }
     }
 }

@@ -22,8 +22,10 @@
       3. every TRX result is Passed, and the TRX ResultSummary reports notExecuted = 0 and failed = 0;
       4. the TRX result count equals the journal line count, and the distinct journal (suite, case) count equals
          ledgerCases.
-    Equal counts over a wrong subset fail rules 1 and 2. The script prints a RunVerification JSON object, reports each
-    violation as a GitHub Actions ::error:: annotation, and exits 1 when there is any.
+    Equal counts over a wrong subset fail rules 1 and 2. Nothing reads as zero or empty by default: a manifest missing
+    ledgerCases, expectedCaseRows, expectedTrxTests or an entry field (or holding null or the wrong type there), and a
+    TRX Counters element without a valid notExecuted or failed count, are violations. The script prints a RunVerification
+    JSON object, reports each violation as a GitHub Actions ::error:: annotation, and exits 1 when there is any.
 
 .EXAMPLE
     pwsh scripts/verify-acceptance-run.ps1 -ResultsDirectory TestResults
@@ -85,20 +87,90 @@ function Test-NamesAssembly([string] $Text) {
     return (($Text -split '[\\/]')[-1]) -ieq $AssemblyName
 }
 
+function Test-JsonInteger([object] $Value) {
+    return ($Value -is [int] -or $Value -is [long]) -and $Value -ge 0
+}
+
+function Test-JsonText([object] $Value) {
+    return $Value -is [string] -and $Value.Length -gt 0
+}
+
+# Every field AcceptanceExpected.ToJson writes must be present with its type: a missing or null field is an error, never
+# an empty selection. Returns one message per problem; the caller makes no comparison when there is any.
+function Get-ManifestProblems([object] $Manifest) {
+    $problems = [System.Collections.Generic.List[string]]::new()
+    if ($Manifest -isnot [System.Management.Automation.PSCustomObject]) {
+        $problems.Add('is not a JSON object')
+        return , $problems
+    }
+
+    $ledgerCases = $Manifest.PSObject.Properties['ledgerCases']
+    if ($null -eq $ledgerCases) { $problems.Add('ledgerCases is missing') }
+    elseif (-not (Test-JsonInteger $ledgerCases.Value)) { $problems.Add("ledgerCases is '$($ledgerCases.Value)', expected a non-negative integer") }
+
+    $rowFields = @{ catalogId = 'text'; suite = 'text'; case = 'text'; row = 'row' }
+    $testFields = @{ testClass = 'text'; displayName = 'text' }
+    foreach ($set in @(@{ Name = 'expectedCaseRows'; Fields = $rowFields }, @{ Name = 'expectedTrxTests'; Fields = $testFields })) {
+        $property = $Manifest.PSObject.Properties[$set.Name]
+        if ($null -eq $property) {
+            $problems.Add("$($set.Name) is missing")
+            continue
+        }
+
+        if ($property.Value -isnot [array]) {
+            $problems.Add("$($set.Name) is $(if ($null -eq $property.Value) { 'null' } else { "'$($property.Value)'" }), expected an array")
+            continue
+        }
+
+        $index = 0
+        foreach ($item in $property.Value) {
+            foreach ($field in $set.Fields.Keys | Sort-Object) {
+                $entry = if ($item -is [System.Management.Automation.PSCustomObject]) { $item.PSObject.Properties[$field] } else { $null }
+                $valid = switch ($set.Fields[$field]) {
+                    'text' { $null -ne $entry -and (Test-JsonText $entry.Value) }
+                    'row' { $null -ne $entry -and ($null -eq $entry.Value -or (Test-JsonInteger $entry.Value)) }
+                }
+
+                if (-not $valid) {
+                    $expectedType = if ($set.Fields[$field] -eq 'row') { 'null or a non-negative integer' } else { 'a non-empty string' }
+                    $problems.Add("$($set.Name)[$index].$field is $(if ($null -eq $entry) { 'missing' } else { "'$($entry.Value)'" }), expected $expectedType")
+                }
+            }
+
+            $index++
+        }
+    }
+
+    return , $problems
+}
+
+# A ResultSummary/Counters attribute as a non-negative integer, or $null (and a violation) when absent or not a count.
+function Get-TrxCounter([System.Xml.XmlElement] $Counters, [string] $Name, [string] $TrxName) {
+    $text = $Counters.GetAttribute($Name)
+    $value = 0
+    if (-not $Counters.HasAttribute($Name) -or
+        -not [int]::TryParse($text, [System.Globalization.NumberStyles]::None, [System.Globalization.CultureInfo]::InvariantCulture, [ref] $value)) {
+        Add-Violation "${TrxName}: ResultSummary/Counters@$Name is $(if ($Counters.HasAttribute($Name)) { "'$text'" } else { 'missing' }), expected a non-negative integer"
+        return $null
+    }
+
+    return $value
+}
+
 $verification = [ordered]@{
     resultsDirectory = $ResultsDirectory
     selection        = $Selection
     headSha          = $null
     trxFile          = $null
-    ledgerCases      = 0
+    ledgerCases      = $null
     journalCases     = 0
     journalLines     = 0
     trxResults       = 0
     caseRows         = Compare-IdentitySet @() @()
     trxTests         = Compare-IdentitySet @() @()
     failed           = [string[]] @()
-    notExecuted      = 0
-    failedCount      = 0
+    notExecuted      = $null
+    failedCount      = $null
     violations       = [string[]] @()
     passed           = $false
 }
@@ -121,6 +193,12 @@ try {
 
     if ((Get-Field $expected 'selection') -ne $Selection) {
         Add-Violation "acceptance-expected.json: selection is '$(Get-Field $expected 'selection')', expected '$Selection'"
+    }
+
+    $problems = Get-ManifestProblems $expected
+    if ($problems.Count -gt 0) {
+        foreach ($problem in $problems) { Add-Violation "acceptance-expected.json: $problem" }
+        throw "acceptance-expected.json is incomplete, so no identity comparison was made"
     }
 
     $verification.headSha = Get-Field $expected 'headSha'
@@ -228,8 +306,8 @@ try {
             Add-Violation "$($trxFiles[0].Name): no ResultSummary/Counters"
         }
         else {
-            $verification.notExecuted = [int] $counters.Node.GetAttribute('notExecuted')
-            $verification.failedCount = [int] $counters.Node.GetAttribute('failed')
+            $verification.notExecuted = Get-TrxCounter $counters.Node 'notExecuted' $trxFiles[0].Name
+            $verification.failedCount = Get-TrxCounter $counters.Node 'failed' $trxFiles[0].Name
         }
     }
 
@@ -250,8 +328,9 @@ try {
 
     # Rule 3: outcomes and counters.
     if ($failed.Count -gt 0) { Add-Violation "TRX results not Passed: $($failed -join ', ')" }
-    if ($verification.notExecuted -ne 0) { Add-Violation "TRX ResultSummary notExecuted = $($verification.notExecuted), expected 0" }
-    if ($verification.failedCount -ne 0) { Add-Violation "TRX ResultSummary failed = $($verification.failedCount), expected 0" }
+    # A null counter was absent or invalid and is already a violation.
+    if ($null -ne $verification.notExecuted -and $verification.notExecuted -ne 0) { Add-Violation "TRX ResultSummary notExecuted = $($verification.notExecuted), expected 0" }
+    if ($null -ne $verification.failedCount -and $verification.failedCount -ne 0) { Add-Violation "TRX ResultSummary failed = $($verification.failedCount), expected 0" }
 
     # Rule 4: counts.
     if ($verification.trxResults -ne $verification.journalLines) {
