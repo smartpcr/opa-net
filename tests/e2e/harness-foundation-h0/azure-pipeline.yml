@@ -2,7 +2,7 @@
 # Story harness:IMPLEMENT-E2E-USING-, Phase 1 "Harness Foundation H0", Stages 1.1 Acceptance Test Host Project,
 # 1.2 Per Case Lifecycle Actions, 1.3 Ledger Tool and Case Tagging, 1.4 Scope Gated Case Split, 1.5 Acceptance
 # Guards and Hygiene Scanner, 1.6 Gate Execution Identity Check, 1.7 Process Rules and H0 Closure, 1.8 Ledger Case
-# Activation and 1.9 Closing PR Finalization Tooling.
+# Activation, 1.9 Closing PR Finalization Tooling and 1.10 H0 Gate Recovery.
 # Microsoft-hosted agents only: no lab pool, Key Vault, variable group or secret is needed, and no job runs docker
 # (docs/stories/harness-IMPLEMENT-E2E-USING/e2e-scenarios.md, Phase 1 Setup).
 trigger:
