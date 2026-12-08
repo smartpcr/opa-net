@@ -94,20 +94,79 @@ green.
 
 The story is **done** when all of the following hold on the final commit of the last stage PR and on the
 post-merge `main` run. Each item is measurable; "built but failing the closing rule" is not done (source plan 6).
+Section 2.1 states the criteria; section 2.2 states how each is proven.
 
-| Id | Criterion | Measured by | Source |
+### 2.1 Criteria
+
+| Id | Criterion | Proof rows (2.2) | Source |
 | --- | --- | --- | --- |
-| S-1 | `dotnet test OpaNet.sln` on `ubuntu-latest` and `windows-latest`, Debug and Release, reports 0 failed tests and 0 skipped or inconclusive tests outside the conformance rows classified by `exclusions.json` / `unsupported_builtin`; `npm ci && npm test` in `web/designer` passes. | `build-and-test` run URLs (4 legs) | IO-1, closing rule 5.1 step 1 |
-| S-2 | The plain gate run executes **exactly** the expanded tests of every `active`+`gate` case, by identity, not count: `scripts/verify-acceptance-run.ps1` reports empty `missing`, `unexpected`, `duplicates` and `failed`, and `notExecuted = 0`. | gate step after `dotnet test` | AC-01, architecture 2.13, 3.7 |
-| S-3 | `tests/bdd/stages.yaml` has `stage-h0` to `stage-h6` at `status: closed`, each with `closedIn: pr-<number>`. | file content; `AcceptanceGuardTests` | AD-7 |
-| S-4 | The **190 harness-owned ledger cases** (H1 29, H2 60, H3 37, H4 40, H5 15, H6 9) are tagged `active` and pass on their runner, adjusted only by reviewed ledger moves recorded in the evidence record (HC-23) and by the outcome of decision `split-case-ownership` (section 11). | `opanet-acceptance ledger report`; TRX | IO-3, AC-04 |
-| S-5 | 49 handlers are real (the 47 catalog actions other than `server.*`, `container.*`, `load.run`, plus the new `case.begin` and `case.end`), each listed in `OpaNetActions.Implemented` and each with driver/handler unit tests covering parameters, error results, capture shape against the catalog, and `case.end` cleanup. The 7 out-of-scope actions remain `NotImplementedException` stubs. | `OpaNet.Acceptance.UnitTest`; guard "no active case reaches a stub" | IO-2, AC-03, ID-7 |
-| S-6 | `AcceptanceGuardTests` pass: catalog = registrations = schema (56 actions); every active case has a closed stage; tag grammar holds; no suite-level `teardown`; no MSTest parallelization; lint clean (`suiterun lint --binding-check --binding csharp --strict`); pending counts per stage written to the test log. | gate | IO-5, AC-06 |
-| S-7 | Job `acceptance-process` (Release, both OSes) runs `TestCategory=active&TestCategory=ci-only` and passes for every active `ci-only` harness case; `WorkflowGuardTests` keeps the job, its filter and the pack list in sync. | job run URLs | IO-6, AC-07, AD-8 |
-| S-8 | Every existing test still passes after the two moves (conformance runner to `OpaNet.Conformance.Core`, `DesignerHostFactory` to `OpaNet.TestFixtures`), and the preservation baselines under `testdata/harness-baselines/` match byte for byte. | gate; `replay-baseline-capture.ps1` verdict in evidence | AC-02, architecture 9.5 |
-| S-9 | `TestHygieneTests` exists and passes over every test project, including the three new acceptance projects. | gate | ID-6, AD-9 |
-| S-10 | The PR template and `CLAUDE.md` carry the product-stage switch-on rule (HD-10), and `tests/bdd/README.md` describes the running harness instead of "specified, not implemented". | review | HD-10, section 3 IS-H0-9 |
-| S-11 | One evidence record per stage (seven), in the format of architecture 3.6, with the post-merge `main` run confirmed. | PR descriptions and comments | AC-08 |
+| S-1 | `dotnet test OpaNet.sln` on `ubuntu-latest` and `windows-latest`, Debug and Release, reports 0 failed tests and 0 skipped or inconclusive tests outside the conformance rows classified by `exclusions.json` / `unsupported_builtin`; `npm ci && npm test` in `web/designer` passes. | PF-1a, PF-1b | IO-1, closing rule 5.1 step 1 |
+| S-2 | The plain gate run executes **exactly** the expanded tests of every `active`+`gate` case, by identity, not count: `scripts/verify-acceptance-run.ps1` reports empty `missing`, `unexpected`, `duplicates` and `failed`, and `notExecuted = 0`. | PF-2a to PF-2d | AC-01, architecture 2.13, 3.7 |
+| S-3 | `tests/bdd/stages.yaml` has `stage-h0` to `stage-h6` at `status: closed`, each with `closedIn: pr-<number>`. | PF-3a, PF-3b | AD-7 |
+| S-4 | The **190 harness-owned ledger cases** (H1 29, H2 60, H3 37, H4 40, H5 15, H6 9) are tagged `active` and pass on their runner. 190 is the operator-pinned boundary (`story-scope`, architecture 7); this spec does not change it. The only permitted difference is a case moved out of a harness stage by a reviewed ledger change under HC-23 (source plan 8 row 2), recorded in `movedCases[]` of the evidence record. Adding cases to the boundary needs an operator amendment of `story-scope`. | PF-3b, PF-4.1a to PF-4.6b | IO-3, AC-04 |
+| S-5 | 49 handlers are real (the 47 catalog actions other than `server.*`, `container.*`, `load.run`, plus the new `case.begin` and `case.end`), each listed in `OpaNetActions.Implemented` and each with driver/handler unit tests covering parameters, error results, capture shape against the catalog, and `case.end` cleanup. The 7 out-of-scope actions remain `NotImplementedException` stubs, and no active case reaches one. | PF-5a, PF-5b, PF-3a, PF-3b | IO-2, AC-03, ID-7 |
+| S-6 | `AcceptanceGuardTests` pass: catalog = registrations = schema (56 actions); every active case has a closed stage; tag grammar holds; no suite-level `teardown`; no MSTest parallelization; lint clean (`suiterun lint --binding-check --binding csharp --strict`); pending counts per stage written to the test log. | PF-3a, PF-3b, PF-3c | IO-5, AC-06 |
+| S-7 | Job `acceptance-process` (Release, both OSes) runs `TestCategory=active&TestCategory=ci-only` and passes for every active `ci-only` harness case; `WorkflowGuardTests` keeps the job, its filter and the pack list in sync. | PF-7a to PF-7e | IO-6, AC-07, AD-8 |
+| S-8 | After the two moves (conformance runner to `OpaNet.Conformance.Core`, `DesignerHostFactory` to `OpaNet.TestFixtures`) every existing test still passes, and the preservation baselines under `testdata/harness-baselines/` hold **under the comparison rule of each file** (architecture 9.5): (1) outcome, behaviour-probe and API files compare raw bytes, except that the conformance API file may additionally contain exactly the lines declared in `conformance-api.additions.txt`; (2) the moved `DesignerHostFactory.cs` compares byte for byte with `designer-host-factory.premove.cs.txt` after replacing only the `namespace` line and normalising line endings; (3) each `moved-test-inventory.v1.txt` compares by **containment**: every baseline test must still be discovered, tests added later are logged and do not fail, and classes marked `[BaselineInfrastructure]` are excluded on both sides (`InfrastructureMarkerIsClosed` keeps that marker to the two baseline classes). | PF-8a to PF-8h | AC-02, architecture 9.5 |
+| S-9 | `TestHygieneTests` exists and passes over every test project, including the three new acceptance projects. | PF-9a, PF-9b | ID-6, AD-9 |
+| S-10 | The PR template and `CLAUDE.md` carry the product-stage switch-on rule (HD-10), and `tests/bdd/README.md` describes the running harness instead of "specified, not implemented". | PF-10 | HD-10, section 3 IS-H0-9 |
+| S-11 | One evidence record per stage (seven), in the format of architecture 3.6, with the post-merge `main` run confirmed. | PF-11 | AC-08 |
+| S-12 | The additive `CliApp.Run(string[] args, CliRunContext context)` overload is unit tested, and the existing three-argument overload keeps its behaviour by delegating to it (HC-19). | PF-12 | AD-10 |
+
+### 2.2 Proof rows
+
+Labels and providers follow the Test & Environment Contract (architecture 9.1 to 9.3): every row carries **exactly
+one** strategy label and names its provider; a criterion mixing pure logic with file, socket, process or runner I/O
+is split into separate rows; no row proven by a `service:*` provider is `inline`; "same as OPA" is proven only by
+`golden`. `review` marks evidence that is read by a reviewer, not executed by a test (architecture C16).
+
+| Row | Proves | Strategy label | Provider | Architecture row |
+| --- | --- | --- | --- | --- |
+| PF-1a | S-1: all .NET test projects, 0 failed, 0 unclassified skipped, four legs | `service:vstest-trx` | TRX written by the `build-and-test` step `dotnet test OpaNet.sln --logger trx --results-directory TestResults` | C1c, C2b |
+| PF-1b | S-1: designer unit tests | `review` | `build-and-test` job log of `npm ci && npm test` (Vitest) in `web/designer` | (gate definition) |
+| PF-2a | S-2: tag selection (`TagSet.IsGateSelected`), expansion of a case into `max(1, examples.Count)` rows, display-name grouping | `in-process` | `OpaNet.Acceptance.UnitTest` over in-memory suite models and reflection over the loaded generated types | C1a |
+| PF-2b | S-2: expected set (`expectedCaseRows`, `expectedTrxTests`, `ledgerCases`) computed from the committed suites | `service:repo-tree` | `AcceptanceGuardTests` reading `tests/bdd/suites/*.yml` from the `actions/checkout` working tree; attaches `acceptance-expected.json` | C1b |
+| PF-2c | S-2: execution identity of the plain gate run | `service:vstest-trx` | `scripts/verify-acceptance-run.ps1 -ResultsDirectory TestResults` over the gate TRX and the `OPANET_ACCEPTANCE_JOURNAL` journal | C1c |
+| PF-2d | S-2: the verifier rejects equal-count-wrong-subset, duplicate, missing, unexpected and not-executed inputs | `service:local-fs` | Pester tests in `scripts/tests/` over sample TRX and journal files under `TestDrive:` | C1c |
+| PF-3a | S-3, S-5, S-6 (rules): stage closure and `needs`, tag grammar, catalog = registrations = schema set logic, no active case reaching a stub, no `teardown`, no `ParallelizeAttribute` | `in-process` | Rule functions over in-memory documents; `OpaNetExtension.Actions`, `OpaNetActions.Implemented` and assembly attributes by reflection | C4a |
+| PF-3b | S-3, S-4 (counts), S-5, S-6 (applied): the same rules over the committed catalog, `suite.schema.json`, suites and `stages.yaml`; `owes` equals tag-derived counts; pending counts logged | `service:repo-tree` | `AcceptanceGuardTests` and `LedgerTests` reading the checkout, read-only | C4b |
+| PF-3c | S-6: runtime lint clean with binding check | `service:repo-tree` | `suiterun lint --binding-check --binding csharp --strict` invoked by `AcceptanceGuardTests` over the checked-out suites and schema | C4b |
+| PF-4.1a | S-4, H1: engine, compile and syntax cases | `in-process` | Generated tests on the gate; facade in memory (`RegoEngineBuilder`, `CompilerPipeline`, `Parser`) | C5 |
+| PF-4.1b | S-4, H1: `fixture.*` and `fs.*` cases | `service:local-fs` | `TempDirFixture` (or `OPANET_E2E_FS_ROOT`) | C5 |
+| PF-4.2a | S-4, H2: corpus cases | `in-process` | Corpus embedded in `OpaNet.Conformance.Core` | C6 |
+| PF-4.2b | S-4, H2: output equal to OPA | `golden` | Embedded `opa-1.23.0/goldens/**` generated off-gate by `opa` 1.23.0, compared by `GoldenComparer` | C6 |
+| PF-4.3a | S-4, H3: CLI and bundle cases without files | `in-process` | `CliApp.Run(args, CliRunContext)` with `StringConsole` and `InMemoryFileSystemView`; `BundleWriter`/`BundleReader` in memory | C7 |
+| PF-4.3b | S-4, H3: CLI, bundle and key cases with files | `service:local-fs` | `PhysicalFileSystemView` over `TempDirFixture`; key material generated per case | C7 |
+| PF-4.3c | S-4, H3: CLI output equal to OPA | `golden` | Embedded CLI goldens (`testdata/opa-1.23.0/cli/**`) | C7 |
+| PF-4.4a | S-4, H4: `httpstub.*` and OTLP receiver cases | `service:loopback-http` | `LoopbackHttpFixture` (in-process Kestrel on `127.0.0.1:0`) | C8 |
+| PF-4.4b | S-4, H4: `host.*` cases in `mode: testServer` | `service:designer-host` | `DesignerHostFactory` on `TestServer` | C9 |
+| PF-4.4c | S-4, H4: telemetry listener, `engine.evalMany` and `store.*` cases | `in-process` | `ActivityListener`/`MeterListener` filtered by trace id; `InMemoryStore` via `IStore` | C10 |
+| PF-4.5a | S-4, H5: `cli.start/output/stop` and `bench.run` cases without files | `in-process` | `FakeTimeProvider` and `CliRunContext.Cancellation` | C11 |
+| PF-4.5b | S-4, H5: background CLI cases that read files | `service:local-fs` | `TempDirFixture` | C11 |
+| PF-4.5c | S-4, H5: `fuzz.run` seeds and `repo.check` cases | `service:repo-tree` | `testdata/fuzz/**` and repository files read from the checkout | C11r |
+| PF-4.5d | S-4: the `off-gate` case FUZ-019 | `golden` | Manual run with `TestCategory=active&TestCategory=off-gate` by the stage owner; TRX attached to the evidence record (HC-22) | C13 |
+| PF-4.6a | S-4, H6: integration fixtures read from the tree | `service:repo-tree` | Committed `testdata/integration/**` in the checkout | C14 |
+| PF-4.6b | S-4, H6: fixtures copied into the case workspace | `service:local-fs` | `fixture.copy` into `TempDirFixture` | C14 |
+| PF-5a | S-5: driver/handler parameters, error results, capture shape against the embedded catalog copy, `case.end` cleanup of in-memory resources | `in-process` | `OpaNet.Acceptance.UnitTest`, drivers called with fake `ActionRequest`s | C3a |
+| PF-5b | S-5: drivers that touch files (`FileSystemDriver`, `CliDriver` with `PhysicalFileSystemView`, `KeyMaterialDriver`) | `service:local-fs` | `TempDirFixture` per test | C3b |
+| PF-7a | S-7: `tool.*` cases | `service:opanet-tool` | Job `acceptance-process`: `./packages` packed in the job, offline `nuget.config`, child process on loopback | C12 |
+| PF-7b | S-7: `host.start mode: process` cases | `service:designer-host-process` | Job `acceptance-process`: published host on `127.0.0.1:0` | C12 |
+| PF-7c | S-7: non-process `ci-only` cases (for example DEP-009, `local-fs, ci-only`) | `service:local-fs` | Job `acceptance-process`: `TempDirFixture` on the job runner | C12 |
+| PF-7d | S-7 (rules): job present, filter `active&ci-only`, pack list in sync, no workflow sets `OPANET_CAPTURE_BASELINES` | `in-process` | `WorkflowGuardTests` rules over an in-memory YAML string | C17a |
+| PF-7e | S-7 (applied): the same rules over `.github/workflows/build.yml` | `service:repo-tree` | `WorkflowGuardTests` reading the checkout | C17b |
+| PF-8a | S-8 (1) and (2): outcome, API (with declared additions), behaviour-probe and namespace-normalised source baselines | `golden` | `HarnessBaselineTests` comparing embedded `testdata/harness-baselines/**` with `GoldenComparer` | C2a, C2c |
+| PF-8b | S-8 (3): test-inventory containment and the closed marker set | `golden` | `HarnessBaselineTests.InventoryContainsBaseline` and `InfrastructureMarkerIsClosed` against embedded `moved-test-inventory.v1.txt` | C2a |
+| PF-8c | S-8: the behaviour probe exercises the moved factory | `service:designer-host` | `DesignerHostBehaviorProbe` building `DesignerHostFactory` on `TestServer` | C2c |
+| PF-8d | S-8: the probe's web root and workspace | `service:local-fs` | `TempDirFixture` used as `<root>` by the probe | C2c |
+| PF-8e | S-8: the moved source file read for the source baseline | `service:repo-tree` | `tests/OpaNet.TestFixtures/DesignerHostFactory.cs` read from the checkout | C2c |
+| PF-8f | S-8: existing conformance tests still pass | `in-process` | `tests/OpaNet.Conformance` over the embedded corpus | C2b |
+| PF-8g | S-8: existing designer tests still pass | `service:designer-host` | `tests/OpaNet.Designer.Host.Tests` on `TestServer` | C2b |
+| PF-8h | S-8: baselines were captured at the merged capture-tooling commit | `review` | Reviewer's passing `scripts/replay-baseline-capture.ps1` verdict in the evidence record | 9.5 |
+| PF-9a | S-9 (rules): hygiene scan rules | `in-process` | `HygieneScanner.ScanSources` over in-memory source strings | C17a |
+| PF-9b | S-9 (applied): every test project's `.cs` files | `service:repo-tree` | `HygieneScanner.Scan(repoRoot, ...)` from `TestHygieneTests` | C17b |
+| PF-10 | S-10: process text present | `review` | PR diff of `.github/PULL_REQUEST_TEMPLATE.md`, `CLAUDE.md`, `tests/bdd/README.md` | (none) |
+| PF-11 | S-11: evidence records | `review` | Stage PR descriptions (pre-merge) and comments (post-merge) | C16 |
+| PF-12 | S-12: `CliRunContext` overload and delegation | `in-process` | `tests/OpaNet.Cli.Tests` with `StringConsole` and `InMemoryFileSystemView` | (AD-10) |
 
 ---
 
@@ -124,7 +183,7 @@ risks and constraints below.
 | IS-H0-2 | Gate filter `VSTestTestCaseFilter=TestCategory=active&TestCategory=gate`, verified on Windows and Linux at solution level; fallback committed `.runsettings`. A plain `dotnet test OpaNet.sln` runs 0 acceptance tests and reports 0 skipped at H0 exit. | ID-2 |
 | IS-H0-3 | Tagging: every case gets `pending`; every Cover/Merge case gets its `stage-*` tag from source plan section 7; done by the new `opanet-acceptance ledger apply` verb editing YAML nodes in place (AD-6), never by line regex. | HD-02 |
 | IS-H0-4 | Actions `case.begin` / `case.end` added to the catalog, schema regenerated, `beforeEach`/`afterEach` hooks added to all 30 suites; `AcceptanceRun`, `AcceptanceCase`, `CaseKey`, `ResourceStack` and the execution journal implemented. | ID-4, AD-3 to AD-5 |
-| IS-H0-5 | Split of the 18 Cover/Merge cases that also exercise a scope-gated product (PG-25, PG-28, PG-29, PG-32): the gated part becomes a separate case tagged `out`; the coverage map and ledger are updated in the same PR. Ownership of the in-scope remainder is decision `split-case-ownership` (section 11). | ID-10 |
+| IS-H0-5 | Split of the 18 Cover/Merge cases that also exercise a scope-gated product (PG-25, PG-28, PG-29, PG-32): the gated part becomes a separate case tagged `out`; the coverage map and ledger are updated in the same PR. The in-scope remainder keeps its `stage-pg-NN` tag and stays `pending`, so the pinned 190 is unchanged (section 11). | ID-10 |
 | IS-H0-6 | `tests/bdd/stages.yaml` (stage status, `needs`, `owes`) and `OpaNet.Acceptance.UnitTest` with `AcceptanceGuardTests`, `LedgerTests` and the shape-test pattern. | HD-03, AD-7 |
 | IS-H0-7 | `HygieneScanner` in `OpaNet.TestFixtures` and `TestHygieneTests` in `tests/OpaNet.Syntax.Tests` (created, not confirmed; P-8). | AD-9 |
 | IS-H0-8 | `scripts/verify-acceptance-run.ps1` with Pester tests in `scripts/tests/`; the gate's `dotnet test` step gains `--logger trx` and `OPANET_ACCEPTANCE_JOURNAL`, followed by the verification step. | architecture 2.13 |
@@ -275,7 +334,7 @@ the left-hand column is out of date.
 | `cli.run` over `CliApp.Run(args, IConsole, IFileSystemView)` with injected environment (HD-06) | That overload cannot carry environment, stdin, services or cancellation | Additive `CliRunContext` overload (AD-10, HC-19) |
 | `TempDirFixture` honours `OPANET_E2E_FS_ROOT` (catalog note) | It always roots under the OS temp dir | Optional root constructor (architecture F-11) |
 | "Done when the count of active cases matches" (implicit in AC-01) | Equal counts over a wrong subset pass a count check | Identity check by `verify-acceptance-run.ps1` (S-2) |
-| Section 7 counts are fixed at 190 harness cases | The ID-10 split moves in-scope halves of up to 18 product-stage cases to harness stages | Decision `split-case-ownership` (section 11) |
+| Section 7.2: the in-scope halves of the 18 split cases "move to the harness stages" | The operator-pinned boundary (`story-scope`, architecture 7) is 190 harness cases and was counted before the split | The split happens in H0; the in-scope remainders keep their `stage-pg-NN` tag and stay `pending`; the boundary stays 190 unless the operator amends `story-scope` (section 11) |
 
 ---
 
@@ -291,11 +350,11 @@ Likelihood (L) and impact (I) are High/Medium/Low. "Trigger" is the observable s
 | R-4 | A harness case fails because the product is wrong. | H | M | A switched-on case fails with a correct handler | HC-23: small fix in stage, or reviewed move to the `PG-*` stage; escalation past 19 moves. | stage owner |
 | R-5 | The H2 goldens need `opa` 1.23.0, which the gate lacks; H2 waits on a person. | M | M | H2 PR without goldens for its owed cases | Off-gate by design (ID-8); the stage owner runs `regen-goldens.ps1` once, attaches the log to the evidence record; H3, H4 and H6 proceed in parallel. This is the one step that depends on a person rather than a contract; the contract is the version check inside the script plus `StaleGoldenTests`. | H2 owner |
 | R-6 | The conformance or designer move silently changes behaviour while every existing test still passes. | L | H | Baseline replay differs | HC-20: baselines captured at the merged capture-tooling commit before the move; byte comparison; reviewer replays with `replay-baseline-capture.ps1`. | H2, H4 owners |
-| R-7 | Gate duration grows past what developers tolerate: the acceptance assembly is non-parallel (HC-10) and at story end runs every expanded test of 190 cases on four legs. | M | M | Acceptance project time in TRX exceeds the budget chosen in decision `gate-time-budget` | Durations recorded per stage in the evidence record (architecture 6.3 SLI); budget and overrun handling per section 11. Parallelization is not the remedy (it breaks telemetry isolation, AD-12); splitting slow families into `ci-only` is a reviewed ledger change. | story lead |
+| R-7 | Gate duration grows past what developers tolerate: the acceptance assembly is non-parallel (HC-10) and at story end runs every expanded test of 190 cases on four legs. | M | M | The acceptance project duration per OS (TRX timing, architecture 6.3 SLI) rises stage over stage in the evidence records | Duration is **informational, with no threshold** (architecture 6.3); it is recorded in every evidence record and never blocks a stage. Parallelization is not the remedy (it breaks telemetry isolation, AD-12). If the trend becomes a problem, the story lead raises a policy change to architecture 6.3 with the operator; until such a change is approved, no stage-close condition depends on duration. | story lead |
 | R-8 | Cross-OS divergence: path separators, temp roots, CRLF in captured stdout, file-lock timing in `fs.mutate` or `case.end` on Windows. | M | M | A case passes on one OS leg only | `testdata/** -text` (HC-13); drivers normalize only what a step's `normalize` lists; `case.end` retries deletes with bounded attempts on Windows; both OS legs are required by the closing rule. A case may not be tagged one-OS. | stage owners |
 | R-9 | Process-tier flakiness in `acceptance-process` (tool install, child-process startup, port read-back). | M | M | Intermittent failure in the job | Poll on conditions (`Now listening on:`), never sleep; retries are not allowed to hide a failure: a flaky case returns to `pending` with a recorded reason (source plan 8). | H5 owner |
 | R-10 | `Build-Schema.ps1` (external, from the Suite Authoring extension) is unavailable or at a different release when `case.*` is added. | L | M | Regenerated schema differs from what the 0.8.1 runtime expects | Use the extension at release 0.8.1 (`tests/bdd/README.md`); the guard compares catalog, registrations and schema, so a mismatched schema fails the gate rather than shipping. | H0 owner |
-| R-11 | The ID-10 split renames or adds cases, shifting counts in `stages.yaml`, the coverage map and source plan 7.1. | M | L | `LedgerTests` fails after the split | Split, coverage-map update and ledger update in one PR; ownership resolved by `split-case-ownership`. | H0 owner |
+| R-11 | The ID-10 split renames or adds cases, shifting counts in `stages.yaml`, the coverage map and source plan 7.1. | M | L | `LedgerTests` fails after the split | Split, coverage-map update and ledger update in one PR; the new `out` cases carry no stage tag and the remainders keep their `stage-pg-NN` tag, so harness `owes` stay at 190 (section 11). | H0 owner |
 | R-12 | Bundle steps that fail until PG-21 are mistaken for harness defects, or "fixed" by fabricating `{ ok: false }`. | L | M | A driver returns a synthetic result for sign, delta or verification | HC-17 and architecture 4.2: those steps fail with `not supported by OpaNet yet (PG-21)`; their cases stay at `stage-pg-21`. | H3 owner |
 | R-13 | Process-wide `ActivityListener`/`MeterListener` pick up spans from another engine in the same case or from test infrastructure. | L | M | Telemetry case sees unexpected spans | TraceId filter per `AcceptanceCase` (HC-10); the listener is created and disposed per case. | H4 owner |
 
@@ -306,14 +365,25 @@ Likelihood (L) and impact (I) are High/Medium/Low. "Trigger" is the observable s
 Every change in this story can be reverted without touching product behaviour, because the harness sits beside the
 product and pending cases never run.
 
+**Reopen cascade (applies to every row below).** Two guard rules constrain any recovery: an `active` case needs a
+`closed` stage, and a `closed` stage cannot have an `open` stage in its `needs` (HC-24; architecture 3.2). So
+reopening a stage S is never done alone. The recovery PR computes the **dependent closure** of S: every stage in
+`stages.yaml` whose `needs` contains S directly or transitively. In that same PR it sets S and every **closed** stage
+in the closure to `status: open` with `closedIn: null`, and returns every `active` case of those stages to
+`pending`. The PR description lists the reopened stages and the cases returned to pending. Handlers and drivers may
+stay; only stage status and switch tags change. The `needs` graph in this story is H0 -> H1 -> {H2, H3, H4, H6} and
+H3 -> H5. Product stages add edges from source plan 7.2 (for example PG-19 needs H3). Reopening H3 therefore also
+reopens H5 and any closed `PG-*` stage that needs H3 or H5.
+
 | What is reverted | How | Effect |
 | --- | --- | --- |
-| A single case | Its switch tag back to `pending` via `opanet-acceptance ledger` (and `owes` unchanged) | The case stops running; the stage it belongs to reopens (`status: open`) in the same PR, because a closed stage cannot owe a pending case. |
-| A stage (H1 to H6) | `git revert` of the stage PR | Its cases return to `pending`, its handlers return to the previous state (stubs or the earlier driver), `stages.yaml` returns to `open`. Later stages that `need` it must be reverted first; the guard refuses a closed stage whose `needs` is open. |
-| A failed post-merge `main` run | Follow-up PR sets the stage `open` and its cases `pending` (architecture 3.6) | Gate green again within one PR; the evidence record notes the reversal. |
-| A move (H2, H4) | `git revert` of the move PR | Code returns to `tests/OpaNet.Conformance` or `tests/OpaNet.Designer.Host.Tests`; the baselines stay valid because they were captured from the pre-move code. |
+| A single case, product defect | Reviewed ledger move to the owning `PG-*` stage under HC-23 (tag and both `owes` updated together) | The case leaves the harness stage, so its stage stays closed and nothing cascades. This is the preferred path when HC-23 applies. |
+| A single case, any other reason | Its switch tag back to `pending` via `opanet-acceptance ledger`; its stage and that stage's dependent closure reopened in the same PR (cascade above) | The case stops running; a closed stage never owes a pending case and no closed stage depends on an open one, so the guard stays green. |
+| A stage (H1 to H6) | Reopen its dependent closure first (cascade above, own PR or first commit), then `git revert` the stage PR | Its cases return to `pending`, its handlers return to the previous state (stubs or the earlier driver), and `stages.yaml` returns to `open`. No later stage is left closed above an open prerequisite. |
+| A failed post-merge `main` run | Follow-up PR reopens the failing stage **and its dependent closure**, returning all their active cases to `pending` (architecture 3.6, cascade above) | Gate green again within one PR; the evidence record of each reopened stage notes the reversal and the triggering run. |
+| A move (H2, H4) | Reopen the stage that depends on the moved code (H2 or H4) and its dependent closure (cascade above), then `git revert` the move PR | Code returns to `tests/OpaNet.Conformance` or `tests/OpaNet.Designer.Host.Tests`; the baselines stay valid because they were captured from the pre-move code. |
 | `CliRunContext` (H3, H5) | `git revert` | Additive overload removed; the three-argument `CliApp.Run` was never changed; only acceptance drivers depend on the overload. |
-| `acceptance-process` (H5) | Remove the job and its `WorkflowGuardTests` rule in one PR | `ci-only` cases return to `pending`; the gate is unaffected. |
+| `acceptance-process` (H5) | Remove the job and its `WorkflowGuardTests` rule in one PR, which also reopens every stage owning an active `ci-only` case and its dependent closure (cascade above) | `ci-only` cases return to `pending`; the gate is unaffected. |
 | H0 (the whole harness) | Revert H0 after all later stages | The solution loses the three acceptance projects and the verification step; the suites return to "specified, not implemented". |
 
 No rollback requires data migration, a package unpublish or a product release.
@@ -336,13 +406,14 @@ No rollback requires data migration, a package unpublish or a product release.
 
 ## 11. Open decisions
 
-Two decisions are not settled by the source plan, the architecture or the operator's pins. Until answered, this spec
-applies the recommended default, marked as such.
+**None open.** Iteration 1 raised two questions. Both are answered by decisions already pinned upstream, so this spec
+applies those pins and asks nothing new. Changing either one is an operator amendment of the named pin, not a
+default this spec may assume.
 
-| Id | Question | Default applied until answered |
+| Former question | Answered by | Applied rule |
 | --- | --- | --- |
-| `split-case-ownership` | Source plan 7.2 says the 18 scope-gated cases (PG-25: DAT-017, OBS-019, POL-001, POL-002, POL-004 to POL-007, POL-010 to POL-012; PG-28: SDK-014; PG-29: BND-010, BND-026, DEP-016, SEC-015; PG-32: CMP-024, WASM-013) are split in H0 and "most of them move to the harness stages". The pinned 190 does not include them. Does this story owe their in-scope halves? | They are split in H0 and owed by this story at the harness stage of their most advanced action; `stages.yaml owes` grows accordingly and S-4 reads "190 plus the split remainders". |
-| `gate-time-budget` | What ceiling applies to the acceptance project's run time per gate leg, and what happens on overrun? Architecture 6.3 records it as informational. | Soft budget of 10 minutes per leg: recorded in every evidence record; an overrun does not fail the gate but requires a reviewed note and a remedy proposal in the stage PR before the stage closes. |
+| `split-case-ownership`: does the story owe the in-scope halves of the 18 scope-gated cases split in H0 (PG-25: DAT-017, OBS-019, POL-001, POL-002, POL-004 to POL-007, POL-010 to POL-012; PG-28: SDK-014; PG-29: BND-010, BND-026, DEP-016, SEC-015; PG-32: CMP-024, WASM-013)? | Operator pin `story-scope` (architecture 7, alignment note 13): 190 harness ledger cases; no doc changes the boundary | The split is done in H0 (IS-H0-5). Gated parts become `out` cases with no stage tag. Remainders keep their `stage-pg-NN` tag and stay `pending`. S-4 stays at 190. |
+| `gate-time-budget`: what run-time ceiling applies to the acceptance project per gate leg? | Architecture 6.3: "Acceptance project duration per OS ... Informational; no threshold" | Duration is recorded in every evidence record and never blocks a stage (R-7). A ceiling would be a policy change to architecture 6.3 approved by the operator. |
 
 ---
 
@@ -359,5 +430,5 @@ applies the recommended default, marked as such.
 | 5.1 Closing rule | 1.4, HC-18, HC-24 | |
 | 5.2 / 5.3 Stage order and checklists | 3.2 (scope per stage), HC-24 (`needs`) | implementation-plan.md |
 | 6 AC-01 to AC-08 | section 2 | e2e-scenarios.md (scenarios), architecture 9.2 (proof strategy) |
-| 7 Case ledger | 3.2 totals, 4.1, 4.2, 11 `split-case-ownership` | `tests/bdd/stages.yaml` (H0) |
+| 7 Case ledger | 3.2 totals, 4.1, 4.2, section 7 (split row), section 11 | `tests/bdd/stages.yaml` (H0) |
 | 8 Risks | section 8 (R-3, R-4, R-5, R-9 restate; others new) | |
