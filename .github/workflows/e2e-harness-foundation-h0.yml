@@ -1,0 +1,48 @@
+# E2E for story harness:IMPLEMENT-E2E-USING-, Phase 1 "Harness Foundation H0", Stage 1.1 Acceptance Test Host Project.
+# Setup (docs/stories/harness-IMPLEMENT-E2E-USING/e2e-scenarios.md, Phase 1): Type compose, but no CI job runs docker or
+# the compose file; every dependency self-provisions in the test process. GitHub-hosted runners only, no secrets,
+# nothing here publishes packages.
+#   - e2e: the Reqnroll scenarios of tests/Features/harness-IMPLEMENT-E2E-USING-/harness-foundation-h0 on both OSes,
+#          Debug and Release.
+# The plain solution gate and its acceptance TRX check (ES-1.02/ES-1.03, service:vstest-trx) run once, in the
+# build-and-test job of build.yml (Setup "CI runner"), so this workflow does not run the gate a second time.
+name: E2E - Harness Foundation H0
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    name: e2e (${{ matrix.os }}, ${{ matrix.configuration }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        configuration: [Debug, Release]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Run e2e scenarios
+        run: dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj --configuration ${{ matrix.configuration }} --filter "Category=e2e&TestCategory=phase-harness-foundation-h0" --logger trx --results-directory TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-harness-foundation-h0-${{ matrix.os }}-${{ matrix.configuration }}
+          path: TestResults/*.trx

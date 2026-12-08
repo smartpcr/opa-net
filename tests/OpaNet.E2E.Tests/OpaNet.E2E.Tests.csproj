@@ -98,6 +98,14 @@
     <ProjectReference Include="..\..\src\OpaNet.Designer.Host\OpaNet.Designer.Host.csproj" />
     <!-- Stage 9.2: E2E-P9-12 invokes each [Benchmark] body of the BenchmarkDotNet suite once, in-process. -->
     <ProjectReference Include="..\OpaNet.Benchmarks\OpaNet.Benchmarks.csproj" />
+    <!--
+      Story harness:IMPLEMENT-E2E-USING- Stage 1.1: build-order references only. The TRX scenarios run both acceptance
+      projects with `dotnet test` and no build step, and the generated suites are loaded from OpaNet.Acceptance.MsTest's
+      own output folder in a separate AssemblyLoadContext, so they must be built in this configuration. Not referencing
+      the assemblies keeps Smartpcr.BddSuite's YamlDotNet and JsonSchema.Net ranges out of this project's graph (NU1608).
+    -->
+    <ProjectReference Include="..\bdd\bindings\dotnet\OpaNet.Acceptance.MsTest\OpaNet.Acceptance.MsTest.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\bdd\bindings\dotnet\OpaNet.Acceptance.UnitTest\OpaNet.Acceptance.UnitTest.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <!-- Stage 6.3: the committed, generated wire types, under the "lsp/" prefix of the other language-server resources. -->

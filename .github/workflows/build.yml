@@ -62,9 +62,53 @@ jobs:
             echo "has-tests=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # The plain gate: no --filter, so each acceptance project's own VSTestTestCaseFilter applies.
       - name: Test
         if: steps.detect-tests.outputs.has-tests == 'true'
-        run: dotnet test ${{ env.SOLUTION_FILE }} --configuration ${{ matrix.configuration }} --no-build --verbosity normal
+        run: dotnet test ${{ env.SOLUTION_FILE }} --configuration ${{ matrix.configuration }} --no-build --verbosity normal --logger trx --results-directory TestResults
+
+      # Story harness:IMPLEMENT-E2E-USING- ES-1.02/ES-1.03 (service:vstest-trx): the OpaNet.Acceptance.MsTest TRX reports
+      # total 0 and notExecuted 0, and the OpaNet.Acceptance.UnitTest TRX has no CiOnlyFilterCanaryTests result and 0 failed.
+      - name: Check the acceptance TRX files
+        if: always() && steps.detect-tests.outputs.has-tests == 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ns = @{ t = 'http://microsoft.com/schemas/VisualStudio/TeamTest/2010' }
+          function Get-Trx([string] $Dll) {
+            $found = Get-ChildItem TestResults -Filter *.trx | Where-Object {
+              $xml = [xml](Get-Content $_.FullName -Raw)
+              $mentions = @(Select-Xml -Xml $xml -XPath '//t:UnitTest/@storage' -Namespace $ns | ForEach-Object { $_.Node.Value }) +
+                @(Select-Xml -Xml $xml -XPath '//t:RunInfo/t:Text' -Namespace $ns | ForEach-Object { $_.Node.InnerText })
+              @($mentions | Where-Object { $_ -match [regex]::Escape($Dll) }).Count -gt 0
+            }
+            if (@($found).Count -ne 1) { throw "Expected exactly one TRX for $Dll, found $(@($found).Count)." }
+            [xml](Get-Content @($found)[0].FullName -Raw)
+          }
+          function Get-Counter([xml] $Trx, [string] $Name) {
+            [int](Select-Xml -Xml $Trx -XPath '//t:ResultSummary/t:Counters' -Namespace $ns).Node.GetAttribute($Name)
+          }
+
+          $suites = Get-Trx 'OpaNet.Acceptance.MsTest.dll'
+          foreach ($name in 'total', 'notExecuted', 'executed', 'failed') {
+            $value = Get-Counter $suites $name
+            if ($value -ne 0) { throw "OpaNet.Acceptance.MsTest.dll TRX: $name = $value, expected 0 (no case carries 'active')." }
+          }
+
+          $unit = Get-Trx 'OpaNet.Acceptance.UnitTest.dll'
+          $canary = @(Select-Xml -Xml $unit -XPath "//t:UnitTest/t:TestMethod[contains(@className,'CiOnlyFilterCanaryTests')]" -Namespace $ns)
+          if ($canary.Count -ne 0) { throw 'OpaNet.Acceptance.UnitTest.dll TRX has a CiOnlyFilterCanaryTests result: the ci-only filter leaked.' }
+          if ((Get-Counter $unit 'failed') -ne 0) { throw 'OpaNet.Acceptance.UnitTest.dll TRX reports failed tests.' }
+          if ((Get-Counter $unit 'executed') -lt 1) { throw 'OpaNet.Acceptance.UnitTest.dll TRX executed no test.' }
+          Write-Host 'Acceptance TRX checks passed.'
+
+      - name: Upload test results
+        if: always() && steps.detect-tests.outputs.has-tests == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-${{ matrix.os }}-${{ matrix.configuration }}
+          path: TestResults/*.trx
+          if-no-files-found: ignore
 
       - name: Skip tests (no test projects found)
         if: steps.detect-tests.outputs.has-tests != 'true'
