@@ -57,7 +57,11 @@ public sealed class AcceptanceRun
     /// <summary>Gets the live case contexts, one per expanded test between <c>case.begin</c> and <c>case.end</c>.</summary>
     public ConcurrentDictionary<CaseKey, AcceptanceCase> Cases { get; } = new();
 
-    /// <summary>Starts a run from the extension's option values and the environment.</summary>
+    /// <summary>
+    /// Starts a run from the extension's option values and the environment. Relative values of <c>--packages-dir</c>,
+    /// <see cref="FsRootVariable"/> and <see cref="ExecutionJournal.Variable"/> are resolved against the repository
+    /// root, never the process working directory (which is <c>bin/&lt;cfg&gt;/net10.0</c> under <c>dotnet test</c>).
+    /// </summary>
     /// <param name="options">The option values by flag, such as <c>--packages-dir</c>.</param>
     /// <param name="environment">Reads an environment variable.</param>
     /// <param name="startDirectory">Where the search for the repository root starts.</param>
@@ -73,8 +77,8 @@ public sealed class AcceptanceRun
         return new AcceptanceRun(
             root,
             packages,
-            string.IsNullOrEmpty(fsRoot) ? null : Path.GetFullPath(fsRoot),
-            ExecutionJournal.FromEnvironment(environment));
+            string.IsNullOrEmpty(fsRoot) ? null : Path.GetFullPath(fsRoot, root),
+            ExecutionJournal.FromEnvironment(environment, root));
     }
 
     /// <summary>

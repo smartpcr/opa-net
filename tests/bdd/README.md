@@ -145,6 +145,11 @@ test rules: no real clock, DNS, random source or non-loopback network on the gat
 every handler as `request.State` (`AcceptanceRun.Of(request)`). It holds the repository root, the packages folder
 (`--packages-dir`, default `<repo>/packages`), the `OPANET_E2E_FS_ROOT` sandbox and the live cases.
 
+Relative values of `--packages-dir`, `OPANET_E2E_FS_ROOT` and `OPANET_ACCEPTANCE_JOURNAL` are resolved against the
+repository root (the folder holding `OpaNet.sln`), never the process working directory, which is
+`bin/<cfg>/net10.0` under `dotnet test`. So `OPANET_ACCEPTANCE_JOURNAL=TestResults/acceptance-executed.jsonl`
+writes `<repo>/TestResults/acceptance-executed.jsonl`, where `scripts/verify-acceptance-run.ps1` reads it.
+
 Every suite runs `case.begin` in `beforeEach` and `case.end` in `afterEach` (there is no suite-level `teardown`):
 
 - `case.begin` creates the `AcceptanceCase` for the step's `CaseKey` (suite, case, examples row, read from

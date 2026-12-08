@@ -35,11 +35,13 @@ public sealed class ExecutionJournal
 
     /// <summary>Opens the journal <see cref="Variable"/> names, or returns <see langword="null"/> when it is unset.</summary>
     /// <param name="environment">Reads an environment variable.</param>
-    public static ExecutionJournal? FromEnvironment(Func<string, string?> environment)
+    /// <param name="baseDirectory">The absolute folder a relative path is resolved against (the repository root).</param>
+    public static ExecutionJournal? FromEnvironment(Func<string, string?> environment, string baseDirectory)
     {
         ArgumentNullException.ThrowIfNull(environment);
+        ArgumentException.ThrowIfNullOrEmpty(baseDirectory);
         var path = environment(Variable)?.Trim();
-        return string.IsNullOrEmpty(path) ? null : new ExecutionJournal(path);
+        return string.IsNullOrEmpty(path) ? null : new ExecutionJournal(System.IO.Path.GetFullPath(path, baseDirectory));
     }
 
     /// <summary>Formats the journal line of <paramref name="key"/>, without the line break.</summary>

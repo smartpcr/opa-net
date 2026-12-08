@@ -304,6 +304,18 @@ public sealed class CaseLifecycleTests
         File.Exists(Path.Combine(run.RepoRoot, AcceptanceRun.RootMarker)).Should().BeTrue();
         run.PackagesDir.Should().Be(Path.GetFullPath(Path.Combine(run.RepoRoot, "artifacts", "pkgs")));
         run.Cases.Should().BeEmpty();
+
+        var environment = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [AcceptanceRun.FsRootVariable] = Path.Combine("artifacts", "e2e-fs"),
+            [ExecutionJournal.Variable] = Path.Combine("TestResults", "acceptance-executed.jsonl"),
+        };
+
+        var relative = AcceptanceRun.Start(options, name => environment.GetValueOrDefault(name), AppContext.BaseDirectory);
+
+        relative.RepoRoot.Should().Be(run.RepoRoot);
+        relative.FsRoot.Should().Be(Path.GetFullPath(Path.Combine(run.RepoRoot, "artifacts", "e2e-fs")), "a relative sandbox root is rooted at the repository, not bin");
+        relative.Journal!.Path.Should().Be(Path.GetFullPath(Path.Combine(run.RepoRoot, "TestResults", "acceptance-executed.jsonl")), "a relative journal is rooted at the repository, not bin");
     }
 
     [TestMethod]
