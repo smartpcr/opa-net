@@ -156,6 +156,47 @@ public sealed class GuardRulesTests
     }
 
     [TestMethod]
+    public void ActionShapedDataInsideAStepParameter_IsNotTreatedAsAStep()
+    {
+        var steps = """
+                  - action: fixture.writeFiles
+                    files:
+                      config.json:
+                        action: fixture.copy
+                        from: testdata/not-a-real-source.txt
+                      nested.json:
+                        steps:
+                          - action: fixture.copy
+                            from: testdata/also-not-real.txt
+            """;
+        var suite = Suite("demo", Case("fix-001-inert", "FIX-001, p0, in-process, gate, existing, cover, stage-h1, active", rawSteps: steps));
+
+        GuardRules.ActiveFixtureCopiesExist([suite], _ => false).Should().BeEmpty();
+    }
+
+    [TestMethod]
+    public void AFixtureCopiedInCleanupOrAPolledForStep_IsChecked()
+    {
+        var steps = """
+                  - action: wait
+                    forStep:
+                      action: fixture.copy
+                      from: testdata/polled-missing.txt
+                      to: p.txt
+                cleanup:
+                  - action: fixture.copy
+                    from: testdata/cleanup-missing.txt
+                    to: c.txt
+            """;
+        var suite = Suite("demo", Case("fix-002-reach", "FIX-002, p0, in-process, gate, existing, cover, stage-h1, active", rawSteps: steps));
+
+        GuardRules.ActiveFixtureCopiesExist([suite], _ => false)
+            .Should().HaveCount(2)
+            .And.Contain(e => e.Contains("'testdata/polled-missing.txt'"))
+            .And.Contain(e => e.Contains("'testdata/cleanup-missing.txt'"));
+    }
+
+    [TestMethod]
     public void AClosedHarnessStageWithAPendingCase_IsReported()
     {
         var stages = Stages(Stage("stage-h1", "closed", "pr-40", owes: 2, provides: "engine.build"));
