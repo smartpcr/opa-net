@@ -207,8 +207,10 @@ it again. After merge, once the `push` run of `build.yml` on the merge commit ha
   byte-identical body. Missing `gate-evidence` markers, unpaired note markers, note markers inside the generated block
   and a note span that encloses the generated block exit 1.
 - `PostMerge` requires `MERGED` and the `push` run of `build.yml` on `main` for `mergeCommit`. It posts one PR comment
-  beginning `<!-- post-merge-evidence -->` with `mergeCommit`, `mainGateRun` and its conclusion, and posts none when
-  such a comment exists. A red `main` run is still recorded, then exits 1: a follow-up PR sets the stage back to `open`.
+  beginning `<!-- post-merge-evidence -->` with `mergeCommit`, `mainGateRun` and its conclusion, and posts none only
+  when the latest such comment records the same three values. A rerun of a red `main` run keeps its URL, so a green
+  rerun posts a new comment and the latest one always matches the exit code. A red `main` run is still recorded, then
+  exits 1: a follow-up PR sets the stage back to `open`.
 
 **`closedIn` correction (D-14).** Before the PR exists its number is predicted, so a closing stage may carry the wrong
 `pr-<p>`, and `ledger apply` refuses a different `--closed-in` on a closed stage. `PreMerge` finds the stages the PR

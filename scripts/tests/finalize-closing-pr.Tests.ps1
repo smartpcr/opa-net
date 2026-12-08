@@ -773,6 +773,26 @@ Describe 'finalize-closing-pr.ps1 -Phase PostMerge' {
         $comments[0] | Should -Match 'conclusion: failure'
     }
 
+    It 'records a red-then-green rerun of the same main run with a new comment, then posts none' {
+        Set-Run $script:State -HeadSha 'ccc333' -Event 'push' -RunConclusion 'failure'
+        $red = Invoke-Finalize $script:State @('-PullRequest', '97', '-Phase', 'PostMerge')
+        # `gh run rerun --failed` keeps databaseId 1001 and its URL; only the conclusion turns green.
+        Set-Run $script:State -HeadSha 'ccc333' -Event 'push' -RunConclusion 'success'
+        $green = Invoke-Finalize $script:State @('-PullRequest', '97', '-Phase', 'PostMerge')
+        $again = Invoke-Finalize $script:State @('-PullRequest', '97', '-Phase', 'PostMerge')
+
+        $red.ExitCode | Should -Be 1 -Because $red.Output
+        $green.ExitCode | Should -Be 0 -Because $green.Output
+        $again.ExitCode | Should -Be 0 -Because $again.Output
+        $comments = Get-Written $script:State 'comments'
+        $comments.Count | Should -Be 2
+        $comments[0] | Should -Match 'conclusion: failure'
+        $comments[1] | Should -BeLike '<!-- post-merge-evidence -->*'
+        $comments[1] | Should -Match 'mergeCommit: ccc333'
+        $comments[1] | Should -Match ([regex]::Escape("mainGateRun: $script:RunUrl"))
+        $comments[1] | Should -Match 'conclusion: success'
+    }
+
     It 'exits 2 on an unfinished main run without -Wait, posting nothing' {
         Set-Run $script:State -HeadSha 'ccc333' -Event 'push' -Status 'in_progress'
 

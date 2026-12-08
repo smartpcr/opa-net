@@ -36,8 +36,10 @@
     -Phase PostMerge
       The PR must be MERGED. The push run of build.yml on main for mergeCommit must be completed (or is watched
       with -Wait). One PR comment beginning <!-- post-merge-evidence --> records mergeCommit, mainGateRun and its
-      conclusion; it is not posted again when such a comment exists. A run that did not succeed exits 1 after the
-      comment is posted.
+      conclusion. Nothing is posted when the latest such comment already records the same mergeCommit, mainGateRun
+      and conclusion; otherwise a new comment is posted, so a rerun that turns the same run from red to green (or
+      back) is recorded and the latest comment always matches the exit code. A run that did not succeed exits 1
+      after the comment is posted.
 
     Exit codes: 0 done; 1 violation (nothing edited); 2 the required run has not completed and -Wait is absent, or
     the PR head moved while the gate was checked (nothing edited); 3 closedIn corrected and pushed (run again once the
@@ -708,13 +710,16 @@ function Invoke-PostMerge {
     if (-not $mergeCommit) { Stop-Finalize $ExitViolation "PR #$PullRequest has no mergeCommit" }
 
     $run = Get-CompletedRun @('--event', 'push', '--branch', 'main', '--commit', $mergeCommit) 'push'
+    $comment = "$PostMergeMarker`nmergeCommit: $mergeCommit`nmainGateRun: $($run.url)`nconclusion: $($run.conclusion)`n"
     $comments = Invoke-GhJson @('pr', 'view', "$PullRequest", '--repo', $Repo, '--json', 'comments')
-    $existing = @(Get-Field $comments 'comments' | Where-Object { "$(Get-Field $_ 'body')".TrimStart().StartsWith($PostMergeMarker, [System.StringComparison]::Ordinal) })
-    if ($existing.Count -gt 0) {
-        Write-Step "PR #$PullRequest already has a $PostMergeMarker comment; nothing posted"
+    $existing = @(Get-Field $comments 'comments' | ForEach-Object { "$(Get-Field $_ 'body')" -replace "`r`n", "`n" } |
+            Where-Object { $_.TrimStart().StartsWith($PostMergeMarker, [System.StringComparison]::Ordinal) })
+    # Only the latest marker comment counts, and only when it records this mergeCommit, run and conclusion: a rerun of
+    # the same run (same URL) can turn red into green, and the PR's last post-merge record must match the exit code.
+    if ($existing.Count -gt 0 -and $existing[-1].Trim() -ceq $comment.Trim()) {
+        Write-Step "PR #$PullRequest already records mainGateRun $($run.url) ($($run.conclusion)); nothing posted"
     }
     else {
-        $comment = "$PostMergeMarker`nmergeCommit: $mergeCommit`nmainGateRun: $($run.url)`nconclusion: $($run.conclusion)`n"
         $temp = [System.IO.Path]::GetTempFileName()
         try {
             Write-Utf8File $temp $comment
