@@ -48,6 +48,16 @@ public sealed class CatalogShapeTests
     }
 
     [TestMethod]
+    public void AnArrayItemOfTheWrongType_IsNamedWithItsIndex()
+    {
+        var capture = new OrderedMap();
+        capture.Set("disposed", 0L);
+        capture.Set("leaks", new List<object?> { "workspace", 7L });
+
+        CatalogShape.Check("case.end", capture).Should().Equal("key 'leaks[1]' is Int64, not string");
+    }
+
+    [TestMethod]
     public void AnUnknownAction_IsReported()
     {
         CatalogShape.Check("nosuch.action", new OrderedMap()).Should().Equal("'nosuch.action' is not in the catalog");

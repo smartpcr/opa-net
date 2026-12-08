@@ -7,8 +7,10 @@
 namespace OpaNet.TestFixtures;
 
 using System.Globalization;
+using System.Net;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 
 /// <summary>One hygiene violation in a test source.</summary>
 /// <param name="Path">The source's repository-relative path, with <c>/</c> separators.</param>
@@ -95,10 +97,18 @@ public static class HygieneScanner
         (HygieneRules.Dns, new Regex(@"\bDns\s*\.\s*[A-Z]", RegexOptions.CultureInvariant)),
         (HygieneRules.RealWait, new Regex(@"\bThread\s*\.\s*Sleep\s*\(", RegexOptions.CultureInvariant)),
         (HygieneRules.NonLoopbackBind, new Regex(@"\bIPAddress\s*\.\s*(?:Any|IPv6Any)\b|\bListenAnyIP\s*\(", RegexOptions.CultureInvariant)),
-        (HygieneRules.FixedPort, new Regex(
-            @"\bListenLocalhost\s*\(\s*[1-9]|\b(?:IPEndPoint|TcpListener|UdpClient)\s*\([^()]*,\s*[1-9][0-9]*\s*\)|\.Listen\s*\(\s*IPAddress\s*\.\s*\w+\s*,\s*[1-9]",
-            RegexOptions.CultureInvariant)),
+        (HygieneRules.FixedPort, new Regex(@"\bListenLocalhost\s*\(\s*[1-9]", RegexOptions.CultureInvariant)),
     ];
+
+    // A bind call and its argument list (up to three nested parentheses), matched over the code view so a literal's
+    // content cannot unbalance it; `.Listen` counts only when its first argument is an IPAddress (not a socket backlog).
+    private static readonly Regex BindCall = new(
+        @"(?:\b(?:IPEndPoint|TcpListener|UdpClient)|\.Listen(?=\s*\(\s*IPAddress\b))\s*\((?<args>(?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)",
+        RegexOptions.CultureInvariant);
+
+    private static readonly Regex TrailingPort = new(@",\s*[1-9][0-9]*\s*$", RegexOptions.CultureInvariant);
+
+    private static readonly Regex ParsedAddress = new(@"\bIPAddress\s*\.\s*Parse\s*\(\s*(?<address>[^()\s]+)\s*\)", RegexOptions.CultureInvariant);
 
     private static readonly Regex WildcardAddress = new(@"(?<![\d.])0\.0\.0\.0(?![\d/])|\[::\]|://[*+]:", RegexOptions.CultureInvariant);
 
@@ -119,19 +129,22 @@ public static class HygieneScanner
         foreach (var (path, text) in sources)
         {
             var normalized = path.Replace('\\', '/');
-            var masked = SourceMask.Split(text);
             var original = SplitLines(text);
-            var code = SplitLines(masked.Code);
-            var literals = SplitLines(masked.Literals);
-            for (var i = 0; i < original.Length; i++)
+            var lineStarts = LineStarts(text);
+            var seen = new HashSet<(int Line, string Rule)>();
+            foreach (var (index, rule) in Matches(text))
             {
-                foreach (var rule in RulesOnLine(code[i], literals[i]))
+                var line = Array.BinarySearch(lineStarts, index);
+                line = line >= 0 ? line + 1 : ~line;
+                if (!seen.Add((line, rule)))
                 {
-                    var finding = new HygieneFinding(normalized, i + 1, rule, original[i].Trim());
-                    if (!options.Allow.Any(entry => entry.Allows(finding)))
-                    {
-                        findings.Add(finding);
-                    }
+                    continue;
+                }
+
+                var finding = new HygieneFinding(normalized, line, rule, original[line - 1].Trim());
+                if (!options.Allow.Any(entry => entry.Allows(finding)))
+                {
+                    findings.Add(finding);
                 }
             }
         }
@@ -155,18 +168,68 @@ public static class HygieneScanner
     public static IReadOnlyList<string> Projects(string repoRoot) =>
         ProjectFiles(repoRoot).Select(Path.GetFileNameWithoutExtension).Order(StringComparer.Ordinal).ToArray()!;
 
-    /// <summary>Lists the repository-relative <c>.cs</c> files <see cref="Scan"/> reads, outside build output.</summary>
+    /// <summary>
+    /// Lists the repository-relative <c>.cs</c> files <see cref="Scan"/> reads: each project's own folder, outside build
+    /// output, plus the sources it links in with <c>&lt;Compile Include&gt;</c> (see <see cref="LinkedSources"/>).
+    /// </summary>
     /// <param name="repoRoot">The repository root.</param>
     /// <returns>The paths, with <c>/</c> separators, ordered and distinct.</returns>
     public static IReadOnlyList<string> SourceFiles(string repoRoot)
     {
         ArgumentException.ThrowIfNullOrEmpty(repoRoot);
         return ProjectFiles(repoRoot)
-            .SelectMany(project => Files(Path.GetDirectoryName(project)!, "*.cs"))
+            .SelectMany(project => Files(Path.GetDirectoryName(project)!, "*.cs").Concat(LinkedSources(project)))
             .Select(file => Path.GetRelativePath(repoRoot, file).Replace('\\', '/'))
+            .Where(relative => !relative.StartsWith("../", StringComparison.Ordinal) && !Path.IsPathRooted(relative))
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
             .ToArray();
+    }
+
+    /// <summary>
+    /// Expands the <c>&lt;Compile Include&gt;</c> items of a project that link sources from outside its folder (such as
+    /// <c>..\Steps\**\*.cs</c>), so those files are scanned as part of the project that compiles them. Items built from
+    /// MSBuild properties or item lists (<c>$(...)</c>, <c>@(...)</c>) name generated output and are skipped.
+    /// </summary>
+    /// <param name="projectPath">The <c>.csproj</c> path.</param>
+    /// <returns>The full paths of the existing <c>.cs</c> files the items name.</returns>
+    public static IReadOnlyList<string> LinkedSources(string projectPath)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(projectPath);
+        var projectDirectory = Path.GetDirectoryName(Path.GetFullPath(projectPath))!;
+        var includes = XDocument.Load(projectPath).Descendants()
+            .Where(e => e.Name.LocalName == "Compile")
+            .Select(e => (string?)e.Attribute("Include"))
+            .Where(i => !string.IsNullOrWhiteSpace(i))
+            .SelectMany(i => i!.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            .Where(i => !i.Contains("$(", StringComparison.Ordinal) && !i.Contains("@(", StringComparison.Ordinal) && !i.Contains("%(", StringComparison.Ordinal));
+        var files = new List<string>();
+        foreach (var include in includes)
+        {
+            var segments = include.Replace('\\', '/').Split('/');
+            var wildcard = Array.FindIndex(segments, s => s.IndexOfAny(['*', '?']) >= 0);
+            if (wildcard < 0)
+            {
+                var file = Path.GetFullPath(Path.Combine(projectDirectory, include));
+                if (File.Exists(file) && file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+                {
+                    files.Add(file);
+                }
+
+                continue;
+            }
+
+            var root = Path.GetFullPath(Path.Combine([projectDirectory, .. segments[..wildcard]]));
+            if (!Directory.Exists(root))
+            {
+                continue;
+            }
+
+            var pattern = GlobPattern(string.Join('/', segments[wildcard..]));
+            files.AddRange(Files(root, "*.cs").Where(f => pattern.IsMatch(Path.GetRelativePath(root, f).Replace('\\', '/'))));
+        }
+
+        return files;
     }
 
     /// <summary>Parses the allow-list file: <c>{ "allow": [ { "path", "rule", "reason" } ] }</c>.</summary>
@@ -201,26 +264,98 @@ public static class HygieneScanner
         return entries;
     }
 
-    private static IEnumerable<string> RulesOnLine(string code, string literals)
+    // Every rule match as (start index, rule). Patterns run over the whole masked text, so a call split across lines
+    // still matches; the finding is reported on the line where the match starts.
+    private static IEnumerable<(int Index, string Rule)> Matches(string text)
     {
+        var (code, literals) = SourceMask.Split(text);
         foreach (var (rule, pattern) in CodeRules)
         {
-            if (pattern.IsMatch(code))
+            foreach (Match match in pattern.Matches(code))
             {
-                yield return rule;
+                yield return (match.Index, rule);
             }
         }
 
-        var bind = WildcardAddress.IsMatch(literals);
-        if (bind)
+        foreach (Match match in BindCall.Matches(code))
         {
-            yield return HygieneRules.NonLoopbackBind;
+            var args = match.Groups["args"];
+            if (TrailingPort.IsMatch(args.Value))
+            {
+                yield return (match.Index, HygieneRules.FixedPort);
+            }
+
+            // The literal view carries the address text the code view blanked, at the same offsets.
+            var withLiterals = Overlay(code, literals, args.Index, args.Length);
+            if (ParsedAddress.Matches(withLiterals).Any(m => IPAddress.TryParse(m.Groups["address"].Value, out var address) && !IPAddress.IsLoopback(address)))
+            {
+                yield return (match.Index, HygieneRules.NonLoopbackBind);
+            }
         }
 
-        if (LoopbackPort.Matches(literals).Any(m => int.Parse(m.Groups["port"].Value, CultureInfo.InvariantCulture) != 0))
+        foreach (Match match in WildcardAddress.Matches(literals))
         {
-            yield return HygieneRules.FixedPort;
+            yield return (match.Index, HygieneRules.NonLoopbackBind);
         }
+
+        foreach (Match match in LoopbackPort.Matches(literals))
+        {
+            if (int.Parse(match.Groups["port"].Value, CultureInfo.InvariantCulture) != 0)
+            {
+                yield return (match.Index, HygieneRules.FixedPort);
+            }
+        }
+    }
+
+    private static string Overlay(string code, string literals, int start, int length)
+    {
+        var chars = new char[length];
+        for (var i = 0; i < length; i++)
+        {
+            var c = code[start + i];
+            chars[i] = c == ' ' ? literals[start + i] : c;
+        }
+
+        return new string(chars);
+    }
+
+    private static Regex GlobPattern(string glob)
+    {
+        var pattern = new System.Text.StringBuilder("^");
+        for (var i = 0; i < glob.Length; i++)
+        {
+            if (glob[i] == '*' && i + 1 < glob.Length && glob[i + 1] == '*')
+            {
+                var slash = i + 2 < glob.Length && glob[i + 2] == '/';
+                pattern.Append(slash ? "(?:.*/)?" : ".*");
+                i += slash ? 2 : 1;
+            }
+            else
+            {
+                pattern.Append(glob[i] switch
+                {
+                    '*' => "[^/]*",
+                    '?' => "[^/]",
+                    _ => Regex.Escape(glob[i].ToString()),
+                });
+            }
+        }
+
+        return new Regex(pattern.Append('$').ToString(), RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+    }
+
+    private static int[] LineStarts(string text)
+    {
+        var starts = new List<int> { 0 };
+        for (var i = 0; i < text.Length; i++)
+        {
+            if (text[i] == '\n')
+            {
+                starts.Add(i + 1);
+            }
+        }
+
+        return [.. starts];
     }
 
     private static string Field(JsonElement item, string name) =>

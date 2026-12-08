@@ -62,21 +62,59 @@ public static class CatalogShape
 
         foreach (var key in declared.Where(capture.Has))
         {
-            var type = properties!.Map(key)?.Value("type");
-            var allowed = type switch
-            {
-                string single => [single],
-                IEnumerable many => many.OfType<string>().ToArray(),
-                _ => Array.Empty<string>(),
-            };
-            var value = capture.Value(key);
-            if (allowed.Length > 0 && !allowed.Any(t => IsJsonType(value, t)))
-            {
-                problems.Add($"key '{key}' is {Describe(value)}, not {string.Join(" or ", allowed)}");
-            }
+            CheckValue(key, capture.Value(key), properties!.Value(key) as OrderedMap, problems);
         }
 
         return problems;
+    }
+
+    // Checks a value against its declared type, then descends into declared array items and object properties.
+    private static void CheckValue(string path, object? value, OrderedMap? schema, List<string> problems)
+    {
+        if (schema is null)
+        {
+            return;
+        }
+
+        var allowed = schema.Value("type") switch
+        {
+            string single => [single],
+            IEnumerable many => many.OfType<string>().ToArray(),
+            _ => Array.Empty<string>(),
+        };
+        if (allowed.Length > 0 && !allowed.Any(t => IsJsonType(value, t)))
+        {
+            problems.Add($"key '{path}' is {Describe(value)}, not {string.Join(" or ", allowed)}");
+            return;
+        }
+
+        switch (value)
+        {
+            case IList list when schema.Value("items") is OrderedMap items:
+                for (var i = 0; i < list.Count; i++)
+                {
+                    CheckValue($"{path}[{i}]", list[i], items, problems);
+                }
+
+                break;
+            case OrderedMap map when schema.Value("properties") is OrderedMap properties:
+                foreach (var key in (schema.Value("required") as IEnumerable<object?> ?? []).OfType<string>().Where(k => !map.Has(k)))
+                {
+                    problems.Add($"key '{path}' is missing '{key}'");
+                }
+
+                if (schema.Value("additionalProperties") is false)
+                {
+                    problems.AddRange(map.Keys.Where(k => !properties.Has(k)).Select(k => $"key '{path}' has undeclared key '{k}'"));
+                }
+
+                foreach (var key in properties.Keys.Where(map.Has))
+                {
+                    CheckValue($"{path}.{key}", map.Value(key), properties.Value(key) as OrderedMap, problems);
+                }
+
+                break;
+        }
     }
 
     private static bool IsJsonType(object? value, string type) => type switch

@@ -75,6 +75,26 @@ public sealed class AcceptanceExpectedTests
     }
 
     [TestMethod]
+    public void AMethodOfAnotherSuiteWithTheCaseName_DoesNotSatisfyTheCase()
+    {
+        var suites = Suites(Case("gat-001-one", "GAT-001, p0, in-process, gate, existing, cover, stage-h1, active", rows: 0));
+        GeneratedTestMethod[] methods = [new("OpaNet.Acceptance.Suites.Suite_WrongSuite", "gat-001-one", ["active", "gate"])];
+
+        var expected = AcceptanceExpected.Build("gate", suites, methods);
+
+        expected.Mismatches.Should().HaveCount(2);
+        expected.Mismatches.Should().Contain(m => m.StartsWith("demo/gat-001-one: 1 expected row(s) but 0 generated method(s) of " + Class));
+        expected.Mismatches.Should().Contain(m => m.StartsWith("OpaNet.Acceptance.Suites.Suite_WrongSuite: 'gat-001-one'"));
+    }
+
+    [TestMethod]
+    [DataRow("rego-language", "OpaNet.Acceptance.Suites.Suite_RegoLanguage")]
+    [DataRow("application-and-authorization-integration", "OpaNet.Acceptance.Suites.Suite_ApplicationAndAuthorizationIntegration")]
+    [DataRow("webassembly", "OpaNet.Acceptance.Suites.Suite_Webassembly")]
+    public void TheGeneratedClass_IsThePascalCasedSuiteKey(string suiteKey, string expected) =>
+        AcceptanceExpected.GeneratedClass(suiteKey).Should().Be(expected);
+
+    [TestMethod]
     public void TheJson_CarriesTheV1SchemaFields()
     {
         var suites = Suites(Case("gat-001-two", "GAT-001, p0, in-process, gate, existing, cover, stage-h1, active", rows: 0));

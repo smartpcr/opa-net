@@ -21,6 +21,11 @@
       "path": "tests/OpaNet.Syntax.Tests/TestHygieneTests.cs",
       "rule": "non-loopback-bind",
       "reason": "In-memory fixtures that prove the scanner's non-loopback-bind rule fires."
+    },
+    {
+      "path": "tests/Steps/harness-PORT-OPA-TO-.NET/release-hardening/playwright-browser-suiteSteps.cs",
+      "rule": "real-clock",
+      "reason": "PruneAbandonedStages compares the real clock with the OS-stamped creation time of leftover staging directories on disk; no test outcome depends on it."
     }
   ]
 }

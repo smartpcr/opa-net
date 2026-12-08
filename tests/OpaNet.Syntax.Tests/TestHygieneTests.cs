@@ -76,6 +76,10 @@ public sealed class TestHygieneTests
     [DataRow("var uri = \"https://127.0.0.1:8181\";", HygieneRules.FixedPort)]
     [DataRow("options.ListenLocalhost(5000);", HygieneRules.FixedPort)]
     [DataRow("var l = new TcpListener(IPAddress.Loopback, 8080);", HygieneRules.FixedPort)]
+    [DataRow("var l = new TcpListener(IPAddress.Parse(\"127.0.0.1\"), 8080);", HygieneRules.FixedPort)]
+    [DataRow("var l = new TcpListener(IPAddress.Parse(\"192.0.2.1\"), 0);", HygieneRules.NonLoopbackBind)]
+    [DataRow("var e = new IPEndPoint(IPAddress.Parse(\"::\"), 0);", HygieneRules.NonLoopbackBind)]
+    [DataRow("o.Listen(IPAddress.Parse(\"::1\"), 5001);", HygieneRules.FixedPort)]
     public void ScanSources_FlagsEachRule(string line, string rule)
     {
         var findings = HygieneScanner.ScanSources([(FixturePath, $"class C\n{{\n    void M()\n    {{\n        {line}\n    }}\n}}\n")], HygieneOptions.Strict);
@@ -94,12 +98,41 @@ public sealed class TestHygieneTests
     [DataRow("var u = new Uri(\"http://127.0.0.1:0\");")]
     [DataRow("var u = new Uri(\"http://localhost/v1\");")]
     [DataRow("var l = new TcpListener(IPAddress.Loopback, 0);")]
+    [DataRow("var l = new TcpListener(IPAddress.Parse(\"127.0.0.1\"), 0);")]
+    [DataRow("var a = IPAddress.Parse(\"192.0.2.1\");")]
+    [DataRow("socket.Listen(10);")]
     [DataRow("var d = resolver.IDnsResolver;")]
     [DataRow("var c = '\"'; var t = time.GetUtcNow();")]
     [DataRow("await Task.Delay(TimeSpan.FromSeconds(1), fake);")]
     public void ScanSources_IgnoresCommentsLiteralsSeedsAndPortZero(string line)
     {
         HygieneScanner.ScanSources([(FixturePath, line)], HygieneOptions.Strict).Should().BeEmpty();
+    }
+
+    [TestMethod]
+    public void ScanSources_MatchesACallSplitAcrossLines_OnTheLineWhereItStarts()
+    {
+        const string Source = "var r = new Random(\n);\nvar t = DateTime\n    .UtcNow;\nvar l = new TcpListener(\n    IPAddress.Parse(\"192.0.2.1\"),\n    0);\n";
+
+        HygieneScanner.ScanSources([(FixturePath, Source)], HygieneOptions.Strict)
+            .Select(f => (f.Line, f.Rule)).Should().Equal(
+                (1, HygieneRules.UnseededRandom),
+                (3, HygieneRules.RealClock),
+                (5, HygieneRules.NonLoopbackBind));
+    }
+
+    [TestMethod]
+    public void LinkedSources_ExpandsCompileIncludeGlobsOutsideTheProjectFolder()
+    {
+        using var dir = new TempDirFixture();
+        var project = dir.WriteFile(
+            "proj/P.csproj",
+            """<Project><ItemGroup><Compile Include="..\Shared\**\*.cs" /><Compile Include="$(Out)*.g.cs" /></ItemGroup></Project>""");
+        var linked = dir.WriteFile("Shared/deep/Linked.cs", "class L { }");
+        dir.WriteFile("Shared/notes.txt", "x");
+        dir.WriteFile("Shared/obj/Generated.cs", "class G { }");
+
+        HygieneScanner.LinkedSources(project).Should().Equal(linked);
     }
 
     [TestMethod]
@@ -149,6 +182,9 @@ public sealed class TestHygieneTests
 
         projects.Should().Contain(["OpaNet.Acceptance", "OpaNet.Acceptance.MsTest", "OpaNet.Acceptance.UnitTest"]);
         files.Should().Contain(f => f.StartsWith("tests/bdd/bindings/dotnet/OpaNet.Acceptance/", StringComparison.Ordinal));
+        files.Should().Contain(
+            "tests/Steps/harness-PORT-OPA-TO-.NET/release-hardening/playwright-browser-suiteSteps.cs",
+            "OpaNet.E2E.Tests compiles tests/Steps through a linked <Compile Include>, so those sources are scanned too");
         HygieneScanner.Scan(RepoRoot.Value, new HygieneOptions { Allow = AllowList() }).Should().BeEmpty(
             "test sources must not read the real clock, DNS or an unseeded random source, wait for real, or bind a fixed or "
             + "non-loopback address (C-43); fix the code, or add an entry with a reason to {0}",

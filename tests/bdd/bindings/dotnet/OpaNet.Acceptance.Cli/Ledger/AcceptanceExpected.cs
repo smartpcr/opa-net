@@ -9,6 +9,7 @@ namespace OpaNet.Acceptance.Cli.Ledger;
 using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Bdd.Suite.Execution;
 using Bdd.Suite.Model;
 using OpaNet.Acceptance.Ledger;
@@ -37,7 +38,7 @@ public sealed record GeneratedTestMethod(string TestClass, string DisplayName, I
 /// <c>active</c> plus the selection tag, projects the ledger cases, their expanded rows and the generated methods, and
 /// <see cref="Mismatches"/> lists every <c>(suite, case)</c> whose method count differs from its row count.
 /// </summary>
-public sealed class AcceptanceExpected
+public sealed partial class AcceptanceExpected
 {
     /// <summary>The schema id written into <c>acceptance-expected.json</c>.</summary>
     public const string Schema = "opanet-acceptance-expected/v1";
@@ -124,6 +125,7 @@ public sealed class AcceptanceExpected
             var ledger = LedgerSuite.Parse(name, text);
             var root = (OrderedMap)SuiteDocument.Load(text).Value!;
             var suiteKey = root.Text("suite") ?? name;
+            var suiteClass = GeneratedClass(suiteKey);
             var expanded = SuiteExpansion.Cases(root);
             foreach (var testCase in ledger.Cases.Where(c => Selects(c.Tags, selection)))
             {
@@ -139,12 +141,13 @@ public sealed class AcceptanceExpected
                     .ToList();
                 rows.AddRange(caseRows);
                 var matching = selectedMethods
+                    .Where(m => m.TestClass == suiteClass)
                     .Where(m => m.DisplayName == testCase.Name || m.DisplayName.StartsWith(testCase.Name + " [", StringComparison.Ordinal))
                     .ToList();
                 claimed.UnionWith(matching);
                 if (matching.Count != caseRows.Count)
                 {
-                    mismatches.Add($"{suiteKey}/{testCase.Name}: {caseRows.Count} expected row(s) but {matching.Count} generated method(s) carry active and {selection}");
+                    mismatches.Add($"{suiteKey}/{testCase.Name}: {caseRows.Count} expected row(s) but {matching.Count} generated method(s) of {suiteClass} carry active and {selection}");
                 }
             }
         }
@@ -154,6 +157,21 @@ public sealed class AcceptanceExpected
             .Select(m => $"{m.TestClass}: '{m.DisplayName}' carries active and {selection} but no selected ledger case owns it"));
         var tests = selectedMethods.Select(m => new ExpectedTrxTest(m.TestClass, m.DisplayName)).ToArray();
         return new AcceptanceExpected(selection, headSha, ledgerCases, rows, tests, mismatches);
+    }
+
+    /// <summary>
+    /// The generated class that owns a suite's cases: <c>OpaNet.Acceptance.Suites.Suite_&lt;PascalCase suite key&gt;</c>,
+    /// the name <c>suiterun generate</c> gives it (<c>rego-language</c> is <c>Suite_RegoLanguage</c>).
+    /// </summary>
+    /// <param name="suiteKey">The suite's <c>suite:</c> key.</param>
+    /// <returns>The full class name.</returns>
+    public static string GeneratedClass(string suiteKey)
+    {
+        ArgumentNullException.ThrowIfNull(suiteKey);
+        var words = NonIdentifier().Split(suiteKey)
+            .Where(w => w.Length > 0)
+            .Select(w => char.ToUpperInvariant(w[0]) + w[1..]);
+        return $"{GeneratedNamespace}.Suite_{string.Concat(words)}";
     }
 
     /// <summary>Reads the generated <c>Suite_&lt;id&gt;</c> test methods through attribute metadata, without binding to MSTest.</summary>
@@ -209,4 +227,7 @@ public sealed class AcceptanceExpected
             expectedTrxTests = this.ExpectedTrxTests,
         },
         JsonOptions);
+
+    [GeneratedRegex("[^A-Za-z0-9]+")]
+    private static partial Regex NonIdentifier();
 }

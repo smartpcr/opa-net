@@ -95,6 +95,67 @@ public sealed class GuardRulesTests
     }
 
     [TestMethod]
+    public void AnExamplesRowNamingAMissingFixture_IsReportedEvenWhenItsDirectoryExists()
+    {
+        var steps = """
+                  - action: fixture.copy
+                    from: testdata/compile-errors/${row.set}
+                    to: set
+                examples:
+                  - set: present.txt
+                  - set: missing.txt
+            """;
+        var suite = Suite("demo", Case("cmp-001-errors", "CMP-001, p0, in-process, gate, existing, cover, stage-h1, active", rawSteps: steps));
+        var files = new HashSet<string>(StringComparer.Ordinal) { "testdata/compile-errors/", "testdata/compile-errors/present.txt" };
+
+        GuardRules.ActiveFixtureCopiesExist([suite], files.Contains)
+            .Should().ContainSingle().Which.Should().Contain("CMP-001").And.Contain("'testdata/compile-errors/missing.txt'");
+    }
+
+    [TestMethod]
+    public void AFixtureCopiedInsideANestedMetaStep_IsResolvedWithItsParameters()
+    {
+        var metaSteps = """
+            metaSteps:
+              - name: seed-corpus
+                params:
+                  - name: file
+                    type: string
+                steps:
+                  - meta: copy-one
+                    with:
+                      target: ${param.file}
+                  - action: fixture.copy
+                    from: testdata/fuzz/always-missing.txt
+                    to: extra.txt
+              - name: copy-one
+                params:
+                  - name: target
+                    type: string
+                steps:
+                  - action: fixture.copy
+                    from: testdata/fuzz/${param.target}
+                    to: seed.txt
+
+            """;
+        var steps = """
+                  - meta: seed-corpus
+                    with:
+                      file: ${row.seed}
+                examples:
+                  - seed: ok.txt
+                  - seed: gone.txt
+            """;
+        var suite = Suite("demo", Case("fuz-002-meta", "FUZ-002, p0, in-process, gate, existing, cover, stage-h1, active", rawSteps: steps), prelude: metaSteps);
+        var files = new HashSet<string>(StringComparer.Ordinal) { "testdata/fuzz/", "testdata/fuzz/ok.txt" };
+
+        GuardRules.ActiveFixtureCopiesExist([suite], files.Contains)
+            .Should().HaveCount(2)
+            .And.Contain(e => e.Contains("FUZ-002") && e.Contains("'testdata/fuzz/gone.txt'"))
+            .And.Contain(e => e.Contains("FUZ-002") && e.Contains("'testdata/fuzz/always-missing.txt'"));
+    }
+
+    [TestMethod]
     public void AClosedHarnessStageWithAPendingCase_IsReported()
     {
         var stages = Stages(Stage("stage-h1", "closed", "pr-40", owes: 2, provides: "engine.build"));
@@ -114,6 +175,7 @@ public sealed class GuardRulesTests
     [DataRow("closed", "PR-40", true)]
     [DataRow("closed", "pr-", true)]
     [DataRow("open", "pr-40", true)]
+    [DataRow("open", "garbage", true)]
     public void ClosedIn_MatchesPrNumber_IfAndOnlyIfTheStageIsClosed(string status, string? closedIn, bool violation)
     {
         var stages = Stages(Stage("stage-h1", status, closedIn, owes: 0, provides: "engine.build"));
@@ -199,8 +261,8 @@ public sealed class GuardRulesTests
 
         """;
 
-    private static GuardSuite Suite(string name, string tests, bool teardown = false) =>
-        GuardSuite.Parse(name, $"suite: {name}\n{Hooks}{(teardown ? "teardown:\n  - action: core.noop\n" : string.Empty)}tests:\n{tests}");
+    private static GuardSuite Suite(string name, string tests, bool teardown = false, string prelude = "") =>
+        GuardSuite.Parse(name, $"suite: {name}\n{prelude}{Hooks}{(teardown ? "teardown:\n  - action: core.noop\n" : string.Empty)}tests:\n{tests}");
 
     private static string Case(string name, string tags, string? action = null, string? rawSteps = null) =>
         $"  - name: {name}\n    tags: [{tags}]\n    steps:\n{(rawSteps is null ? $"      - action: {action}" : rawSteps)}\n";
