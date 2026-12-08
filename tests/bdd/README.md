@@ -162,7 +162,10 @@ Every suite runs `case.begin` in `beforeEach` and `case.end` in `afterEach` (the
 
 Smartpcr.BddSuite 0.8.1 sets `request.Ref` only when the run has a step observer (`suiterun --events`, or a
 `SuiteSession` whose `RunOptions.Observer` implements `IStepObserver`). The generated MSTest tests have none, so
-`case.begin` fails there with a message saying so. No case is `active` yet, so the gate runs none of them.
+`case.begin` fails there with a message saying so. No case is `active` yet, so the gate runs none of them. This is
+an accepted known limitation (operator decision `generated-runs-step-ref-null`): the stage that activates the first
+case (Stage 2.4, H1 Case Switch On, in `docs/stories/harness-IMPLEMENT-E2E-USING/implementation-plan.md`) must give
+generated runs a case identity before it tags any case `active`.
 
 ## Running the suites as tests
 
