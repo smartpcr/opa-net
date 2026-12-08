@@ -247,7 +247,7 @@ split of the 18 scope-gated cases (implementation-plan Phase 1, Stages 1.1..1.4)
 - **Scenario:** ES-1.07 Examples rows are distinct cases and a double begin is rejected
   - Given a scenario outline with two examples rows
   - When each row calls `case.begin`, and then one row calls `case.begin` a second time
-  - Then `AcceptanceRun.Cases` holds two keys `CaseKey(Suite, Case, ExamplesRow)` that differ only by row, and the second begin fails with "case already begun". A handler called without `case.begin` fails with "no active case" instead of creating one implicitly.
+  - Then `AcceptanceRun.Cases` holds two distinct keys `CaseKey(Suite, Case, ExamplesRow)`, one per row: the runtime expands each row's case name with its examples values (for example `outline [n=0]` and `outline [n=1]`), so each key pairs that row-specific name with its own `ExamplesRow`, and the second begin fails with "case already begun". A handler called without `case.begin` fails with "no active case" instead of creating one implicitly.
   - Proof: in-process [test assembly alone, `ServiceSeams`]; Runner: gate
   - Refs: AC-03, Stage 1.2
 

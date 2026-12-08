@@ -1,5 +1,6 @@
 # Azure Pipelines twin of .github/workflows/e2e-harness-foundation-h0.yml.
-# Story harness:IMPLEMENT-E2E-USING-, Phase 1 "Harness Foundation H0", Stage 1.1 Acceptance Test Host Project.
+# Story harness:IMPLEMENT-E2E-USING-, Phase 1 "Harness Foundation H0", Stages 1.1 Acceptance Test Host Project and
+# 1.2 Per Case Lifecycle Actions.
 # Microsoft-hosted agents only: no lab pool, Key Vault, variable group or secret is needed, and no job runs docker
 # (docs/stories/harness-IMPLEMENT-E2E-USING/e2e-scenarios.md, Phase 1 Setup).
 trigger:
