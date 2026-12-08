@@ -50,12 +50,40 @@
     <None Include="bddsuite.tests.yaml" />
   </ItemGroup>
 
-  <PropertyGroup>
-    <_BddSuiteMsTest4DisplayName>.TestMethod(DisplayName = </_BddSuiteMsTest4DisplayName>
-    <_BddSuiteMsTest3DisplayName>.TestMethod(</_BddSuiteMsTest3DisplayName>
-    <_BddSuiteMsTest4Property>context.Properties.TryGetValue(name, out var value) ? value as string : null</_BddSuiteMsTest4Property>
-    <_BddSuiteMsTest3Property>context.Properties.Contains(name) ? context.Properties[name] as string : null</_BddSuiteMsTest3Property>
-  </PropertyGroup>
+  <!--
+    The two AD-14 rewrites run in this inline task, not in MSBuild properties: the text never passes through an MSBuild
+    item, so MSBuild on Unix cannot turn the `\` of a `\"` escape into `/` (D-15). GeneratedSuitesRewriteTests checks
+    every copy against its source after the same two literal rewrites.
+  -->
+  <UsingTask TaskName="BddSuiteMsTest3Rewrite" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Source ParameterType="System.String" Required="true" />
+      <Target ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Linq" />
+      <Using Namespace="System.Text" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+var text = File.ReadAllText(Source)
+    .Replace(".TestMethod(DisplayName = ", ".TestMethod(")
+    .Replace(
+        "context.Properties.TryGetValue(name, out var value) ? value as string : null",
+        "context.Properties.Contains(name) ? context.Properties[name] as string : null");
+if (text.Contains("DisplayName =") || text.Contains("Properties.TryGetValue"))
+{
+    Log.LogError("BddSuiteMsTest3Compatibility: " + Source + " still has an MSTest 4-only construct the rewrite does not recognize; update the rewrite or the generator pin.");
+    return false;
+}
+var encoding = new UTF8Encoding(false);
+var bytes = encoding.GetBytes(text);
+if (!File.Exists(Target) || !File.ReadAllBytes(Target).SequenceEqual(bytes))
+{
+    File.WriteAllText(Target, text, encoding);
+}
+]]></Code>
+    </Task>
+  </UsingTask>
 
   <!-- Runs between the package's BddSuiteCompileItems and BeforeCompile, so CoreCompile sees only the rewritten copies. -->
   <Target Name="BddSuiteMsTest3Compatibility" AfterTargets="BddSuiteCompileItems" DependsOnTargets="_BddSuiteMsTest3Collect;_BddSuiteMsTest3RewriteFile">
@@ -81,16 +109,9 @@
     <MakeDir Directories="$(_BddSuiteMsTest3Output)" />
   </Target>
 
-  <!-- One batch per generated file; WriteOnlyWhenDifferent keeps an unchanged suite from recompiling. -->
+  <!-- One batch per generated file; the task writes only when the bytes differ, so an unchanged suite does not recompile. -->
   <Target Name="_BddSuiteMsTest3RewriteFile" Condition="'@(_BddSuiteGeneratedFile)' != ''" Outputs="%(_BddSuiteGeneratedFile.Identity)">
-    <PropertyGroup>
-      <_BddSuiteMsTest3Source>%(_BddSuiteGeneratedFile.FullPath)</_BddSuiteMsTest3Source>
-      <_BddSuiteMsTest3Target>$(_BddSuiteMsTest3Output)%(_BddSuiteGeneratedFile.Filename)%(_BddSuiteGeneratedFile.Extension)</_BddSuiteMsTest3Target>
-      <_BddSuiteMsTest3Text>$([System.IO.File]::ReadAllText('$(_BddSuiteMsTest3Source)').Replace('$(_BddSuiteMsTest4DisplayName)', '$(_BddSuiteMsTest3DisplayName)').Replace('$(_BddSuiteMsTest4Property)', '$(_BddSuiteMsTest3Property)'))</_BddSuiteMsTest3Text>
-    </PropertyGroup>
-    <Error Condition="$(_BddSuiteMsTest3Text.Contains('DisplayName =')) or $(_BddSuiteMsTest3Text.Contains('Properties.TryGetValue'))"
-           Text="BddSuiteMsTest3Compatibility: $(_BddSuiteMsTest3Source) still has an MSTest 4-only construct the rewrite does not recognize; update the rewrite or the generator pin." />
-    <WriteLinesToFile File="$(_BddSuiteMsTest3Target)" Lines="$([MSBuild]::Escape($(_BddSuiteMsTest3Text)))" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <BddSuiteMsTest3Rewrite Source="%(_BddSuiteGeneratedFile.FullPath)" Target="$(_BddSuiteMsTest3Output)%(_BddSuiteGeneratedFile.Filename)%(_BddSuiteGeneratedFile.Extension)" />
   </Target>
 
 </Project>

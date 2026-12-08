@@ -15,7 +15,9 @@
 
     -Phase PreMerge
       1. closedIn (D-14): the PR must be OPEN. The stages it closes are those with `status: closed` in
-         tests/bdd/stages.yaml at headRefOid but not at origin/<baseRefName>; each must carry `closedIn: pr-<n>`.
+         tests/bdd/stages.yaml at headRefOid and, at origin/<baseRefName>, either not `closed` or `closed` with a
+         different closedIn (a re-closure, D-15); a stage closed with the same closedIn at base and at head is not
+         closed by this PR. Each stage it closes must carry `closedIn: pr-<n>`.
          A mismatch exits 1, as does a stale `closedIn: pr-<m>` field of a closing stage's record in the PR body (the
          nearest `stage:` field before it in the same paragraph names one of those stages; a cited earlier stage's
          closedIn is history and left alone). With -FixClosedIn (on a clean checkout of headRefName at headRefOid) only
@@ -215,12 +217,14 @@ function Format-Found([object] $Value) {
     return "$Value"
 }
 
-# The stages this PR closes: closed at head, not closed at base.
+# The stages this PR closes: closed at head and, at base, either not closed or closed with a different closedIn (a
+# re-closure, D-15). A stage closed with the same closedIn at base and at head is not closed by this PR.
 function Get-ClosingStages([string] $HeadText, [string] $BaseText) {
     $head = Read-Stages $HeadText
     $base = Read-Stages $BaseText
     $closing = @($head.Values | Where-Object {
-            $_.Status -ceq 'closed' -and -not ($base.Contains($_.Id) -and $base[$_.Id].Status -ceq 'closed')
+            $_.Status -ceq 'closed' -and -not (
+                $base.Contains($_.Id) -and $base[$_.Id].Status -ceq 'closed' -and "$($base[$_.Id].ClosedIn)" -ceq "$($_.ClosedIn)")
         })
     Write-Step "stages closed by this PR: $(if ($closing.Count) { ($closing | ForEach-Object Id) -join ', ' } else { '(none)' })"
     return , $closing
