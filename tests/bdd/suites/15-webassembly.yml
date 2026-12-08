@@ -1,0 +1,303 @@
+# Generated from docs/test-scenarios/opanet/15-webassembly.feature and the authored steps;
+# edit this suite directly from now on (the feature file is the specification it came from).
+suite: webassembly
+description: >-
+  OpaNet acceptance cases for OPA test catalog TS-15 (WebAssembly), generated from docs/test-scenarios/opanet/15-webassembly.feature:
+  one case per catalog id. Tags give the catalog id, priority, OpaNet scenario ids, tier, gating, coverage status and the
+  coverage-vote recommendation (cover, defer, merge, out; docs/parity/upstream-e2e-scenarios.md section 3). Not applicable
+  to OpaNet, so not listed as cases: WASM-021 (the JavaScript host is the separate npm-opa-wasm SDK; the .NET equivalent is
+  the in-process engine); WASM-022 (the Go Wasm SDK is Go-only; the .NET equivalent is RegoEngineBuilder and PreparedQuery).
+defaults:
+  timeoutSec: 600
+tests:
+  - name: wasm-001-compile-rego-policy-to-wasm
+    description: 'WASM-001 Compile Rego policy to Wasm. OpaNet scenario(s): PAR-CMP-05, PAR-CLI-23.'
+    tags: [WASM-001, p0, PAR-CMP-05, PAR-CLI-23, process, ci-only, planned, scope-gated, out]
+    steps:
+      - given: a corpus policy and the packed opanet tool in the parity-process CI job
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CMP-05, PAR-CLI-23 (excluded area D6/PD-3, PD-4 or
+          NG-8; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: '"opanet build -t wasm -e x/allow -o b.tar.gz" runs on the policy directory'
+        action: core.noop
+      - then: the tarball contains "/policy.wasm" and "/.manifest"
+        action: core.noop
+      - and: the Wasm build of every corpus case gives the corpus expectation when evaluated
+        action: core.noop
+  - name: wasm-002-load-compiled-module
+    description: 'WASM-002 Load compiled module. OpaNet scenario(s): PAR-CMP-05.'
+    tags: [WASM-002, p0, PAR-CMP-05, process, ci-only, planned, scope-gated, out]
+    steps:
+      - given: the Wasm build of the corpus policies
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CMP-05 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: each "policy.wasm" is loaded into the .NET Wasm host of PG-32
+        action: core.noop
+      - then: every module loads without error and exposes its entrypoints
+        action: core.noop
+  - name: wasm-003-initialize-wasm-runtime
+    description: 'WASM-003 Initialize Wasm runtime. OpaNet scenario(s): PAR-CMP-05.'
+    tags: [WASM-003, p0, PAR-CMP-05, process, ci-only, planned, scope-gated, out]
+    steps:
+      - given: a loaded corpus module
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CMP-05 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the host instantiates it with the module's declared memory
+        action: core.noop
+      - then: the instance is ready to evaluate and its first evaluation equals the corpus expectation
+        action: core.noop
+  - name: wasm-004-evaluate-boolean-decision
+    description: 'WASM-004 Evaluate boolean decision. OpaNet scenario(s): PAR-CMP-05.'
+    tags: [WASM-004, p0, PAR-CMP-05, process, ci-only, planned, scope-gated, out]
+    steps:
+      - given: the Wasm build of corpus cases whose expected result is a boolean
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CMP-05 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: each case is evaluated through the Wasm target
+        action: core.noop
+      - then: each returns exactly the corpus "want_result" boolean
+        action: core.noop
+  - name: wasm-005-evaluate-structured-decision
+    description: 'WASM-005 Evaluate structured decision. OpaNet scenario(s): PAR-CMP-05.'
+    tags: [WASM-005, p0, PAR-CMP-05, process, ci-only, planned, scope-gated, out]
+    steps:
+      - given: the Wasm build of corpus cases whose expected result is an object, array or set
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CMP-05 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: each case is evaluated through the Wasm target
+        action: core.noop
+      - then: each result equals the corpus "want_result" value after sorting sets
+        action: core.noop
+  - name: wasm-006-evaluate-undefined-decision
+    description: 'WASM-006 Evaluate undefined decision. OpaNet scenario(s): PAR-CMP-05.'
+    tags: [WASM-006, p0, PAR-CMP-05, process, ci-only, planned, scope-gated, out]
+    steps:
+      - given: the Wasm build of corpus cases whose expected result is empty
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CMP-05 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: each case is evaluated through the Wasm target
+        action: core.noop
+      - then: each returns an empty result set, not an error
+        action: core.noop
+  - name: wasm-007-load-input-and-data-documents
+    description: 'WASM-007 Load input and data documents. OpaNet scenario(s): PAR-CMP-05.'
+    tags: [WASM-007, p0, PAR-CMP-05, process, ci-only, planned, scope-gated, out]
+    steps:
+      - given: the Wasm build of corpus cases that set "input" and "data"
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CMP-05 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the host sets data once and passes input per evaluation
+        action: core.noop
+      - then: each result equals the corpus expectation
+        action: core.noop
+  - name: wasm-008-update-data-in-running-wasm-instance
+    description: 'WASM-008 Update data in running Wasm instance. OpaNet scenario(s): PAR-CMP-08.'
+    tags: [WASM-008, p0, PAR-CMP-08, in-process, gate, scope-gated, out]
+    steps:
+      - given: instance A of "x/allow" (allow if input.user in data.admins) with data {"admins":["ann"]}
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CMP-08 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: A's data is replaced with {"admins":["bob"]}
+        action: core.noop
+      - then: A returns true for input {"user":"bob"} and undefined for {"user":"ann"}
+        action: core.noop
+      - and: both results equal native evaluation with the same data
+        action: core.noop
+  - name: wasm-009-execute-supported-built-in-functions
+    description: 'WASM-009 Execute supported built-in functions. OpaNet scenario(s): PAR-CMP-05.'
+    tags: [WASM-009, p0, PAR-CMP-05, process, ci-only, planned, scope-gated, out]
+    steps:
+      - given: the Wasm build of corpus cases that call builtins implemented inside the Wasm runtime
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CMP-05 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: each case is evaluated through the Wasm target
+        action: core.noop
+      - then: each result equals the corpus expectation
+        action: core.noop
+  - name: wasm-010-execute-host-provided-built-in-functions
+    description: 'WASM-010 Execute host-provided built-in functions. OpaNet scenario(s): PAR-CMP-09.'
+    tags: [WASM-010, p0, PAR-CMP-09, in-process, gate, scope-gated, out]
+    steps:
+      - given: a Wasm build of "allow if time.now_ns() > 0" and a host with EvalOptions.Now 2026-01-01T00:00:00Z
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CMP-09 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the module is loaded and evaluated
+        action: core.noop
+      - then: the module's "builtins" export lists "time.now_ns"
+        action: core.noop
+      - and: the host's time.now_ns implementation is called exactly once and the result is true
+        action: core.noop
+  - name: wasm-011-handle-unsupported-built-in-functions
+    description: 'WASM-011 Handle unsupported built-in functions. OpaNet scenario(s): PAR-CMP-09.'
+    tags: [WASM-011, p0, PAR-CMP-09, in-process, gate, scope-gated, out]
+    steps:
+      - given: a Wasm build of a module calling "acme.unknown(1)" that the host does not implement
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CMP-09 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the host loads the module
+        action: core.noop
+      - then: loading fails before any evaluation with an error naming "acme.unknown"
+        action: core.noop
+      - and: no instance is created
+        action: core.noop
+  - name: wasm-012-evaluate-multiple-entry-points
+    description: 'WASM-012 Evaluate multiple entry points. OpaNet scenario(s): PAR-CMP-10.'
+    tags: [WASM-012, p0, PAR-CMP-10, local-fs, gate, scope-gated, out]
+    steps:
+      - given: '"opanet build -t wasm -e x/allow -e x/deny" output in TempDirFixture'
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CMP-10 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the host loads "/policy.wasm" and evaluates entrypoint ids 0 and 1 with input {"user":"ann"}
+        action: core.noop
+      - then: 'the "entrypoints" export is {"x/allow": 0, "x/deny": 1}'
+        action: core.noop
+      - and: each result equals the native value of "data.x.allow" and "data.x.deny"
+        action: core.noop
+      - and: entrypoint "x/missing" fails with an error naming it
+        action: core.noop
+  - name: wasm-013-compare-wasm-and-native-evaluation-results
+    description: >-
+      WASM-013 Compare Wasm and native evaluation results. OpaNet scenario(s): PAR-CMP-05, PAR-ENG-01. Scope-gated (D6, PD-4):
+      opanet has no Wasm target, so the packed tool's Wasm build fails until one exists. The Wasm leg runs one corpus directory
+      through the packed tool; running every corpus case through a Wasm target needs a conformance.run target parameter (15.proposals.md).
+    tags: [WASM-013, p0, PAR-CMP-05, PAR-ENG-01, process, ci-only, planned, scope-gated, cover]
+    steps:
+      - given: the vendored v1 corpus
+        action: fixture.copy
+        from: corpus:aggregates
+        to: policy
+        captureAs: corpus
+        asserts:
+          - var: corpus.files
+            isNotNull: true
+      - and: the packed opanet tool installed from ./packages
+        action: tool.install
+        captureAs: tool
+        asserts:
+          - var: tool.exitCode
+            equals: 0
+      - when: every case is evaluated natively (PAR-ENG-01)
+        action: conformance.run
+        all: true
+        captureAs: native
+      - and: through the Wasm target (PAR-CMP-05)
+        action: tool.run
+        toolPath: ${capture.tool.toolPath}
+        args: [build, -t, wasm, -e, x/allow, -o, b.tar.gz, policy]
+        captureAs: wasmBuild
+      - and: the Wasm bundle holds the compiled policy
+        action: fs.list
+        path: b.tar.gz
+        captureAs: wasmFiles
+      - then: both runs give the corpus expectation for every case, so their results are equal
+        action: core.noop
+        asserts:
+          - var: native.fail
+            equals: 0
+          - var: native.pass
+            gt: 0
+          - var: wasmBuild.exitCode
+            equals: 0
+          - var: wasmFiles.entries
+            contains: policy.wasm
+  - name: wasm-014-handle-invalid-wasm-module
+    description: 'WASM-014 Handle invalid Wasm module. OpaNet scenario(s): PAR-CMP-11.'
+    tags: [WASM-014, p0, PAR-CMP-11, in-process, gate, scope-gated, out]
+    steps:
+      - given: the first 100 bytes of a valid "policy.wasm"
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CMP-11 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the host loads them
+        action: core.noop
+      - then: loading fails with an invalid-module error and no instance is created
+        action: core.noop
+  - name: wasm-015-handle-wasm-abi-incompatibility
+    description: 'WASM-015 Handle Wasm ABI incompatibility. OpaNet scenario(s): PAR-CMP-11.'
+    tags: [WASM-015, p0, PAR-CMP-11, in-process, gate, scope-gated, out]
+    steps:
+      - given: a module whose "opa_wasm_abi_version" global is 2
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CMP-11 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the host loads it
+        action: core.noop
+      - then: loading fails with an error naming ABI version 2 and supported major version 1
+        action: core.noop
+  - name: wasm-016-handle-runtime-memory-exhaustion
+    description: 'WASM-016 Handle runtime memory exhaustion. OpaNet scenario(s): PAR-CMP-11.'
+    tags: [WASM-016, p1, PAR-CMP-11, in-process, gate, scope-gated, out]
+    steps:
+      - given: a valid module loaded with a maximum memory of 2 pages
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CMP-11 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: it evaluates "x := [i | numbers.range(1, 1000000)[i]]"
+        action: core.noop
+      - then: evaluation fails with a controlled out-of-memory error and the test process keeps running
+        action: core.noop
+      - and: a new instance of the same module evaluates {"user":"ann"} correctly
+        action: core.noop
+  - name: wasm-017-concurrent-wasm-instances
+    description: 'WASM-017 Concurrent Wasm instances. OpaNet scenario(s): PAR-CMP-08.'
+    tags: [WASM-017, p0, PAR-CMP-08, in-process, gate, scope-gated, out]
+    steps:
+      - given: instances A and B of "x/allow" with different data
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CMP-08 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: 8 tasks per instance each evaluate 1,000 times with alternating inputs
+        action: core.noop
+      - then: all 16,000 results equal native PreparedQuery results and no evaluation throws
+        action: core.noop
+  - name: wasm-018-wasm-instance-isolation
+    description: 'WASM-018 Wasm instance isolation. OpaNet scenario(s): PAR-CMP-08.'
+    tags: [WASM-018, p0, PAR-CMP-08, in-process, gate, scope-gated, out]
+    steps:
+      - given: instance A with data {"admins":["ann"]} and instance B with data {"admins":["bob"]}
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CMP-08 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: A's data is replaced with {"admins":["carl"]}
+        action: core.noop
+      - then: B still returns true for {"user":"bob"} and undefined for {"user":"carl"}
+        action: core.noop
+  - name: wasm-019-wasm-memory-lifecycle
+    description: 'WASM-019 Wasm memory lifecycle. OpaNet scenario(s): PAR-CMP-08.'
+    tags: [WASM-019, p1, PAR-CMP-08, in-process, gate, scope-gated, out]
+    steps:
+      - given: one instance of "x/allow"
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CMP-08 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: it evaluates 10,000 times
+        action: core.noop
+      - then: its linear-memory size after evaluation 10,000 equals its size after evaluation 1
+        action: core.noop
+      - and: disposing the instance leaves the host with 0 live instances
+        action: core.noop
+  - name: wasm-020-wasm-evaluation-performance
+    description: 'WASM-020 Wasm evaluation performance. OpaNet scenario(s): PAR-PERF-05.'
+    tags: [WASM-020, p1, PAR-PERF-05, in-process, off-gate, scope-gated, out]
+    steps:
+      - given: the PAR-ENG-05 REST-authz workload built natively and as Wasm
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-PERF-05 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the BenchmarkDotNet comparison runs off-gate
+        action: core.noop
+      - then: mean time and allocations per decision are recorded with no threshold
+        action: core.noop
+      - and: the gate smoke test runs each benchmark body once and checks its decision
+        action: core.noop

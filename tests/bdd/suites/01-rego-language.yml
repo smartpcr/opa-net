@@ -1,0 +1,1794 @@
+# Generated from docs/test-scenarios/opanet/01-rego-language.feature and the authored steps;
+# edit this suite directly from now on (the feature file is the specification it came from).
+suite: rego-language
+description: >-
+  OpaNet acceptance cases for OPA test catalog TS-01 (Rego language), generated from docs/test-scenarios/opanet/01-rego-language.feature:
+  one case per catalog id. Tags give the catalog id, priority, OpaNet scenario ids, tier, gating, coverage status and the
+  coverage-vote recommendation (cover, defer, merge, out; docs/parity/upstream-e2e-scenarios.md section 3).
+defaults:
+  timeoutSec: 600
+tests:
+  - name: rego-001-boolean-values-and-expressions
+    description: >-
+      REGO-001 Boolean values and expressions. OpaNet scenario(s): E2E-P4-16, E2E-P1-12, PAR-ENG-01.
+    tags: [REGO-001, p0, E2E-P4-16, E2E-P1-12, PAR-ENG-01, in-process, gate, existing, cover]
+    steps:
+      - given: the conformance gate with the default supported profile
+        action: engine.build
+        capabilities: supported
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: the runnable corpus directories "eqexpr", "evaltermexpr" and "comparisonexpr" run
+        action: conformance.run
+        categories: [eqexpr, evaltermexpr, comparisonexpr]
+        captureAs: run
+      - then: every case passes, including cases whose expected result is false and cases whose expected result is undefined
+          ([])
+        action: core.noop
+        asserts:
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.excluded
+            equals: 0
+      - and: RegoValue.CompareTo orders false before true (E2E-P1-12)
+        action: engine.eval
+        query: sort([true, false])
+        captureAs: ord
+        asserts:
+          - var: ord.value.0
+            isFalse: true
+          - var: ord.value.1
+            isTrue: true
+  - name: rego-002-integer-and-floating-point-values
+    description: >-
+      REGO-002 Integer and floating-point values. OpaNet scenario(s): E2E-P4-16, E2E-P1-13, E2E-P4-18, PAR-ENG-01.
+    tags: [REGO-002, p0, E2E-P4-16, E2E-P1-13, E2E-P4-18, PAR-ENG-01, in-process, gate, existing, cover]
+    setup:
+      - action: fixture.workspace
+      - action: fixture.copy
+        from: testdata/opa-1.23.0/differential
+        to: differential
+    steps:
+      - given: corpus case "arithmetic/bignum exact (>64-bit integers through plus, minus, multiply)"
+        action: engine.build
+        capabilities: supported
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: the conformance gate evaluates it
+        action: conformance.run
+        cases:
+          - arithmetic/test-arithmetic-bignum.yaml#arithmetic/bignum exact (>64-bit integers through plus, minus, multiply)
+        captureAs: run
+        asserts:
+          - var: run.caseCount
+            equals: 1
+          - var: run.pass
+            equals: 1
+      - then: sprintf("%v", [1 + 2.5]) yields "3.5"
+        action: engine.eval
+        query: sprintf("%v", [1 + 2.5])
+        captureAs: mixed
+        asserts:
+          - var: mixed.value
+            equals: '3.5'
+      - and: sprintf("%v", [1.5 + 2.5]) yields "4"
+        action: engine.eval
+        query: sprintf("%v", [1.5 + 2.5])
+        captureAs: flt
+        asserts:
+          - var: flt.value
+            equals: '4'
+      - and: the differential policy numbers.rego
+        action: cli.run
+        args: [eval, --format, json, -d, differential/numbers.rego, data.diff.numbers]
+        captureAs: cli
+        asserts:
+          - var: cli.exitCode
+            equals: 0
+          - var: cli.json.result.0.expressions.0.value.big_sum
+            equals: '123456789012345678901234567891'
+      - and: equals its opa eval golden for 123456789012345678901234567890 + 1 and 1e400
+        action: golden.compare
+        kind: eval
+        name: numbers.json
+        actual: ${capture.cli.stdout}
+        captureAs: gold
+        asserts:
+          - var: gold.match
+            isTrue: true
+  - name: rego-003-string-and-unicode-values
+    description: >-
+      REGO-003 String and Unicode values. OpaNet scenario(s): E2E-P4-16, E2E-P1-13, E2E-P4-14, E2E-P4-18, PAR-ENG-01.
+    tags: [REGO-003, p0, E2E-P4-16, E2E-P1-13, E2E-P4-14, E2E-P4-18, PAR-ENG-01, in-process, gate, existing, cover]
+    setup:
+      - action: fixture.workspace
+      - action: fixture.copy
+        from: testdata/opa-1.23.0/differential
+        to: differential
+    steps:
+      - given: corpus directories "strings" and "aggregates" and the differential policy strings.rego
+        action: engine.build
+        capabilities: supported
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: they are evaluated through the facade
+        action: conformance.run
+        categories: [strings, aggregates]
+        captureAs: run
+      - then: substring("aåäö", 2, -1) is "äö", as the corpus expects
+        action: engine.eval
+        query: substring("aåäö", 2, -1)
+        captureAs: sub
+        asserts:
+          - var: sub.value
+            equals: äö
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.excluded
+            equals: 0
+      - and: count("日本語") is 3
+        action: engine.eval
+        query: count("日本語")
+        captureAs: cnt
+        asserts:
+          - var: cnt.value
+            equals: 3
+      - and: the differential output for "héllo 😀 wörld"
+        action: cli.run
+        args: [eval, --format, json, -d, differential/strings.rego, data.diff.strings]
+        captureAs: cli
+        asserts:
+          - var: cli.exitCode
+            equals: 0
+          - var: cli.json.result.0.expressions.0.value.count_code_points
+            equals: 13
+      - and: equals the opa eval golden byte for byte
+        action: golden.compare
+        kind: eval
+        name: strings.json
+        actual: ${capture.cli.stdout}
+        captureAs: gold
+        asserts:
+          - var: gold.match
+            isTrue: true
+  - name: rego-004-null-values
+    description: 'REGO-004 Null values. OpaNet scenario(s): E2E-P4-16, E2E-P1-12, PAR-ENG-01.'
+    tags: [REGO-004, p0, E2E-P4-16, E2E-P1-12, PAR-ENG-01, in-process, gate, existing, cover]
+    steps:
+      - given: corpus directories "completedoc", "virtualdocs" and "undos"
+        action: engine.build
+        modules:
+          null.rego: 'package nulls
+
+
+            p := null
+
+            '
+          undefined.rego: "package generated\n\np := null if {\n\tfalse\n}\n"
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: the conformance gate runs them
+        action: conformance.run
+        categories: [completedoc, virtualdocs, undos]
+        captureAs: run
+        asserts:
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.excluded
+            equals: 0
+      - then: rules whose value is null return null in the result set
+        action: engine.eval
+        query: data.nulls.p
+        captureAs: nul
+        asserts:
+          - var: nul.defined
+            isTrue: true
+          - var: nul.resultCount
+            equals: 1
+          - var: nul.value
+            isNull: true
+      - and: '"completedoc/undefined" (p := null if false) returns no result, so null and undefined stay distinct'
+        action: engine.eval
+        query: data.generated.p
+        captureAs: und
+        asserts:
+          - var: und.defined
+            isFalse: true
+          - var: und.resultCount
+            equals: 0
+  - name: rego-005-array-declaration-and-manipulation
+    description: 'REGO-005 Array declaration and manipulation. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01.'
+    tags: [REGO-005, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover]
+    steps:
+      - given: corpus cases "compositereferences/array" and "indirectreferences/array"
+        action: engine.build
+        modules:
+          arr.rego: 'package generated
+
+
+            p contains x if [1, 2, 3][x]
+
+            '
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: the conformance gate runs them
+        action: conformance.run
+        cases:
+          - compositereferences/test-compositereferences-0743.yaml#compositereferences/array
+          - indirectreferences/test-indirectreferences-0758.yaml#indirectreferences/array
+        captureAs: run
+        asserts:
+          - var: run.caseCount
+            equals: 2
+          - var: run.pass
+            equals: 2
+      - then: '"indirectreferences/array" (p contains x if [1, 2, 3][x]) returns the set {0, 1, 2}'
+        action: engine.eval
+        query: data.generated.p
+        captureAs: set
+        asserts:
+          - var: set.value
+            count: 3
+          - var: set.value
+            contains: 0
+          - var: set.value
+            contains: 1
+          - var: set.value
+            contains: 2
+      - and: every "compositereferences" and "nestedreferences" case passes
+        action: conformance.run
+        categories: [compositereferences, nestedreferences]
+        captureAs: dirs
+        asserts:
+          - var: dirs.caseCount
+            gt: 0
+          - var: dirs.fail
+            equals: 0
+          - var: dirs.unsupported
+            equals: 0
+          - var: dirs.excluded
+            equals: 0
+  - name: rego-006-object-declaration-and-manipulation
+    description: >-
+      REGO-006 Object declaration and manipulation. OpaNet scenario(s): E2E-P4-16, E2E-P4-14, PAR-ENG-01.
+    tags: [REGO-006, p0, E2E-P4-16, E2E-P4-14, PAR-ENG-01, in-process, gate, existing, cover]
+    steps:
+      - given: corpus directories "compositereferences", "objectget" and "objectunion"
+        action: engine.build
+        capabilities: supported
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: the conformance gate runs them
+        action: conformance.run
+        categories: [compositereferences, objectget, objectunion]
+        captureAs: run
+      - then: every case passes
+        action: core.noop
+        asserts:
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.excluded
+            equals: 0
+      - and: object.union({"a":1}, {"a":2,"b":3}) evaluates to {"a":2,"b":3} (E2E-P4-14)
+        action: engine.eval
+        query: object.union({"a":1}, {"a":2,"b":3})
+        captureAs: u
+        asserts:
+          - var: u.value.a
+            equals: 2
+          - var: u.value.b
+            equals: 3
+  - name: rego-007-set-declaration-and-manipulation
+    description: 'REGO-007 Set declaration and manipulation. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01.'
+    tags: [REGO-007, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover]
+    steps:
+      - given: corpus directories "sets", "union", "intersection" and "aggregates"
+        action: engine.build
+        capabilities: supported
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: the conformance gate runs them
+        action: conformance.run
+        categories: [sets, union, intersection, aggregates]
+        captureAs: run
+        asserts:
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.excluded
+            equals: 0
+      - then: '"sets/set_diff" ({1, 2, 3, 4} - {1, 3}) returns {2, 4}'
+        action: engine.eval
+        query: '{1, 2, 3, 4} - {1, 3}'
+        captureAs: diff
+        asserts:
+          - var: diff.value
+            count: 2
+          - var: diff.value
+            contains: 2
+          - var: diff.value
+            contains: 4
+      - and: every set literal deduplicates its members, as the aggregates count cases expect
+        action: engine.eval
+        query: count({1, 1, 2, 2, 3})
+        captureAs: dedup
+        asserts:
+          - var: dedup.value
+            equals: 3
+  - name: rego-008-nested-data-structures
+    description: 'REGO-008 Nested data structures. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01.'
+    tags: [REGO-008, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover]
+    steps:
+      - given: corpus case "nestedreferences/ground ref" with data a = [1, 2, 3, 4] and h[0][0] = 1
+        action: engine.build
+        modules:
+          ground.rego: "package generated\n\np if {\n\t__local0__ = data.h[0][0]\n\tdata.a[__local0__] = 2\n}\n"
+        data:
+          a: [1, 2, 3, 4]
+          h:
+            - [1, 2, 3]
+            - [2, 3, 4]
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: the conformance gate evaluates data.generated.p
+        action: engine.eval
+        query: data.generated.p
+        captureAs: p
+      - then: data.a[data.h[0][0]] = 2 holds
+        action: engine.eval
+        query: data.a[data.h[0][0]] == 2
+        captureAs: ref
+        asserts:
+          - var: ref.value
+            isTrue: true
+      - and: p is true
+        action: core.noop
+        asserts:
+          - var: p.value
+            isTrue: true
+      - and: every "compositebasedereference" and "dataderef" case passes
+        action: conformance.run
+        categories: [compositebasedereference, dataderef]
+        cases: [nestedreferences/test-nestedreferences-0709.yaml#nestedreferences/ground ref]
+        captureAs: run
+        asserts:
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.excluded
+            equals: 0
+  - name: rego-009-variable-assignment-using
+    description: >-
+      REGO-009 Variable assignment using :=. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01, PAR-ENG-03.
+    tags: [REGO-009, p0, E2E-P4-16, PAR-ENG-01, PAR-ENG-03, in-process, gate, existing, cover]
+    steps:
+      - given: corpus directories "assignments" and "logic_operators"
+        action: engine.build
+        capabilities: supported
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: the conformance gate runs them
+        action: conformance.run
+        categories: [assignments, logic_operators]
+        captureAs: run
+      - then: every case passes
+        action: core.noop
+        asserts:
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.excluded
+            equals: 0
+      - and: PAR-ENG-03 later rejects an unsafe := right-hand side as OPA 1.19+ does
+        action: compile.check
+        modules:
+          unsafe.rego: "package p\n\nq if {\n\tx := y\n\tx == 1\n}\n"
+        captureAs: chk
+        asserts:
+          - var: chk.ok
+            isFalse: true
+          - var: chk.errors.0.code
+            equals: rego_unsafe_var_error
+          - var: chk.errors.0.message
+            contains: var y is unsafe
+  - name: rego-010-unification-using
+    description: 'REGO-010 Unification using =. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01.'
+    tags: [REGO-010, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover]
+    steps:
+      - given: corpus directories "eqexpr" and "inputvalues"
+        action: engine.build
+        capabilities: supported
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: the conformance gate runs them
+        action: conformance.run
+        categories: [eqexpr, inputvalues]
+        captureAs: run
+      - then: every case passes
+        action: core.noop
+        asserts:
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.excluded
+            equals: 0
+      - and: 'including "inputvalues/loopback" which unifies {"bar": [x], "foo": a} with {"bar": [b], "foo": x}'
+        action: conformance.run
+        cases: [inputvalues/test-inputvalues-0977.yaml#inputvalues/loopback]
+        captureAs: loop
+        asserts:
+          - var: loop.caseCount
+            equals: 1
+          - var: loop.pass
+            equals: 1
+  - name: rego-011-equality-using
+    description: 'REGO-011 Equality using ==. OpaNet scenario(s): E2E-P4-16, E2E-P1-13, PAR-ENG-01.'
+    tags: [REGO-011, p0, E2E-P4-16, E2E-P1-13, PAR-ENG-01, in-process, gate, existing, cover]
+    steps:
+      - given: corpus directory "comparisonexpr" including "test-comparisonexpr-decimals" and "test-comparisonexpr-type-order"
+        action: engine.build
+        capabilities: supported
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: the conformance gate runs it
+        action: conformance.run
+        categories: [comparisonexpr]
+        captureAs: run
+      - then: every case passes
+        action: core.noop
+        asserts:
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.excluded
+            equals: 0
+      - and: the values 1.0 and 1 are equal
+        action: engine.eval
+        query: 1.0 == 1
+        captureAs: eq
+        asserts:
+          - var: eq.value
+            isTrue: true
+      - and: they have the same hash (E2E-P1-13)
+        action: engine.eval
+        query: count({1.0, 1})
+        captureAs: hash
+        asserts:
+          - var: hash.value
+            equals: 1
+  - name: rego-012-arithmetic-expressions
+    description: >-
+      REGO-012 Arithmetic expressions. OpaNet scenario(s): PAR-LANG-09, E2E-P4-16, E2E-P4-18, PAR-ENG-01. lang_precedence.rego
+      and its eval golden are added to testdata/opa-1.23.0/differential by PAR-LANG-09.
+    tags: [REGO-012, p0, PAR-LANG-09, E2E-P4-16, E2E-P4-18, PAR-ENG-01, golden, gate, new, cover]
+    setup:
+      - action: fixture.workspace
+      - action: fixture.copy
+        from: testdata/opa-1.23.0/differential
+        to: differential
+    steps:
+      - given: the differential policy lang_precedence.rego with a := 2 + 3 * 4, b := (2 + 3) * 4, c := 10 - 4 - 3, d := 7
+          % 3 * 2 and e := 2 * 3 > 5
+        action: engine.build
+        modulePaths: [differential/lang_precedence.rego]
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: data.diff.prec is evaluated through the facade
+        action: engine.eval
+        query: data.diff.prec
+        captureAs: ev
+      - and: serialised in the opa eval --format json shape
+        action: cli.run
+        args: [eval, --format, json, -d, differential/lang_precedence.rego, data.diff.prec]
+        captureAs: cli
+        asserts:
+          - var: cli.exitCode
+            equals: 0
+      - then: 'the value is {"a": 14, "b": 20, "c": 3, "d": 2, "e": true}'
+        action: core.noop
+        asserts:
+          - var: ev.value.a
+            equals: 14
+          - var: ev.value.b
+            equals: 20
+          - var: ev.value.c
+            equals: 3
+          - var: ev.value.d
+            equals: 2
+          - var: ev.value.e
+            isTrue: true
+          - var: cli.json.result.0.expressions.0.value.a
+            equals: 14
+      - and: the output equals the committed opa 1.23.0 golden byte for byte
+        action: golden.compare
+        kind: eval
+        name: lang-precedence.json
+        actual: ${capture.cli.stdout}
+        captureAs: gold
+        asserts:
+          - var: gold.match
+            isTrue: true
+  - name: rego-013-comparison-operators
+    description: 'REGO-013 Comparison operators. OpaNet scenario(s): E2E-P4-16, E2E-P1-12, PAR-ENG-01.'
+    tags: [REGO-013, p0, E2E-P4-16, E2E-P1-12, PAR-ENG-01, in-process, gate, existing, cover]
+    steps:
+      - given: corpus cases "comparisonexpr/0608" to "comparisonexpr/0620"
+        action: engine.build
+        capabilities: supported
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: the conformance gate runs them
+        action: conformance.run
+        cases:
+          - comparisonexpr/test-comparisonexpr-0608.yaml#comparisonexpr/equals
+          - comparisonexpr/test-comparisonexpr-0609.yaml#comparisonexpr/noteq
+          - comparisonexpr/test-comparisonexpr-0610.yaml#comparisonexpr/gt
+          - comparisonexpr/test-comparisonexpr-0611.yaml#comparisonexpr/gteq
+          - comparisonexpr/test-comparisonexpr-0612.yaml#comparisonexpr/lt
+          - comparisonexpr/test-comparisonexpr-0613.yaml#comparisonexpr/lteq
+          - 'comparisonexpr/test-comparisonexpr-0614.yaml#comparisonexpr/undefined: equals'
+          - 'comparisonexpr/test-comparisonexpr-0615.yaml#comparisonexpr/undefined: noteq'
+          - 'comparisonexpr/test-comparisonexpr-0616.yaml#comparisonexpr/undefined: gt'
+          - 'comparisonexpr/test-comparisonexpr-0617.yaml#comparisonexpr/undefined: gteq'
+          - 'comparisonexpr/test-comparisonexpr-0618.yaml#comparisonexpr/undefined: lt'
+          - 'comparisonexpr/test-comparisonexpr-0619.yaml#comparisonexpr/undefined: lteq'
+          - 'comparisonexpr/test-comparisonexpr-0620.yaml#comparisonexpr/numbers: int and float comparison'
+        captureAs: run
+      - then: every case passes
+        action: core.noop
+        asserts:
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.excluded
+            equals: 0
+      - and: comparisons across kinds follow null < false < true < 0 < "a" < [] < {} < set() (E2E-P1-12)
+        action: engine.eval
+        query: '[null < false, false < true, true < 0, 0 < "a", "a" < [], [] < {}, {} < set()]'
+        captureAs: order
+        asserts:
+          - var: order.value
+            count: 7
+          - var: order.value
+            notContains: false
+  - name: rego-014-logical-and-and-or-semantics
+    description: >-
+      REGO-014 Logical AND and OR semantics. OpaNet scenario(s): E2E-P4-08, E2E-P4-09, E2E-P2-04, E2E-P4-07, E2E-P4-16, PAR-ENG-01.
+      The single Exit event is checked by matching the trace text; a per-op trace count is proposed (engine.eval traceCounts).
+    tags: [REGO-014, p0, E2E-P4-08, E2E-P4-09, E2E-P2-04, E2E-P4-07, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover]
+    setup:
+      - action: engine.build
+        name: short
+        regoVersion: 2
+        modules:
+          short.rego: 'package sc
+
+
+            p if true or t.count()
+
+            '
+        customBuiltins:
+          - name: t.count
+            decl:
+              args: []
+              result: boolean
+            behavior: throw
+        captureAs: short
+        asserts:
+          - var: short.ok
+            isTrue: true
+      - action: engine.build
+        name: single
+        regoVersion: 2
+        modules:
+          single.rego: 'package single
+
+
+            s contains 1 if input.a or input.b
+
+            '
+        captureAs: single
+        asserts:
+          - var: single.ok
+            isTrue: true
+    steps:
+      - given: corpus directories "disjunction" (OR by several rule definitions) and "logic_operators" (v2 infix and/or)
+        action: engine.build
+        capabilities: supported
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: the conformance gate runs them
+        action: conformance.run
+        categories: [disjunction, logic_operators]
+        captureAs: run
+      - then: every case passes
+        action: core.noop
+        asserts:
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.excluded
+            equals: 0
+      - and: '"p if true or t.count()" at V2 returns true with t.count invoked 0 times (E2E-P4-08)'
+        action: engine.eval
+        engine: short
+        query: data.sc.p
+        captureAs: sc
+        asserts:
+          - var: sc.value
+            isTrue: true
+          - var: sc.error
+            isNull: true
+      - and: '"s contains 1 if input.a or input.b" returns {1} with exactly one Exit trace event for the body (E2E-P4-09)'
+        action: engine.eval
+        engine: single
+        query: data.single.s
+        input:
+          a: true
+          b: true
+        trace: full
+        captureAs: one
+        asserts:
+          - var: one.value
+            count: 1
+          - var: one.value
+            contains: 1
+          - var: one.trace
+            matches: Exit
+  - name: rego-015-negation-using-not
+    description: >-
+      REGO-015 Negation using not. OpaNet scenario(s): E2E-P4-06, E2E-P3-07, E2E-P5-08, E2E-P4-16, PAR-ENG-01.
+    tags: [REGO-015, p0, E2E-P4-06, E2E-P3-07, E2E-P5-08, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover]
+    steps:
+      - given: negation.rego built once with WithRegoVersion(V2)
+        action: engine.build
+        name: v2
+        regoVersion: 2
+        modules:
+          negation.rego: 'package neg
+
+
+            deny if not count(input.user.roles) > 0
+
+            '
+        captureAs: v2
+        asserts:
+          - var: v2.ok
+            isTrue: true
+      - and: once with WithRegoVersion(V1)
+        action: engine.build
+        name: v1
+        regoVersion: 1
+        modules:
+          negation.rego: 'package neg
+
+
+            deny if not count(input.user.roles) > 0
+
+            '
+        captureAs: v1
+        asserts:
+          - var: v1.ok
+            isTrue: true
+      - when: data.neg.deny is evaluated with input {"user":{}}
+        action: engine.eval
+        engine: v2
+        query: data.neg.deny
+        input:
+          user: {}
+        captureAs: d2
+      - and: data.neg.deny is evaluated with input {"user":{}} (V1 engine)
+        action: engine.eval
+        engine: v1
+        query: data.neg.deny
+        input:
+          user: {}
+        captureAs: d1
+      - then: V2 returns true and V1 returns undefined
+        action: core.noop
+        asserts:
+          - var: d2.value
+            isTrue: true
+          - var: d1.defined
+            isFalse: true
+      - and: every case in corpus directory "negation" passes, including "test-not-body-rego-v2"
+        action: conformance.run
+        categories: [negation]
+        captureAs: run
+        asserts:
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.excluded
+            equals: 0
+  - name: rego-016-membership-using-in
+    description: 'REGO-016 Membership using in. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01.'
+    tags: [REGO-016, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover]
+    steps:
+      - given: corpus cases "keywordrefs/test-keyword-in", "indexing/membership-var-member" and the aggregates membership
+          cases
+        action: engine.build
+        capabilities: supported
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: the conformance gate runs them
+        action: conformance.run
+        categories: [keywordrefs, indexing, aggregates]
+        captureAs: run
+      - then: every case passes
+        action: core.noop
+        asserts:
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.excluded
+            equals: 0
+      - and: with "x in xs" lowered to internal.member_2
+        action: compile.check
+        modules:
+          m2.rego: 'package m
+
+
+            xs := [1, 2]
+
+
+            p if 1 in xs
+
+            '
+        captureAs: m2
+        asserts:
+          - var: m2.ok
+            isTrue: true
+          - var: m2.requiredBuiltins
+            contains: internal.member_2
+      - and: with "k, v in xs" lowered to internal.member_3
+        action: compile.check
+        modules:
+          m3.rego: 'package m
+
+
+            xs := [1, 2]
+
+
+            p if 0, 1 in xs
+
+            '
+        captureAs: m3
+        asserts:
+          - var: m3.ok
+            isTrue: true
+          - var: m3.requiredBuiltins
+            contains: internal.member_3
+  - name: rego-017-iteration-using-some
+    description: 'REGO-017 Iteration using some. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01.'
+    tags: [REGO-017, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover]
+    steps:
+      - given: corpus cases that use "some x in" in "comparisonexpr", "logic_operators/iteration", "refheads" and "indexing"
+        action: engine.build
+        capabilities: supported
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: the conformance gate runs them
+        action: conformance.run
+        categories: [comparisonexpr, logic_operators, refheads, indexing]
+        captureAs: run
+      - then: every case passes with the bindings the YAML expects (sort_bindings honoured, E2E-P1-10)
+        action: core.noop
+        asserts:
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.excluded
+            equals: 2
+  - name: rego-018-universal-quantification-using-every
+    description: 'REGO-018 Universal quantification using every. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01.'
+    tags: [REGO-018, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover]
+    steps:
+      - given: corpus directory "every" (35 cases)
+        action: engine.build
+        modules:
+          textbook.rego: "package test\n\np if {\n\tevery x in input.containers {\n\t\tstartswith(x.image, \"acmecorp.com/\"\
+            )\n\t}\n}\n"
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: the conformance gate runs it
+        action: conformance.run
+        categories: [every]
+        captureAs: run
+        asserts:
+          - var: run.caseCount
+            equals: 35
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.excluded
+            equals: 0
+      - then: '"every/example, fail" with an image "bitcoin-miner" returns no result'
+        action: engine.eval
+        query: data.test.p
+        input:
+          containers:
+            - image: bitcoin-miner
+            - image: acmecorp.com/webapp
+        captureAs: fail
+        asserts:
+          - var: fail.defined
+            isFalse: true
+      - and: the empty-domain cases (array, set, object) return true and the undefined-domain case returns no result
+        action: conformance.run
+        cases:
+          - every/every.yaml#every/empty domain (array)
+          - every/every.yaml#every/empty domain (set)
+          - every/every.yaml#every/empty domain (object)
+          - every/every.yaml#every/domain undefined (input)
+        captureAs: dom
+        asserts:
+          - var: dom.caseCount
+            equals: 4
+          - var: dom.pass
+            equals: 4
+  - name: rego-019-default-rules
+    description: 'REGO-019 Default rules. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01.'
+    tags: [REGO-019, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover]
+    steps:
+      - given: corpus case "defaultkeyword/undefined" with p := 1 if false, default p := 0 and p := 2 if false
+        action: engine.build
+        modules:
+          default.rego: "package generated\n\np := 1 if {\n\tfalse\n}\n\ndefault p := 0\n\np := 2 if {\n\tfalse\n}\n"
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: data.generated.p is evaluated
+        action: engine.eval
+        query: data.generated.p
+        captureAs: p
+      - then: the result is 0
+        action: core.noop
+        asserts:
+          - var: p.value
+            equals: 0
+      - and: every case of "defaultkeyword/test-default-functions" passes
+        action: conformance.run
+        cases:
+          - defaultkeyword/test-default-functions.yaml#defaultkeyword/function with var arg
+          - defaultkeyword/test-default-functions.yaml#defaultkeyword/function with var arg, ref head
+          - defaultkeyword/test-default-functions.yaml#defaultkeyword/function with var arg, ref head query
+        captureAs: run
+        asserts:
+          - var: run.caseCount
+            equals: 3
+          - var: run.pass
+            equals: 3
+  - name: rego-020-complete-rules
+    description: 'REGO-020 Complete rules. OpaNet scenario(s): E2E-P4-16, E2E-P4-01, PAR-ENG-01.'
+    tags: [REGO-020, p0, E2E-P4-16, E2E-P4-01, PAR-ENG-01, in-process, gate, existing, cover]
+    steps:
+      - given: authz.rego added with RegoEngineBuilder.AddModule and input {"user":{"admin":true}}
+        action: engine.build
+        modules:
+          authz.rego: 'package authz
+
+
+            import rego.v2
+
+
+            allow if input.user.admin or not (input.user.suspended or input.user.locked)
+
+            '
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: data.authz.allow is prepared and evaluated
+        action: engine.eval
+        query: data.authz.allow
+        input:
+          user:
+            admin: true
+        captureAs: ev
+      - then: ResultSet.Allowed is true
+        action: core.noop
+        asserts:
+          - var: ev.defined
+            isTrue: true
+          - var: ev.value
+            isTrue: true
+      - and: every case of corpus directory "completedoc" passes
+        action: conformance.run
+        categories: [completedoc]
+        captureAs: run
+        asserts:
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.excluded
+            equals: 0
+  - name: rego-021-partial-set-rules
+    description: 'REGO-021 Partial set rules. OpaNet scenario(s): E2E-P4-16, E2E-P4-09, PAR-ENG-01.'
+    tags: [REGO-021, p0, E2E-P4-16, E2E-P4-09, PAR-ENG-01, in-process, gate, existing, cover]
+    steps:
+      - given: corpus case "partialsetdoc/array values" with p contains x if data.a[i] = x and data a = ["1", "2", "3", "4"]
+        action: engine.build
+        modules:
+          set.rego: "package generated\n\np contains x if {\n\tdata.a[i] = x\n}\n"
+        data:
+          a: ['1', '2', '3', '4']
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: data.generated.p is evaluated
+        action: engine.eval
+        query: data.generated.p
+        captureAs: p
+      - then: the result is the set {"1", "2", "3", "4"}
+        action: core.noop
+        asserts:
+          - var: p.value
+            count: 4
+          - var: p.value
+            contains: '1'
+          - var: p.value
+            contains: '2'
+          - var: p.value
+            contains: '3'
+          - var: p.value
+            contains: '4'
+      - and: every "containskeyword" case passes
+        action: conformance.run
+        categories: [containskeyword]
+        captureAs: run
+        asserts:
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.excluded
+            equals: 0
+  - name: rego-022-partial-object-rules
+    description: 'REGO-022 Partial object rules. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01, PAR-ENG-06.'
+    tags: [REGO-022, p0, E2E-P4-16, PAR-ENG-01, PAR-ENG-06, in-process, gate, existing, cover]
+    steps:
+      - given: corpus case "partialobjectdoc/identity" with p[k] := v if data.b[k] = v
+        action: engine.build
+        modules:
+          obj.rego: "package generated\n\np[k] := v if {\n\tdata.b[k] = v\n}\n"
+        data:
+          b:
+            v1: hello
+            v2: goodbye
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: 'data.generated.p is evaluated with b = {"v1": "hello", "v2": "goodbye"}'
+        action: engine.eval
+        query: data.generated.p
+        captureAs: p
+      - then: 'the result is {"v1": "hello", "v2": "goodbye"}'
+        action: core.noop
+        asserts:
+          - var: p.value.v1
+            equals: hello
+          - var: p.value.v2
+            equals: goodbye
+      - and: the two excluded ref-head conflict cases (4.6-FU-3, 4.6-FU-4) stay owned by PAR-ENG-06
+        action: conformance.run
+        categories: [refheads]
+        captureAs: refs
+        asserts:
+          - var: refs.fail
+            equals: 0
+          - var: refs.excluded
+            equals: 2
+  - name: rego-023-multiple-rule-definitions
+    description: >-
+      REGO-023 Multiple rule definitions. OpaNet scenario(s): E2E-P4-16, E2E-P3-14, PAR-ENG-01. The candidate count is read
+      from the Index trace event; engine.inspect ruleIndex takes no input yet (proposal).
+    tags: [REGO-023, p0, E2E-P4-16, E2E-P3-14, PAR-ENG-01, in-process, gate, existing, cover]
+    setup:
+      - action: fixture.workspace
+      - action: fixture.generate
+        kind: module
+        count: 100
+        seed: 42
+        shape:
+          package: multi
+          rule: allow
+          guard: input.method == <value>
+          distinctValues: true
+          include: [GET]
+        path: multi.rego
+        captureAs: gen
+    steps:
+      - given: 100 rules "allow if input.method == <M_i>" with distinct methods
+        action: engine.build
+        name: multi
+        modulePaths: ['${capture.gen.path}']
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: the rule index is queried with input.method = "GET"
+        action: engine.eval
+        engine: multi
+        query: data.multi.allow
+        input:
+          method: GET
+        trace: full
+        captureAs: ev
+      - then: exactly one candidate rule is returned (E2E-P3-14)
+        action: core.noop
+        asserts:
+          - var: ev.value
+            isTrue: true
+          - var: ev.trace
+            matches: matched 1 rule
+      - and: every incremental-definition case in "disjunction" and "partialsetdoc" returns the union of all definitions
+        action: conformance.run
+        categories: [disjunction, partialsetdoc]
+        captureAs: run
+        asserts:
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.excluded
+            equals: 0
+  - name: rego-024-rule-evaluation-using-else
+    description: 'REGO-024 Rule evaluation using else. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01.'
+    tags: [REGO-024, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover]
+    steps:
+      - given: corpus directory "elsekeyword" and "logic_operators/default_and_else"
+        action: engine.build
+        modules:
+          noop.rego: "package ex\n\nno_op if {\n\ttrue\n} else := false\n"
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: the conformance gate runs them
+        action: conformance.run
+        categories: [elsekeyword]
+        cases:
+          - 'logic_operators/default_and_else.yaml#logic_op/default: default returns when or body fails'
+          - 'logic_operators/default_and_else.yaml#logic_op/default: default skipped when or body succeeds'
+          - 'logic_operators/default_and_else.yaml#logic_op/default: default returns when and body fails'
+          - 'logic_operators/default_and_else.yaml#logic_op/else: else fires when and body fails'
+          - 'logic_operators/default_and_else.yaml#logic_op/else: else skipped when or body succeeds'
+          - 'logic_operators/default_and_else.yaml#logic_op/else: chained else with or in primary branch'
+        captureAs: run
+      - then: '"elsekeyword/no-op" (no_op if true else := false) returns true'
+        action: engine.eval
+        query: data.ex.no_op
+        captureAs: noop
+        asserts:
+          - var: noop.value
+            isTrue: true
+      - and: every other else-chain case returns only its first matching branch
+        action: core.noop
+        asserts:
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.excluded
+            equals: 0
+  - name: rego-025-user-defined-functions
+    description: 'REGO-025 User-defined functions. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01.'
+    tags: [REGO-025, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover]
+    steps:
+      - given: corpus directory "functions" (25 files, including default functions and nested packages)
+        action: engine.build
+        capabilities: supported
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: the conformance gate runs it
+        action: conformance.run
+        categories: [functions]
+        captureAs: run
+      - then: every case passes
+        action: core.noop
+        asserts:
+          - var: run.fileCount
+            equals: 25
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.excluded
+            equals: 0
+  - name: rego-026-function-arguments-and-return-values
+    description: 'REGO-026 Function arguments and return values. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01.'
+    tags: [REGO-026, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover]
+    steps:
+      - given: corpus case "functions/basic call" calling data.test.foo("how do you do?", y) in output-argument form
+        action: engine.build
+        modules:
+          conflict.rego: "package test1\n\np(a) := y if {\n\ty = a[_]\n}\n\nr := y if {\n\tdata.test1.p([1, 2, 3], y)\n}\n"
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: the conformance gate runs it with "functionerrors"
+        action: conformance.run
+        cases: [functions/test-functions-0990.yaml#functions/basic call]
+        categories: [functionerrors]
+        captureAs: run
+      - then: the case passes with the return value bound to the output argument y
+        action: core.noop
+        asserts:
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.excluded
+            equals: 0
+      - and: '"functionerrors/function output conflict single" fails with eval_conflict_error "function data.test1.p produced
+          conflicting values for the same inputs"'
+        action: engine.eval
+        query: data.test1.r
+        captureAs: err
+        asserts:
+          - var: err.error.code
+            equals: eval_conflict_error
+          - var: err.error.message
+            equals: function data.test1.p produced conflicting values for the same inputs
+  - name: rego-027-array-comprehension
+    description: 'REGO-027 Array comprehension. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01, PAR-ENG-06.'
+    tags: [REGO-027, p0, E2E-P4-16, PAR-ENG-01, PAR-ENG-06, in-process, gate, existing, cover]
+    steps:
+      - given: corpus cases "comprehensions/array closure" and "test-comprehensions-0782"
+        action: engine.build
+        capabilities: supported
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: the conformance gate runs them
+        action: conformance.run
+        cases:
+          - comprehensions/test-comprehensions-0786.yaml#comprehensions/array closure
+          - comprehensions/test-comprehensions-0782.yaml#comprehensions/array nested
+        captureAs: run
+      - then: both pass
+        action: core.noop
+        asserts:
+          - var: run.caseCount
+            equals: 2
+          - var: run.pass
+            equals: 2
+      - and: the one excluded comprehension case (4.6-FU-5) stays owned by PAR-ENG-06
+        action: conformance.run
+        categories: [comprehensions]
+        captureAs: dir
+        asserts:
+          - var: dir.fail
+            equals: 0
+          - var: dir.excluded
+            equals: 1
+  - name: rego-028-object-comprehension
+    description: >-
+      REGO-028 Object comprehension. OpaNet scenario(s): PAR-LANG-09, E2E-P4-16, PAR-ENG-01. lang_objkeys.rego and its eval
+      golden are added to testdata/opa-1.23.0/differential by PAR-LANG-09.
+    tags: [REGO-028, p0, PAR-LANG-09, E2E-P4-16, PAR-ENG-01, golden, gate, new, cover]
+    setup:
+      - action: fixture.workspace
+      - action: fixture.copy
+        from: testdata/opa-1.23.0/differential
+        to: differential
+    steps:
+      - given: 'the differential policy lang_objkeys.rego with o := {x: x * 2 | some x in [1, 2]}'
+        action: fs.read
+        path: differential/lang_objkeys.rego
+        captureAs: src
+        asserts:
+          - var: src.exists
+            isTrue: true
+          - var: src.content
+            contains: some x in [1, 2]
+      - when: data.diff.objkeys.o is evaluated and serialised in the opa eval --format json shape
+        action: cli.run
+        args: [eval, --format, json, -d, differential/lang_objkeys.rego, data.diff.objkeys.o]
+        captureAs: cli
+      - then: 'the output value is {"1": 2, "2": 4}, with number keys written as JSON strings'
+        action: core.noop
+        asserts:
+          - var: cli.exitCode
+            equals: 0
+          - var: cli.stdout
+            matches: '"1":\s*2'
+          - var: cli.stdout
+            matches: '"2":\s*4'
+      - and: it equals the committed opa 1.23.0 golden byte for byte
+        action: golden.compare
+        kind: eval
+        name: lang-objkeys.json
+        actual: ${capture.cli.stdout}
+        captureAs: gold
+        asserts:
+          - var: gold.match
+            isTrue: true
+  - name: rego-029-set-comprehension
+    description: 'REGO-029 Set comprehension. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01.'
+    tags: [REGO-029, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover]
+    steps:
+      - given: corpus cases "comprehensions/set closure" and "test-comprehensions-0798" ({z | z = data.a[_]})
+        action: engine.build
+        capabilities: supported
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: the conformance gate runs them
+        action: conformance.run
+        cases:
+          - comprehensions/test-comprehensions-0802.yaml#comprehensions/set closure
+          - comprehensions/test-comprehensions-0798.yaml#comprehensions/set nested
+        captureAs: run
+      - then: both pass
+        action: core.noop
+        asserts:
+          - var: run.caseCount
+            equals: 2
+          - var: run.pass
+            equals: 2
+      - and: duplicate members appear once in the resulting set
+        action: engine.eval
+        query: '{z | z = [1, 1, 2, 2][_]}'
+        captureAs: set
+        asserts:
+          - var: set.value
+            count: 2
+          - var: set.value
+            contains: 1
+          - var: set.value
+            contains: 2
+  - name: rego-030-nested-comprehensions
+    description: 'REGO-030 Nested comprehensions. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01.'
+    tags: [REGO-030, p1, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover]
+    steps:
+      - given: corpus cases "test-comprehensions-0782", "0787", "0790", "0795", "0796" and "0803" that nest array, set and
+          object comprehensions
+        action: engine.build
+        capabilities: supported
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: the conformance gate runs them
+        action: conformance.run
+        cases:
+          - comprehensions/test-comprehensions-0782.yaml#comprehensions/array nested
+          - comprehensions/test-comprehensions-0787.yaml#comprehensions/array dereference embedded
+          - comprehensions/test-comprehensions-0790.yaml#comprehensions/object nested
+          - comprehensions/test-comprehensions-0795.yaml#comprehensions/object dereference embedded
+          - comprehensions/test-comprehensions-0796.yaml#comprehensions/object conflict
+          - comprehensions/test-comprehensions-0803.yaml#comprehensions/set dereference embedded
+        captureAs: run
+      - then: every case passes
+        action: core.noop
+        asserts:
+          - var: run.caseCount
+            equals: 6
+          - var: run.pass
+            equals: 6
+  - name: rego-031-package-declaration
+    description: >-
+      REGO-031 Package declaration. OpaNet scenario(s): E2E-P4-01, E2E-P4-16, E2E-P2-10, PAR-ENG-01.
+    tags: [REGO-031, p0, E2E-P4-01, E2E-P4-16, E2E-P2-10, PAR-ENG-01, in-process, gate, existing, cover]
+    steps:
+      - given: authz.rego declaring "package authz"
+        action: engine.build
+        modules:
+          authz.rego: 'package authz
+
+
+            import rego.v2
+
+
+            allow if input.user.admin or not (input.user.suspended or input.user.locked)
+
+            '
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: data.authz.allow is prepared through RegoEngineBuilder
+        action: engine.eval
+        query: data.authz.allow
+        input:
+          user:
+            admin: true
+        captureAs: ev
+      - then: the rule resolves at data.authz.allow (E2E-P4-01)
+        action: core.noop
+        asserts:
+          - var: ev.defined
+            isTrue: true
+          - var: ev.value
+            isTrue: true
+      - and: the AST JSON of every corpus package declaration
+        action: syntax.parse
+        source: "package foo\nimport data.foo.as as my_if\n\np if {\n  my_if.bar == 42\n  data.foo.as.bar == 42\n}\n"
+        regoVersion: 1
+        jsonInclude: [comments]
+        captureAs: ast
+        asserts:
+          - var: ast.ok
+            isTrue: true
+      - and: equals opa parse --format json (E2E-P2-10)
+        action: golden.compare
+        kind: parse
+        name: keywordrefs/test-keyword-as/1/1.json
+        actual: ${capture.ast.ast}
+        captureAs: gold
+        asserts:
+          - var: gold.match
+            isTrue: true
+  - name: rego-032-cross-package-imports
+    description: 'REGO-032 Cross-package imports. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01, PAR-ENG-03.'
+    tags: [REGO-032, p0, E2E-P4-16, PAR-ENG-01, PAR-ENG-03, in-process, gate, existing, cover]
+    steps:
+      - given: the keywordrefs modules "package foo.as" (bar := 42) and "package foo" importing data.foo.as
+        action: engine.build
+        regoVersion: 1
+        modules:
+          foo_as.rego: 'package foo.as
+
+
+            bar := 42
+
+            '
+          foo.rego: "package foo\nimport data.foo.as as my_if\n\np if {\n  my_if.bar == 42\n  data.foo.as.bar == 42\n}\n"
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: the conformance gate evaluates the importing rule
+        action: engine.eval
+        query: data.foo.p
+        captureAs: p
+      - then: the imported rule resolves and the result is true
+        action: core.noop
+        asserts:
+          - var: p.value
+            isTrue: true
+      - and: PAR-ENG-03 later checks the compilecases/imports error texts
+        action: conformance.run
+        source: compilecases
+        categories: [imports]
+        captureAs: imp
+        asserts:
+          - var: imp.errorTextCases
+            gt: 0
+          - var: imp.fail
+            equals: 0
+          - var: imp.failures
+            count: 0
+  - name: rego-033-import-aliases
+    description: 'REGO-033 Import aliases. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01.'
+    tags: [REGO-033, p1, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover]
+    steps:
+      - given: corpus case "keywordrefs/as keyword in package, import alias" with "import data.foo.as as my_if"
+        action: engine.build
+        regoVersion: 1
+        modules:
+          foo_as.rego: 'package foo.as
+
+
+            bar := 42
+
+            '
+          foo.rego: "package foo\nimport data.foo.as as my_if\n\np if {\n  my_if.bar == 42\n  data.foo.as.bar == 42\n}\n"
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: the conformance gate evaluates p if { my_if.bar == 42; data.foo.as.bar == 42 }
+        action: conformance.run
+        cases: ['keywordrefs/test-keyword-as.yaml#keywordrefs/as keyword in package, import alias']
+        captureAs: run
+      - then: the result is true, so the alias and the full path name the same document
+        action: engine.eval
+        query: data.foo.p
+        captureAs: p
+        asserts:
+          - var: run.pass
+            equals: 1
+          - var: p.value
+            isTrue: true
+  - name: rego-034-input-document-references
+    description: 'REGO-034 Input document references. OpaNet scenario(s): E2E-P4-01, E2E-P4-16, PAR-ENG-01.'
+    tags: [REGO-034, p0, E2E-P4-01, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover]
+    steps:
+      - given: authz.rego and input {"user":{"locked":true}}
+        action: engine.build
+        modules:
+          authz.rego: 'package authz
+
+
+            import rego.v2
+
+
+            allow if input.user.admin or not (input.user.suspended or input.user.locked)
+
+            '
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: data.authz.allow is evaluated
+        action: engine.eval
+        query: data.authz.allow
+        input:
+          user:
+            locked: true
+        captureAs: ev
+      - then: the result is undefined (E2E-P4-01)
+        action: core.noop
+        asserts:
+          - var: ev.defined
+            isFalse: true
+          - var: ev.resultCount
+            equals: 0
+      - and: every "inputvalues" corpus case passes
+        action: conformance.run
+        categories: [inputvalues]
+        captureAs: run
+        asserts:
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.excluded
+            equals: 0
+  - name: rego-035-base-and-virtual-data-references
+    description: >-
+      REGO-035 Base and virtual data references. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01, PAR-ENG-06.
+    tags: [REGO-035, p0, E2E-P4-16, PAR-ENG-01, PAR-ENG-06, in-process, gate, existing, cover]
+    steps:
+      - given: corpus directories "virtualdocs" (76 files) and "baseandvirtualdocs"
+        action: engine.build
+        capabilities: supported
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: the conformance gate runs them
+        action: conformance.run
+        categories: [virtualdocs, baseandvirtualdocs]
+        captureAs: run
+      - then: every case passes except the two excluded with 4.6-FU-1 and 4.6-FU-2
+        action: core.noop
+        asserts:
+          - var: run.fail
+            equals: 0
+          - var: run.excluded
+            equals: 2
+          - var: run.unsupported
+            equals: 0
+      - and: PAR-ENG-06 later requires those two to pass and exclusions.json to be empty
+        action: repo.check
+        check: exclusions
+        captureAs: excl
+        asserts:
+          - var: excl.ok
+            isTrue: true
+  - name: rego-036-dynamic-references
+    description: 'REGO-036 Dynamic references. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01.'
+    tags: [REGO-036, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover]
+    steps:
+      - given: corpus directories "varreferences", "indirectreferences", "nestedreferences" and "topdowndynamicdispatch"
+        action: engine.build
+        capabilities: supported
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: the conformance gate runs them
+        action: conformance.run
+        categories: [varreferences, indirectreferences, nestedreferences, topdowndynamicdispatch]
+        captureAs: run
+      - then: every case passes, including refs whose key is computed from another ref
+        action: core.noop
+        asserts:
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.excluded
+            equals: 0
+  - name: rego-037-undefined-values
+    description: 'REGO-037 Undefined values. OpaNet scenario(s): E2E-P4-01, E2E-P4-16, PAR-ENG-01.'
+    tags: [REGO-037, p0, E2E-P4-01, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover]
+    steps:
+      - given: authz.rego and input {"user":{"admin":false,"suspended":true}}
+        action: engine.build
+        modules:
+          authz.rego: 'package authz
+
+
+            import rego.v2
+
+
+            allow if input.user.admin or not (input.user.suspended or input.user.locked)
+
+            '
+          undefined.rego: "package generated\n\np := null if {\n\tfalse\n}\n"
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: data.authz.allow is evaluated
+        action: engine.eval
+        query: data.authz.allow
+        input:
+          user:
+            admin: false
+            suspended: true
+        captureAs: ev
+      - then: ResultSet.IsUndefined is true and ResultSet.Allowed is false
+        action: core.noop
+        asserts:
+          - var: ev.defined
+            isFalse: true
+          - var: ev.resultCount
+            equals: 0
+      - and: corpus cases that expect [] (for example "completedoc/undefined") return no result rather than null or false
+        action: engine.eval
+        query: data.generated.p
+        captureAs: und
+        asserts:
+          - var: und.defined
+            isFalse: true
+          - var: und.resultCount
+            equals: 0
+  - name: rego-038-variable-scoping-and-shadowing
+    description: >-
+      REGO-038 Variable scoping and shadowing. OpaNet scenario(s): PAR-LANG-09, E2E-P3-08, E2E-P3-09, E2E-P4-16. lang_scope.rego
+      and its eval golden are added to testdata/opa-1.23.0/differential by PAR-LANG-09.
+    tags: [REGO-038, p0, PAR-LANG-09, E2E-P3-08, E2E-P3-09, E2E-P4-16, golden, gate, new, cover]
+    setup:
+      - action: fixture.workspace
+      - action: fixture.copy
+        from: testdata/opa-1.23.0/differential
+        to: differential
+    steps:
+      - given: the differential policy lang_scope.rego with x := 1, ys := [x | some x in [2, 3]] and zs := [y | some y in
+          [1]; y == x]
+        action: engine.build
+        modulePaths: [differential/lang_scope.rego]
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: data.diff.scope is evaluated through the facade
+        action: engine.eval
+        query: data.diff.scope
+        captureAs: ev
+      - then: 'the value is {"x": 1, "ys": [2, 3], "zs": [1]}'
+        action: core.noop
+        asserts:
+          - var: ev.value.x
+            equals: 1
+          - var: ev.value.ys
+            count: 2
+          - var: ev.value.ys.0
+            equals: 2
+          - var: ev.value.ys.1
+            equals: 3
+          - var: ev.value.zs
+            count: 1
+          - var: ev.value.zs.0
+            equals: 1
+      - and: the output
+        action: cli.run
+        args: [eval, --format, json, -d, differential/lang_scope.rego, data.diff.scope]
+        captureAs: cli
+        asserts:
+          - var: cli.exitCode
+            equals: 0
+      - and: equals the committed opa 1.23.0 golden byte for byte
+        action: golden.compare
+        kind: eval
+        name: lang-scope.json
+        actual: ${capture.cli.stdout}
+        captureAs: gold
+        asserts:
+          - var: gold.match
+            isTrue: true
+  - name: rego-039-data-and-function-replacement-using-with
+    description: >-
+      REGO-039 Data and function replacement using with. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01.
+    tags: [REGO-039, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover]
+    steps:
+      - given: corpus directory "withkeyword" (45 files)
+        action: engine.build
+        capabilities: supported
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: the conformance gate runs it
+        action: conformance.run
+        categories: [withkeyword]
+        captureAs: run
+      - then: 'every runnable case passes, including "withkeyword/builtin: direct call, arity 1" and the function-mock cases'
+        action: conformance.run
+        cases: ['withkeyword/test-with-builtin-mock.yaml#withkeyword/builtin: direct call, arity 1']
+        captureAs: arity
+        asserts:
+          - var: run.fileCount
+            equals: 45
+          - var: run.fail
+            equals: 0
+          - var: arity.pass
+            equals: 1
+      - and: the 4 cases calling a missing builtin are classified unsupported_builtin, not failed
+        action: core.noop
+        asserts:
+          - var: run.unsupported
+            equals: 4
+  - name: rego-040-rule-metadata-and-annotations
+    description: >-
+      REGO-040 Rule metadata and annotations. OpaNet scenario(s): PAR-LANG-03, PAR-LANG-04, E2E-P3-11.
+    tags: [REGO-040, p1, PAR-LANG-03, PAR-LANG-04, E2E-P3-11, in-process, gate, planned, cover]
+    steps:
+      - given: the full profile and the annotated corpus modules "regometadatarule" and "regometadatachain"
+        action: engine.build
+        builtinPackages: [crypto, net, graphql, jsonschema]
+        modules:
+          labels.rego: '# METADATA
+
+            # scope: package
+
+            # labels:
+
+            #   team: a
+
+            package labels
+
+
+            # METADATA
+
+            # labels:
+
+            #   severity: high
+
+            deny if true
+
+            '
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: both corpus directories run
+        action: conformance.run
+        categories: [regometadatarule, regometadatachain]
+        builtinPackages: [crypto, net, graphql, jsonschema]
+        captureAs: run
+      - and: 'a rule "deny" with package labels {team: a} and rule labels {severity: high} is compiled'
+        action: engine.inspect
+        what: annotations
+        path: data.labels.deny
+        captureAs: ann
+      - then: rego.metadata.rule() and rego.metadata.chain() return upstream's annotation objects and scope chain (PAR-LANG-03)
+        action: core.noop
+        asserts:
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.excluded
+            equals: 0
+      - and: 'the merged labels for deny are {team: a, severity: high} (PAR-LANG-04)'
+        action: core.noop
+        asserts:
+          - var: ann.labels.team
+            equals: a
+          - var: ann.labels.severity
+            equals: high

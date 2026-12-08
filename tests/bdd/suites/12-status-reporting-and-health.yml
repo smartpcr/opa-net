@@ -1,0 +1,429 @@
+# Generated from docs/test-scenarios/opanet/12-status-reporting-and-health.feature and the authored steps;
+# edit this suite directly from now on (the feature file is the specification it came from).
+suite: status-reporting-and-health
+description: >-
+  OpaNet acceptance cases for OPA test catalog TS-12 (Status reporting and health), generated from docs/test-scenarios/opanet/12-status-reporting-and-health.feature:
+  one case per catalog id. Tags give the catalog id, priority, OpaNet scenario ids, tier, gating, coverage status and the
+  coverage-vote recommendation (cover, defer, merge, out; docs/parity/upstream-e2e-scenarios.md section 3).
+defaults:
+  timeoutSec: 600
+tests:
+  - name: sts-001-report-instance-status
+    description: 'STS-001 Report instance status. OpaNet scenario(s): PAR-OBS-10.'
+    tags: [STS-001, p0, PAR-OBS-10, process, ci-only, planned, out]
+    steps:
+      - given: a loopback status service and OpaNet.Server with status.service, status.console = true and bundle "main"
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-OBS-10 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the bundle activates and a decision is made
+        action: core.noop
+      - then: the service and the console receive a status report in upstream's shape with labels, plugin states and metrics
+        action: core.noop
+  - name: sts-002-report-successful-bundle-activation
+    description: 'STS-002 Report successful bundle activation. OpaNet scenario(s): PAR-OBS-10.'
+    tags: [STS-002, p0, PAR-OBS-10, process, ci-only, planned, out]
+    steps:
+      - given: the STS-001 setup
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-OBS-10 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: bundle "main" activates
+        action: core.noop
+      - then: the report has bundles.main with its name, active revision and last successful activation time
+        action: core.noop
+  - name: sts-003-report-failed-bundle-activation
+    description: 'STS-003 Report failed bundle activation. OpaNet scenario(s): PAR-CP-05, PAR-OBS-19.'
+    tags: [STS-003, p0, PAR-CP-05, PAR-OBS-19, process, ci-only, scope-gated, out]
+    steps:
+      - given: the STS-001 setup with "main" revision r1 active
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-05, PAR-OBS-19 (excluded area D6/PD-3, PD-4 or
+          NG-8; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: the bundle service publishes r2 containing a parse error
+        action: core.noop
+      - then: a later report has bundles.main.code "bundle_error", a message, an errors list naming the parse error and active_revision
+          "r1"
+        action: core.noop
+      - and: decisions still come from r1 and GET /health?bundles stays 200
+        action: core.noop
+  - name: sts-004-report-active-policy-revision
+    description: 'STS-004 Report active policy revision. OpaNet scenario(s): PAR-OBS-10.'
+    tags: [STS-004, p0, PAR-OBS-10, process, ci-only, planned, out]
+    steps:
+      - given: the STS-001 setup with bundle revision "r1"
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-OBS-10 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: GET /v1/status is called after activation
+        action: core.noop
+      - then: it returns the last report, whose bundles.main.active_revision is "r1"
+        action: core.noop
+  - name: sts-005-report-plugin-state
+    description: 'STS-005 Report plugin state. OpaNet scenario(s): PAR-OBS-10.'
+    tags: [STS-005, p1, PAR-OBS-10, process, ci-only, planned, out]
+    steps:
+      - given: the STS-001 setup
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-OBS-10 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the bundle activates
+        action: core.noop
+      - then: the report's "plugins" lists bundle and status with state "OK"
+        action: core.noop
+  - name: sts-006-report-discovery-failure
+    description: 'STS-006 Report discovery failure. OpaNet scenario(s): PAR-OBS-20.'
+    tags: [STS-006, p1, PAR-OBS-20, process, ci-only, scope-gated, out]
+    steps:
+      - given: OpaNet.Server with discovery, a loopback status service and an applied discovery revision
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-OBS-20 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the discovery service publishes a revision naming an unknown service
+        action: core.noop
+      - then: a later report has discovery.code and discovery.message describing the rejected revision
+        action: core.noop
+      - and: after a valid revision is published a later report has no discovery error
+        action: core.noop
+  - name: sts-007-report-decision-log-delivery-failure
+    description: 'STS-007 Report decision-log delivery failure. OpaNet scenario(s): PAR-OBS-20.'
+    tags: [STS-007, p1, PAR-OBS-20, process, ci-only, scope-gated, out]
+    steps:
+      - given: OpaNet.Server with a loopback log service answering 500 and a loopback status service
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-OBS-20 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: a decision is made and its upload fails
+        action: core.noop
+      - then: a later report has decision_logs.code "decision_log_error" with http_code 500
+        action: core.noop
+      - and: after the log service answers 204 a later report has no decision_logs error
+        action: core.noop
+  - name: sts-008-status-server-unavailable
+    description: 'STS-008 Status server unavailable. OpaNet scenario(s): PAR-REL-02.'
+    tags: [STS-008, p1, PAR-REL-02, process, ci-only, scope-gated, out]
+    steps:
+      - given: OpaNet.Server whose status.service points at a 127.0.0.1 port with nothing listening
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-REL-02 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the client makes 10 decisions and then a status service starts on that port
+        action: core.noop
+      - then: all 10 decisions return 200, GET /health returns 200 and the failed status upload is logged
+        action: core.noop
+      - and: the new service receives a report whose labels.id is the server's instance id within 60 s
+        action: core.noop
+  - name: sts-009-startup-readiness-before-bundle-activation
+    description: >-
+      STS-009 Startup readiness before bundle activation. OpaNet scenario(s): PAR-SRV-06, PAR-CP-01.
+    tags: [STS-009, p0, PAR-SRV-06, PAR-CP-01, process, ci-only, planned, out]
+    steps:
+      - given: OpaNet.Server configured with bundle "main" from a loopback service that delays its first response
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-SRV-06, PAR-CP-01 (excluded area D6/PD-3, PD-4 or
+          NG-8; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: the client polls GET /health?bundles before the download completes
+        action: core.noop
+      - then: the status is 500 and the body names bundle "main"
+        action: core.noop
+  - name: sts-010-readiness-after-bundle-activation
+    description: 'STS-010 Readiness after bundle activation. OpaNet scenario(s): PAR-SRV-06, PAR-CP-01.'
+    tags: [STS-010, p0, PAR-SRV-06, PAR-CP-01, process, ci-only, planned, out]
+    steps:
+      - given: the STS-009 setup
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-SRV-06, PAR-CP-01 (excluded area D6/PD-3, PD-4 or
+          NG-8; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: the bundle service responds and "main" activates
+        action: core.noop
+      - then: GET /health?bundles returns 200 and the JSON log has exactly one "Bundle loaded and activated successfully"
+          entry
+        action: core.noop
+  - name: sts-011-liveness-during-normal-operation
+    description: >-
+      STS-011 Liveness during normal operation. OpaNet scenario(s): E2E-P7-01, PAR-SRV-06, PAR-DES-03. The examples carry
+      each state as scalar columns: flags (a JSON object whose keys switch on the steps that set the state up, through ifCapture)
+      and the two Designer switches. The blocked eval is cancelled before /healthz is sent, because host.request cannot yet
+      run in the background (12.proposals.md).
+    tags: [STS-011, p0, E2E-P7-01, PAR-SRV-06, PAR-DES-03, designer-host, gate, new, cover]
+    examples:
+      - state: idle
+        flags: '{}'
+        evalEnabled: true
+        canvasEnabled: true
+      - state: blocked inside test.block() for one POST /api/v1/eval
+        flags: '{"block": true}'
+        evalEnabled: true
+        canvasEnabled: true
+      - state: just closed one faulted /lsp session with 1011
+        flags: '{"fault": true}'
+        evalEnabled: true
+        canvasEnabled: true
+      - state: holding 16 open /lsp sessions
+        flags: '{"lsp16": true}'
+        evalEnabled: true
+        canvasEnabled: true
+      - state: configured with Designer:EvalEnabled=false and Designer:CanvasEnabled=false
+        flags: '{}'
+        evalEnabled: false
+        canvasEnabled: false
+    steps:
+      - given: a DesignerHostFactory host with a FakeTimeProvider and the test builtin test.block() registered through ConfigureBuiltins
+        action: fixture.workspace
+      - and: 'the host is <state>: its flags are written for the steps that set that state up'
+        action: fixture.writeFiles
+        files:
+          state.json: ${row.flags}
+      - and: the state flags are read back
+        action: fs.read
+        path: state.json
+        captureAs: state
+        asserts:
+          - var: state.exists
+            isTrue: true
+      - and: the host runs on TestServer with the fake clock, test.block() and the state options
+        action: host.start
+        mode: testServer
+        options:
+          Designer:EvalEnabled: ${row.evalEnabled}
+          Designer:CanvasEnabled: ${row.canvasEnabled}
+        services:
+          clock: '2026-01-01T00:00:00Z'
+          customBuiltins:
+            - name: test.block
+              decl:
+                type: function
+                args: []
+                result:
+                  type: boolean
+              behavior: block
+        captureAs: host
+        asserts:
+          - var: host.started
+            isTrue: true
+      - and: for the blocked state, one POST /api/v1/eval is inside test.block()
+        action: host.request
+        ifCapture: state.json.block
+        method: POST
+        path: /api/v1/eval
+        json:
+          query: test.block()
+          timeoutMs: 30000
+        cancelAfterMs: 1000
+        captureAs: blocked
+        asserts:
+          - var: blocked.durationMs
+            lt: 30000
+      - and: for the faulted state, one /lsp session is faulted and closed with 1011
+        action: host.lsp
+        ifCapture: state.json.fault
+        session: faulty
+        method: textDocument/didOpen
+        params: not a JSON-RPC params object
+        notification: true
+        captureAs: faulted
+        asserts:
+          - var: faulted.closeCode
+            equals: 1011
+      - and: for the 16-session state, /lsp session 1 of 16 is open
+        action: host.lsp
+        ifCapture: state.json.lsp16
+        session: open1
+        method: initialize
+        params:
+          processId: null
+          rootUri: null
+          capabilities: {}
+      - and: for the 16-session state, /lsp session 2 of 16 is open
+        action: host.lsp
+        ifCapture: state.json.lsp16
+        session: open2
+        method: initialize
+        params:
+          processId: null
+          rootUri: null
+          capabilities: {}
+      - and: for the 16-session state, /lsp session 3 of 16 is open
+        action: host.lsp
+        ifCapture: state.json.lsp16
+        session: open3
+        method: initialize
+        params:
+          processId: null
+          rootUri: null
+          capabilities: {}
+      - and: for the 16-session state, /lsp session 4 of 16 is open
+        action: host.lsp
+        ifCapture: state.json.lsp16
+        session: open4
+        method: initialize
+        params:
+          processId: null
+          rootUri: null
+          capabilities: {}
+      - and: for the 16-session state, /lsp session 5 of 16 is open
+        action: host.lsp
+        ifCapture: state.json.lsp16
+        session: open5
+        method: initialize
+        params:
+          processId: null
+          rootUri: null
+          capabilities: {}
+      - and: for the 16-session state, /lsp session 6 of 16 is open
+        action: host.lsp
+        ifCapture: state.json.lsp16
+        session: open6
+        method: initialize
+        params:
+          processId: null
+          rootUri: null
+          capabilities: {}
+      - and: for the 16-session state, /lsp session 7 of 16 is open
+        action: host.lsp
+        ifCapture: state.json.lsp16
+        session: open7
+        method: initialize
+        params:
+          processId: null
+          rootUri: null
+          capabilities: {}
+      - and: for the 16-session state, /lsp session 8 of 16 is open
+        action: host.lsp
+        ifCapture: state.json.lsp16
+        session: open8
+        method: initialize
+        params:
+          processId: null
+          rootUri: null
+          capabilities: {}
+      - and: for the 16-session state, /lsp session 9 of 16 is open
+        action: host.lsp
+        ifCapture: state.json.lsp16
+        session: open9
+        method: initialize
+        params:
+          processId: null
+          rootUri: null
+          capabilities: {}
+      - and: for the 16-session state, /lsp session 10 of 16 is open
+        action: host.lsp
+        ifCapture: state.json.lsp16
+        session: open10
+        method: initialize
+        params:
+          processId: null
+          rootUri: null
+          capabilities: {}
+      - and: for the 16-session state, /lsp session 11 of 16 is open
+        action: host.lsp
+        ifCapture: state.json.lsp16
+        session: open11
+        method: initialize
+        params:
+          processId: null
+          rootUri: null
+          capabilities: {}
+      - and: for the 16-session state, /lsp session 12 of 16 is open
+        action: host.lsp
+        ifCapture: state.json.lsp16
+        session: open12
+        method: initialize
+        params:
+          processId: null
+          rootUri: null
+          capabilities: {}
+      - and: for the 16-session state, /lsp session 13 of 16 is open
+        action: host.lsp
+        ifCapture: state.json.lsp16
+        session: open13
+        method: initialize
+        params:
+          processId: null
+          rootUri: null
+          capabilities: {}
+      - and: for the 16-session state, /lsp session 14 of 16 is open
+        action: host.lsp
+        ifCapture: state.json.lsp16
+        session: open14
+        method: initialize
+        params:
+          processId: null
+          rootUri: null
+          capabilities: {}
+      - and: for the 16-session state, /lsp session 15 of 16 is open
+        action: host.lsp
+        ifCapture: state.json.lsp16
+        session: open15
+        method: initialize
+        params:
+          processId: null
+          rootUri: null
+          capabilities: {}
+      - and: for the 16-session state, /lsp session 16 of 16 is open
+        action: host.lsp
+        ifCapture: state.json.lsp16
+        session: open16
+        method: initialize
+        params:
+          processId: null
+          rootUri: null
+          capabilities: {}
+      - when: the client sends GET /healthz
+        action: host.request
+        path: /healthz
+        captureAs: health
+      - then: 'the status is 200 with {"status": "ok", "version": <host informational version>, "opaCapabilities": "1.23.0"}'
+        action: core.noop
+        asserts:
+          - var: health.status
+            equals: 200
+          - var: health.json.status
+            equals: ok
+          - var: health.json.version
+            isNotNull: true
+          - var: health.json.version
+            notEquals: ''
+          - var: health.json.opaCapabilities
+            equals: 1.23.0
+    cleanup:
+      - action: host.stop
+  - name: sts-012-health-check-using-custom-rego-policy
+    description: 'STS-012 Health check using custom Rego policy. OpaNet scenario(s): PAR-SRV-06.'
+    tags: [STS-012, p1, PAR-SRV-06, process, ci-only, planned, out]
+    steps:
+      - given: OpaNet.Server with a system.health.live policy that reads a data flag
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-SRV-06 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the flag is false and then true
+        action: core.noop
+      - then: GET /health/live follows the policy's decision
+        action: core.noop
+  - name: sts-013-exclude-selected-plugins-from-health-check
+    description: 'STS-013 Exclude selected plugins from health check. OpaNet scenario(s): PAR-SRV-06.'
+    tags: [STS-013, p1, PAR-SRV-06, process, ci-only, planned, out]
+    steps:
+      - given: OpaNet.Server whose decision_logs plugin is not OK
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-SRV-06 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the client sends GET /health?plugins&exclude-plugin=decision_logs
+        action: core.noop
+      - then: the status is 200
+        action: core.noop
+  - name: sts-014-recover-from-unhealthy-plugin-state
+    description: 'STS-014 Recover from unhealthy plugin state. OpaNet scenario(s): PAR-REL-03.'
+    tags: [STS-014, p1, PAR-REL-03, in-process, gate, scope-gated, out]
+    steps:
+      - given: OpaNet.Server hosted through WebApplicationFactory with a DI-registered test plugin "probe"
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-REL-03 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: '"probe" is set to ERROR and then back to OK'
+        action: core.noop
+      - then: with ERROR GET /health?plugins returns 500 while GET /health?plugins&exclude-plugin=probe and GET /health return
+          200
+        action: core.noop
+      - and: with OK GET /health?plugins returns 200 and the status sink saw plugins.probe.state go ERROR then OK
+        action: core.noop

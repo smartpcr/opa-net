@@ -1,0 +1,1506 @@
+# Generated from docs/test-scenarios/opanet/16-command-line-interface.feature and the authored steps;
+# edit this suite directly from now on (the feature file is the specification it came from).
+suite: command-line-interface
+description: >-
+  OpaNet acceptance cases for OPA test catalog TS-16 (Command-line interface), generated from docs/test-scenarios/opanet/16-command-line-interface.feature:
+  one case per catalog id. Tags give the catalog id, priority, OpaNet scenario ids, tier, gating, coverage status and the
+  coverage-vote recommendation (cover, defer, merge, out; docs/parity/upstream-e2e-scenarios.md section 3).
+defaults:
+  timeoutSec: 600
+tests:
+  - name: cli-001-opa-run-interactive-mode
+    description: 'CLI-001 opa run interactive mode. OpaNet scenario(s): PAR-CLI-25.'
+    tags: [CLI-001, p0, PAR-CLI-25, process, ci-only, scope-gated, out]
+    steps:
+      - given: 'opanet installed offline from ./packages and a temp directory with "policy.rego" and "input.json" = {"user":
+          "alice"}'
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CLI-25 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: '"opanet run policy.rego repl.input:input.json" starts with piped stdin and receives "data.example.allow", "input.user",
+          "x := 1 + 1", "x", "show" and "exit"'
+        action: core.noop
+      - then: stdout equals the "opa run" 1.23.0 transcript golden apart from the banner version line
+        action: core.noop
+      - and: the process exits 0 and no file in the temp directory changes
+        action: core.noop
+  - name: cli-002-opa-run-server
+    description: 'CLI-002 opa run --server. OpaNet scenario(s): PAR-SRV-01, PAR-SRV-06.'
+    tags: [CLI-002, p0, PAR-SRV-01, PAR-SRV-06, process, ci-only, planned, scope-gated, out]
+    steps:
+      - given: '"opanet run --server --addr 127.0.0.1:0 --log-format json" started with a policy file and a data file'
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-SRV-01, PAR-SRV-06 (excluded area D6/PD-3, PD-4 or
+          NG-8; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: GET /health is polled and then GET /v1/data/x/allow?input=... and POST /v1/data/x/allow are sent
+        action: core.noop
+      - then: /health returns 200
+        action: core.noop
+      - and: the status codes and bodies equal upstream's
+        action: core.noop
+  - name: cli-003-opa-eval
+    description: >-
+      CLI-003 opa eval. OpaNet scenario(s): E2E-P5-06, E2E-P5-07, E2E-P5-08, PAR-CLI-01, PAR-CLI-02, PAR-CLI-03, PAR-CLI-04,
+      PAR-CLI-05. The golden eval-authz.json depends only on the decision value, the query text and its location, so the brief's
+      policy with this input reproduces it byte for byte. The v1 check uses negation.rego (E2E-P5-08).
+    tags: [CLI-003, p0, E2E-P5-06, E2E-P5-07, E2E-P5-08, PAR-CLI-01, PAR-CLI-02, PAR-CLI-03, PAR-CLI-04, PAR-CLI-05, in-process,
+      golden, gate, existing, cover]
+    setup:
+      - action: fixture.workspace
+      - action: fixture.writeFiles
+        files:
+          neg/negation.rego: 'package neg
+
+
+            deny if not count(input.user.roles) > 0
+
+            '
+          neg-input.json:
+            user: {}
+    steps:
+      - given: '"policy/authz.rego" is the brief''s v2 policy deciding "data.authz.allow"'
+        action: fixture.writeFiles
+        files:
+          policy/authz.rego: 'package authz
+
+
+            import rego.v2
+
+
+            allow if input.user.admin or not (input.user.suspended or input.user.locked)
+
+            '
+      - and: '"input.json" = {"user":{"admin":true}}'
+        action: fixture.writeFiles
+        files:
+          input.json:
+            user:
+              admin: true
+      - when: '"opanet eval -d policy/ -i input.json data.authz.allow --format json" runs'
+        action: cli.run
+        args: [eval, -d, policy/, -i, input.json, data.authz.allow, --format, json]
+        captureAs: eval
+      - then: stdout equals "goldens/cli/eval-authz.json"
+        action: golden.compare
+        kind: cli
+        name: eval-authz.json
+        actual: ${capture.eval.stdout}
+        captureAs: golden
+        asserts:
+          - var: golden.match
+            isTrue: true
+      - and: the exit code is 0
+        action: core.noop
+        asserts:
+          - var: eval.exitCode
+            equals: 0
+      - and: with "--rego-version 1" the v1 "not" semantics apply
+        action: cli.run
+        args: [eval, -d, neg/, -i, neg-input.json, data.neg.deny, --format, json, --rego-version, '1']
+        captureAs: v1
+        asserts:
+          - var: v1.exitCode
+            equals: 0
+          - var: v1.json.result
+            isNull: true
+  - name: cli-004-opa-test
+    description: 'CLI-004 opa test. OpaNet scenario(s): PAR-CLI-09.'
+    tags: [CLI-004, p0, PAR-CLI-09, in-process, local-fs, golden, gate, planned, cover]
+    setup:
+      - action: fixture.workspace
+    steps:
+      - given: a test file with a passing, a failing, a todo_, an erroring and a 2-case parameterized test
+        action: fixture.writeFiles
+        files:
+          x_test.rego: "package x_test\n\ntest_pass if true\n\ntest_fail if false\n\ntodo_test_later if true\n\ntest_error\
+            \ if 1 / 0 == 0\n\ntest_p[name] if {\n\tsome name in [\"a\", \"b\"]\n}\n"
+      - when: '"opanet test ." runs'
+        action: cli.run
+        args: [test, .]
+        captureAs: run
+      - then: the output equals the "opa test" golden
+        action: golden.compare
+        kind: test
+        name: x-test.txt
+        actual: ${capture.run.stdout}
+        captureAs: golden
+        normalize: [timings]
+        asserts:
+          - var: golden.match
+            isTrue: true
+      - and: with 1 pass, 1 fail, 1 skip, 1 error and 2 sub-cases
+        action: core.noop
+        asserts:
+          - var: run.stdout
+            contains: 'FAIL: 1/'
+          - var: run.stdout
+            contains: 'SKIPPED: 1/'
+          - var: run.stdout
+            contains: 'ERROR: 1/'
+          - var: run.stdout
+            contains: data.x_test.test_fail
+      - and: the exit code is 2
+        action: core.noop
+        asserts:
+          - var: run.exitCode
+            equals: 2
+  - name: cli-005-opa-check
+    description: 'CLI-005 opa check. OpaNet scenario(s): E2E-P5-10, E2E-P5-07, PAR-CLI-08.'
+    tags: [CLI-005, p0, E2E-P5-10, E2E-P5-07, PAR-CLI-08, in-process, gate, existing, cover]
+    setup:
+      - action: fixture.workspace
+    steps:
+      - given: '"policy/age.rego" = "package age" with "p if input.user.age == \"x\"" and "schema/input.json"'
+        action: fixture.writeFiles
+        files:
+          policy/age.rego: 'package age
+
+            p if input.user.age == "x"
+
+            '
+          schema/input.json:
+            $schema: http://json-schema.org/draft-07/schema#
+            type: object
+            properties:
+              user:
+                type: object
+                properties:
+                  role:
+                    type: string
+                  admin:
+                    type: boolean
+                  suspended:
+                    type: boolean
+                  locked:
+                    type: boolean
+                  age:
+                    type: integer
+                  roles:
+                    type: array
+                    items:
+                      type: string
+              method:
+                type: string
+              items:
+                type: array
+                items:
+                  type: object
+      - when: '"opanet check --strict -s schema/ policy/ --format json" runs'
+        action: cli.run
+        args: [check, --strict, -s, schema/, policy/, --format, json]
+        captureAs: check
+      - then: the exit code is 1 and the JSON lists one "rego_type_error" at "policy/age.rego" row 2
+        action: core.noop
+        asserts:
+          - var: check.exitCode
+            equals: 1
+          - var: check.json.errors
+            count: 1
+          - var: check.json.errors.0.code
+            equals: rego_type_error
+          - var: check.json.errors.0.location.file
+            endsWith: age.rego
+          - var: check.json.errors.0.location.row
+            equals: 2
+      - and: '"opanet check policy/" with an added unsafe-variable file'
+        action: fixture.writeFiles
+        files:
+          policy/bad.rego: 'package b
+
+
+            p if { x > 1 }
+
+            '
+      - and: exits 1 with "rego_unsafe_var_error"
+        action: cli.run
+        args: [check, policy/]
+        captureAs: unsafe
+        asserts:
+          - var: unsafe.exitCode
+            equals: 1
+          - var: unsafe.stdout
+            contains: rego_unsafe_var_error
+  - name: cli-006-opa-fmt
+    description: >-
+      CLI-006 opa fmt. OpaNet scenario(s): E2E-P5-09, E2E-P5-11, PAR-CLI-06. a.rego is the committed, deliberately unformatted
+      golden input testdata/opa-1.23.0/cli/policy/authz.rego.
+    tags: [CLI-006, p1, E2E-P5-09, E2E-P5-11, PAR-CLI-06, local-fs, golden, gate, existing, cover]
+    setup:
+      - action: fixture.workspace
+      - action: fixture.copy
+        from: testdata/opa-1.23.0/cli/policy/authz.rego
+        to: a.rego
+    steps:
+      - given: an unformatted "a.rego" in a TempDirFixture
+        action: fs.read
+        path: a.rego
+        captureAs: orig
+        asserts:
+          - var: orig.exists
+            isTrue: true
+      - when: '"opanet fmt a.rego" runs'
+        action: cli.run
+        args: [fmt, a.rego]
+        captureAs: show
+        asserts:
+          - var: show.exitCode
+            equals: 0
+      - then: the first stdout equals the "opa fmt" golden
+        action: golden.compare
+        kind: cli
+        name: fmt-authz.rego
+        actual: ${capture.show.stdout}
+        captureAs: golden
+        asserts:
+          - var: golden.match
+            isTrue: true
+      - and: and leaves the file untouched
+        action: fs.read
+        path: a.rego
+        captureAs: afterShow
+        asserts:
+          - var: afterShow.content
+            equals: ${capture.orig.content}
+      - and: then "opanet fmt -w a.rego"
+        action: cli.run
+        args: [fmt, -w, a.rego]
+        captureAs: write1
+        asserts:
+          - var: write1.exitCode
+            equals: 0
+      - and: after the first -w the file equals the formatter output
+        action: fs.read
+        path: a.rego
+        captureAs: afterWrite1
+        asserts:
+          - var: afterWrite1.content
+            equals: ${capture.show.stdout}
+      - and: '"opanet fmt -w a.rego" twice'
+        action: cli.run
+        args: [fmt, -w, a.rego]
+        captureAs: write2
+        asserts:
+          - var: write2.exitCode
+            equals: 0
+      - and: the second -w leaves it byte-identical with an unchanged last-write time
+        action: fs.read
+        path: a.rego
+        captureAs: afterWrite2
+        asserts:
+          - var: afterWrite2.content
+            equals: ${capture.afterWrite1.content}
+          - var: afterWrite2.bytes
+            equals: ${capture.afterWrite1.bytes}
+          - var: afterWrite2.lastWriteTime
+            equals: ${capture.afterWrite1.lastWriteTime}
+  - name: cli-007-opa-build
+    description: 'CLI-007 opa build. OpaNet scenario(s): E2E-P5-12, PAR-BND-06.'
+    tags: [CLI-007, p0, E2E-P5-12, PAR-BND-06, local-fs, gate, existing, cover]
+    setup:
+      - action: fixture.workspace
+    steps:
+      - given: a TempDirFixture with "policy/authz.rego" and "input.json"
+        action: fixture.writeFiles
+        files:
+          policy/authz.rego: 'package authz
+
+
+            import rego.v2
+
+
+            allow if input.user.admin or not (input.user.suspended or input.user.locked)
+
+            '
+          input.json:
+            user:
+              admin: true
+      - when: '"opanet build -b policy/ -o bundle.tar.gz" runs'
+        action: cli.run
+        args: [build, -b, policy/, -o, bundle.tar.gz]
+        captureAs: build
+        asserts:
+          - var: build.exitCode
+            equals: 0
+      - and: then "opanet eval -b bundle.tar.gz -i input.json data.authz.allow --format json"
+        action: cli.run
+        args: [eval, -b, bundle.tar.gz, -i, input.json, data.authz.allow, --format, json]
+        captureAs: fromBundle
+        asserts:
+          - var: fromBundle.exitCode
+            equals: 0
+      - then: '"bundle.tar.gz" exists and its .manifest has rego_version 2'
+        action: bundle.read
+        path: bundle.tar.gz
+        captureAs: bundle
+        asserts:
+          - var: bundle.ok
+            isTrue: true
+          - var: bundle.manifest.rego_version
+            equals: 2
+      - and: the eval output equals that of "opanet eval -d policy/"
+        action: cli.run
+        args: [eval, -d, policy/, -i, input.json, data.authz.allow, --format, json]
+        captureAs: fromDir
+        asserts:
+          - var: fromDir.stdout
+            equals: ${capture.fromBundle.stdout}
+          - var: fromDir.json.result.0.expressions.0.value
+            isTrue: true
+  - name: cli-008-opa-bench
+    description: >-
+      CLI-008 opa bench. OpaNet scenario(s): PAR-CLI-11. Timings are never asserted (NG-8); only the report keys and the error
+      paths.
+    tags: [CLI-008, p1, PAR-CLI-11, in-process, gate, planned, defer]
+    setup:
+      - action: fixture.workspace
+      - action: fixture.writeFiles
+        files:
+          bad-input.json: '{"user": '
+    steps:
+      - given: a query, a data file and an input file
+        action: fixture.writeFiles
+        files:
+          policy/authz.rego: 'package authz
+
+
+            import rego.v2
+
+
+            allow if input.user.admin or not (input.user.suspended or input.user.locked)
+
+            '
+          data.json:
+            admins: [alice]
+          input.json:
+            user:
+              admin: true
+      - when: '"opanet bench --count 2 --benchmem --format json" runs'
+        action: cli.run
+        args:
+          - bench
+          - --count
+          - '2'
+          - --benchmem
+          - --format
+          - json
+          - -d
+          - policy/
+          - -d
+          - data.json
+          - -i
+          - input.json
+          - data.authz.allow
+        captureAs: bench
+        asserts:
+          - var: bench.exitCode
+            equals: 0
+      - then: the JSON has upstream's keys "N", "ns_per_op", "allocs_per_op", "bytes_per_op" and metrics
+        action: core.noop
+        asserts:
+          - var: bench.stdout
+            contains: '"N"'
+          - var: bench.stdout
+            contains: '"ns_per_op"'
+          - var: bench.stdout
+            contains: '"allocs_per_op"'
+          - var: bench.stdout
+            contains: '"bytes_per_op"'
+          - var: bench.stdout
+            contains: '"metrics"'
+      - and: an invalid input file exits 1
+        action: cli.run
+        args: [bench, --count, '2', -d, policy/, -i, bad-input.json, data.authz.allow]
+        captureAs: badInput
+        asserts:
+          - var: badInput.exitCode
+            equals: 1
+      - and: with OPA's message
+        action: golden.compare
+        kind: error
+        name: bench-invalid-input.txt
+        actual: ${capture.badInput.stderr}
+        captureAs: badInputGolden
+        normalize: [paths]
+        asserts:
+          - var: badInputGolden.match
+            isTrue: true
+      - and: '"--count -1" is a usage error'
+        action: cli.run
+        args: [bench, --count, '-1', -d, policy/, data.authz.allow]
+        captureAs: badCount
+        asserts:
+          - var: badCount.exitCode
+            equals: 2
+  - name: cli-009-opa-inspect
+    description: 'CLI-009 opa inspect. OpaNet scenario(s): PAR-CLI-16.'
+    tags: [CLI-009, p1, PAR-CLI-16, local-fs, golden, gate, planned, cover]
+    examples:
+      - target: bundle
+        kind: dir
+      - target: bundle.tar.gz
+        kind: tarball
+    setup:
+      - action: fixture.workspace
+    steps:
+      - given: a bundle directory
+        action: fixture.writeFiles
+        files:
+          .manifest:
+            revision: r1
+            roots: [x, y]
+          x/x.rego: '# METADATA
+
+            # title: X policy
+
+            # description: Allows admins
+
+            # custom:
+
+            #   labels:
+
+            #     team: security
+
+            package x
+
+
+            allow if input.user.admin
+
+            '
+          y/y.rego: '# METADATA
+
+            # title: Y policy
+
+            # custom:
+
+            #   labels:
+
+            #     team: platform
+
+            package y
+
+
+            deny if input.user.suspended
+
+            '
+          data.json:
+            x:
+              admins: [alice]
+        dir: bundle
+      - and: and its tarball with a manifest, two namespaces and annotations with labels
+        action: bundle.write
+        output: bundle.tar.gz
+        format: targz
+        source: bundle
+      - when: '"opanet inspect" runs on each with "--format pretty"'
+        action: cli.run
+        args: [inspect, --format, pretty, '${row.target}']
+        captureAs: pretty
+        asserts:
+          - var: pretty.exitCode
+            equals: 0
+      - and: '"--format json"'
+        action: cli.run
+        args: [inspect, --format, json, '${row.target}']
+        captureAs: asJson
+        asserts:
+          - var: asJson.exitCode
+            equals: 0
+      - and: and "-a"
+        action: cli.run
+        args: [inspect, -a, '${row.target}']
+        captureAs: annotations
+        asserts:
+          - var: annotations.exitCode
+            equals: 0
+      - then: each output equals the "opa inspect" golden
+        action: golden.compare
+        kind: inspect
+        name: inspect-${row.kind}-pretty.txt
+        actual: ${capture.pretty.stdout}
+        captureAs: goldenPretty
+        normalize: [paths]
+        asserts:
+          - var: goldenPretty.match
+            isTrue: true
+      - and: each output equals the "opa inspect" golden (json)
+        action: golden.compare
+        kind: inspect
+        name: inspect-${row.kind}.json
+        actual: ${capture.asJson.stdout}
+        captureAs: goldenJson
+        normalize: [paths]
+        asserts:
+          - var: goldenJson.match
+            isTrue: true
+      - and: each output equals the "opa inspect" golden (-a)
+        action: golden.compare
+        kind: inspect
+        name: inspect-${row.kind}-annotations.txt
+        actual: ${capture.annotations.stdout}
+        captureAs: goldenAnnotations
+        normalize: [paths]
+        asserts:
+          - var: goldenAnnotations.match
+            isTrue: true
+      - and: inspecting two bundles at once is a usage error
+        action: cli.run
+        args: [inspect, bundle, bundle.tar.gz]
+        captureAs: two
+        asserts:
+          - var: two.exitCode
+            equals: 2
+  - name: cli-010-opa-parse
+    description: >-
+      CLI-010 opa parse. OpaNet scenario(s): E2E-P5-09, PAR-CLI-07. authz.rego is the committed golden input testdata/opa-1.23.0/cli/policy/authz.rego.
+    tags: [CLI-010, p1, E2E-P5-09, PAR-CLI-07, golden, gate, existing, cover]
+    setup:
+      - action: fixture.workspace
+    steps:
+      - given: '"authz.rego" in an in-memory file view'
+        action: fixture.copy
+        from: testdata/opa-1.23.0/cli/policy/authz.rego
+        to: authz.rego
+      - when: '"opanet parse --format json authz.rego" runs'
+        action: cli.run
+        args: [parse, --format, json, authz.rego]
+        captureAs: parse
+      - then: stdout equals "goldens/cli/parse-authz.json"
+        action: golden.compare
+        kind: cli
+        name: parse-authz.json
+        actual: ${capture.parse.stdout}
+        captureAs: golden
+        normalize: [paths]
+        asserts:
+          - var: golden.match
+            isTrue: true
+      - and: the exit code is 0
+        action: core.noop
+        asserts:
+          - var: parse.exitCode
+            equals: 0
+  - name: cli-011-opa-deps
+    description: 'CLI-011 opa deps. OpaNet scenario(s): PAR-CLI-15.'
+    tags: [CLI-011, p1, PAR-CLI-15, in-process, golden, gate, planned, cover]
+    setup:
+      - action: fixture.workspace
+    steps:
+      - given: a policy whose rule depends on base data, another rule and an else body
+        action: fixture.writeFiles
+        files:
+          policy/x.rego: "package x\n\nallow if {\n\tdata.config.enabled\n\tis_admin\n} else := true if {\n\tdata.overrides[input.user.name]\n\
+            }\n\nis_admin if input.user.role == \"admin\"\n"
+      - when: '"opanet deps data.x.allow -d policy/ --format json"'
+        action: cli.run
+        args: [deps, data.x.allow, -d, policy/, --format, json]
+        captureAs: depsJson
+        asserts:
+          - var: depsJson.exitCode
+            equals: 0
+      - and: and "--format pretty" run
+        action: cli.run
+        args: [deps, data.x.allow, -d, policy/, --format, pretty]
+        captureAs: depsPretty
+        asserts:
+          - var: depsPretty.exitCode
+            equals: 0
+      - then: each output equals the "opa deps" golden
+        action: golden.compare
+        kind: deps
+        name: deps-x-allow.json
+        actual: ${capture.depsJson.stdout}
+        captureAs: goldenJson
+        normalize: [paths]
+        asserts:
+          - var: goldenJson.match
+            isTrue: true
+      - and: each output equals the "opa deps" golden (pretty)
+        action: golden.compare
+        kind: deps
+        name: deps-x-allow.txt
+        actual: ${capture.depsPretty.stdout}
+        captureAs: goldenPretty
+        normalize: [paths]
+        asserts:
+          - var: goldenPretty.match
+            isTrue: true
+      - and: including dependencies found through else
+        action: core.noop
+        asserts:
+          - var: depsJson.stdout
+            contains: overrides
+          - var: depsPretty.stdout
+            contains: overrides
+  - name: cli-012-opa-capabilities
+    description: 'CLI-012 opa capabilities. OpaNet scenario(s): PAR-CLI-13.'
+    tags: [CLI-012, p1, PAR-CLI-13, in-process, golden, gate, planned, cover]
+    steps:
+      - when: '"opanet capabilities --current"'
+        action: cli.run
+        args: [capabilities, --current]
+        captureAs: current
+        asserts:
+          - var: current.exitCode
+            equals: 0
+      - and: and "opanet capabilities --version v1.23.0" run
+        action: cli.run
+        args: [capabilities, --version, v1.23.0]
+        captureAs: pinned
+        asserts:
+          - var: pinned.exitCode
+            equals: 0
+      - then: each prints the 1.23.0 capabilities JSON restricted to OpaNet's supported profile
+        action: golden.compare
+        kind: capabilities
+        name: supported-profile.json
+        actual: ${capture.current.stdout}
+        captureAs: goldenCurrent
+        asserts:
+          - var: goldenCurrent.match
+            isTrue: true
+      - and: each prints the 1.23.0 capabilities JSON restricted to OpaNet's supported profile (--version v1.23.0)
+        action: golden.compare
+        kind: capabilities
+        name: supported-profile.json
+        actual: ${capture.pinned.stdout}
+        captureAs: goldenPinned
+        asserts:
+          - var: goldenPinned.match
+            isTrue: true
+      - and: listing omitted builtins on stderr
+        action: golden.compare
+        kind: capabilities
+        name: supported-profile-omitted.txt
+        actual: ${capture.current.stderr}
+        captureAs: goldenOmitted
+        asserts:
+          - var: goldenOmitted.match
+            isTrue: true
+      - and: '"opanet capabilities" with no arguments is a usage error'
+        action: cli.run
+        args: [capabilities]
+        captureAs: bare
+        asserts:
+          - var: bare.exitCode
+            equals: 2
+  - name: cli-013-opa-version
+    description: 'CLI-013 opa version. OpaNet scenario(s): PAR-CLI-14.'
+    tags: [CLI-013, p1, PAR-CLI-14, in-process, gate, planned, cover]
+    steps:
+      - given: a build stamped by Nerdbank.GitVersioning
+        action: core.noop
+      - when: '"opanet version" runs'
+        action: cli.run
+        args: [version]
+        captureAs: version
+        asserts:
+          - var: version.exitCode
+            equals: 0
+      - then: 'it prints "Version", "Build Commit", "Build Timestamp", "Platform", "Rego Version" and "OPA Capabilities: 1.23.0"
+          lines and a ".NET Runtime" line'
+        action: core.noop
+        asserts:
+          - var: version.stdout
+            matches: '(^|
+
+              )Version: \d+\.\d+'
+          - var: version.stdout
+            matches: '(^|
+
+              )Build Commit: '
+          - var: version.stdout
+            matches: '(^|
+
+              )Build Timestamp: '
+          - var: version.stdout
+            matches: '(^|
+
+              )Platform: '
+          - var: version.stdout
+            matches: '(^|
+
+              )Rego Version: '
+          - var: version.stdout
+            contains: 'OPA Capabilities: 1.23.0'
+          - var: version.stdout
+            matches: '(^|
+
+              )\.NET Runtime'
+      - and: '"opanet version --check" reports that update checks are disabled'
+        action: cli.run
+        args: [version, --check]
+        captureAs: check
+        asserts:
+          - var: check.exitCode
+            equals: 0
+          - var: check.stdout
+            contains: disabled
+  - name: cli-014-load-input-from-file
+    description: 'CLI-014 Load input from file. OpaNet scenario(s): E2E-P5-06.'
+    tags: [CLI-014, p0, E2E-P5-06, golden, gate, existing, cover]
+    setup:
+      - action: fixture.workspace
+    steps:
+      - given: '"policy/authz.rego" is the brief''s v2 policy deciding "data.authz.allow"'
+        action: fixture.writeFiles
+        files:
+          policy/authz.rego: 'package authz
+
+
+            import rego.v2
+
+
+            allow if input.user.admin or not (input.user.suspended or input.user.locked)
+
+            '
+      - and: '"input.json" = {"user":{"admin":true}} in an in-memory file view'
+        action: fixture.writeFiles
+        files:
+          input.json:
+            user:
+              admin: true
+      - when: '"opanet eval -d policy/ -i input.json data.authz.allow --format json" runs'
+        action: cli.run
+        args: [eval, -d, policy/, -i, input.json, data.authz.allow, --format, json]
+        captureAs: eval
+        asserts:
+          - var: eval.exitCode
+            equals: 0
+      - then: stdout equals the "opa eval" golden "goldens/cli/eval-authz.json"
+        action: golden.compare
+        kind: cli
+        name: eval-authz.json
+        actual: ${capture.eval.stdout}
+        captureAs: golden
+        asserts:
+          - var: golden.match
+            isTrue: true
+      - and: with value true
+        action: core.noop
+        asserts:
+          - var: eval.json.result.0.expressions.0.value
+            isTrue: true
+  - name: cli-015-load-input-from-standard-input
+    description: 'CLI-015 Load input from standard input. OpaNet scenario(s): PAR-CLI-01, PAR-CLI-17.'
+    tags: [CLI-015, p0, PAR-CLI-01, PAR-CLI-17, in-process, local-fs, golden, gate, planned, cover]
+    setup:
+      - action: fixture.workspace
+    steps:
+      - given: '"policy/authz.rego" is the brief''s v2 policy deciding "data.authz.allow"'
+        action: fixture.writeFiles
+        files:
+          policy/authz.rego: 'package authz
+
+
+            import rego.v2
+
+
+            allow if input.user.admin or not (input.user.suspended or input.user.locked)
+
+            '
+      - and: '"input.json" = {"user":{"admin":true}}'
+        action: fixture.writeFiles
+        files:
+          input.json:
+            user:
+              admin: true
+      - when: '"opanet eval -d policy/ -I data.authz.allow" runs with the input on stdin'
+        action: cli.run
+        args: [eval, -d, policy/, -I, data.authz.allow]
+        captureAs: stdinInput
+        stdin: '{"user":{"admin":true}}'
+      - and: and "opanet eval --stdin -d policy/" with the query on stdin
+        action: cli.run
+        args: [eval, --stdin, -d, policy/]
+        captureAs: stdinQuery
+        stdin: data.authz.allow
+      - then: each stdout and exit code equals the "opa eval" golden for the same arguments
+        action: golden.compare
+        kind: cli
+        name: eval-stdin-input.json
+        actual: ${capture.stdinInput.stdout}
+        captureAs: goldenInput
+        asserts:
+          - var: goldenInput.match
+            isTrue: true
+      - and: each stdout and exit code equals the "opa eval" golden for the same arguments (query on stdin)
+        action: golden.compare
+        kind: cli
+        name: eval-stdin-query.json
+        actual: ${capture.stdinQuery.stdout}
+        captureAs: goldenQuery
+        asserts:
+          - var: goldenQuery.match
+            isTrue: true
+      - and: each exit code equals the golden's exit code 0
+        action: core.noop
+        asserts:
+          - var: stdinInput.exitCode
+            equals: 0
+          - var: stdinQuery.exitCode
+            equals: 0
+  - name: cli-016-recursively-load-policy-directories
+    description: 'CLI-016 Recursively load policy directories. OpaNet scenario(s): PAR-CLI-17, PAR-CLI-26.'
+    tags: [CLI-016, p0, PAR-CLI-17, PAR-CLI-26, in-process, local-fs, golden, gate, new, cover]
+    setup:
+      - action: fixture.workspace
+      - action: fixture.writeFiles
+        files:
+          root/README.txt: 'not data, not policy
+
+            '
+    steps:
+      - given: '"root/a/p.rego" with "package a" and "allow if data.a.cfg.on", "root/a/b/q.rego" with "package a.b" and "n
+          := count(data.a.b.items)", and "root/a/cfg.json" = {"cfg": {"on": true}}'
+        action: fixture.writeFiles
+        files:
+          root/a/p.rego: 'package a
+
+
+            allow if data.a.cfg.on
+
+            '
+          root/a/b/q.rego: 'package a.b
+
+
+            n := count(data.a.b.items)
+
+            '
+          root/a/cfg.json:
+            cfg:
+              'on': true
+      - when: 'with "root/a/b/items.yaml" = "items: [1, 2, 3]"'
+        action: fixture.writeFiles
+        files:
+          root/a/b/items.yaml: 'items: [1, 2, 3]
+
+            '
+      - and: '"opanet eval -d root/ ''[data.a.allow, data.a.b.n]'' --format json" runs'
+        action: cli.run
+        args: [eval, -d, root/, '[data.a.allow, data.a.b.n]', --format, json]
+        captureAs: eval
+      - then: the value is [true, 3]
+        action: core.noop
+        asserts:
+          - var: eval.json.result.0.expressions.0.value
+            count: 2
+          - var: eval.json.result.0.expressions.0.value.0
+            isTrue: true
+          - var: eval.json.result.0.expressions.0.value.1
+            equals: 3
+      - and: and equals the "opa eval" golden
+        action: golden.compare
+        kind: cli
+        name: eval-recursive-dirs.json
+        actual: ${capture.eval.stdout}
+        captureAs: golden
+        asserts:
+          - var: golden.match
+            isTrue: true
+      - and: '"root/README.txt" is ignored and the exit code is 0'
+        action: core.noop
+        asserts:
+          - var: eval.exitCode
+            equals: 0
+          - var: eval.stderr
+            notContains: README
+  - name: cli-017-load-json-and-yaml-data
+    description: 'CLI-017 Load JSON and YAML data. OpaNet scenario(s): PAR-CLI-26.'
+    tags: [CLI-017, p0, PAR-CLI-26, in-process, local-fs, golden, gate, new, cover]
+    setup:
+      - action: fixture.workspace
+      - action: fixture.writeFiles
+        files:
+          bad/bad.yaml: 'items: [1, 2
+
+            '
+    steps:
+      - given: '"root/a/cfg.json" = {"cfg": {"on": true}}, "root/a/b/items.yaml" = "items: [1, 2, 3]", "root/a/c/d/extra.yml"
+          = "k: v" and "root/top.json" = {"t": 1}'
+        action: fixture.writeFiles
+        files:
+          root/a/cfg.json:
+            cfg:
+              'on': true
+          root/a/b/items.yaml: 'items: [1, 2, 3]
+
+            '
+          root/a/c/d/extra.yml: 'k: v
+
+            '
+          root/top.json:
+            t: 1
+      - when: '"opanet eval -d root/ ''[data.a.cfg.on, data.a.b.items, data.a.c.d.k, data.t]''"'
+        action: cli.run
+        args: [eval, -d, root/, '[data.a.cfg.on, data.a.b.items, data.a.c.d.k, data.t]']
+        captureAs: first
+      - and: and "opanet eval -d root/a/b/items.yaml data.items" run
+        action: cli.run
+        args: [eval, -d, root/a/b/items.yaml, data.items]
+        captureAs: second
+      - then: the first prints [true, [1, 2, 3], "v", 1]
+        action: core.noop
+        asserts:
+          - var: first.exitCode
+            equals: 0
+          - var: first.json.result.0.expressions.0.value.0
+            isTrue: true
+          - var: first.json.result.0.expressions.0.value.1
+            count: 3
+          - var: first.json.result.0.expressions.0.value.2
+            equals: v
+          - var: first.json.result.0.expressions.0.value.3
+            equals: 1
+      - and: and the second [1, 2, 3]
+        action: core.noop
+        asserts:
+          - var: second.exitCode
+            equals: 0
+          - var: second.json.result.0.expressions.0.value
+            count: 3
+          - var: second.json.result.0.expressions.0.value.2
+            equals: 3
+      - and: each equal to its "opa eval" golden
+        action: golden.compare
+        kind: cli
+        name: eval-json-yaml-tree.json
+        actual: ${capture.first.stdout}
+        captureAs: goldenFirst
+        asserts:
+          - var: goldenFirst.match
+            isTrue: true
+      - and: each equal to its "opa eval" golden (single YAML file)
+        action: golden.compare
+        kind: cli
+        name: eval-yaml-file.json
+        actual: ${capture.second.stdout}
+        captureAs: goldenSecond
+        asserts:
+          - var: goldenSecond.match
+            isTrue: true
+      - and: a YAML file with a syntax error exits 1
+        action: cli.run
+        args: [eval, -d, bad/, data]
+        captureAs: bad
+        asserts:
+          - var: bad.exitCode
+            equals: 1
+          - var: bad.stdout
+            notContains: '"result"'
+      - and: with OPA's YAML error and no result
+        action: golden.compare
+        kind: error
+        name: eval-bad-yaml.txt
+        actual: ${capture.bad.stderr}
+        captureAs: goldenBad
+        normalize: [paths]
+        asserts:
+          - var: goldenBad.match
+            isTrue: true
+  - name: cli-018-output-json-format
+    description: 'CLI-018 Output JSON format. OpaNet scenario(s): E2E-P5-06.'
+    tags: [CLI-018, p0, E2E-P5-06, golden, gate, existing, cover]
+    setup:
+      - action: fixture.workspace
+      - action: fixture.writeFiles
+        files:
+          input.json:
+            user:
+              admin: true
+    steps:
+      - given: '"policy/authz.rego" is the brief''s v2 policy deciding "data.authz.allow"'
+        action: fixture.writeFiles
+        files:
+          policy/authz.rego: 'package authz
+
+
+            import rego.v2
+
+
+            allow if input.user.admin or not (input.user.suspended or input.user.locked)
+
+            '
+      - when: '"opanet eval -d policy/ -i input.json data.authz.allow --format json" runs'
+        action: cli.run
+        args: [eval, -d, policy/, -i, input.json, data.authz.allow, --format, json]
+        captureAs: eval
+        asserts:
+          - var: eval.exitCode
+            equals: 0
+      - then: stdout equals "goldens/cli/eval-authz.json" byte for byte
+        action: golden.compare
+        kind: cli
+        name: eval-authz.json
+        actual: ${capture.eval.stdout}
+        captureAs: golden
+        asserts:
+          - var: golden.match
+            isTrue: true
+      - and: the "opa eval --format json" result shape
+        action: core.noop
+        asserts:
+          - var: eval.json.result
+            count: 1
+          - var: eval.json.result.0.expressions.0.text
+            equals: data.authz.allow
+          - var: eval.json.result.0.expressions.0.location.row
+            equals: 1
+  - name: cli-019-output-human-readable-format
+    description: 'CLI-019 Output human-readable format. OpaNet scenario(s): PAR-CLI-02.'
+    tags: [CLI-019, p1, PAR-CLI-02, in-process, golden, gate, planned, cover]
+    examples:
+      - shape: set
+        query: '{1, 2, 3}'
+      - shape: object
+        query: '{"a": 1, "long": "abcdefghijklmnopqrstuvwxyz"}'
+      - shape: bindings
+        query: x := 1; y := [x, 2]
+      - shape: undefined
+        query: data.missing.value
+    steps:
+      - given: queries returning a set, an object, bindings and an undefined result
+        action: core.set
+        value: ${row.query}
+        captureAs: query
+      - when: '"opanet eval --format pretty"'
+        action: cli.run
+        args: [eval, --format, pretty, '${capture.query}']
+        captureAs: pretty
+      - and: and "--format pretty --pretty-limit 10" run
+        action: cli.run
+        args: [eval, --format, pretty, --pretty-limit, '10', '${capture.query}']
+        captureAs: limited
+      - then: each output equals the "opa eval" golden byte for byte
+        action: golden.compare
+        kind: cli
+        name: eval-pretty-${row.shape}.txt
+        actual: ${capture.pretty.stdout}
+        captureAs: goldenPretty
+        asserts:
+          - var: goldenPretty.match
+            isTrue: true
+      - and: each output equals the "opa eval" golden byte for byte (--pretty-limit 10)
+        action: golden.compare
+        kind: cli
+        name: eval-pretty-limit-${row.shape}.txt
+        actual: ${capture.limited.stdout}
+        captureAs: goldenLimited
+        asserts:
+          - var: goldenLimited.match
+            isTrue: true
+  - name: cli-020-output-raw-values
+    description: 'CLI-020 Output raw values. OpaNet scenario(s): PAR-CLI-02.'
+    tags: [CLI-020, p1, PAR-CLI-02, in-process, golden, gate, planned, cover]
+    examples:
+      - shape: string
+        query: x := "hello"
+      - shape: number
+        query: x := 42
+      - shape: object
+        query: 'x := {"a": [1, 2]}'
+    steps:
+      - given: queries returning a string, a number and an object
+        action: core.set
+        value: ${row.query}
+        captureAs: query
+      - when: '"opanet eval --format raw" runs'
+        action: cli.run
+        args: [eval, --format, raw, '${capture.query}']
+        captureAs: raw
+      - and: and "--format values"
+        action: cli.run
+        args: [eval, --format, values, '${capture.query}']
+        captureAs: values
+      - and: '"--format bindings"'
+        action: cli.run
+        args: [eval, --format, bindings, '${capture.query}']
+        captureAs: bindings
+      - and: and "--format discard"
+        action: cli.run
+        args: [eval, --format, discard, '${capture.query}']
+        captureAs: discard
+      - then: each output equals the "opa eval" golden byte for byte (raw)
+        action: golden.compare
+        kind: cli
+        name: eval-raw-${row.shape}.txt
+        actual: ${capture.raw.stdout}
+        captureAs: goldenRaw
+        asserts:
+          - var: goldenRaw.match
+            isTrue: true
+      - and: each output equals the "opa eval" golden byte for byte (values)
+        action: golden.compare
+        kind: cli
+        name: eval-values-${row.shape}.txt
+        actual: ${capture.values.stdout}
+        captureAs: goldenValues
+        asserts:
+          - var: goldenValues.match
+            isTrue: true
+      - and: each output equals the "opa eval" golden byte for byte (bindings)
+        action: golden.compare
+        kind: cli
+        name: eval-bindings-${row.shape}.txt
+        actual: ${capture.bindings.stdout}
+        captureAs: goldenBindings
+        asserts:
+          - var: goldenBindings.match
+            isTrue: true
+      - and: each output equals the "opa eval" golden byte for byte (discard)
+        action: golden.compare
+        kind: cli
+        name: eval-discard-${row.shape}.txt
+        actual: ${capture.discard.stdout}
+        captureAs: goldenDiscard
+        asserts:
+          - var: goldenDiscard.match
+            isTrue: true
+  - name: cli-021-exit-code-correctness
+    description: >-
+      CLI-021 Exit code correctness. OpaNet scenario(s): E2E-P5-07. Each row's args are split on spaces into the argument
+      list. bad.rego (package b, p if { x > 1 }) and the vendored full capabilities.json as caps/opa-1.23.0.json are placed
+      beside policy/ (E2E-P5-07).
+    tags: [CLI-021, p0, E2E-P5-07, in-process, gate, existing, cover]
+    examples:
+      - args: eval -d policy/ -i suspended.json data.authz.allow --fail
+        exit: 1
+        stream: stdout
+        text: '{}'
+      - args: eval -d policy/ -i admin.json data.authz.allow --fail-defined
+        exit: 1
+        stream: stdout
+        text: '"value": true'
+      - args: eval -d policy/ data.authz.allow --rego-version 0
+        exit: 2
+        stream: stderr
+        text: opanet_invalid_rego_version
+      - args: check policy/ bad.rego
+        exit: 1
+        stream: stdout
+        text: rego_unsafe_var_error
+      - args: eval -d policy/ data.authz.allow --capabilities caps/opa-1.23.0.json
+        exit: 2
+        stream: stderr
+        text: opanet_missing_builtins
+    setup:
+      - action: fixture.workspace
+      - action: fixture.writeFiles
+        files:
+          suspended.json:
+            user:
+              suspended: true
+          admin.json:
+            user:
+              admin: true
+          bad.rego: 'package b
+
+
+            p if { x > 1 }
+
+            '
+      - action: fixture.copy
+        from: testdata/opa-1.23.0/capabilities.json
+        to: caps/opa-1.23.0.json
+    steps:
+      - given: '"policy/authz.rego" is the brief''s v2 policy deciding "data.authz.allow"'
+        action: fixture.writeFiles
+        files:
+          policy/authz.rego: 'package authz
+
+
+            import rego.v2
+
+
+            allow if input.user.admin or not (input.user.suspended or input.user.locked)
+
+            '
+      - when: '"opanet <args>" runs against an in-memory file view with "policy/authz.rego"'
+        action: cli.run
+        args: ${split(row.args, " ")}
+        captureAs: run
+      - then: the exit code is <exit> and <stream> contains "<text>"
+        action: core.noop
+        asserts:
+          - var: run.exitCode
+            equals: ${row.exit}
+          - var: run.stdout
+            contains: '${row.stream == "stdout" ? row.text : ""}'
+          - var: run.stderr
+            contains: '${row.stream == "stderr" ? row.text : ""}'
+  - name: cli-022-invalid-command-line-arguments
+    description: >-
+      CLI-022 Invalid command-line arguments. OpaNet scenario(s): E2E-P5-07, PAR-CLI-11, PAR-CLI-10.
+    tags: [CLI-022, p1, E2E-P5-07, PAR-CLI-11, PAR-CLI-10, in-process, gate, existing, cover]
+    setup:
+      - action: fixture.workspace
+    steps:
+      - given: '"policy/authz.rego" is the brief''s v2 policy deciding "data.authz.allow"'
+        action: fixture.writeFiles
+        files:
+          policy/authz.rego: 'package authz
+
+
+            import rego.v2
+
+
+            allow if input.user.admin or not (input.user.suspended or input.user.locked)
+
+            '
+      - when: '"opanet eval -d policy/ --no-such-flag data.authz.allow" runs'
+        action: cli.run
+        args: [eval, -d, policy/, --no-such-flag, data.authz.allow]
+        captureAs: unknownFlag
+      - then: the exit code is 2 and stderr contains "no-such-flag"
+        action: core.noop
+        asserts:
+          - var: unknownFlag.exitCode
+            equals: 2
+          - var: unknownFlag.stderr
+            contains: no-such-flag
+      - and: '"opanet eval -d policy/ data.authz.allow --rego-version 0" exits 2 with "opanet_invalid_rego_version"'
+        action: cli.run
+        args: [eval, -d, policy/, data.authz.allow, --rego-version, '0']
+        captureAs: v0
+        asserts:
+          - var: v0.exitCode
+            equals: 2
+          - var: v0.stderr
+            contains: opanet_invalid_rego_version
+  - name: cli-023-configuration-overrides
+    description: 'CLI-023 Configuration overrides. OpaNet scenario(s): PAR-CP-09.'
+    tags: [CLI-023, p0, PAR-CP-09, process, ci-only, planned, scope-gated, out]
+    steps:
+      - given: a config file for "opanet run --server" and "--set" and "--set-file" overrides of keys it also sets
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-09 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the server starts
+        action: core.noop
+      - then: the overrides win over the file
+        action: core.noop
+      - and: /v1/config reflects the merged, redacted configuration
+        action: core.noop
+  - name: cli-024-environment-variable-substitution
+    description: >-
+      CLI-024 Environment variable substitution. OpaNet scenario(s): PAR-CP-09, PAR-CLI-19. The config file needs the literal
+      text dollar-brace-TOKEN-brace, which a suite string cannot hold, so it is written as "$|{TOKEN}" and the "|" removed
+      with fs.mutate. A loopback bundle service records the bearer token the server sends.
+    tags: [CLI-024, p0, PAR-CP-09, PAR-CLI-19, process, ci-only, planned, scope-gated, defer]
+    setup:
+      - action: fixture.workspace
+      - action: httpstub.start
+        captureAs: stub
+        routes:
+          - method: GET
+            path: /bundles/b.tar.gz
+            status: 404
+    steps:
+      - given: a config file containing "$TOKEN"
+        action: fixture.writeFiles
+        files:
+          config.yaml: "services:\n  s:\n    url: ${capture.stub.url}\n    credentials:\n      bearer:\n        token: \"\
+            $|{TOKEN}\"\nbundles:\n  b:\n    service: s\n    resource: bundles/b.tar.gz\n"
+      - and: a config file containing "$TOKEN" (placeholder restored)
+        action: fs.mutate
+        path: config.yaml
+        op: replace
+        find: $|
+        content: $
+      - and: TOKEN set in the server's environment
+        action: core.set
+        value: s3cr3t-token
+        captureAs: token
+      - when: '"opanet run --server -c config.yaml" starts'
+        action: server.start
+        args: [--addr, '127.0.0.1:0', -c, config.yaml]
+        env:
+          TOKEN: ${capture.token}
+      - then: the token is substituted
+        action: wait
+        timeoutSec: 30
+        intervalSec: 1
+        forStep:
+          action: httpstub.requests
+          path: /bundles/b.tar.gz
+          captureAs: seen
+        until:
+          var: seen.count
+          gte: 1
+        asserts:
+          - var: seen.requests.0.headers.Authorization
+            equals: Bearer ${capture.token}
+      - and: and /v1/config omits its value
+        action: server.request
+        path: /v1/config
+        captureAs: config
+        asserts:
+          - var: config.status
+            equals: 200
+          - var: config.body
+            notContains: ${capture.token}
+      - and: separately, OPANET_EVAL_FORMAT=pretty set through an injected environment makes "opanet eval '1+1'" print pretty
+          output
+        action: cli.run
+        args: [eval, 1+1]
+        captureAs: pretty
+        env:
+          OPANET_EVAL_FORMAT: pretty
+        asserts:
+          - var: pretty.exitCode
+            equals: 0
+          - var: pretty.stdout
+            matches: ^\s*2\s*$
+      - and: while an explicit "--format json" wins
+        action: cli.run
+        args: [eval, 1+1, --format, json]
+        captureAs: explicit
+        env:
+          OPANET_EVAL_FORMAT: pretty
+        asserts:
+          - var: explicit.json.result.0.expressions.0.value
+            equals: 2
+    cleanup:
+      - action: server.signal
+        signal: interrupt
+  - name: cli-025-watch-mode-and-policy-reload
+    description: >-
+      CLI-025 Watch mode and policy reload. OpaNet scenario(s): PAR-SRV-14, PAR-CLI-12. The server part is scope-gated (PAR-SRV-14,
+      D6); the opanet test --watch part is in scope (PAR-CLI-12).
+    tags: [CLI-025, p1, PAR-SRV-14, PAR-CLI-12, process, ci-only, planned, scope-gated, defer]
+    steps:
+      - given: a workspace with a policy file
+        action: fixture.workspace
+      - and: the policy
+        action: fixture.writeFiles
+        files:
+          policy.rego: 'package p
+
+
+            decision := 1
+
+            '
+          policy_test.rego: 'package p
+
+
+            test_decision if decision >= 1
+
+            '
+      - and: '"opanet run --server -w" with the policy file'
+        action: server.start
+        args: [run, --server, -w, --addr, '127.0.0.1:0', policy.rego]
+      - and: '"opanet test --watch" running on the same folder'
+        action: cli.start
+        name: watch
+        args: [test, --watch, .]
+      - when: the file is changed to a new decision
+        action: fs.mutate
+        path: policy.rego
+        op: write
+        content: 'package p
+
+
+          decision := 2
+
+          '
+      - then: decisions follow the change
+        action: wait
+        intervalSec: 1
+        timeoutSec: 10
+        forStep:
+          action: server.request
+          path: /v1/data/p/decision
+          captureAs: polled
+        until:
+          var: polled.json.result
+          equals: 2
+        captureAs: followed
+        asserts:
+          - var: followed.waited
+            isTrue: true
+          - var: polled.json.result
+            equals: 2
+      - and: '"opanet test --watch" re-ran after the change'
+        action: cli.output
+        name: watch
+        waitFor: PASS
+        occurrences: 2
+        timeoutSec: 10
+        captureAs: rerun
+        asserts:
+          - var: rerun.runs
+            gte: 2
+      - and: the file is changed to a syntax error
+        action: fs.mutate
+        path: policy.rego
+        op: write
+        content: "package p\n\ndecision := \n"
+      - and: the syntax error is logged
+        action: wait
+        intervalSec: 1
+        timeoutSec: 10
+        forStep:
+          action: server.logs
+          contains: rego_parse_error
+          captureAs: logged
+        until:
+          var: logged.count
+          gte: 1
+        captureAs: errorLogged
+        asserts:
+          - var: errorLogged.waited
+            isTrue: true
+          - var: logged.count
+            gte: 1
+      - and: the previous policy keeps serving
+        action: server.request
+        path: /v1/data/p/decision
+        captureAs: stillServing
+        asserts:
+          - var: stillServing.json.result
+            equals: 2
+      - and: the fix is picked up
+        action: fs.mutate
+        path: policy.rego
+        op: write
+        content: 'package p
+
+
+          decision := 3
+
+          '
+      - and: decisions follow the fix
+        action: wait
+        intervalSec: 1
+        timeoutSec: 10
+        forStep:
+          action: server.request
+          path: /v1/data/p/decision
+          captureAs: polledFix
+        until:
+          var: polledFix.json.result
+          equals: 3
+        captureAs: fixed
+        asserts:
+          - var: fixed.waited
+            isTrue: true
+          - var: polledFix.json.result
+            equals: 3
+    cleanup:
+      - action: cli.stop
+        name: watch
+      - action: server.signal
+        signal: interrupt
+  - name: cli-026-graceful-shutdown
+    description: 'CLI-026 Graceful shutdown. OpaNet scenario(s): PAR-NET-08.'
+    tags: [CLI-026, p0, PAR-NET-08, process, ci-only, planned, scope-gated, out]
+    steps:
+      - given: '"opanet run --server" with "--shutdown-wait-period 2 --shutdown-grace-period 1"'
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-NET-08 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the test sends an interrupt and polls /health every 100 ms
+        action: core.noop
+      - then: /health still answers 1.5 s after the signal
+        action: core.noop
+      - and: the process exits within 4 s
+        action: core.noop

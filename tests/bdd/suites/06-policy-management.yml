@@ -1,0 +1,879 @@
+# Generated from docs/test-scenarios/opanet/06-policy-management.feature and the authored steps;
+# edit this suite directly from now on (the feature file is the specification it came from).
+suite: policy-management
+description: >-
+  OpaNet acceptance cases for OPA test catalog TS-06 (Policy management), generated from docs/test-scenarios/opanet/06-policy-management.feature:
+  one case per catalog id. Tags give the catalog id, priority, OpaNet scenario ids, tier, gating, coverage status and the
+  coverage-vote recommendation (cover, defer, merge, out; docs/parity/upstream-e2e-scenarios.md section 3).
+defaults:
+  timeoutSec: 600
+tests:
+  - name: pol-001-create-new-policy
+    description: 'POL-001 Create new policy. OpaNet scenario(s): E2E-P7-11, PAR-SRV-04, PAR-DES-01.'
+    tags: [POL-001, p0, E2E-P7-11, PAR-SRV-04, PAR-DES-01, designer-host, local-fs, gate, new, cover]
+    steps:
+      - given: DesignerHostFactory with default options and an empty HostWorkspace "{ws}"
+        action: fixture.workspace
+        captureAs: ws
+      - and: the designer host runs on TestServer with its workspace root in the fixture and workspace "ws1" empty
+        action: host.start
+        mode: testServer
+        workspaceRoot: ${capture.ws.path}
+        captureAs: host
+        asserts:
+          - var: host.started
+            isTrue: true
+      - when: PUT /api/v1/workspaces/{ws}/files/example.rego is sent with S1
+        action: host.request
+        method: PUT
+        path: /api/v1/workspaces/ws1/files/example.rego
+        body: 'package example
+
+
+          allow := true
+
+          '
+        captureAs: put
+      - then: the response is 201 with an etag E1
+        action: core.noop
+        asserts:
+          - var: put.status
+            equals: 201
+          - var: put.json.etag
+            isNotNull: true
+          - var: put.json.path
+            equals: example.rego
+      - and: GET /api/v1/workspaces/{ws}/files lists "example.rego" with etag E1 exactly once
+        action: host.request
+        path: /api/v1/workspaces/ws1/files
+        captureAs: list
+        asserts:
+          - var: list.status
+            equals: 200
+          - var: list.json
+            count: 1
+          - var: list.json.0.path
+            equals: example.rego
+          - var: list.json.0.etag
+            equals: ${capture.put.json.etag}
+      - and: 'POST /api/v1/eval {"workspaceId": "{ws}", "query": "data.example.allow"} returns 200 with results[0] = true'
+        action: host.request
+        method: POST
+        path: /api/v1/eval
+        json:
+          workspaceId: ws1
+          query: data.example.allow
+        captureAs: ev
+        asserts:
+          - var: ev.status
+            equals: 200
+          - var: ev.json.results.0
+            isTrue: true
+    cleanup:
+      - action: host.stop
+  - name: pol-002-retrieve-policy-by-id
+    description: 'POL-002 Retrieve policy by ID. OpaNet scenario(s): PAR-SRV-04, PAR-DES-01.'
+    tags: [POL-002, p0, PAR-SRV-04, PAR-DES-01, designer-host, local-fs, gate, new, cover]
+    steps:
+      - given: '"example.rego" was saved in workspace "{ws}" with S1 and etag E1'
+        action: fixture.workspace
+        captureAs: ws
+      - and: the designer host runs on TestServer over the fixture
+        action: host.start
+        mode: testServer
+        workspaceRoot: ${capture.ws.path}
+        captureAs: host
+        asserts:
+          - var: host.started
+            isTrue: true
+      - and: example.rego is saved with S1, giving etag E1
+        action: host.request
+        method: PUT
+        path: /api/v1/workspaces/ws1/files/example.rego
+        body: 'package example
+
+
+          allow := true
+
+          '
+        captureAs: put
+        asserts:
+          - var: put.status
+            equals: 201
+      - when: GET /api/v1/workspaces/{ws}/files/example.rego is sent
+        action: host.request
+        path: /api/v1/workspaces/ws1/files/example.rego
+        captureAs: get
+      - then: the response is 200 with Content-Type "text/plain" and ETag E1
+        action: core.noop
+        asserts:
+          - var: get.status
+            equals: 200
+          - var: get.headers.Content-Type
+            startsWith: text/plain
+          - var: get.headers.ETag
+            equals: ${capture.put.json.etag}
+      - and: the body is byte-equal to S1
+        action: core.noop
+        asserts:
+          - var: get.body
+            equals: 'package example
+
+
+              allow := true
+
+              '
+    cleanup:
+      - action: host.stop
+  - name: pol-003-list-all-policies
+    description: 'POL-003 List all policies. OpaNet scenario(s): E2E-P7-11, PAR-SRV-04.'
+    tags: [POL-003, p0, E2E-P7-11, PAR-SRV-04, designer-host, local-fs, gate, existing, out]
+    steps:
+      - given: '"authz.rego" was saved twice in workspace "{ws}", the second time with If-Match E1 giving etag E2'
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-SRV-04 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: GET /api/v1/workspaces/{ws}/files is sent
+        action: core.noop
+      - then: the listing holds exactly one entry, "authz.rego" with etag E2
+        action: core.noop
+  - name: pol-004-update-existing-policy
+    description: 'POL-004 Update existing policy. OpaNet scenario(s): E2E-P7-11, PAR-SRV-04, PAR-DES-01.'
+    tags: [POL-004, p0, E2E-P7-11, PAR-SRV-04, PAR-DES-01, designer-host, local-fs, gate, new, cover]
+    steps:
+      - given: '"example.rego" was saved in workspace "{ws}" with S1 and etag E1'
+        action: fixture.workspace
+        captureAs: ws
+      - and: the designer host runs on TestServer over the fixture
+        action: host.start
+        mode: testServer
+        workspaceRoot: ${capture.ws.path}
+        captureAs: host
+        asserts:
+          - var: host.started
+            isTrue: true
+      - and: example.rego is saved with S1, giving etag E1
+        action: host.request
+        method: PUT
+        path: /api/v1/workspaces/ws1/files/example.rego
+        body: 'package example
+
+
+          allow := true
+
+          '
+        captureAs: put1
+        asserts:
+          - var: put1.status
+            equals: 201
+      - when: PUT /api/v1/workspaces/{ws}/files/example.rego is sent with If-Match E1 and "allow := false"
+        action: host.request
+        method: PUT
+        path: /api/v1/workspaces/ws1/files/example.rego
+        headers:
+          If-Match: ${capture.put1.json.etag}
+        body: 'package example
+
+
+          allow := false
+
+          '
+        captureAs: put2
+      - then: the response is 200 with a new etag E2
+        action: core.noop
+        asserts:
+          - var: put2.status
+            equals: 200
+          - var: put2.json.etag
+            isNotNull: true
+          - var: put2.json.etag
+            notEquals: ${capture.put1.json.etag}
+      - and: 'POST /api/v1/eval {"workspaceId": "{ws}", "query": "data.example.allow"} returns results[0] = false'
+        action: host.request
+        method: POST
+        path: /api/v1/eval
+        json:
+          workspaceId: ws1
+          query: data.example.allow
+        captureAs: ev
+        asserts:
+          - var: ev.status
+            equals: 200
+          - var: ev.json.results.0
+            isFalse: true
+      - and: a further PUT with the stale If-Match E1 returns 412 "opanet_etag_mismatch"
+        action: host.request
+        method: PUT
+        path: /api/v1/workspaces/ws1/files/example.rego
+        headers:
+          If-Match: ${capture.put1.json.etag}
+        body: 'package example
+
+
+          allow := true
+
+          '
+        captureAs: stale
+        asserts:
+          - var: stale.status
+            equals: 412
+          - var: stale.json.code
+            equals: opanet_etag_mismatch
+    cleanup:
+      - action: host.stop
+  - name: pol-005-delete-policy
+    description: 'POL-005 Delete policy. OpaNet scenario(s): E2E-P7-13, PAR-SRV-04, PAR-DES-01.'
+    tags: [POL-005, p0, E2E-P7-13, PAR-SRV-04, PAR-DES-01, designer-host, local-fs, gate, new, cover]
+    steps:
+      - given: '"example.rego" with S1 and "lib.rego" with "package lib" and "ok := true" are saved in workspace "{ws}"'
+        action: fixture.workspace
+        captureAs: ws
+      - and: the designer host runs on TestServer over the fixture
+        action: host.start
+        mode: testServer
+        workspaceRoot: ${capture.ws.path}
+        captureAs: host
+        asserts:
+          - var: host.started
+            isTrue: true
+      - and: example.rego is saved with S1
+        action: host.request
+        method: PUT
+        path: /api/v1/workspaces/ws1/files/example.rego
+        body: 'package example
+
+
+          allow := true
+
+          '
+        captureAs: putExample
+        asserts:
+          - var: putExample.status
+            equals: 201
+      - and: lib.rego is saved with "package lib" and "ok := true"
+        action: host.request
+        method: PUT
+        path: /api/v1/workspaces/ws1/files/lib.rego
+        body: 'package lib
+
+
+          ok := true
+
+          '
+        captureAs: putLib
+        asserts:
+          - var: putLib.status
+            equals: 201
+      - when: DELETE /api/v1/workspaces/{ws}/files/example.rego is sent with the current If-Match etag
+        action: host.request
+        method: DELETE
+        path: /api/v1/workspaces/ws1/files/example.rego
+        headers:
+          If-Match: ${capture.putExample.json.etag}
+        captureAs: del
+      - then: the response is 200 and GET of the same path returns 404
+        action: core.noop
+        asserts:
+          - var: del.status
+            equals: 200
+          - var: del.json.path
+            equals: example.rego
+      - and: GET of the deleted path returns 404
+        action: host.request
+        path: /api/v1/workspaces/ws1/files/example.rego
+        captureAs: gone
+        asserts:
+          - var: gone.status
+            equals: 404
+      - and: POST /api/v1/eval for "data.example.allow" with workspaceId "{ws}" returns 200 with results []
+        action: host.request
+        method: POST
+        path: /api/v1/eval
+        json:
+          workspaceId: ws1
+          query: data.example.allow
+        captureAs: evGone
+        asserts:
+          - var: evGone.status
+            equals: 200
+          - var: evGone.json.results
+            count: 0
+      - and: '"data.lib.ok" still evaluates to true'
+        action: host.request
+        method: POST
+        path: /api/v1/eval
+        json:
+          workspaceId: ws1
+          query: data.lib.ok
+        captureAs: evLib
+        asserts:
+          - var: evLib.status
+            equals: 200
+          - var: evLib.json.results.0
+            isTrue: true
+    cleanup:
+      - action: host.stop
+  - name: pol-006-reject-syntactically-invalid-policy
+    description: >-
+      POL-006 Reject syntactically invalid policy. OpaNet scenario(s): E2E-P4-02, PAR-SRV-04, PAR-EMB-06.
+    tags: [POL-006, p0, E2E-P4-02, PAR-SRV-04, PAR-EMB-06, in-process, gate, new, cover]
+    steps:
+      - given: engine A built from "example.rego" = S1 and its prepared query "data.example.allow"
+        action: engine.build
+        name: A
+        modules:
+          example.rego: 'package example
+
+
+            allow := true
+
+            '
+        captureAs: engineA
+        asserts:
+          - var: engineA.ok
+            isTrue: true
+      - when: a new builder adds "example.rego" = "package example" followed by "allow if {" and Build() is called
+        action: engine.build
+        name: B
+        modules:
+          example.rego: 'package example
+
+
+            allow if {
+
+            '
+        captureAs: engineB
+      - then: RegoCompileException is thrown with Errors[0].Code "rego_parse_error" located in "example.rego"
+        action: core.noop
+        asserts:
+          - var: engineB.ok
+            isFalse: true
+          - var: engineB.errors.0.code
+            equals: rego_parse_error
+          - var: engineB.errors.0.location.file
+            endsWith: example.rego
+      - and: engine A's prepared query still returns true
+        action: engine.eval
+        engine: A
+        query: data.example.allow
+        captureAs: evalA
+        asserts:
+          - var: evalA.value
+            isTrue: true
+  - name: pol-007-reject-policy-with-compilation-errors
+    description: >-
+      POL-007 Reject policy with compilation errors. OpaNet scenario(s): E2E-P4-02, PAR-SRV-04, PAR-EMB-06.
+    tags: [POL-007, p0, E2E-P4-02, PAR-SRV-04, PAR-EMB-06, in-process, gate, new, cover]
+    steps:
+      - given: engine A built from "example.rego" = S1 and its prepared query "data.example.allow"
+        action: engine.build
+        name: A
+        modules:
+          example.rego: 'package example
+
+
+            allow := true
+
+            '
+        captureAs: engineA
+        asserts:
+          - var: engineA.ok
+            isTrue: true
+      - when: a new builder adds "example.rego" = "package example" followed by "allow if { x > 1 }" and Build() is called
+        action: engine.build
+        name: B
+        modules:
+          example.rego: 'package example
+
+
+            allow if { x > 1 }
+
+            '
+        captureAs: engineB
+      - then: RegoCompileException is thrown with code "rego_unsafe_var_error" and message "var x is unsafe"
+        action: core.noop
+        asserts:
+          - var: engineB.ok
+            isFalse: true
+          - var: engineB.errors.0.code
+            equals: rego_unsafe_var_error
+          - var: engineB.errors.0.message
+            contains: var x is unsafe
+      - and: engine A's prepared query still returns true
+        action: engine.eval
+        engine: A
+        query: data.example.allow
+        captureAs: evalA
+        asserts:
+          - var: evalA.value
+            isTrue: true
+  - name: pol-008-reject-conflicting-policy
+    description: 'POL-008 Reject conflicting policy. OpaNet scenario(s): E2E-P4-10, PAR-EMB-06.'
+    tags: [POL-008, p0, E2E-P4-10, PAR-EMB-06, in-process, gate, new, cover]
+    steps:
+      - given: engine A built from "example.rego" = S1
+        action: engine.build
+        name: A
+        modules:
+          example.rego: 'package example
+
+
+            allow := true
+
+            '
+        captureAs: engineA
+        asserts:
+          - var: engineA.ok
+            isTrue: true
+      - when: a new builder adds "example.rego" = S1 and "conflict.rego" = "package example" followed by "allow contains 1"
+        action: engine.build
+        name: B
+        modules:
+          example.rego: 'package example
+
+
+            allow := true
+
+            '
+          conflict.rego: 'package example
+
+
+            allow contains 1
+
+            '
+        captureAs: engineB
+      - then: Build() throws RegoCompileException with code "rego_type_error" and message "conflicting rules data.example.allow
+          found"
+        action: core.noop
+        asserts:
+          - var: engineB.ok
+            isFalse: true
+          - var: engineB.errors.0.code
+            equals: rego_type_error
+          - var: engineB.errors.0.message
+            contains: conflicting rules data.example.allow found
+      - and: adding "example.rego" twice to one builder throws ArgumentException "A module named 'example.rego' was already
+          added."
+        action: fixture.workspace
+      - and: example.rego is also written as a workspace file
+        action: fixture.writeFiles
+        files:
+          example.rego: 'package example
+
+
+            allow := true
+
+            '
+        captureAs: dupFile
+      - and: the builder receives example.rego from the workspace file and again from source
+        action: engine.build
+        name: C
+        modulePaths: ['${capture.dupFile.paths.0}']
+        modules:
+          example.rego: 'package example
+
+
+            allow := true
+
+            '
+        captureAs: engineC
+        asserts:
+          - var: engineC.ok
+            isFalse: true
+          - var: engineC.errors.0.message
+            equals: A module named 'example.rego' was already added.
+      - and: engine A's prepared query still returns true
+        action: engine.eval
+        engine: A
+        query: data.example.allow
+        captureAs: evalA
+        asserts:
+          - var: evalA.value
+            isTrue: true
+  - name: pol-009-retrieve-nonexistent-policy
+    description: 'POL-009 Retrieve nonexistent policy. OpaNet scenario(s): E2E-P7-13, PAR-SRV-04.'
+    tags: [POL-009, p1, E2E-P7-13, PAR-SRV-04, designer-host, local-fs, gate, existing, out]
+    steps:
+      - given: '"authz.rego" was saved in workspace "{ws}" and then deleted with If-Match'
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-SRV-04 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: GET /api/v1/workspaces/{ws}/files/authz.rego is sent
+        action: core.noop
+      - then: the response is 404
+        action: core.noop
+      - and: DiskPath/authz.rego does not exist
+        action: core.noop
+  - name: pol-010-delete-nonexistent-policy
+    description: 'POL-010 Delete nonexistent policy. OpaNet scenario(s): PAR-SRV-04, PAR-DES-01.'
+    tags: [POL-010, p1, PAR-SRV-04, PAR-DES-01, designer-host, local-fs, gate, new, cover]
+    steps:
+      - given: an empty HostWorkspace "{ws}"
+        action: fixture.workspace
+        captureAs: ws
+      - and: the designer host runs on TestServer over the fixture
+        action: host.start
+        mode: testServer
+        workspaceRoot: ${capture.ws.path}
+        captureAs: host
+        asserts:
+          - var: host.started
+            isTrue: true
+      - when: DELETE /api/v1/workspaces/{ws}/files/never.rego is sent
+        action: host.request
+        method: DELETE
+        path: /api/v1/workspaces/ws1/files/never.rego
+        captureAs: del
+      - then: the response is 404
+        action: core.noop
+        asserts:
+          - var: del.status
+            equals: 404
+      - and: no file named "never.rego" exists under DiskPath
+        action: fs.read
+        path: ws1/never.rego
+        captureAs: disk
+        asserts:
+          - var: disk.exists
+            isFalse: true
+    cleanup:
+      - action: host.stop
+  - name: pol-011-update-policy-while-queries-are-running
+    description: >-
+      POL-011 Update policy while queries are running. OpaNet scenario(s): E2E-P4-05, PAR-CON-01. The swap point is evalMany's
+      half-way swap, not exactly after 2,000 evaluations, and the designer PUTs run before and between eval batches rather
+      than concurrently (gaps recorded in 06.proposals.md).
+    tags: [POL-011, p0, E2E-P4-05, PAR-CON-01, in-process, designer-host, gate, new, merge]
+    steps:
+      - given: 'engine A from "package d" with "decision := {\"rev\": \"r1\", \"v\": data.cfg.v}" and data {"cfg": {"v": "r1"}}'
+        action: engine.build
+        name: A
+        modules:
+          d.rego: 'package d
+
+
+            decision := {"rev": "r1", "v": data.cfg.v}
+
+            '
+        data:
+          cfg:
+            v: r1
+        captureAs: engineA
+        asserts:
+          - var: engineA.ok
+            isTrue: true
+      - and: engine B from the same module and data with "r2" in place of "r1"
+        action: engine.build
+        name: B
+        modules:
+          d.rego: 'package d
+
+
+            decision := {"rev": "r2", "v": data.cfg.v}
+
+            '
+        data:
+          cfg:
+            v: r2
+        captureAs: engineB
+        asserts:
+          - var: engineB.ok
+            isTrue: true
+      - and: a volatile reference holding A's prepared query "data.d.decision"
+        action: engine.eval
+        engine: A
+        query: data.d.decision
+        captureAs: first
+        asserts:
+          - var: first.value.rev
+            equals: r1
+      - when: 8 tasks evaluate through the reference 1,000 times each and the reference is swapped to B after 2,000 evaluations
+        action: engine.evalMany
+        engine: A
+        query: data.d.decision
+        parallelism: 8
+        iterations: 8000
+        swapTo: B
+        expect:
+          - rev: r1
+            v: r1
+          - rev: r2
+            v: r2
+        captureAs: run
+      - then: 'every result is exactly {"rev": "r1", "v": "r1"} or {"rev": "r2", "v": "r2"}'
+        action: core.noop
+        asserts:
+          - var: run.total
+            equals: 8000
+          - var: run.ok
+            equals: 8000
+          - var: run.errors
+            equals: 0
+          - var: run.mismatches
+            equals: 0
+      - and: no task sees "r1" after it has seen "r2"
+        action: core.noop
+        asserts:
+          - var: run.mixedVersions
+            equals: 0
+      - and: 8 concurrent designer evals with workspaceId "{ws}" during 100 PUTs that replace "d.rego" return only 200 with
+          a complete decision
+        action: fixture.workspace
+        captureAs: ws
+      - and: the designer host runs on TestServer over the fixture
+        action: host.start
+        mode: testServer
+        workspaceRoot: ${capture.ws.path}
+        captureAs: host
+        asserts:
+          - var: host.started
+            isTrue: true
+      - and: 100 PUTs replace d.rego in workspace ws1
+        action: load.run
+        target: host
+        request:
+          method: PUT
+          path: /api/v1/workspaces/ws1/files/d.rego
+          body: 'package d
+
+
+            decision := {"rev": "r1", "v": "r1"}
+
+            '
+        parallelism: 1
+        requests: 100
+        captureAs: puts
+        asserts:
+          - var: puts.errors
+            equals: 0
+      - and: 8 concurrent evals of data.d.decision return only 200 with a complete decision
+        action: load.run
+        target: host
+        request:
+          method: POST
+          path: /api/v1/eval
+          json:
+            workspaceId: ws1
+            query: data.d.decision
+        expect:
+          rev: r1
+          v: r1
+        parallelism: 8
+        requests: 800
+        captureAs: evals
+        asserts:
+          - var: evals.total
+            equals: 800
+          - var: evals.errors
+            equals: 0
+          - var: evals.mismatches
+            equals: 0
+    cleanup:
+      - action: host.stop
+  - name: pol-012-preserve-previous-policy-after-failed-update
+    description: >-
+      POL-012 Preserve previous policy after failed update. OpaNet scenario(s): PAR-SRV-04, PAR-EMB-06.
+    tags: [POL-012, p0, PAR-SRV-04, PAR-EMB-06, in-process, gate, new, cover]
+    steps:
+      - given: engine A built from "example.rego" = S1
+        action: engine.build
+        name: A
+        modules:
+          example.rego: 'package example
+
+
+            allow := true
+
+            '
+        captureAs: engineA
+        asserts:
+          - var: engineA.ok
+            isTrue: true
+      - when: rebuilds fail in turn with a parse error, an unsafe variable and a conflicting rule
+        action: engine.build
+        name: next
+        modules:
+          example.rego: ${row.example}
+          other.rego: ${row.other}
+        table:
+          - kind: parse
+            example: 'package example
+
+              allow if { '
+            other: 'package other '
+          - kind: unsafe
+            example: 'package example
+
+              allow if { x > 1 } '
+            other: 'package other '
+          - kind: conflict
+            example: 'package example
+
+              allow := true '
+            other: 'package example
+
+              allow contains 1 '
+        captureAs: failed
+      - then: each rebuild failed with its own error code
+        action: core.noop
+        asserts:
+          - var: failed.0.ok
+            isFalse: true
+          - var: failed.0.errors.0.code
+            equals: rego_parse_error
+          - var: failed.1.ok
+            isFalse: true
+          - var: failed.1.errors.0.code
+            equals: rego_unsafe_var_error
+          - var: failed.2.ok
+            isFalse: true
+          - var: failed.2.errors.0.code
+            equals: rego_type_error
+      - and: after each failure engine A's prepared query "data.example.allow" returns true
+        action: engine.eval
+        engine: A
+        query: data.example.allow
+        captureAs: evalA
+        asserts:
+          - var: evalA.value
+            isTrue: true
+      - and: A.Policy lists exactly the original modules with their original text
+        action: engine.inspect
+        engine: A
+        what: options
+        captureAs: policy
+        asserts:
+          - var: policy.modules
+            count: 1
+          - var: policy.modules.0.name
+            equals: example.rego
+          - var: policy.modules.0.text
+            equals: 'package example
+
+
+              allow := true
+
+              '
+  - name: pol-013-delete-policy-with-dependent-rules
+    description: 'POL-013 Delete policy with dependent rules. OpaNet scenario(s): PAR-EMB-06.'
+    tags: [POL-013, p0, PAR-EMB-06, in-process, gate, new, cover]
+    steps:
+      - given: '"lib.rego" = "package lib" with "helper(x) := x" and "ok := true"'
+        action: core.set
+        value: 'package lib
+
+
+          helper(x) := x
+
+
+          ok := true
+
+          '
+        captureAs: lib
+      - and: '"use.rego" = "package use" with "r := data.lib.helper(1)"'
+        action: core.set
+        value: 'package use
+
+
+          r := data.lib.helper(1)
+
+          '
+        captureAs: use
+      - and: '"use2.rego" = "package use2" with "r := data.lib.ok"'
+        action: core.set
+        value: 'package use2
+
+
+          r := data.lib.ok
+
+          '
+        captureAs: use2
+      - and: all three modules build together
+        action: engine.build
+        name: full
+        modules:
+          lib.rego: ${capture.lib}
+          use.rego: ${capture.use}
+          use2.rego: ${capture.use2}
+        captureAs: full
+        asserts:
+          - var: full.ok
+            isTrue: true
+      - when: a builder adds "use.rego" without "lib.rego" and Build() is called
+        action: engine.build
+        name: noLib
+        modules:
+          use.rego: ${capture.use}
+        captureAs: noLib
+      - then: RegoCompileException is thrown with code "rego_type_error" and message "undefined function data.lib.helper"
+        action: core.noop
+        asserts:
+          - var: noLib.ok
+            isFalse: true
+          - var: noLib.errors.0.code
+            equals: rego_type_error
+          - var: noLib.errors.0.message
+            contains: undefined function data.lib.helper
+      - and: a builder with "use2.rego" but without "lib.rego" builds
+        action: engine.build
+        name: use2Only
+        modules:
+          use2.rego: ${capture.use2}
+        captureAs: use2Only
+        asserts:
+          - var: use2Only.ok
+            isTrue: true
+      - and: '"data.use2.r" is undefined'
+        action: engine.eval
+        engine: use2Only
+        query: data.use2.r
+        captureAs: r
+        asserts:
+          - var: r.defined
+            isFalse: true
+  - name: pol-014-load-multiple-policy-modules
+    description: >-
+      POL-014 Load multiple policy modules. OpaNet scenario(s): E2E-P4-16, E2E-P4-07, PAR-ENG-01.
+    tags: [POL-014, p0, E2E-P4-16, E2E-P4-07, PAR-ENG-01, in-process, gate, existing, cover]
+    steps:
+      - given: every vendored v1 conformance case, including cases with several modules in different packages
+        action: core.noop
+      - when: the conformance runner evaluates each case through RegoEngineBuilder.AddModule and PreparedQuery
+        action: conformance.run
+        all: true
+        builtinPackages: [crypto, net, graphql, jsonschema]
+        captureAs: run
+      - then: no case fails unclassified
+        action: core.noop
+        asserts:
+          - var: run.fail
+            equals: 0
+          - var: run.caseCount
+            gt: 0
+      - and: every multi-module case whose modules reference each other across packages passes
+        action: core.noop
+        asserts:
+          - var: run.failures
+            count: 0
+  - name: pol-015-enforce-bundle-managed-policy-ownership
+    description: >-
+      POL-015 Enforce bundle-managed policy ownership. OpaNet scenario(s): PAR-SRV-02, PAR-SRV-15.
+    tags: [POL-015, p0, PAR-SRV-02, PAR-SRV-15, process, ci-only, scope-gated, out]
+    steps:
+      - given: '"opanet run --server --addr 127.0.0.1:0" with bundle "b" (roots ["example"]) serving "example/policy.rego"
+          = S1'
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-SRV-02, PAR-SRV-15 (excluded area D6/PD-3, PD-4 or
+          NG-8; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: PUT /v1/policies/example/policy.rego is sent with "allow := false"
+        action: core.noop
+      - and: DELETE /v1/policies/example/policy.rego is sent
+        action: core.noop
+      - and: PUT /v1/policies/extra is sent with "package example.extra" and "p := 1"
+        action: core.noop
+      - then: each response is 400 with OPA's error naming bundle "b"
+        action: core.noop
+      - and: GET /v1/data/example/allow still returns true
+        action: core.noop
+      - and: PUT /v1/policies/other with "package other" returns 200
+        action: core.noop

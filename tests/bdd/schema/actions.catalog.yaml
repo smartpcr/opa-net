@@ -1,0 +1,1069 @@
+# The actions OpaNet's YAML acceptance suites use: every step a suite can run against
+# OpaNet, with its parameters and the values it records. The suites' shared vocabulary
+# lives here, and the schema that checks the suites is generated from this file.
+#
+# Words used below:
+#   * the engine - OpaNet's embedding facade: RegoEngineBuilder -> RegoEngine ->
+#     PreparedQuery -> ResultSet (src/OpaNet);
+#   * the corpus - upstream OPA 1.23.0's conformance cases, vendored in
+#     testdata/opa-1.23.0/cases.tar.gz and run by tests/OpaNet.Conformance;
+#   * a golden - output of the real opa 1.23.0 binary, committed under
+#     testdata/opa-1.23.0/goldens and regenerated off-gate (scripts/regen-goldens.ps1);
+#   * the tool - the `opanet` .NET tool (src/OpaNet.Cli), run in-process (cli.run) or
+#     installed from ./packages and run as its own process (tool.run);
+#   * the designer host - src/OpaNet.Designer.Host, on TestServer or as a process;
+#   * OpaNet.Server - the scope-gated `opanet run --server` (PG-25); server.* actions exist
+#     so scope-gated cases can be written, and fail with "not implemented" until it does.
+#
+# The test format itself - how a suite is laid out, the built-in actions core.* and
+# wait, the checker's messages and the schema generator - comes from the
+# bdd-code-extension project. Its catalog of core.* and wait is imported below by name
+# (bdd-suite:core). This file declares only OpaNet's actions.
+#
+# Every action is meant to be implemented in C# (binding `csharp`, not written yet:
+# tests/bdd/README.md). Results whose shape depends on the policy (a decision, an HTTP
+# body, a trace) are open objects, so a suite may assert any path in them.
+#
+# Hard test rules every action keeps (docs/parity/upstream-e2e-scenarios.md section 0.2):
+# no real clock, DNS, random source or non-loopback network on the gate (C-43): clocks,
+# seeds, resolvers and HTTP handlers are injected through engine.build `services`; ports
+# are always 127.0.0.1:0; temporary files live under fixture.workspace.
+catalogVersion: 1
+imports:
+  - bdd-suite:core
+bindings: [csharp]
+bindingSources:
+  csharp: [../bindings/dotnet/**/*.cs]
+
+actions:
+  # -------------------------------------------------------------- fixture ----
+  - name: fixture.workspace
+    summary: Creates an empty temporary directory for this case, deleted when the case ends.
+    bindings: [csharp]
+    interruptible: true
+    notes: >-
+      Backed by TempDirFixture (OS temp dir, or OPANET_E2E_FS_ROOT when set). Every
+      relative path a later step gives is resolved against the most recent workspace.
+      A failed delete fails the case and prints the path, as TempDirFixture does.
+    params:
+      - { name: name, type: string, description: 'Optional sub-folder name, for cases that need two workspaces.' }
+    captures:
+      type: object
+      additionalProperties: false
+      properties:
+        path: { type: string, description: The absolute path of the new directory. }
+
+  - name: fixture.writeFiles
+    summary: Writes text files into the workspace, creating folders as needed.
+    bindings: [csharp]
+    interruptible: true
+    params:
+      - { name: files, type: object, required: true, description: 'Map of relative path to file content. A value that is an object or array is written as JSON.' }
+      - { name: dir, type: string, description: 'Folder under the workspace to write into; the workspace root by default.' }
+    captures:
+      type: object
+      additionalProperties: false
+      properties:
+        paths: { type: array, items: { type: string }, description: Absolute paths written, in the order given. }
+
+  - name: fixture.copy
+    summary: Copies a committed test fixture (corpus directory, golden, integration fixture) into the workspace.
+    bindings: [csharp]
+    interruptible: true
+    params:
+      - { name: from, type: string, required: true, description: 'Repository-relative path, such as testdata/integration/k8s or a corpus directory name prefixed corpus:, such as corpus:jwtdecodeverify.' }
+      - { name: to, type: string, description: 'Relative destination in the workspace; the source name by default.' }
+    captures:
+      type: object
+      additionalProperties: false
+      properties:
+        path: { type: string }
+        files: { type: array, items: { type: string } }
+
+  - name: fixture.keys
+    summary: Generates a key pair or secret at test time and writes it to the workspace as PEM (never committed).
+    bindings: [csharp]
+    interruptible: true
+    params:
+      - { name: kind, type: string, required: true, enum: [rsa, ecdsa-p256, ecdsa-p384, ecdsa-p521, ed25519, hmac] }
+      - { name: keyId, type: string, default: default }
+      - { name: bits, type: integer, description: 'RSA key size; 2048 by default.' }
+    captures:
+      type: object
+      additionalProperties: false
+      properties:
+        keyId: { type: string }
+        privateKeyPath: { type: string }
+        publicKeyPath: { type: string }
+        secret: { type: string, description: 'For hmac only.' }
+
+  - name: fixture.certificates
+    summary: Generates a test CA and certificates signed by it, written to the workspace as PEM.
+    bindings: [csharp]
+    interruptible: true
+    params:
+      - { name: certificates, type: array, required: true, description: 'One entry per certificate: { name, subject, sans, usage (server|client), notBefore, notAfter, selfSigned }.' }
+    captures:
+      type: object
+      additionalProperties: true
+      properties:
+        caPath: { type: string }
+        certs: { type: object, additionalProperties: true, description: 'By name: { certPath, keyPath, serial, thumbprint }.' }
+
+  - name: fixture.generate
+    summary: Generates seeded test data - a JSON document, Rego modules, a bundle or a policy set - of a given size.
+    bindings: [csharp]
+    interruptible: true
+    notes: Deterministic for a given seed, so a failing case reproduces.
+    params:
+      - { name: kind, type: string, required: true, enum: [json, module, modules, bundle, policySet, input] }
+      - { name: seed, type: integer, default: 42 }
+      - { name: size, type: string, description: 'Target size such as 10MiB, 1000 rules or 10000 keys.' }
+      - { name: depth, type: integer, description: 'Nesting depth for JSON or rule chains.' }
+      - { name: count, type: integer }
+      - { name: shape, type: object, description: 'Kind-specific options, such as { arrays: true } or { package: x }.' }
+      - { name: path, type: string, description: 'Relative path to write to; nothing is written when absent.' }
+    captures:
+      type: object
+      additionalProperties: true
+      properties:
+        path: { type: string }
+        bytes: { type: integer }
+        value: { type: any, description: 'The generated value, for small kinds.' }
+
+  - name: fixture.jwt
+    summary: Builds a signed JWT at test time from a header, claims and a key from fixture.keys.
+    bindings: [csharp]
+    interruptible: true
+    params:
+      - { name: alg, type: string, required: true, enum: [HS256, HS384, HS512, RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512, EdDSA, none] }
+      - { name: claims, type: object, required: true }
+      - { name: header, type: object }
+      - { name: key, type: string, description: 'Private key path or HMAC secret.' }
+    captures:
+      type: object
+      additionalProperties: false
+      properties:
+        token: { type: string }
+
+  - name: fixture.patchJson
+    summary: Applies RFC 6902 JSON Patch operations to a JSON value or file, to derive a variant input from a base fixture.
+    bindings: [csharp]
+    interruptible: true
+    params:
+      - { name: value, type: any, description: 'The base value; or give path.' }
+      - { name: path, type: string, description: 'A workspace JSON file.' }
+      - { name: patch, type: array, required: true }
+    captures:
+      type: object
+      additionalProperties: false
+      properties:
+        value: { type: any }
+
+  # ------------------------------------------------------------------- fs ----
+  - name: fs.read
+    summary: Reads a file or reports that it is absent.
+    bindings: [csharp]
+    interruptible: true
+    params:
+      - { name: path, type: string, required: true }
+    captures:
+      type: object
+      additionalProperties: true
+      properties:
+        exists: { type: boolean }
+        content: { type: string }
+        json: { type: any, description: 'The parsed content when it is JSON or YAML.' }
+        bytes: { type: integer }
+        lines: { type: array, items: { type: string } }
+        mode: { type: string, description: 'Unix permission bits such as 700; empty on Windows.' }
+        sha256: { type: string }
+        lastWriteTime: { type: string }
+
+  - name: fs.list
+    summary: Lists the files under a folder or inside a .tar.gz archive.
+    bindings: [csharp]
+    interruptible: true
+    params:
+      - { name: path, type: string, required: true }
+      - { name: recursive, type: boolean, default: true }
+    captures:
+      type: object
+      additionalProperties: false
+      properties:
+        entries: { type: array, items: { type: string }, description: 'Relative paths with forward slashes, sorted.' }
+        count: { type: integer }
+
+  - name: fs.mutate
+    summary: Changes a file on disk - append, replace, delete, corrupt, truncate, chmod or replace with a symlink - to set up a fault.
+    bindings: [csharp]
+    interruptible: true
+    params:
+      - { name: path, type: string, required: true }
+      - { name: op, type: string, required: true, enum: [write, append, replace, delete, corrupt, truncate, chmod, symlink, lock] }
+      - { name: content, type: string }
+      - { name: find, type: string, description: 'For replace: the text to replace with content.' }
+      - { name: target, type: string, description: 'For symlink.' }
+      - { name: mode, type: string, description: 'For chmod, such as 000 or 444.' }
+    captures:
+      type: object
+      additionalProperties: false
+      properties:
+        ok: { type: boolean }
+
+  # --------------------------------------------------------------- engine ----
+  - name: engine.build
+    summary: Builds a named engine through RegoEngineBuilder from modules, data, bundles and options, and records the build result.
+    bindings: [csharp]
+    interruptible: true
+    notes: >-
+      A build that fails is a result, not a step failure: ok is false and errors holds
+      the OPA-coded diagnostics, so a case can assert on them. Building again under the
+      same name replaces the engine (the swap a host does); evaluations already running
+      keep the engine they started with. services injects the test seams: { clock:
+      ISO time or [times], seed, dns: { host: [ips] }, http: <httpstub name>, printSink: true }.
+    params:
+      - { name: name, type: string, default: default, description: 'The engine name later steps refer to.' }
+      - { name: modules, type: object, description: 'Map of file name to Rego source.' }
+      - { name: modulePaths, type: array, items: { type: string }, description: 'Rego files or folders in the workspace.' }
+      - { name: data, type: any, description: 'Base data document mounted at data.' }
+      - { name: dataPaths, type: array, items: { type: string } }
+      - { name: bundles, type: array, items: { type: string }, description: 'Bundle folders or .tar.gz files.' }
+      - { name: regoVersion, type: integer, enum: [0, 1, 2], description: 'Default 2 (D1). 0 is accepted only to assert that it is rejected.' }
+      - { name: capabilities, type: string, description: 'supported (default), v1.23.0, or a capabilities file path.' }
+      - { name: builtinPackages, type: array, items: { type: string, enum: [crypto, net, graphql, jsonschema] } }
+      - { name: printStatements, type: boolean, default: false }
+      - { name: strict, type: boolean, default: false }
+      - { name: schemas, type: any, description: 'Schema documents by id, or a folder path.' }
+      - { name: typeCheckAnnotations, type: boolean, default: false }
+      - { name: customBuiltins, type: array, description: 'Test builtins to register: { name, decl, behavior (return|block|throw|sleepMs) }.' }
+      - { name: unsafeBuiltins, type: array, items: { type: string } }
+      - { name: interQueryCache, type: object, description: '{ maxSizeBytes, valueCacheEntries, staleEvictionSec }.' }
+      - { name: services, type: object, description: 'Injected seams: clock, seed, dns, http, printSink.' }
+      - { name: options, type: object, description: 'Any other RegoEngineBuilder option by name.' }
+    captures:
+      type: object
+      additionalProperties: true
+      properties:
+        ok: { type: boolean }
+        name: { type: string }
+        errors: { type: array, items: { type: object, additionalProperties: true }, description: '{ code, message, location: { file, row, col } } per diagnostic.' }
+        errorCount: { type: integer }
+        profile: { type: array, items: { type: string }, description: 'Builtin names in the supported profile.' }
+        missingBuiltins: { type: array, items: { type: string }, description: 'Builtins the modules call that the profile lacks.' }
+
+  - name: engine.eval
+    summary: Prepares a query on a named engine and evaluates it once, recording the decision, error, trace, metrics and print output.
+    bindings: [csharp]
+    interruptible: true
+    notes: >-
+      An evaluation error is a result: error.code holds OPA's code (eval_type_error,
+      eval_cancel_error, ...). value is the single expression value when the query
+      produced exactly one result; results holds every result set row.
+    params:
+      - { name: engine, type: string, default: default }
+      - { name: query, type: string, required: true }
+      - { name: input, type: any }
+      - { name: inputPath, type: string }
+      - { name: noInput, type: boolean, default: false, description: 'Evaluate with input absent (distinct from input null).' }
+      - { name: trace, type: string, enum: [off, notes, full], default: off }
+      - { name: timeoutMs, type: integer }
+      - { name: now, type: string, description: 'EvalOptions.Now as ISO-8601.' }
+      - { name: seed, type: integer }
+      - { name: strictBuiltinErrors, type: boolean, default: false }
+      - { name: metrics, type: boolean, default: false }
+      - { name: cancelAfterMs, type: integer, description: 'Cancel the CancellationToken after this delay; 0 means already cancelled.' }
+      - { name: cancelWhenBuiltinEntered, type: string, description: 'Cancel once this test builtin signals it was entered.' }
+      - { name: repeat, type: integer, default: 1, description: 'Evaluate this many times with the same prepared query; results come from the last.' }
+    captures:
+      type: object
+      additionalProperties: true
+      properties:
+        defined: { type: boolean }
+        value: { type: any }
+        results: { type: array, items: { type: any } }
+        resultCount: { type: integer }
+        error: { type: object, additionalProperties: true, description: '{ code, message, location } when evaluation failed.' }
+        trace: { type: array, items: { type: object, additionalProperties: true } }
+        metrics: { type: object, additionalProperties: true }
+        printOutput: { type: array, items: { type: string } }
+        durationMs: { type: number }
+        traceCounts: { type: object, additionalProperties: true, description: 'Trace events counted by op (Enter, Exit, Eval, Redo, Fail, Note, Unify, Index).' }
+        builtinCalls: { type: object, additionalProperties: true, description: 'Calls per builtin name during this evaluation.' }
+        ndCacheEntries: { type: integer, description: 'Entries in the nondeterministic-builtin cache after evaluation.' }
+
+  - name: engine.evalMany
+    summary: Runs many evaluations concurrently against one or more engines and records how many succeeded, failed or disagreed.
+    bindings: [csharp]
+    interruptible: true
+    notes: >-
+      The concurrency driver for thread-safety, swap and cancellation-storm cases. With
+      swapTo, the named engine replaces engine half-way through. expect gives the value
+      each input must produce; a different value counts as a mismatch.
+    params:
+      - { name: engine, type: string, default: default }
+      - { name: query, type: string, required: true }
+      - { name: inputs, type: array, description: 'Inputs used round-robin; one empty input when absent.' }
+      - { name: expect, type: array, description: 'Expected value per input, or per engine version when swapTo is set.' }
+      - { name: parallelism, type: integer, default: 8 }
+      - { name: iterations, type: integer, default: 1000 }
+      - { name: swapTo, type: string }
+      - { name: cancelRatio, type: number, description: 'Fraction of evaluations cancelled at a random point (seeded).' }
+      - { name: seed, type: integer, default: 42 }
+    captures:
+      type: object
+      additionalProperties: true
+      properties:
+        total: { type: integer }
+        ok: { type: integer }
+        errors: { type: integer }
+        cancelled: { type: integer }
+        mismatches: { type: integer }
+        mixedVersions: { type: integer, description: 'Evaluations that saw policy of one version and data of another.' }
+        errorCodes: { type: object, additionalProperties: true }
+
+  - name: engine.inspect
+    summary: Reads an engine's compiled facts - annotations, rule index decisions, required capabilities, options - for assertions.
+    bindings: [csharp]
+    interruptible: true
+    params:
+      - { name: engine, type: string, default: default }
+      - { name: what, type: string, required: true, enum: [annotations, ruleIndex, requiredCapabilities, options, profile, stages] }
+      - { name: path, type: string, description: 'A rule or package path to narrow to.' }
+    captures:
+      type: object
+      additionalProperties: true
+
+  - name: engine.dispose
+    summary: Disposes a named engine and reports what it left behind - live activities, timers, threads.
+    bindings: [csharp]
+    interruptible: true
+    params:
+      - { name: engine, type: string, default: default }
+      - { name: collect, type: boolean, default: true, description: 'Force a full GC and check the engine is unreachable.' }
+    captures:
+      type: object
+      additionalProperties: false
+      properties:
+        disposed: { type: boolean }
+        unreachable: { type: boolean }
+        liveActivities: { type: integer }
+        threadDelta: { type: integer }
+
+  # ---------------------------------------------------------- compile/syntax ----
+  - name: compile.check
+    summary: Compiles modules through the compiler pipeline and records every diagnostic, without building an engine.
+    bindings: [csharp]
+    interruptible: true
+    params:
+      - { name: modules, type: object }
+      - { name: modulePaths, type: array, items: { type: string } }
+      - { name: regoVersion, type: integer, enum: [0, 1, 2] }
+      - { name: capabilities, type: string }
+      - { name: strict, type: boolean, default: false }
+      - { name: schemas, type: any }
+      - { name: printStatements, type: boolean, default: false }
+      - { name: unsafeBuiltins, type: array, items: { type: string } }
+      - { name: stopAfter, type: string, description: 'A compiler stage name, such as CheckTypes.' }
+      - { name: query, type: string, description: 'Also compile this query against the modules.' }
+    captures:
+      type: object
+      additionalProperties: true
+      properties:
+        ok: { type: boolean }
+        errors: { type: array, items: { type: object, additionalProperties: true } }
+        errorCount: { type: integer }
+        requiredBuiltins: { type: array, items: { type: string } }
+        stages: { type: array, items: { type: string } }
+
+  - name: syntax.parse
+    summary: Parses Rego source with the lossless parser and lowers it to the AST, recording errors, AST JSON and the round trip.
+    bindings: [csharp]
+    interruptible: true
+    params:
+      - { name: source, type: string }
+      - { name: path, type: string, description: 'A workspace file to parse instead of source.' }
+      - { name: regoVersion, type: integer, enum: [0, 1, 2] }
+      - { name: jsonInclude, type: array, items: { type: string }, description: 'locations, comments' }
+    captures:
+      type: object
+      additionalProperties: true
+      properties:
+        ok: { type: boolean }
+        errors: { type: array, items: { type: object, additionalProperties: true } }
+        ast: { type: any, description: 'AST JSON as opa parse --format json writes it.' }
+        roundTripEqual: { type: boolean, description: 'Printing the tree gives back the input byte for byte.' }
+        errorNodeCount: { type: integer, description: 'Error nodes in the lossless tree.' }
+        threw: { type: boolean }
+
+  - name: syntax.format
+    summary: Formats Rego source as opa fmt does and records whether it changed and whether formatting again is a no-op.
+    bindings: [csharp]
+    interruptible: true
+    params:
+      - { name: source, type: string }
+      - { name: path, type: string }
+      - { name: regoVersion, type: integer, enum: [1, 2] }
+      - { name: range, type: object, description: '{ startLine, endLine } for range formatting.' }
+    captures:
+      type: object
+      additionalProperties: true
+      properties:
+        formatted: { type: string }
+        changed: { type: boolean }
+        idempotent: { type: boolean }
+        errors: { type: array, items: { type: object, additionalProperties: true } }
+
+  # ---------------------------------------------------------- conformance ----
+  - name: conformance.run
+    summary: Runs vendored corpus cases through the facade and records the counts the conformance gate reports.
+    bindings: [csharp]
+    interruptible: true
+    params:
+      - { name: categories, type: array, items: { type: string }, description: 'Corpus directory names, such as jwtdecodeverify.' }
+      - { name: cases, type: array, items: { type: string }, description: 'Case ids, file#note.' }
+      - { name: all, type: boolean, default: false }
+      - { name: builtinPackages, type: array, items: { type: string, enum: [crypto, net, graphql, jsonschema] } }
+      - { name: ignoreExclusions, type: boolean, default: false }
+      - { name: now, type: string, description: 'Clock for cases that depend on time.' }
+      - { name: source, type: string, default: corpus, enum: [corpus, compilecases, scheduler, authz, integration] }
+    captures:
+      type: object
+      additionalProperties: true
+      properties:
+        fileCount: { type: integer }
+        caseCount: { type: integer }
+        pass: { type: integer }
+        fail: { type: integer }
+        excluded: { type: integer }
+        unsupported: { type: integer }
+        errorTextCases: { type: integer }
+        errorTextPass: { type: integer }
+        failures: { type: array, items: { type: object, additionalProperties: true } }
+        missingBuiltins: { type: object, additionalProperties: true, description: 'Builtin name to number of cases it blocks.' }
+
+  - name: golden.compare
+    summary: Compares a captured output with the committed golden that real opa 1.23.0 produced for the same input.
+    bindings: [csharp]
+    interruptible: true
+    params:
+      - { name: kind, type: string, required: true, enum: [parse, fmt, eval, cli, check, build, inspect, deps, capabilities, trace, test, coverage, plan, partial, lsp, bundle, differential, error] }
+      - { name: name, type: string, required: true, description: 'The golden''s name within its kind.' }
+      - { name: actual, type: any, required: true, description: 'Usually ${capture.<step>.stdout} or a captured value.' }
+      - { name: normalize, type: array, items: { type: string, enum: [paths, newlines, timings, versions, generatedVars, order] } }
+    captures:
+      type: object
+      additionalProperties: false
+      properties:
+        match: { type: boolean }
+        diff: { type: string }
+
+  # ------------------------------------------------------------------- cli ----
+  - name: cli.run
+    summary: Runs an opanet command in-process through CliApp and records exit code, stdout and stderr.
+    bindings: [csharp]
+    interruptible: true
+    notes: Paths in args are relative to the workspace. env is an injected environment, never the process environment.
+    params:
+      - { name: args, type: array, required: true, items: { type: string } }
+      - { name: stdin, type: string }
+      - { name: env, type: object }
+      - { name: cwd, type: string }
+      - { name: services, type: object, description: 'Injected seams for CliApp, as engine.build services, plus { timeProvider: fake, advanceTimeMs }.' }
+      - { name: customBuiltins, type: array, description: 'Test builtins registered for this run, as engine.build customBuiltins.' }
+    captures:
+      type: object
+      additionalProperties: true
+      properties:
+        exitCode: { type: integer }
+        stdout: { type: string }
+        stderr: { type: string }
+        json: { type: any, description: 'stdout parsed as JSON when it is JSON.' }
+
+  - name: cli.start
+    summary: Starts an opanet command in-process in the background, for commands that keep running such as test --watch.
+    bindings: [csharp]
+    interruptible: true
+    notes: Stopped by cli.stop, or when the case ends. Output is read with cli.output while it runs.
+    params:
+      - { name: name, type: string, default: cli }
+      - { name: args, type: array, required: true, items: { type: string } }
+      - { name: env, type: object }
+      - { name: cwd, type: string }
+      - { name: services, type: object, description: 'Injected seams for CliApp, as engine.build services, plus { timeProvider: fake }.' }
+      - { name: customBuiltins, type: array }
+    captures:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { type: string }
+
+  - name: cli.output
+    summary: Waits until a background opanet command's output matches, then returns its output so far.
+    bindings: [csharp]
+    interruptible: true
+    params:
+      - { name: name, type: string, default: cli }
+      - { name: waitFor, type: string, description: 'Regular expression to wait for in stdout or stderr.' }
+      - { name: occurrences, type: integer, default: 1, description: 'Wait until waitFor matched this many times in total.' }
+      - { name: advanceTimeMs, type: integer, description: 'Advance the injected fake time by this much before waiting.' }
+    captures:
+      type: object
+      additionalProperties: true
+      properties:
+        stdout: { type: string }
+        stderr: { type: string }
+        matches: { type: integer }
+        runs: { type: integer, description: 'Watch runs reported so far.' }
+
+  - name: cli.stop
+    summary: Cancels a background opanet command and records how long it took to stop and its exit code.
+    bindings: [csharp]
+    interruptible: false
+    params:
+      - { name: name, type: string, default: cli }
+      - { name: waitSec, type: integer, default: 5 }
+    captures:
+      type: object
+      additionalProperties: false
+      properties:
+        stopped: { type: boolean }
+        exitCode: { type: integer }
+        elapsedMs: { type: number }
+
+  - name: tool.install
+    summary: Installs the opanet tool from ./packages with the offline NuGet config (no other source is consulted).
+    bindings: [csharp]
+    interruptible: false
+    params:
+      - { name: packagesDir, type: string, default: ./packages }
+      - { name: version, type: string, description: 'A specific version; the newest in the folder by default.' }
+      - { name: toolPath, type: string, description: 'Install folder; a workspace folder by default.' }
+    captures:
+      type: object
+      additionalProperties: false
+      properties:
+        toolPath: { type: string }
+        version: { type: string }
+        exitCode: { type: integer }
+
+  - name: tool.run
+    summary: Runs the installed opanet tool as its own process and records exit code, stdout and stderr.
+    bindings: [csharp]
+    interruptible: true
+    params:
+      - { name: args, type: array, required: true, items: { type: string } }
+      - { name: stdin, type: string }
+      - { name: env, type: object }
+      - { name: cwd, type: string }
+      - { name: toolPath, type: string }
+    captures:
+      type: object
+      additionalProperties: true
+      properties:
+        exitCode: { type: integer }
+        stdout: { type: string }
+        stderr: { type: string }
+        json: { type: any }
+
+  - name: tool.uninstall
+    summary: Uninstalls the opanet tool from a tool path.
+    bindings: [csharp]
+    interruptible: false
+    params:
+      - { name: toolPath, type: string, required: true }
+    captures:
+      type: object
+      additionalProperties: false
+      properties:
+        removed: { type: boolean }
+
+  # ---------------------------------------------------------------- store ----
+  - name: store.create
+    summary: Creates a named InMemoryStore with an initial data document, for cases that drive its transactions directly.
+    bindings: [csharp]
+    interruptible: true
+    params:
+      - { name: name, type: string, default: store }
+      - { name: data, type: any, required: true }
+    captures:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { type: string }
+
+  - name: store.transact
+    summary: Runs one InMemoryStore operation - begin a write or read transaction, read, write, commit, abort or dispose - and records the result or the exception.
+    bindings: [csharp]
+    interruptible: true
+    notes: >-
+      Transactions are named so later steps can use them; an exception is a result (error.type,
+      error.message), not a step failure. beginWrite takes timeoutMs (TimeSpan; 0 means do not wait);
+      beginWriteAsync takes cancelAfterMs (0 means an already-cancelled token).
+    params:
+      - { name: store, type: string, default: store }
+      - { name: op, type: string, required: true, enum: [beginRead, beginWrite, beginWriteAsync, read, write, commit, abort, dispose] }
+      - { name: transaction, type: string, default: tx }
+      - { name: path, type: string, description: 'A JSON pointer such as /counter.' }
+      - { name: value, type: any }
+      - { name: timeoutMs, type: integer }
+      - { name: cancelAfterMs, type: integer }
+    captures:
+      type: object
+      additionalProperties: true
+      properties:
+        ok: { type: boolean }
+        value: { type: any }
+        started: { type: boolean, description: 'A transaction was begun.' }
+        error: { type: object, additionalProperties: true, description: '{ type, message } of the exception.' }
+        elapsedMs: { type: number }
+
+  - name: store.contend
+    summary: Drives concurrent readers and writers against a named InMemoryStore and records what each saw, for lock and isolation cases.
+    bindings: [csharp]
+    interruptible: true
+    params:
+      - { name: store, type: string, default: store }
+      - { name: path, type: string, required: true }
+      - { name: writers, type: integer, default: 0, description: 'Tasks that each increment the number at path.' }
+      - { name: incrementsPerWriter, type: integer, default: 1 }
+      - { name: readers, type: integer, default: 0 }
+      - { name: whileHeld, type: string, description: 'A write transaction (from store.transact) kept open while readers run and writers queue; committed after the readers finish.' }
+    captures:
+      type: object
+      additionalProperties: true
+      properties:
+        final: { type: any }
+        exceptions: { type: integer }
+        readsCompleted: { type: integer }
+        readsCompletedWhileHeld: { type: integer }
+        writersCompleted: { type: integer }
+        maxOpenWriters: { type: integer, description: 'Most write transactions open at the same time (must be 1).' }
+
+  # ---------------------------------------------------------------- bundle ----
+  - name: bundle.write
+    summary: Writes a bundle folder or .tar.gz with OpaNet.Bundles' writer from files and a manifest.
+    bindings: [csharp]
+    interruptible: true
+    params:
+      - { name: output, type: string, required: true }
+      - { name: format, type: string, enum: [directory, targz], default: targz }
+      - { name: source, type: string, description: 'A workspace folder to bundle.' }
+      - { name: files, type: object, description: 'Map of bundle path to content.' }
+      - { name: manifest, type: object, description: '{ revision, roots, rego_version, file_rego_versions, metadata }' }
+      - { name: rawEntries, type: array, description: 'Archive entries written as given, for malformed-archive cases: { name, content, type }.' }
+    captures:
+      type: object
+      additionalProperties: false
+      properties:
+        path: { type: string }
+        entries: { type: array, items: { type: string } }
+
+  - name: bundle.read
+    summary: Reads a bundle with OpaNet.Bundles, optionally verifying its signature, and records the result or the error.
+    bindings: [csharp]
+    interruptible: true
+    params:
+      - { name: path, type: string, required: true }
+      - { name: verificationKey, type: string }
+      - { name: keyId, type: string }
+      - { name: scope, type: string }
+      - { name: skipVerify, type: boolean, default: false }
+      - { name: excludeFiles, type: array, items: { type: string } }
+      - { name: regoVersion, type: integer, enum: [1, 2] }
+      - { name: sizeLimitBytes, type: integer }
+    captures:
+      type: object
+      additionalProperties: true
+      properties:
+        ok: { type: boolean }
+        error: { type: object, additionalProperties: true }
+        manifest: { type: object, additionalProperties: true }
+        data: { type: any }
+        modules: { type: array, items: { type: string } }
+        warnings: { type: array, items: { type: string } }
+
+  - name: bundle.sign
+    summary: Signs a bundle, writing .signatures.json as opa sign does.
+    bindings: [csharp]
+    interruptible: true
+    params:
+      - { name: path, type: string, required: true }
+      - { name: signingKey, type: string, required: true }
+      - { name: alg, type: string, default: RS256 }
+      - { name: keyId, type: string }
+      - { name: claims, type: object }
+    captures:
+      type: object
+      additionalProperties: true
+      properties:
+        signaturesPath: { type: string }
+        files: { type: array, items: { type: string } }
+
+  - name: bundle.applyDelta
+    summary: Applies a delta bundle's patch.json to a base bundle's data and records the result or the error.
+    bindings: [csharp]
+    interruptible: true
+    params:
+      - { name: base, type: string, required: true }
+      - { name: delta, type: string, required: true }
+      - { name: verification, type: object, description: '{ keyId, publicKey, allowUnsignedDelta }' }
+    captures:
+      type: object
+      additionalProperties: true
+      properties:
+        ok: { type: boolean }
+        error: { type: object, additionalProperties: true }
+        data: { type: any }
+
+  # -------------------------------------------------------------- httpstub ----
+  - name: httpstub.start
+    summary: Starts a loopback HTTP(S) server on 127.0.0.1:0 that answers scripted routes and records every request.
+    bindings: [csharp]
+    interruptible: true
+    notes: >-
+      LoopbackHttpFixture. A route is { method, path, status, headers, body, json,
+      delayMs, sequence: [responses] }. Engines reach it through engine.build
+      services.http, or by URL for real sockets. Disposed when the case ends.
+    params:
+      - { name: name, type: string, default: stub }
+      - { name: routes, type: array, required: true }
+      - { name: tls, type: object, description: '{ cert, key } from fixture.certificates.' }
+    captures:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { type: string }
+        url: { type: string }
+
+  - name: httpstub.requests
+    summary: Returns the requests a loopback stub received.
+    bindings: [csharp]
+    interruptible: true
+    params:
+      - { name: name, type: string, default: stub }
+      - { name: path, type: string, description: 'Only requests to this path.' }
+    captures:
+      type: object
+      additionalProperties: true
+      properties:
+        count: { type: integer }
+        requests: { type: array, items: { type: object, additionalProperties: true } }
+
+  - name: httpstub.update
+    summary: Replaces the routes of a running stub, such as publishing a new bundle revision.
+    bindings: [csharp]
+    interruptible: true
+    params:
+      - { name: name, type: string, default: stub }
+      - { name: routes, type: array, required: true }
+    captures:
+      type: object
+      additionalProperties: false
+      properties:
+        ok: { type: boolean }
+
+  # ------------------------------------------------------------------ host ----
+  - name: host.start
+    summary: Starts the designer host, on TestServer (no socket) or as a published process on 127.0.0.1:0.
+    bindings: [csharp]
+    interruptible: true
+    params:
+      - { name: mode, type: string, enum: [testServer, process], default: testServer }
+      - { name: options, type: object, description: 'Designer:* and Workspace:* settings, such as { "Designer:AllowNetworkBuiltins": true }.' }
+      - { name: workspaceRoot, type: string }
+      - { name: env, type: object }
+      - { name: services, type: object, description: 'Injected clock, http stub, telemetry listener (testServer only).' }
+    captures:
+      type: object
+      additionalProperties: true
+      properties:
+        baseUrl: { type: string }
+        pid: { type: integer }
+        workspaceRoot: { type: string }
+        started: { type: boolean }
+        error: { type: string }
+
+  - name: host.request
+    summary: Sends one HTTP request to the designer host and records status, headers and body.
+    bindings: [csharp]
+    interruptible: true
+    params:
+      - { name: method, type: string, default: GET }
+      - { name: path, type: string, required: true }
+      - { name: headers, type: object }
+      - { name: body, type: string }
+      - { name: json, type: any }
+      - { name: cancelAfterMs, type: integer, description: 'Abort the client side after this delay.' }
+    captures:
+      type: object
+      additionalProperties: true
+      properties:
+        status: { type: integer }
+        headers: { type: object, additionalProperties: true }
+        body: { type: string }
+        json: { type: any }
+        durationMs: { type: number }
+
+  - name: host.lsp
+    summary: Sends a JSON-RPC request or notification over the host's /lsp WebSocket and records the reply and notifications.
+    bindings: [csharp]
+    interruptible: true
+    params:
+      - { name: session, type: string, default: s1 }
+      - { name: method, type: string, required: true }
+      - { name: params, type: any }
+      - { name: notification, type: boolean, default: false }
+      - { name: waitForNotification, type: string, description: 'Wait until a notification of this method arrives, such as textDocument/publishDiagnostics.' }
+    captures:
+      type: object
+      additionalProperties: true
+      properties:
+        result: { type: any }
+        error: { type: object, additionalProperties: true }
+        notifications: { type: array, items: { type: object, additionalProperties: true } }
+        closeCode: { type: integer }
+
+  - name: host.stop
+    summary: Stops the designer host gracefully or kills it, and records how it exited.
+    bindings: [csharp]
+    interruptible: false
+    params:
+      - { name: mode, type: string, enum: [graceful, kill], default: graceful }
+    captures:
+      type: object
+      additionalProperties: false
+      properties:
+        exitCode: { type: integer }
+        durationMs: { type: number }
+
+  # ------------------------------------------------------------- telemetry ----
+  - name: telemetry.listen
+    summary: Starts an ActivityListener and MeterListener on OpaNet's sources, or an in-test OTLP collector on 127.0.0.1:0.
+    bindings: [csharp]
+    interruptible: true
+    params:
+      - { name: name, type: string, default: telemetry }
+      - { name: sources, type: array, items: { type: string }, default: [OpaNet.Rego] }
+      - { name: otlp, type: string, enum: [none, grpc, http], default: none }
+    captures:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { type: string }
+        endpoint: { type: string }
+
+  - name: telemetry.collect
+    summary: Returns the spans and measurements a listener received so far.
+    bindings: [csharp]
+    interruptible: true
+    params:
+      - { name: name, type: string, default: telemetry }
+      - { name: span, type: string, description: 'Only spans with this name.' }
+      - { name: instrument, type: string, description: 'Only measurements of this instrument.' }
+    captures:
+      type: object
+      additionalProperties: true
+      properties:
+        spans: { type: array, items: { type: object, additionalProperties: true } }
+        spanCount: { type: integer }
+        measurements: { type: array, items: { type: object, additionalProperties: true } }
+        measurementCount: { type: integer }
+
+  # ---------------------------------------------- server (scope-gated, PG-25) ----
+  - name: server.start
+    summary: Starts OpaNet.Server (opanet run --server) as a process or in-process with flags and config, and waits for /health.
+    bindings: [csharp]
+    interruptible: true
+    notes: Scope-gated (D6, PG-25). Until OpaNet.Server exists the action fails with "not implemented".
+    params:
+      - { name: name, type: string, default: server }
+      - { name: mode, type: string, enum: [process, inProcess], default: process }
+      - { name: args, type: array, items: { type: string } }
+      - { name: config, type: object }
+      - { name: set, type: object, description: '--set overrides' }
+      - { name: env, type: object }
+      - { name: waitForHealth, type: string, default: /health }
+    captures:
+      type: object
+      additionalProperties: true
+      properties:
+        baseUrl: { type: string }
+        diagnosticUrl: { type: string }
+        unixSocket: { type: string }
+        pid: { type: integer }
+        logPath: { type: string }
+
+  - name: server.request
+    summary: Sends one request to OpaNet.Server and records status, headers, body and the negotiated protocol.
+    bindings: [csharp]
+    interruptible: true
+    params:
+      - { name: name, type: string, default: server }
+      - { name: method, type: string, default: GET }
+      - { name: path, type: string, required: true }
+      - { name: query, type: object }
+      - { name: headers, type: object }
+      - { name: body, type: string }
+      - { name: json, type: any }
+      - { name: gzip, type: boolean, default: false }
+      - { name: listener, type: string, enum: [main, diagnostic, unix], default: main }
+      - { name: protocol, type: string, enum: [http1, h2c, h2], default: http1 }
+      - { name: tls, type: object, description: '{ clientCert, clientKey, minVersion, maxVersion, cipherSuites }' }
+    captures:
+      type: object
+      additionalProperties: true
+      properties:
+        status: { type: integer }
+        headers: { type: object, additionalProperties: true }
+        body: { type: string }
+        json: { type: any }
+        protocol: { type: string }
+        transportError: { type: string }
+
+  - name: server.signal
+    summary: Sends an interrupt or kill to OpaNet.Server and waits for it to exit.
+    bindings: [csharp]
+    interruptible: false
+    params:
+      - { name: name, type: string, default: server }
+      - { name: signal, type: string, enum: [interrupt, kill], default: interrupt }
+      - { name: waitSec, type: integer, default: 10 }
+    captures:
+      type: object
+      additionalProperties: false
+      properties:
+        exited: { type: boolean }
+        exitCode: { type: integer }
+        elapsedMs: { type: number }
+
+  - name: server.logs
+    summary: Reads OpaNet.Server's log (and console decision logs) and returns the matching lines and parsed JSON events.
+    bindings: [csharp]
+    interruptible: true
+    params:
+      - { name: name, type: string, default: server }
+      - { name: contains, type: string }
+      - { name: type, type: string, description: 'Event type, such as openpolicyagent.org/decision_logs.' }
+    captures:
+      type: object
+      additionalProperties: true
+      properties:
+        count: { type: integer }
+        lines: { type: array, items: { type: string } }
+        events: { type: array, items: { type: object, additionalProperties: true } }
+
+  # ------------------------------------------------------------ container ----
+  - name: container.start
+    summary: Starts a third-party container (registry, collector, database, Solr, kind) with Testcontainers; CI job parity-containers only.
+    bindings: [csharp]
+    interruptible: false
+    params:
+      - { name: name, type: string, required: true }
+      - { name: image, type: string, required: true, description: 'Pinned by digest.' }
+      - { name: ports, type: array, items: { type: integer } }
+      - { name: env, type: object }
+      - { name: waitFor, type: string, description: 'A log line or http path that means ready.' }
+      - { name: seed, type: string, description: 'A fixture to load after start, such as a SQL script.' }
+    captures:
+      type: object
+      additionalProperties: true
+      properties:
+        name: { type: string }
+        endpoints: { type: object, additionalProperties: true }
+
+  - name: container.exec
+    summary: Runs a command inside a started container and records its output.
+    bindings: [csharp]
+    interruptible: true
+    params:
+      - { name: name, type: string, required: true }
+      - { name: command, type: array, required: true, items: { type: string } }
+    captures:
+      type: object
+      additionalProperties: true
+      properties:
+        exitCode: { type: integer }
+        stdout: { type: string }
+        json: { type: any }
+
+  # ----------------------------------------------------- load, bench, fuzz ----
+  - name: load.run
+    summary: Drives sustained load at the engine, the designer host or OpaNet.Server and records counts and latency percentiles.
+    bindings: [csharp]
+    interruptible: true
+    notes: Latency figures are information only (NG-8); cases assert correctness and error counts, never timings.
+    params:
+      - { name: target, type: string, required: true, enum: [engine, host, server] }
+      - { name: engine, type: string }
+      - { name: query, type: string }
+      - { name: request, type: object, description: 'For host or server: { method, path, json }.' }
+      - { name: inputs, type: array }
+      - { name: expect, type: any }
+      - { name: parallelism, type: integer, default: 8 }
+      - { name: requests, type: integer }
+      - { name: durationSec, type: integer }
+      - { name: ratePerSec, type: number }
+      - { name: report, type: string, description: 'CSV path to write per-interval figures to.' }
+    captures:
+      type: object
+      additionalProperties: true
+      properties:
+        total: { type: integer }
+        ok: { type: integer }
+        errors: { type: integer }
+        mismatches: { type: integer }
+        p50Ms: { type: number }
+        p99Ms: { type: number }
+        throughput: { type: number }
+        heapGrowthBytes: { type: integer }
+
+  - name: bench.run
+    summary: Runs BenchmarkDotNet benchmarks from tests/OpaNet.Benchmarks and records the report (informational, NG-8).
+    bindings: [csharp]
+    interruptible: true
+    params:
+      - { name: filter, type: string, required: true }
+      - { name: job, type: string, enum: [dry, short, default], default: short }
+      - { name: args, type: array, items: { type: string } }
+    captures:
+      type: object
+      additionalProperties: true
+      properties:
+        reportPath: { type: string }
+        benchmarks: { type: array, items: { type: object, additionalProperties: true } }
+        decisionsCorrect: { type: boolean }
+
+  - name: fuzz.run
+    summary: Runs a seeded fuzz target for a fixed budget, or replays its saved inputs, and records crashes and findings.
+    bindings: [csharp]
+    interruptible: true
+    params:
+      - { name: target, type: string, required: true, enum: [parser, compiler, evaluator, json, yaml, bundle, regex, jwt, crypto, jsonPatch, schema, dataPath, capabilities, designerOptions, hostApi, differential] }
+      - { name: seed, type: integer, default: 42 }
+      - { name: budget, type: integer, description: 'Iterations; the gate budget by default.' }
+      - { name: replay, type: boolean, default: false, description: 'Replay the committed crash and regression inputs only.' }
+    captures:
+      type: object
+      additionalProperties: true
+      properties:
+        iterations: { type: integer }
+        crashes: { type: integer }
+        timeouts: { type: integer }
+        findings: { type: array, items: { type: object, additionalProperties: true } }
+
+  # ------------------------------------------------------------------ repo ----
+  - name: repo.check
+    summary: Runs a static repository check - test hygiene, parity map, API baseline, workflow guard, dependency audit - and records its findings.
+    bindings: [csharp]
+    interruptible: true
+    params:
+      - { name: check, type: string, required: true, enum: [testHygiene, parityMap, apiBaseline, workflowGuard, vulnerabilities, catalogSync, exclusions, packages] }
+      - { name: args, type: object }
+    captures:
+      type: object
+      additionalProperties: true
+      properties:
+        ok: { type: boolean }
+        findings: { type: array, items: { type: object, additionalProperties: true } }
+        findingCount: { type: integer }

@@ -1,0 +1,2371 @@
+# Generated from docs/test-scenarios/opanet/24-observability.feature and the authored steps;
+# edit this suite directly from now on (the feature file is the specification it came from).
+suite: observability
+description: >-
+  OpaNet acceptance cases for OPA test catalog TS-24 (Observability), generated from docs/test-scenarios/opanet/24-observability.feature:
+  one case per catalog id. Tags give the catalog id, priority, OpaNet scenario ids, tier, gating, coverage status and the
+  coverage-vote recommendation (cover, defer, merge, out; docs/parity/upstream-e2e-scenarios.md section 3). Not applicable
+  to OpaNet, so not listed as cases: OBS-006 (go_* runtime series have no .NET meaning; the equivalent is the System.Runtime
+  meter and dotnet-counters).
+defaults:
+  timeoutSec: 600
+tests:
+  - name: obs-001-structured-json-logging
+    description: >-
+      OBS-001 Structured JSON logging. OpaNet scenario(s): PAR-SRV-11, PAR-DES-05. The host's stdout is read from the file
+      the process-mode host.start records (proposal host.start stdoutPath capture, or host.logs); a per-line JSON check needs
+      the proposed host.logs events.
+    tags: [OBS-001, p1, PAR-SRV-11, PAR-DES-05, process, ci-only, new, defer]
+    steps:
+      - given: the published designer host started with --urls http://127.0.0.1:0 --Logging:Console:FormatterName json and
+          no Workspace:Root
+        action: host.start
+        mode: process
+        options:
+          Logging:Console:FormatterName: json
+        captureAs: host
+        asserts:
+          - var: host.started
+            isTrue: true
+      - when: the client calls GET /api/v1/workspaces/w1/files and GET /healthz
+        action: host.request
+        path: /api/v1/workspaces/w1/files
+        captureAs: files
+      - and: GET /healthz
+        action: host.request
+        path: /healthz
+        captureAs: health
+        asserts:
+          - var: health.status
+            equals: 200
+      - and: the host is stopped so its output is complete
+        action: host.stop
+        mode: graceful
+        captureAs: stopped
+      - then: every stdout line is one JSON object with EventId, LogLevel, Category and Message
+        action: fs.read
+        path: ${capture.host.stdoutPath}
+        captureAs: out
+        asserts:
+          - var: stopped.exitCode
+            equals: 0
+          - var: out.lines.0
+            startsWith: '{'
+          - var: out.content
+            contains: '"EventId"'
+          - var: out.content
+            contains: '"LogLevel"'
+          - var: out.content
+            contains: '"Category"'
+          - var: out.content
+            contains: '"Message"'
+      - and: exactly one line has LogLevel "Warning", Category "OpaNet.Rego.Designer.WorkspaceEndpoints" and State.Key "Workspace:Root"
+        action: core.noop
+        asserts:
+          - var: files.status
+            gte: 400
+          - var: out.content
+            contains: '"LogLevel":"Warning","Category":"OpaNet.Rego.Designer.WorkspaceEndpoints"'
+          - var: out.content
+            contains: '"Key":"Workspace:Root"'
+    cleanup:
+      - action: host.stop
+  - name: obs-002-log-severity-filtering
+    description: >-
+      OBS-002 Log severity filtering. OpaNet scenario(s): PAR-SRV-09, PAR-SRV-11, PAR-DES-05. The host's stdout is read from
+      the file the process-mode host.start records (proposal host.start stdoutPath capture, or host.logs).
+    tags: [OBS-002, p1, PAR-SRV-09, PAR-SRV-11, PAR-DES-05, process, ci-only, new, defer]
+    steps:
+      - given: the published designer host started as in OBS-001 plus --Logging:LogLevel:OpaNet Error
+        action: host.start
+        mode: process
+        options:
+          Logging:Console:FormatterName: json
+          Logging:LogLevel:OpaNet: Error
+        captureAs: host
+        asserts:
+          - var: host.started
+            isTrue: true
+      - when: the client calls GET /api/v1/workspaces/w1/files
+        action: host.request
+        path: /api/v1/workspaces/w1/files
+        captureAs: files
+        asserts:
+          - var: files.status
+            gte: 400
+      - and: the host is stopped so its output is complete
+        action: host.stop
+        mode: graceful
+        captureAs: stopped
+      - then: no stdout line has a Category starting "OpaNet." at a level below Error
+        action: fs.read
+        path: ${capture.host.stdoutPath}
+        captureAs: out
+        asserts:
+          - var: stopped.exitCode
+            equals: 0
+          - var: out.content
+            notContains: '"LogLevel":"Trace","Category":"OpaNet.'
+          - var: out.content
+            notContains: '"LogLevel":"Debug","Category":"OpaNet.'
+          - var: out.content
+            notContains: '"LogLevel":"Information","Category":"OpaNet.'
+          - var: out.content
+            notContains: '"LogLevel":"Warning","Category":"OpaNet.'
+      - and: the Microsoft.Hosting.Lifetime information lines are still written
+        action: core.noop
+        asserts:
+          - var: out.content
+            contains: '"LogLevel":"Information","Category":"Microsoft.Hosting.Lifetime"'
+    cleanup:
+      - action: host.stop
+  - name: obs-003-prometheus-metrics-endpoint
+    description: 'OBS-003 Prometheus metrics endpoint. OpaNet scenario(s): PAR-OBS-01.'
+    tags: [OBS-003, p1, PAR-OBS-01, process, ci-only, planned, out]
+    steps:
+      - given: OpaNet.Server after PUT /v1/policies/x and POST /v1/data/x
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-OBS-01 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the client sends GET /metrics
+        action: core.noop
+      - then: the response is Prometheus text exposition with http_request_duration_seconds series using the configured buckets
+        action: core.noop
+  - name: obs-004-http-request-counter
+    description: >-
+      OBS-004 HTTP request counter. OpaNet scenario(s): PAR-OBS-01, PAR-DES-06. Span tags are matched as text in the span's
+      tag object, because tag names such as http.route contain dots.
+    tags: [OBS-004, p1, PAR-OBS-01, PAR-DES-06, designer-host, gate, new, cover]
+    examples:
+      - config: ''
+        request: the E2E-P7-08 request
+        evalEnabled: 'true'
+        body: '{"modules": [{"path": "authz.rego", "text": "package authz\n\nallow if input.user.admin\n"}], "input": {"user":
+          {"admin": true}}, "query": "data.authz.allow", "trace": "full", "timeoutMs": 5000}'
+        status: 200
+        code: absent
+        tagContains: '200'
+        tagNotContains: opanet.error.code
+      - config: ''
+        request: a module p if { x > 1 }
+        evalEnabled: 'true'
+        body: '{"modules": [{"path": "p.rego", "text": "package p\n\np if { x > 1 }\n"}], "query": "data.p.p"}'
+        status: 422
+        code: rego_unsafe_var_error
+        tagContains: rego_unsafe_var_error
+        tagNotContains: opanet_invalid_request
+      - config: ''
+        request: the body { not json
+        evalEnabled: 'true'
+        body: '{ not json'
+        status: 400
+        code: opanet_invalid_request
+        tagContains: opanet_invalid_request
+        tagNotContains: rego_unsafe_var_error
+      - config: ' and Designer:EvalEnabled=false'
+        request: the E2E-P7-08 request
+        evalEnabled: 'false'
+        body: '{"modules": [{"path": "authz.rego", "text": "package authz\n\nallow if input.user.admin\n"}], "input": {"user":
+          {"admin": true}}, "query": "data.authz.allow", "trace": "full", "timeoutMs": 5000}'
+        status: 503
+        code: opanet_eval_disabled
+        tagContains: opanet_eval_disabled
+        tagNotContains: rego_unsafe_var_error
+    steps:
+      - given: a DesignerHostFactory host with an in-memory span processor<config>
+        action: telemetry.listen
+        sources: [Microsoft.AspNetCore, OpaNet.Rego]
+      - and: the host with Designer:EvalEnabled set as the row says
+        action: host.start
+        mode: testServer
+        options:
+          Designer:EvalEnabled: ${row.evalEnabled}
+        captureAs: host
+        asserts:
+          - var: host.started
+            isTrue: true
+      - when: the client sends POST /api/v1/eval with <request>
+        action: host.request
+        method: POST
+        path: /api/v1/eval
+        headers:
+          Content-Type: application/json
+        body: ${row.body}
+        captureAs: response
+        asserts:
+          - var: response.status
+            equals: ${row.status}
+      - then: exactly one Microsoft.AspNetCore span is recorded with http.request.method POST, http.route /api/v1/eval and
+          http.response.status_code <status>
+        action: telemetry.collect
+        span: Microsoft.AspNetCore.Hosting.HttpRequestIn
+        captureAs: spans
+        asserts:
+          - var: spans.spanCount
+            equals: 1
+          - var: spans.spans.0.tags
+            contains: POST
+          - var: spans.spans.0.tags
+            contains: /api/v1/eval
+          - var: spans.spans.0.tags
+            contains: ${row.status}
+      - and: its opanet.error.code tag is <code>
+        action: core.noop
+        asserts:
+          - var: spans.spans.0.tags
+            contains: ${row.tagContains}
+          - var: spans.spans.0.tags
+            notContains: ${row.tagNotContains}
+    cleanup:
+      - action: host.stop
+  - name: obs-005-http-request-latency-histogram
+    description: 'OBS-005 HTTP request latency histogram. OpaNet scenario(s): PAR-OBS-01.'
+    tags: [OBS-005, p1, PAR-OBS-01, process, ci-only, planned, out]
+    steps:
+      - given: OpaNet.Server with configured histogram buckets
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-OBS-01 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the client sends PUT /v1/policies/x and POST /v1/data/x
+        action: core.noop
+      - then: http_request_duration_seconds_bucket series exist for both handlers with exactly the configured bucket bounds
+        action: core.noop
+  - name: obs-007-process-cpu-and-memory-metrics
+    description: 'OBS-007 Process CPU and memory metrics. OpaNet scenario(s): PAR-OBS-22.'
+    tags: [OBS-007, p1, PAR-OBS-22, process, ci-only, scope-gated, out]
+    steps:
+      - given: OpaNet.Server after 10 POST /v1/data/x/allow requests
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-OBS-22 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the client sends GET /metrics
+        action: core.noop
+      - then: process_cpu_seconds_total, process_resident_memory_bytes and process_start_time_seconds each have one non-negative
+          sample
+        action: core.noop
+      - and: on Linux process_open_fds is present
+        action: core.noop
+  - name: obs-008-policy-evaluation-timing
+    description: >-
+      OBS-008 Policy evaluation timing. OpaNet scenario(s): E2E-P4-19, E2E-P4-11, E2E-P7-08, PAR-CLI-04, PAR-OBS-02.
+    tags: [OBS-008, p1, E2E-P4-19, E2E-P4-11, E2E-P7-08, PAR-CLI-04, PAR-OBS-02, in-process, gate, existing, cover]
+    steps:
+      - given: a MeterListener subscribed to "OpaNet.Rego"
+        action: telemetry.listen
+        sources: [OpaNet.Rego]
+      - and: an engine that decides and an engine whose evaluation blocks, on a fake TimeProvider
+        action: engine.build
+        name: quick
+        modules:
+          authz.rego: 'package authz
+
+
+            allow if input.user.admin
+
+            '
+        captureAs: quick
+        asserts:
+          - var: quick.ok
+            isTrue: true
+      - and: the blocking engine
+        action: engine.build
+        name: blocking
+        modules:
+          b.rego: 'package b
+
+
+            r if test.block()
+
+            '
+        customBuiltins:
+          - name: test.block
+            decl:
+              args: []
+              result: boolean
+            behavior: block
+        services:
+          timeProvider: fake
+          autoAdvance: true
+        captureAs: blocking
+        asserts:
+          - var: blocking.ok
+            isTrue: true
+      - when: one query is evaluated successfully, and one is cancelled by EvalOptions.Timeout = 100 ms on a fake TimeProvider
+        action: engine.eval
+        engine: quick
+        query: data.authz.allow
+        input:
+          user:
+            admin: true
+        captureAs: ok
+        asserts:
+          - var: ok.value
+            isTrue: true
+      - and: the cancelled evaluation
+        action: engine.eval
+        engine: blocking
+        query: data.b.r
+        timeoutMs: 100
+        timeoutSec: 30
+        captureAs: cancelled
+        asserts:
+          - var: cancelled.error.code
+            equals: eval_cancel_error
+      - then: opanet.eval.duration records one measurement tagged outcome=ok and one tagged outcome=cancelled
+        action: telemetry.collect
+        instrument: opanet.eval.duration
+        captureAs: durations
+        asserts:
+          - var: durations.measurementCount
+            equals: 2
+          - var: durations.measurements.0.tags.outcome
+            equals: ok
+          - var: durations.measurements.1.tags.outcome
+            equals: cancelled
+      - and: POST /api/v1/eval on the designer host returns "metrics" and "durationMs"
+        action: host.start
+        mode: testServer
+        captureAs: host
+        asserts:
+          - var: host.started
+            isTrue: true
+      - and: the E2E-P7-08 request is posted
+        action: host.request
+        method: POST
+        path: /api/v1/eval
+        json:
+          modules:
+            - path: authz.rego
+              text: 'package authz
+
+
+                allow if input.user.admin
+
+                '
+          input:
+            user:
+              admin: true
+          query: data.authz.allow
+          trace: full
+          timeoutMs: 5000
+        captureAs: eval
+        asserts:
+          - var: eval.status
+            equals: 200
+          - var: eval.json.metrics
+            isNotNull: true
+          - var: eval.json.durationMs
+            isNotNull: true
+    cleanup:
+      - action: host.stop
+  - name: obs-009-policy-compilation-timing
+    description: 'OBS-009 Policy compilation timing. OpaNet scenario(s): E2E-P4-19, PAR-OBS-02.'
+    tags: [OBS-009, p1, E2E-P4-19, PAR-OBS-02, in-process, gate, existing, out]
+    steps:
+      - given: an ActivityListener and a MeterListener subscribed to "OpaNet.Rego"
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-OBS-02 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: one engine is built at the default Rego version
+        action: core.noop
+      - then: a rego.compile activity is observed
+        action: core.noop
+      - and: opanet.compile.duration records one measurement tagged outcome=ok and rego_version=2
+        action: core.noop
+  - name: obs-010-bundle-download-and-activation-metrics
+    description: >-
+      OBS-010 Bundle download and activation metrics. OpaNet scenario(s): PAR-OBS-10, PAR-OBS-23.
+    tags: [OBS-010, p1, PAR-OBS-10, PAR-OBS-23, process, ci-only, scope-gated, out]
+    steps:
+      - given: OpaNet.Server with status.prometheus true and bundle "main" whose r1 activates and whose r2 has a parse error
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-OBS-10, PAR-OBS-23 (excluded area D6/PD-3, PD-4 or
+          NG-8; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: the client sends GET /metrics
+        action: core.noop
+      - then: bundle_loaded_counter{name="main"} is 1 and bundle_failed_load_counter{name="main"} is 1
+        action: core.noop
+      - and: last_success_bundle_activation, last_success_bundle_download and bundle_loading_duration_ns are present for "main"
+        action: core.noop
+  - name: obs-011-decision-log-delivery-metrics
+    description: 'OBS-011 Decision-log delivery metrics. OpaNet scenario(s): PAR-OBS-24.'
+    tags: [OBS-011, p1, PAR-OBS-24, process, ci-only, scope-gated, out]
+    steps:
+      - given: OpaNet.Server with a log service answering 500 then 204, status.service and status.prometheus true
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-OBS-24 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: 3 decisions are made and all are delivered
+        action: core.noop
+      - then: a status report during the failure has decision_logs.code "decision_log_error" with http_code 500 and a later
+          one has none
+        action: core.noop
+      - and: the decision-log counters, named as at the pin, count 1 failed and at least 1 successful upload
+        action: core.noop
+  - name: obs-012-decision-log-dropped-event-metrics
+    description: 'OBS-012 Decision-log dropped-event metrics. OpaNet scenario(s): PAR-OBS-25.'
+    tags: [OBS-012, p1, PAR-OBS-25, process, ci-only, scope-gated, out]
+    steps:
+      - given: OpaNet.Server with reporting.buffer_type "event", buffer_size_limit_events 2 and a log service that always
+          answers 500
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-OBS-25 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: 6 decisions are made
+        action: core.noop
+      - then: the status report and GET /metrics give the buffer-drop counter the value 4
+        action: core.noop
+  - name: obs-013-opentelemetry-trace-export
+    description: >-
+      OBS-013 OpenTelemetry trace export. OpaNet scenario(s): E2E-P7-15, PAR-OBS-03, PAR-OBS-04, PAR-DES-07. Stopping the
+      host disposes the TracerProvider and MeterProvider, which force-flushes them (proposal host.flushTelemetry for an explicit
+      flush on a running host).
+    tags: [OBS-013, p1, E2E-P7-15, PAR-OBS-03, PAR-OBS-04, PAR-DES-07, loopback-http, gate, new, defer]
+    steps:
+      - given: a fake OTLP/HTTP collector on 127.0.0.1:0 and a DesignerHostFactory host with Telemetry:OtlpEndpoint pointing
+          at it and OTEL_EXPORTER_OTLP_PROTOCOL http/protobuf
+        action: telemetry.listen
+        name: collector
+        otlp: http
+        captureAs: collector
+      - and: the host exporting to it
+        action: host.start
+        mode: testServer
+        options:
+          Telemetry:OtlpEndpoint: ${capture.collector.endpoint}
+        env:
+          OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+        captureAs: host
+        asserts:
+          - var: host.started
+            isTrue: true
+      - and: the trace id T
+        action: core.set
+        value: 4bf92f3577b34da6a3ce929d0e0e4736
+        captureAs: traceId
+      - when: the E2E-P7-08 request is sent with a traceparent of trace id T and the TracerProvider and MeterProvider are
+          force-flushed
+        action: host.request
+        method: POST
+        path: /api/v1/eval
+        headers:
+          traceparent: 00-${capture.traceId}-00f067aa0ba902b7-01
+        json:
+          modules:
+            - path: authz.rego
+              text: 'package authz
+
+
+                allow if input.user.admin
+
+                '
+          input:
+            user:
+              admin: true
+          query: data.authz.allow
+          trace: full
+          timeoutMs: 5000
+        captureAs: eval
+        asserts:
+          - var: eval.status
+            equals: 200
+      - and: both providers are flushed
+        action: host.stop
+        mode: graceful
+      - then: the collector received spans rego.compile, rego.eval and the http.server span with trace id T and service.name
+          "opanet-designer-host"
+        action: telemetry.collect
+        name: collector
+        span: rego.compile
+        captureAs: compileSpans
+        asserts:
+          - var: compileSpans.spanCount
+            gte: 1
+          - var: compileSpans.spans.0.traceId
+            equals: ${capture.traceId}
+          - var: compileSpans.spans.0.resource
+            contains: opanet-designer-host
+      - and: the rego.eval span
+        action: telemetry.collect
+        name: collector
+        span: rego.eval
+        captureAs: evalSpans
+        asserts:
+          - var: evalSpans.spanCount
+            gte: 1
+          - var: evalSpans.spans.0.traceId
+            equals: ${capture.traceId}
+      - and: the http.server span
+        action: telemetry.collect
+        name: collector
+        span: POST /api/v1/eval
+        captureAs: serverSpans
+        asserts:
+          - var: serverSpans.spanCount
+            equals: 1
+          - var: serverSpans.spans.0.traceId
+            equals: ${capture.traceId}
+      - and: it received opanet.compile.duration and opanet.eval.duration on /v1/metrics
+        action: telemetry.collect
+        name: collector
+        instrument: opanet.compile.duration
+        captureAs: compileMetric
+        asserts:
+          - var: compileMetric.measurementCount
+            gte: 1
+      - and: the eval duration metric
+        action: telemetry.collect
+        name: collector
+        instrument: opanet.eval.duration
+        captureAs: evalMetric
+        asserts:
+          - var: evalMetric.measurementCount
+            gte: 1
+      - and: a host with only OTEL_EXPORTER_OTLP_TRACES_ENDPOINT set exports traces and no metrics
+        action: telemetry.listen
+        name: tracesOnly
+        otlp: http
+        captureAs: tracesOnly
+      - and: the traces-only host
+        action: host.start
+        mode: testServer
+        env:
+          OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${capture.tracesOnly.endpoint}/v1/traces
+          OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+        captureAs: host2
+        asserts:
+          - var: host2.started
+            isTrue: true
+      - and: the request is sent to it
+        action: host.request
+        method: POST
+        path: /api/v1/eval
+        json:
+          query: 'true'
+        captureAs: eval2
+        asserts:
+          - var: eval2.status
+            equals: 200
+      - and: the traces-only host is flushed
+        action: host.stop
+        mode: graceful
+      - and: the traces-only collector holds spans and no measurements
+        action: telemetry.collect
+        name: tracesOnly
+        captureAs: tracesOnlyData
+        asserts:
+          - var: tracesOnlyData.spanCount
+            gte: 1
+          - var: tracesOnlyData.measurementCount
+            equals: 0
+      - and: a host with Telemetry:OtlpEndpoint "not-a-uri" fails to start with InvalidOperationException naming Telemetry:OtlpEndpoint
+        action: host.start
+        mode: testServer
+        options:
+          Telemetry:OtlpEndpoint: not-a-uri
+        captureAs: badHost
+        asserts:
+          - var: badHost.started
+            isFalse: true
+          - var: badHost.error
+            contains: InvalidOperationException
+          - var: badHost.error
+            contains: Telemetry:OtlpEndpoint
+    cleanup:
+      - action: host.stop
+  - name: obs-014-incoming-trace-context-propagation
+    description: 'OBS-014 Incoming trace-context propagation. OpaNet scenario(s): E2E-P7-15, PAR-OBS-04.'
+    tags: [OBS-014, p1, E2E-P7-15, PAR-OBS-04, designer-host, gate, existing, out]
+    steps:
+      - given: a DesignerHostFactory host and an ActivityListener on "OpaNet.Rego"
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-OBS-04 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: one POST /api/v1/eval is served with a traceparent header
+        action: core.noop
+      - then: the rego.eval activity's trace id equals the traceparent's trace id
+        action: core.noop
+  - name: obs-015-outgoing-http-trace-propagation
+    description: >-
+      OBS-015 Outgoing HTTP trace propagation. OpaNet scenario(s): PAR-OBS-04, PAR-OBS-26. The trace id T is the one the rego.eval
+      activity carries; engine.eval cannot start inside a caller-supplied parent activity (proposal engine.eval traceparent).
+    tags: [OBS-015, p1, PAR-OBS-04, PAR-OBS-26, loopback-http, gate, new, defer]
+    steps:
+      - given: an engine with AddNetBuiltins() using a real SocketsHttpHandler and a loopback stub that records headers
+        action: httpstub.start
+        routes:
+          - method: GET
+            path: /t
+            status: 200
+            json:
+              ok: true
+        captureAs: stub
+      - and: the engine without an injected handler
+        action: engine.build
+        builtinPackages: [net]
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - and: an ActivityListener sampling "OpaNet.Rego" and "System.Net.Http"
+        action: telemetry.listen
+        sources: [OpaNet.Rego, System.Net.Http]
+      - when: http.send to the stub is evaluated inside a parent activity with trace id T
+        action: engine.eval
+        query: 'http.send({"method": "get", "url": "${capture.stub.url}/t"}).status_code'
+        captureAs: call
+        asserts:
+          - var: call.value
+            equals: 200
+      - then: the stub saw exactly one request whose traceparent has trace id T
+        action: telemetry.collect
+        span: rego.eval
+        captureAs: evalSpan
+      - and: the recorded request
+        action: httpstub.requests
+        captureAs: seen
+        asserts:
+          - var: seen.count
+            equals: 1
+          - var: seen.requests.0.headers.traceparent
+            contains: ${capture.evalSpan.spans.0.traceId}
+      - and: its parent span id is the client HTTP span, which descends from the rego.eval activity
+        action: telemetry.collect
+        span: System.Net.Http.HttpRequestOut
+        captureAs: clientSpan
+        asserts:
+          - var: clientSpan.spanCount
+            equals: 1
+      - and: the traceparent names the client span inside the rego.eval trace
+        action: core.noop
+        asserts:
+          - var: seen.requests.0.headers.traceparent
+            contains: ${capture.clientSpan.spans.0.spanId}
+          - var: clientSpan.spans.0.traceId
+            equals: ${capture.evalSpan.spans.0.traceId}
+  - name: obs-016-correlate-traces-with-decision-id
+    description: 'OBS-016 Correlate traces with decision ID. OpaNet scenario(s): PAR-OBS-05.'
+    tags: [OBS-016, p1, PAR-OBS-05, process, ci-only, planned, out]
+    steps:
+      - given: OpaNet.Server exporting spans to an in-test collector with console decision logs and a system.authz policy
+          denying one path
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-OBS-05 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the client calls an allowed and a denied path
+        action: core.noop
+      - then: the allowed decision's log entry has decision_id, and trace_id and span_id equal to its server span
+        action: core.noop
+      - and: the denied call still has a server span with status 401
+        action: core.noop
+  - name: obs-017-otlp-collector-unavailable
+    description: >-
+      OBS-017 OTLP collector unavailable. OpaNet scenario(s): PAR-REL-15. The ForceFlush calls run when the host stops; the
+      absence of OpaNet.* Error log entries is not asserted, since the catalog cannot read the host's log (proposal host.logs).
+    tags: [OBS-017, p1, PAR-REL-15, loopback-http, gate, new, defer]
+    steps:
+      - given: a DesignerHostFactory host with Telemetry:OtlpEndpoint pointing at a 127.0.0.1 port with nothing listening
+        action: host.start
+        mode: testServer
+        options:
+          Telemetry:OtlpEndpoint: http://127.0.0.1:1
+        captureAs: host
+        asserts:
+          - var: host.started
+            isTrue: true
+      - when: the E2E-P7-08 request is sent 20 times and both providers are force-flushed with a 5,000 ms limit
+        action: host.request
+        method: POST
+        path: /api/v1/eval
+        json:
+          modules:
+            - path: authz.rego
+              text: 'package authz
+
+
+                allow if input.user.admin
+
+                '
+          input:
+            user:
+              admin: true
+          query: data.authz.allow
+          trace: full
+          timeoutMs: 5000
+        captureAs: evals
+        table:
+          - run: 1
+          - run: 2
+          - run: 3
+          - run: 4
+          - run: 5
+          - run: 6
+          - run: 7
+          - run: 8
+          - run: 9
+          - run: 10
+          - run: 11
+          - run: 12
+          - run: 13
+          - run: 14
+          - run: 15
+          - run: 16
+          - run: 17
+          - run: 18
+          - run: 19
+          - run: 20
+      - then: all 20 evaluations return 200 with results[0] = true and GET /healthz returns 200
+        action: host.request
+        path: /healthz
+        captureAs: health
+        asserts:
+          - var: evals
+            count: 20
+          - var: evals.0.status
+            equals: 200
+          - var: evals.0.json.results.0
+            isTrue: true
+          - var: evals.19.status
+            equals: 200
+          - var: evals.19.json.results.0
+            isTrue: true
+          - var: health.status
+            equals: 200
+      - and: both ForceFlush calls return without throwing and no OpaNet.* log entry is at level Error
+        action: host.stop
+        mode: graceful
+        timeoutSec: 15
+        captureAs: stopped
+        asserts:
+          - var: stopped.exitCode
+            equals: 0
+    cleanup:
+      - action: host.stop
+  - name: obs-018-trace-sampling-configuration
+    description: 'OBS-018 Trace sampling configuration. OpaNet scenario(s): PAR-OBS-27.'
+    tags: [OBS-018, p1, PAR-OBS-27, process, ci-only, scope-gated, out]
+    examples:
+      - percent: '0'
+        spans: '1'
+      - percent: '100'
+        spans: '11'
+    steps:
+      - given: OpaNet.Server exporting spans to an in-test collector with distributed_tracing.sample_percentage <percent>
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-OBS-27 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: it receives 10 requests without traceparent and 1 with a sampled traceparent
+        action: core.noop
+      - then: the collector receives <spans> server spans
+        action: core.noop
+  - name: obs-019-query-explanation-output
+    description: 'OBS-019 Query explanation output. OpaNet scenario(s): PAR-CLI-03, PAR-SRV-07.'
+    tags: [OBS-019, p1, PAR-CLI-03, PAR-SRV-07, golden, gate, planned, cover]
+    examples:
+      - explain: full
+        varValues: 'false'
+        format: pretty
+      - explain: full
+        varValues: 'true'
+        format: pretty
+      - explain: full
+        varValues: 'false'
+        format: json
+      - explain: full
+        varValues: 'true'
+        format: json
+      - explain: notes
+        varValues: 'false'
+        format: pretty
+      - explain: notes
+        varValues: 'true'
+        format: pretty
+      - explain: notes
+        varValues: 'false'
+        format: json
+      - explain: notes
+        varValues: 'true'
+        format: json
+      - explain: fails
+        varValues: 'false'
+        format: pretty
+      - explain: fails
+        varValues: 'true'
+        format: pretty
+      - explain: fails
+        varValues: 'false'
+        format: json
+      - explain: fails
+        varValues: 'true'
+        format: json
+      - explain: debug
+        varValues: 'false'
+        format: pretty
+      - explain: debug
+        varValues: 'true'
+        format: pretty
+      - explain: debug
+        varValues: 'false'
+        format: json
+      - explain: debug
+        varValues: 'true'
+        format: json
+    steps:
+      - given: a policy with a failing and a succeeding rule
+        action: fixture.workspace
+      - and: the policy file
+        action: fixture.writeFiles
+        files:
+          explain.rego: 'package explain
+
+
+            allow if input.user == "alice"
+
+
+            deny if input.user == "bob"
+
+            '
+          input.json:
+            user: alice
+      - when: opanet eval runs with --explain full, notes, fails and debug, with and without --var-values, in pretty and json
+          formats
+        action: cli.run
+        args:
+          - eval
+          - -d
+          - explain.rego
+          - -i
+          - input.json
+          - --explain
+          - ${row.explain}
+          - --var-values=${row.varValues}
+          - --format
+          - ${row.format}
+          - data.explain
+        captureAs: run
+      - then: each output equals the golden from opa 1.23.0 after path normalisation
+        action: golden.compare
+        kind: cli
+        name: eval-explain-${row.explain}-varvalues-${row.varValues}-${row.format}
+        actual: ${capture.run.stdout}
+        normalize: [paths, newlines]
+        captureAs: golden
+        asserts:
+          - var: golden.match
+            isTrue: true
+  - name: obs-020-evaluation-profiling
+    description: 'OBS-020 Evaluation profiling. OpaNet scenario(s): PAR-CLI-04.'
+    tags: [OBS-020, p1, PAR-CLI-04, in-process, gate, planned, cover]
+    steps:
+      - given: a policy with 3 rules
+        action: fixture.workspace
+      - and: the policy file
+        action: fixture.writeFiles
+        files:
+          prof.rego: 'package prof
+
+
+            xs := [x | some x in numbers.range(1, 50)]
+
+
+            evens := [x | some x in xs; x % 2 == 0]
+
+
+            allow if count(evens) > 10
+
+            '
+      - when: opanet eval runs with --profile --profile-sort num_eval --profile-limit 2 --count 3
+        action: cli.run
+        args:
+          - eval
+          - -d
+          - prof.rego
+          - --profile
+          - --profile-sort
+          - num_eval
+          - --profile-limit
+          - '2'
+          - --count
+          - '3'
+          - --format
+          - json
+          - data.prof.allow
+        captureAs: run
+        asserts:
+          - var: run.exitCode
+            equals: 0
+      - then: the profile has 2 rows sorted by num_eval with locations and counts equal to the golden
+        action: golden.compare
+        kind: cli
+        name: eval-profile-num-eval-limit-2-count-3
+        actual: ${capture.run.stdout}
+        normalize: [paths, timings]
+        captureAs: golden
+        asserts:
+          - var: run.json.profile
+            count: 2
+          - var: run.json.profile.0.num_eval
+            gte: ${capture.run.json.profile.1.num_eval}
+          - var: run.json.profile.0.location
+            isNotNull: true
+          - var: golden.match
+            isTrue: true
+  - name: obs-021-metric-cardinality-under-load
+    description: >-
+      OBS-021 Metric cardinality under load. OpaNet scenario(s): PAR-OBS-28. Distinct tag sets and tag values are read from
+      the proposed telemetry.collect tagSetCount and tagValues captures.
+    tags: [OBS-021, p1, PAR-OBS-28, in-process, gate, new, defer]
+    steps:
+      - given: a MeterListener on "OpaNet.Rego" and "OpaNet.Rego.LanguageServer" recording every tag set
+        action: telemetry.listen
+        sources: [OpaNet.Rego, OpaNet.Rego.LanguageServer]
+      - when: 500 distinct engines are built (100 failing), each built engine evaluates a distinct input, and 200 hovers run
+          on distinct documents
+        action: engine.build
+        name: e${row.run}
+        modules:
+          m.rego: 'package p${row.run}
+
+
+            allow if json.unmarshal(input.s) == ${row.run}
+
+            '
+        captureAs: built
+        asserts:
+          - var: built
+            count: 400
+        table:
+          - run: 1
+          - run: 2
+          - run: 3
+          - run: 4
+          - run: 5
+          - run: 6
+          - run: 7
+          - run: 8
+          - run: 9
+          - run: 10
+          - run: 11
+          - run: 12
+          - run: 13
+          - run: 14
+          - run: 15
+          - run: 16
+          - run: 17
+          - run: 18
+          - run: 19
+          - run: 20
+          - run: 21
+          - run: 22
+          - run: 23
+          - run: 24
+          - run: 25
+          - run: 26
+          - run: 27
+          - run: 28
+          - run: 29
+          - run: 30
+          - run: 31
+          - run: 32
+          - run: 33
+          - run: 34
+          - run: 35
+          - run: 36
+          - run: 37
+          - run: 38
+          - run: 39
+          - run: 40
+          - run: 41
+          - run: 42
+          - run: 43
+          - run: 44
+          - run: 45
+          - run: 46
+          - run: 47
+          - run: 48
+          - run: 49
+          - run: 50
+          - run: 51
+          - run: 52
+          - run: 53
+          - run: 54
+          - run: 55
+          - run: 56
+          - run: 57
+          - run: 58
+          - run: 59
+          - run: 60
+          - run: 61
+          - run: 62
+          - run: 63
+          - run: 64
+          - run: 65
+          - run: 66
+          - run: 67
+          - run: 68
+          - run: 69
+          - run: 70
+          - run: 71
+          - run: 72
+          - run: 73
+          - run: 74
+          - run: 75
+          - run: 76
+          - run: 77
+          - run: 78
+          - run: 79
+          - run: 80
+          - run: 81
+          - run: 82
+          - run: 83
+          - run: 84
+          - run: 85
+          - run: 86
+          - run: 87
+          - run: 88
+          - run: 89
+          - run: 90
+          - run: 91
+          - run: 92
+          - run: 93
+          - run: 94
+          - run: 95
+          - run: 96
+          - run: 97
+          - run: 98
+          - run: 99
+          - run: 100
+          - run: 101
+          - run: 102
+          - run: 103
+          - run: 104
+          - run: 105
+          - run: 106
+          - run: 107
+          - run: 108
+          - run: 109
+          - run: 110
+          - run: 111
+          - run: 112
+          - run: 113
+          - run: 114
+          - run: 115
+          - run: 116
+          - run: 117
+          - run: 118
+          - run: 119
+          - run: 120
+          - run: 121
+          - run: 122
+          - run: 123
+          - run: 124
+          - run: 125
+          - run: 126
+          - run: 127
+          - run: 128
+          - run: 129
+          - run: 130
+          - run: 131
+          - run: 132
+          - run: 133
+          - run: 134
+          - run: 135
+          - run: 136
+          - run: 137
+          - run: 138
+          - run: 139
+          - run: 140
+          - run: 141
+          - run: 142
+          - run: 143
+          - run: 144
+          - run: 145
+          - run: 146
+          - run: 147
+          - run: 148
+          - run: 149
+          - run: 150
+          - run: 151
+          - run: 152
+          - run: 153
+          - run: 154
+          - run: 155
+          - run: 156
+          - run: 157
+          - run: 158
+          - run: 159
+          - run: 160
+          - run: 161
+          - run: 162
+          - run: 163
+          - run: 164
+          - run: 165
+          - run: 166
+          - run: 167
+          - run: 168
+          - run: 169
+          - run: 170
+          - run: 171
+          - run: 172
+          - run: 173
+          - run: 174
+          - run: 175
+          - run: 176
+          - run: 177
+          - run: 178
+          - run: 179
+          - run: 180
+          - run: 181
+          - run: 182
+          - run: 183
+          - run: 184
+          - run: 185
+          - run: 186
+          - run: 187
+          - run: 188
+          - run: 189
+          - run: 190
+          - run: 191
+          - run: 192
+          - run: 193
+          - run: 194
+          - run: 195
+          - run: 196
+          - run: 197
+          - run: 198
+          - run: 199
+          - run: 200
+          - run: 201
+          - run: 202
+          - run: 203
+          - run: 204
+          - run: 205
+          - run: 206
+          - run: 207
+          - run: 208
+          - run: 209
+          - run: 210
+          - run: 211
+          - run: 212
+          - run: 213
+          - run: 214
+          - run: 215
+          - run: 216
+          - run: 217
+          - run: 218
+          - run: 219
+          - run: 220
+          - run: 221
+          - run: 222
+          - run: 223
+          - run: 224
+          - run: 225
+          - run: 226
+          - run: 227
+          - run: 228
+          - run: 229
+          - run: 230
+          - run: 231
+          - run: 232
+          - run: 233
+          - run: 234
+          - run: 235
+          - run: 236
+          - run: 237
+          - run: 238
+          - run: 239
+          - run: 240
+          - run: 241
+          - run: 242
+          - run: 243
+          - run: 244
+          - run: 245
+          - run: 246
+          - run: 247
+          - run: 248
+          - run: 249
+          - run: 250
+          - run: 251
+          - run: 252
+          - run: 253
+          - run: 254
+          - run: 255
+          - run: 256
+          - run: 257
+          - run: 258
+          - run: 259
+          - run: 260
+          - run: 261
+          - run: 262
+          - run: 263
+          - run: 264
+          - run: 265
+          - run: 266
+          - run: 267
+          - run: 268
+          - run: 269
+          - run: 270
+          - run: 271
+          - run: 272
+          - run: 273
+          - run: 274
+          - run: 275
+          - run: 276
+          - run: 277
+          - run: 278
+          - run: 279
+          - run: 280
+          - run: 281
+          - run: 282
+          - run: 283
+          - run: 284
+          - run: 285
+          - run: 286
+          - run: 287
+          - run: 288
+          - run: 289
+          - run: 290
+          - run: 291
+          - run: 292
+          - run: 293
+          - run: 294
+          - run: 295
+          - run: 296
+          - run: 297
+          - run: 298
+          - run: 299
+          - run: 300
+          - run: 301
+          - run: 302
+          - run: 303
+          - run: 304
+          - run: 305
+          - run: 306
+          - run: 307
+          - run: 308
+          - run: 309
+          - run: 310
+          - run: 311
+          - run: 312
+          - run: 313
+          - run: 314
+          - run: 315
+          - run: 316
+          - run: 317
+          - run: 318
+          - run: 319
+          - run: 320
+          - run: 321
+          - run: 322
+          - run: 323
+          - run: 324
+          - run: 325
+          - run: 326
+          - run: 327
+          - run: 328
+          - run: 329
+          - run: 330
+          - run: 331
+          - run: 332
+          - run: 333
+          - run: 334
+          - run: 335
+          - run: 336
+          - run: 337
+          - run: 338
+          - run: 339
+          - run: 340
+          - run: 341
+          - run: 342
+          - run: 343
+          - run: 344
+          - run: 345
+          - run: 346
+          - run: 347
+          - run: 348
+          - run: 349
+          - run: 350
+          - run: 351
+          - run: 352
+          - run: 353
+          - run: 354
+          - run: 355
+          - run: 356
+          - run: 357
+          - run: 358
+          - run: 359
+          - run: 360
+          - run: 361
+          - run: 362
+          - run: 363
+          - run: 364
+          - run: 365
+          - run: 366
+          - run: 367
+          - run: 368
+          - run: 369
+          - run: 370
+          - run: 371
+          - run: 372
+          - run: 373
+          - run: 374
+          - run: 375
+          - run: 376
+          - run: 377
+          - run: 378
+          - run: 379
+          - run: 380
+          - run: 381
+          - run: 382
+          - run: 383
+          - run: 384
+          - run: 385
+          - run: 386
+          - run: 387
+          - run: 388
+          - run: 389
+          - run: 390
+          - run: 391
+          - run: 392
+          - run: 393
+          - run: 394
+          - run: 395
+          - run: 396
+          - run: 397
+          - run: 398
+          - run: 399
+          - run: 400
+      - and: the 100 failing builds
+        action: engine.build
+        name: f${row.run}
+        modules:
+          m.rego: 'package q${row.run}
+
+
+            allow if {
+
+            '
+        captureAs: failed
+        asserts:
+          - var: failed
+            count: 100
+          - var: failed.0.ok
+            isFalse: true
+        table:
+          - run: 1
+          - run: 2
+          - run: 3
+          - run: 4
+          - run: 5
+          - run: 6
+          - run: 7
+          - run: 8
+          - run: 9
+          - run: 10
+          - run: 11
+          - run: 12
+          - run: 13
+          - run: 14
+          - run: 15
+          - run: 16
+          - run: 17
+          - run: 18
+          - run: 19
+          - run: 20
+          - run: 21
+          - run: 22
+          - run: 23
+          - run: 24
+          - run: 25
+          - run: 26
+          - run: 27
+          - run: 28
+          - run: 29
+          - run: 30
+          - run: 31
+          - run: 32
+          - run: 33
+          - run: 34
+          - run: 35
+          - run: 36
+          - run: 37
+          - run: 38
+          - run: 39
+          - run: 40
+          - run: 41
+          - run: 42
+          - run: 43
+          - run: 44
+          - run: 45
+          - run: 46
+          - run: 47
+          - run: 48
+          - run: 49
+          - run: 50
+          - run: 51
+          - run: 52
+          - run: 53
+          - run: 54
+          - run: 55
+          - run: 56
+          - run: 57
+          - run: 58
+          - run: 59
+          - run: 60
+          - run: 61
+          - run: 62
+          - run: 63
+          - run: 64
+          - run: 65
+          - run: 66
+          - run: 67
+          - run: 68
+          - run: 69
+          - run: 70
+          - run: 71
+          - run: 72
+          - run: 73
+          - run: 74
+          - run: 75
+          - run: 76
+          - run: 77
+          - run: 78
+          - run: 79
+          - run: 80
+          - run: 81
+          - run: 82
+          - run: 83
+          - run: 84
+          - run: 85
+          - run: 86
+          - run: 87
+          - run: 88
+          - run: 89
+          - run: 90
+          - run: 91
+          - run: 92
+          - run: 93
+          - run: 94
+          - run: 95
+          - run: 96
+          - run: 97
+          - run: 98
+          - run: 99
+          - run: 100
+      - and: each built engine evaluates a distinct input
+        action: engine.eval
+        engine: e${row.run}
+        query: data.p${row.run}.allow
+        input:
+          s: '{bad${row.run}'
+        captureAs: evals
+        asserts:
+          - var: evals
+            count: 400
+        table:
+          - run: 1
+          - run: 2
+          - run: 3
+          - run: 4
+          - run: 5
+          - run: 6
+          - run: 7
+          - run: 8
+          - run: 9
+          - run: 10
+          - run: 11
+          - run: 12
+          - run: 13
+          - run: 14
+          - run: 15
+          - run: 16
+          - run: 17
+          - run: 18
+          - run: 19
+          - run: 20
+          - run: 21
+          - run: 22
+          - run: 23
+          - run: 24
+          - run: 25
+          - run: 26
+          - run: 27
+          - run: 28
+          - run: 29
+          - run: 30
+          - run: 31
+          - run: 32
+          - run: 33
+          - run: 34
+          - run: 35
+          - run: 36
+          - run: 37
+          - run: 38
+          - run: 39
+          - run: 40
+          - run: 41
+          - run: 42
+          - run: 43
+          - run: 44
+          - run: 45
+          - run: 46
+          - run: 47
+          - run: 48
+          - run: 49
+          - run: 50
+          - run: 51
+          - run: 52
+          - run: 53
+          - run: 54
+          - run: 55
+          - run: 56
+          - run: 57
+          - run: 58
+          - run: 59
+          - run: 60
+          - run: 61
+          - run: 62
+          - run: 63
+          - run: 64
+          - run: 65
+          - run: 66
+          - run: 67
+          - run: 68
+          - run: 69
+          - run: 70
+          - run: 71
+          - run: 72
+          - run: 73
+          - run: 74
+          - run: 75
+          - run: 76
+          - run: 77
+          - run: 78
+          - run: 79
+          - run: 80
+          - run: 81
+          - run: 82
+          - run: 83
+          - run: 84
+          - run: 85
+          - run: 86
+          - run: 87
+          - run: 88
+          - run: 89
+          - run: 90
+          - run: 91
+          - run: 92
+          - run: 93
+          - run: 94
+          - run: 95
+          - run: 96
+          - run: 97
+          - run: 98
+          - run: 99
+          - run: 100
+          - run: 101
+          - run: 102
+          - run: 103
+          - run: 104
+          - run: 105
+          - run: 106
+          - run: 107
+          - run: 108
+          - run: 109
+          - run: 110
+          - run: 111
+          - run: 112
+          - run: 113
+          - run: 114
+          - run: 115
+          - run: 116
+          - run: 117
+          - run: 118
+          - run: 119
+          - run: 120
+          - run: 121
+          - run: 122
+          - run: 123
+          - run: 124
+          - run: 125
+          - run: 126
+          - run: 127
+          - run: 128
+          - run: 129
+          - run: 130
+          - run: 131
+          - run: 132
+          - run: 133
+          - run: 134
+          - run: 135
+          - run: 136
+          - run: 137
+          - run: 138
+          - run: 139
+          - run: 140
+          - run: 141
+          - run: 142
+          - run: 143
+          - run: 144
+          - run: 145
+          - run: 146
+          - run: 147
+          - run: 148
+          - run: 149
+          - run: 150
+          - run: 151
+          - run: 152
+          - run: 153
+          - run: 154
+          - run: 155
+          - run: 156
+          - run: 157
+          - run: 158
+          - run: 159
+          - run: 160
+          - run: 161
+          - run: 162
+          - run: 163
+          - run: 164
+          - run: 165
+          - run: 166
+          - run: 167
+          - run: 168
+          - run: 169
+          - run: 170
+          - run: 171
+          - run: 172
+          - run: 173
+          - run: 174
+          - run: 175
+          - run: 176
+          - run: 177
+          - run: 178
+          - run: 179
+          - run: 180
+          - run: 181
+          - run: 182
+          - run: 183
+          - run: 184
+          - run: 185
+          - run: 186
+          - run: 187
+          - run: 188
+          - run: 189
+          - run: 190
+          - run: 191
+          - run: 192
+          - run: 193
+          - run: 194
+          - run: 195
+          - run: 196
+          - run: 197
+          - run: 198
+          - run: 199
+          - run: 200
+          - run: 201
+          - run: 202
+          - run: 203
+          - run: 204
+          - run: 205
+          - run: 206
+          - run: 207
+          - run: 208
+          - run: 209
+          - run: 210
+          - run: 211
+          - run: 212
+          - run: 213
+          - run: 214
+          - run: 215
+          - run: 216
+          - run: 217
+          - run: 218
+          - run: 219
+          - run: 220
+          - run: 221
+          - run: 222
+          - run: 223
+          - run: 224
+          - run: 225
+          - run: 226
+          - run: 227
+          - run: 228
+          - run: 229
+          - run: 230
+          - run: 231
+          - run: 232
+          - run: 233
+          - run: 234
+          - run: 235
+          - run: 236
+          - run: 237
+          - run: 238
+          - run: 239
+          - run: 240
+          - run: 241
+          - run: 242
+          - run: 243
+          - run: 244
+          - run: 245
+          - run: 246
+          - run: 247
+          - run: 248
+          - run: 249
+          - run: 250
+          - run: 251
+          - run: 252
+          - run: 253
+          - run: 254
+          - run: 255
+          - run: 256
+          - run: 257
+          - run: 258
+          - run: 259
+          - run: 260
+          - run: 261
+          - run: 262
+          - run: 263
+          - run: 264
+          - run: 265
+          - run: 266
+          - run: 267
+          - run: 268
+          - run: 269
+          - run: 270
+          - run: 271
+          - run: 272
+          - run: 273
+          - run: 274
+          - run: 275
+          - run: 276
+          - run: 277
+          - run: 278
+          - run: 279
+          - run: 280
+          - run: 281
+          - run: 282
+          - run: 283
+          - run: 284
+          - run: 285
+          - run: 286
+          - run: 287
+          - run: 288
+          - run: 289
+          - run: 290
+          - run: 291
+          - run: 292
+          - run: 293
+          - run: 294
+          - run: 295
+          - run: 296
+          - run: 297
+          - run: 298
+          - run: 299
+          - run: 300
+          - run: 301
+          - run: 302
+          - run: 303
+          - run: 304
+          - run: 305
+          - run: 306
+          - run: 307
+          - run: 308
+          - run: 309
+          - run: 310
+          - run: 311
+          - run: 312
+          - run: 313
+          - run: 314
+          - run: 315
+          - run: 316
+          - run: 317
+          - run: 318
+          - run: 319
+          - run: 320
+          - run: 321
+          - run: 322
+          - run: 323
+          - run: 324
+          - run: 325
+          - run: 326
+          - run: 327
+          - run: 328
+          - run: 329
+          - run: 330
+          - run: 331
+          - run: 332
+          - run: 333
+          - run: 334
+          - run: 335
+          - run: 336
+          - run: 337
+          - run: 338
+          - run: 339
+          - run: 340
+          - run: 341
+          - run: 342
+          - run: 343
+          - run: 344
+          - run: 345
+          - run: 346
+          - run: 347
+          - run: 348
+          - run: 349
+          - run: 350
+          - run: 351
+          - run: 352
+          - run: 353
+          - run: 354
+          - run: 355
+          - run: 356
+          - run: 357
+          - run: 358
+          - run: 359
+          - run: 360
+          - run: 361
+          - run: 362
+          - run: 363
+          - run: 364
+          - run: 365
+          - run: 366
+          - run: 367
+          - run: 368
+          - run: 369
+          - run: 370
+          - run: 371
+          - run: 372
+          - run: 373
+          - run: 374
+          - run: 375
+          - run: 376
+          - run: 377
+          - run: 378
+          - run: 379
+          - run: 380
+          - run: 381
+          - run: 382
+          - run: 383
+          - run: 384
+          - run: 385
+          - run: 386
+          - run: 387
+          - run: 388
+          - run: 389
+          - run: 390
+          - run: 391
+          - run: 392
+          - run: 393
+          - run: 394
+          - run: 395
+          - run: 396
+          - run: 397
+          - run: 398
+          - run: 399
+          - run: 400
+      - and: the designer host for the language server
+        action: host.start
+        mode: testServer
+        captureAs: host
+        asserts:
+          - var: host.started
+            isTrue: true
+      - and: an LSP session
+        action: host.lsp
+        method: initialize
+        params:
+          processId: null
+          rootUri: null
+          capabilities: {}
+        captureAs: init
+        asserts:
+          - var: init.error
+            isNull: true
+      - and: 200 distinct documents are opened
+        action: host.lsp
+        method: textDocument/didOpen
+        notification: true
+        params:
+          textDocument:
+            uri: file:///d${row.run}.rego
+            languageId: rego
+            version: 1
+            text: 'package d${row.run}
+
+
+              x := ${row.run}
+
+              '
+        table:
+          - run: 1
+          - run: 2
+          - run: 3
+          - run: 4
+          - run: 5
+          - run: 6
+          - run: 7
+          - run: 8
+          - run: 9
+          - run: 10
+          - run: 11
+          - run: 12
+          - run: 13
+          - run: 14
+          - run: 15
+          - run: 16
+          - run: 17
+          - run: 18
+          - run: 19
+          - run: 20
+          - run: 21
+          - run: 22
+          - run: 23
+          - run: 24
+          - run: 25
+          - run: 26
+          - run: 27
+          - run: 28
+          - run: 29
+          - run: 30
+          - run: 31
+          - run: 32
+          - run: 33
+          - run: 34
+          - run: 35
+          - run: 36
+          - run: 37
+          - run: 38
+          - run: 39
+          - run: 40
+          - run: 41
+          - run: 42
+          - run: 43
+          - run: 44
+          - run: 45
+          - run: 46
+          - run: 47
+          - run: 48
+          - run: 49
+          - run: 50
+          - run: 51
+          - run: 52
+          - run: 53
+          - run: 54
+          - run: 55
+          - run: 56
+          - run: 57
+          - run: 58
+          - run: 59
+          - run: 60
+          - run: 61
+          - run: 62
+          - run: 63
+          - run: 64
+          - run: 65
+          - run: 66
+          - run: 67
+          - run: 68
+          - run: 69
+          - run: 70
+          - run: 71
+          - run: 72
+          - run: 73
+          - run: 74
+          - run: 75
+          - run: 76
+          - run: 77
+          - run: 78
+          - run: 79
+          - run: 80
+          - run: 81
+          - run: 82
+          - run: 83
+          - run: 84
+          - run: 85
+          - run: 86
+          - run: 87
+          - run: 88
+          - run: 89
+          - run: 90
+          - run: 91
+          - run: 92
+          - run: 93
+          - run: 94
+          - run: 95
+          - run: 96
+          - run: 97
+          - run: 98
+          - run: 99
+          - run: 100
+          - run: 101
+          - run: 102
+          - run: 103
+          - run: 104
+          - run: 105
+          - run: 106
+          - run: 107
+          - run: 108
+          - run: 109
+          - run: 110
+          - run: 111
+          - run: 112
+          - run: 113
+          - run: 114
+          - run: 115
+          - run: 116
+          - run: 117
+          - run: 118
+          - run: 119
+          - run: 120
+          - run: 121
+          - run: 122
+          - run: 123
+          - run: 124
+          - run: 125
+          - run: 126
+          - run: 127
+          - run: 128
+          - run: 129
+          - run: 130
+          - run: 131
+          - run: 132
+          - run: 133
+          - run: 134
+          - run: 135
+          - run: 136
+          - run: 137
+          - run: 138
+          - run: 139
+          - run: 140
+          - run: 141
+          - run: 142
+          - run: 143
+          - run: 144
+          - run: 145
+          - run: 146
+          - run: 147
+          - run: 148
+          - run: 149
+          - run: 150
+          - run: 151
+          - run: 152
+          - run: 153
+          - run: 154
+          - run: 155
+          - run: 156
+          - run: 157
+          - run: 158
+          - run: 159
+          - run: 160
+          - run: 161
+          - run: 162
+          - run: 163
+          - run: 164
+          - run: 165
+          - run: 166
+          - run: 167
+          - run: 168
+          - run: 169
+          - run: 170
+          - run: 171
+          - run: 172
+          - run: 173
+          - run: 174
+          - run: 175
+          - run: 176
+          - run: 177
+          - run: 178
+          - run: 179
+          - run: 180
+          - run: 181
+          - run: 182
+          - run: 183
+          - run: 184
+          - run: 185
+          - run: 186
+          - run: 187
+          - run: 188
+          - run: 189
+          - run: 190
+          - run: 191
+          - run: 192
+          - run: 193
+          - run: 194
+          - run: 195
+          - run: 196
+          - run: 197
+          - run: 198
+          - run: 199
+          - run: 200
+      - and: 200 hovers run on them
+        action: host.lsp
+        method: textDocument/hover
+        params:
+          textDocument:
+            uri: file:///d${row.run}.rego
+          position:
+            line: 2
+            character: 0
+        captureAs: hovers
+        asserts:
+          - var: hovers
+            count: 200
+        table:
+          - run: 1
+          - run: 2
+          - run: 3
+          - run: 4
+          - run: 5
+          - run: 6
+          - run: 7
+          - run: 8
+          - run: 9
+          - run: 10
+          - run: 11
+          - run: 12
+          - run: 13
+          - run: 14
+          - run: 15
+          - run: 16
+          - run: 17
+          - run: 18
+          - run: 19
+          - run: 20
+          - run: 21
+          - run: 22
+          - run: 23
+          - run: 24
+          - run: 25
+          - run: 26
+          - run: 27
+          - run: 28
+          - run: 29
+          - run: 30
+          - run: 31
+          - run: 32
+          - run: 33
+          - run: 34
+          - run: 35
+          - run: 36
+          - run: 37
+          - run: 38
+          - run: 39
+          - run: 40
+          - run: 41
+          - run: 42
+          - run: 43
+          - run: 44
+          - run: 45
+          - run: 46
+          - run: 47
+          - run: 48
+          - run: 49
+          - run: 50
+          - run: 51
+          - run: 52
+          - run: 53
+          - run: 54
+          - run: 55
+          - run: 56
+          - run: 57
+          - run: 58
+          - run: 59
+          - run: 60
+          - run: 61
+          - run: 62
+          - run: 63
+          - run: 64
+          - run: 65
+          - run: 66
+          - run: 67
+          - run: 68
+          - run: 69
+          - run: 70
+          - run: 71
+          - run: 72
+          - run: 73
+          - run: 74
+          - run: 75
+          - run: 76
+          - run: 77
+          - run: 78
+          - run: 79
+          - run: 80
+          - run: 81
+          - run: 82
+          - run: 83
+          - run: 84
+          - run: 85
+          - run: 86
+          - run: 87
+          - run: 88
+          - run: 89
+          - run: 90
+          - run: 91
+          - run: 92
+          - run: 93
+          - run: 94
+          - run: 95
+          - run: 96
+          - run: 97
+          - run: 98
+          - run: 99
+          - run: 100
+          - run: 101
+          - run: 102
+          - run: 103
+          - run: 104
+          - run: 105
+          - run: 106
+          - run: 107
+          - run: 108
+          - run: 109
+          - run: 110
+          - run: 111
+          - run: 112
+          - run: 113
+          - run: 114
+          - run: 115
+          - run: 116
+          - run: 117
+          - run: 118
+          - run: 119
+          - run: 120
+          - run: 121
+          - run: 122
+          - run: 123
+          - run: 124
+          - run: 125
+          - run: 126
+          - run: 127
+          - run: 128
+          - run: 129
+          - run: 130
+          - run: 131
+          - run: 132
+          - run: 133
+          - run: 134
+          - run: 135
+          - run: 136
+          - run: 137
+          - run: 138
+          - run: 139
+          - run: 140
+          - run: 141
+          - run: 142
+          - run: 143
+          - run: 144
+          - run: 145
+          - run: 146
+          - run: 147
+          - run: 148
+          - run: 149
+          - run: 150
+          - run: 151
+          - run: 152
+          - run: 153
+          - run: 154
+          - run: 155
+          - run: 156
+          - run: 157
+          - run: 158
+          - run: 159
+          - run: 160
+          - run: 161
+          - run: 162
+          - run: 163
+          - run: 164
+          - run: 165
+          - run: 166
+          - run: 167
+          - run: 168
+          - run: 169
+          - run: 170
+          - run: 171
+          - run: 172
+          - run: 173
+          - run: 174
+          - run: 175
+          - run: 176
+          - run: 177
+          - run: 178
+          - run: 179
+          - run: 180
+          - run: 181
+          - run: 182
+          - run: 183
+          - run: 184
+          - run: 185
+          - run: 186
+          - run: 187
+          - run: 188
+          - run: 189
+          - run: 190
+          - run: 191
+          - run: 192
+          - run: 193
+          - run: 194
+          - run: 195
+          - run: 196
+          - run: 197
+          - run: 198
+          - run: 199
+          - run: 200
+      - then: opanet.compile.duration has at most 4 tag sets and opanet.eval.duration only outcome values ok, undefined, error
+          and cancelled
+        action: telemetry.collect
+        instrument: opanet.compile.duration
+        captureAs: compile
+        asserts:
+          - var: compile.tagSetCount
+            lte: 4
+      - and: the eval duration outcomes
+        action: telemetry.collect
+        instrument: opanet.eval.duration
+        captureAs: eval
+        asserts:
+          - var: eval.measurementCount
+            equals: 400
+          - var: eval.tagSetCount
+            lte: 4
+          - var: eval.measurements.0.tags.outcome
+            in: [ok, undefined, error, cancelled]
+      - and: opanet.builtin.errors has the single tag set builtin=json.unmarshal
+        action: telemetry.collect
+        instrument: opanet.builtin.errors
+        captureAs: builtinErrors
+        asserts:
+          - var: builtinErrors.tagSetCount
+            equals: 1
+          - var: builtinErrors.measurements.0.tags.builtin
+            equals: json.unmarshal
+      - and: no tag value contains a package name, input value, document URI or query text
+        action: telemetry.collect
+        captureAs: all
+        asserts:
+          - var: all.tagValues
+            notContains: p1
+          - var: all.tagValues
+            notContains: q1
+          - var: all.tagValues
+            notContains: '{bad1'
+          - var: all.tagValues
+            notContains: file:///d1.rego
+          - var: all.tagValues
+            notContains: data.p1.allow
+    cleanup:
+      - action: host.stop
+  - name: obs-022-telemetry-resource-consumption
+    description: 'OBS-022 Telemetry resource consumption. OpaNet scenario(s): PAR-PERF-26.'
+    tags: [OBS-022, p1, PAR-PERF-26, in-process, ci-only, new, out]
+    steps:
+      - given: the benchmark TelemetryOverheadBenchmarks evaluating the E2E-P4-01 query with and without telemetry listeners
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-PERF-26 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: BenchmarkSmokeTests runs on the gate and the benchmarks CI job runs it with --filter "*TelemetryOverhead*"
+        action: core.noop
+      - then: both variants return Allowed = true and the smoke test passes
+        action: core.noop
+      - and: mean time and allocated bytes per operation are uploaded for both variants without a threshold
+        action: core.noop

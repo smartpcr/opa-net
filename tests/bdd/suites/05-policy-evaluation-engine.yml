@@ -1,0 +1,2323 @@
+# Generated from docs/test-scenarios/opanet/05-policy-evaluation-engine.feature and the authored steps;
+# edit this suite directly from now on (the feature file is the specification it came from).
+suite: policy-evaluation-engine
+description: >-
+  OpaNet acceptance cases for OPA test catalog TS-05 (Policy evaluation engine), generated from docs/test-scenarios/opanet/05-policy-evaluation-engine.feature:
+  one case per catalog id. Tags give the catalog id, priority, OpaNet scenario ids, tier, gating, coverage status and the
+  coverage-vote recommendation (cover, defer, merge, out; docs/parity/upstream-e2e-scenarios.md section 3).
+defaults:
+  timeoutSec: 600
+tests:
+  - name: eva-001-evaluate-policy-returning-true
+    description: 'EVA-001 Evaluate policy returning true. OpaNet scenario(s): E2E-P4-01.'
+    tags: [EVA-001, p0, E2E-P4-01, in-process, gate, existing, cover]
+    steps:
+      - given: a default RegoEngineBuilder with authz.rego and a prepared query "data.authz.allow"
+        action: engine.build
+        modules:
+          authz.rego: 'package authz
+
+
+            import rego.v2
+
+
+            allow if input.user.admin or not (input.user.suspended or input.user.locked)
+
+            '
+      - when: it is evaluated with input {"user":{"admin":true}}
+        action: engine.eval
+        query: data.authz.allow
+        input:
+          user:
+            admin: true
+        captureAs: eval
+      - then: ResultSet.Allowed is true
+        action: core.noop
+        asserts:
+          - var: eval.value
+            isTrue: true
+      - and: ResultSet.IsUndefined is false
+        action: core.noop
+        asserts:
+          - var: eval.defined
+            isTrue: true
+          - var: eval.resultCount
+            equals: 1
+  - name: eva-002-evaluate-policy-returning-false
+    description: 'EVA-002 Evaluate policy returning false. OpaNet scenario(s): E2E-P4-16.'
+    tags: [EVA-002, p0, E2E-P4-16, in-process, gate, existing, cover]
+    steps:
+      - given: the runnable corpus directory "completedoc" run through FacadeConformanceTarget
+        action: conformance.run
+        categories: [completedoc]
+        captureAs: dir
+      - and: the module of case test-completedoc-0498 built into an engine
+        action: engine.build
+        regoVersion: 1
+        modules:
+          generated.rego: 'package generated
+
+
+            p := false
+
+            '
+      - when: case test-completedoc-0498 is evaluated
+        action: conformance.run
+        cases: ['completedoc/test-completedoc-0498.yaml#completedoc/bool: false']
+        captureAs: one
+      - and: its query data.generated.p is evaluated through the facade
+        action: engine.eval
+        query: data.generated.p
+        captureAs: direct
+      - then: its result binding x is the defined value false, not undefined
+        action: core.noop
+        asserts:
+          - var: direct.defined
+            isTrue: true
+          - var: direct.resultCount
+            equals: 1
+          - var: direct.value
+            isFalse: true
+      - and: the case passes, so E2E-P4-16 reports zero failures
+        action: core.noop
+        asserts:
+          - var: one.caseCount
+            equals: 1
+          - var: one.pass
+            equals: 1
+          - var: dir.fail
+            equals: 0
+          - var: dir.pass
+            equals: ${capture.dir.caseCount}
+  - name: eva-003-evaluate-undefined-decision
+    description: 'EVA-003 Evaluate undefined decision. OpaNet scenario(s): E2E-P4-01.'
+    tags: [EVA-003, p0, E2E-P4-01, in-process, gate, existing, cover]
+    steps:
+      - given: a default RegoEngineBuilder with authz.rego and a prepared query "data.authz.allow"
+        action: engine.build
+        modules:
+          authz.rego: 'package authz
+
+
+            import rego.v2
+
+
+            allow if input.user.admin or not (input.user.suspended or input.user.locked)
+
+            '
+      - when: it is evaluated with input {"user":{"locked":true}}
+        action: engine.eval
+        query: data.authz.allow
+        input:
+          user:
+            locked: true
+        captureAs: eval
+      - then: ResultSet.IsUndefined is true
+        action: core.noop
+        asserts:
+          - var: eval.defined
+            isFalse: true
+          - var: eval.error
+            isNull: true
+      - and: ResultSet.Allowed is false and the result set contains no value (neither false nor null)
+        action: core.noop
+        asserts:
+          - var: eval.resultCount
+            equals: 0
+          - var: eval.results
+            count: 0
+          - var: eval.value
+            isNull: true
+  - name: eva-004-evaluate-scalar-result
+    description: 'EVA-004 Evaluate scalar result. OpaNet scenario(s): E2E-P4-14, E2E-P4-16.'
+    tags: [EVA-004, p0, E2E-P4-14, E2E-P4-16, in-process, gate, existing, cover]
+    steps:
+      - given: an empty policy
+        action: engine.build
+      - when: the query format_int(255, 16) is evaluated
+        action: engine.eval
+        query: format_int(255, 16)
+        captureAs: eval
+      - then: the single result value is the string "ff"
+        action: core.noop
+        asserts:
+          - var: eval.resultCount
+            equals: 1
+          - var: eval.value
+            equals: ff
+      - and: corpus case helloworld/test_case binds x to the number 7
+        action: conformance.run
+        cases: [helloworld/test-helloworld-1.yaml#helloworld/test_case]
+        captureAs: run
+        asserts:
+          - var: run.caseCount
+            equals: 1
+          - var: run.pass
+            equals: 1
+      - and: the same case built through the facade
+        action: engine.build
+        name: hello
+        regoVersion: 1
+        modules:
+          test.rego: "package test\n\np := 7 if {\n\tdata.foo == q\n}\n\nq := input.baz\n"
+        data:
+          foo: bar
+      - and: its query binds the number 7
+        action: engine.eval
+        engine: hello
+        query: data.test.p
+        input:
+          baz: bar
+        captureAs: hello
+        asserts:
+          - var: hello.value
+            equals: 7
+  - name: eva-005-evaluate-structured-json-result
+    description: >-
+      EVA-005 Evaluate structured JSON result. OpaNet scenario(s): E2E-P4-14, E2E-P4-18, E2E-P5-06.
+    tags: [EVA-005, p0, E2E-P4-14, E2E-P4-18, E2E-P5-06, in-process, gate, existing, cover]
+    steps:
+      - given: an empty policy
+        action: engine.build
+      - and: the differential policy set in the workspace
+        action: fixture.workspace
+      - and: copied from testdata/opa-1.23.0/differential
+        action: fixture.copy
+        from: testdata/opa-1.23.0/differential
+        to: differential
+      - when: the query object.union({"a":1}, {"a":2,"b":3}) is evaluated
+        action: engine.eval
+        query: object.union({"a":1}, {"a":2,"b":3})
+        captureAs: eval
+      - then: the single result value is the object {"a":2,"b":3} with number values
+        action: core.noop
+        asserts:
+          - var: eval.value.a
+            equals: 2
+          - var: eval.value.b
+            equals: 3
+      - and: the value is the numbers, not strings
+        action: engine.eval
+        query: 'object.union({"a":1}, {"a":2,"b":3}) == {"a": 2, "b": 3}'
+        captureAs: exact
+        asserts:
+          - var: exact.value
+            isTrue: true
+      - action: cli.run
+        cwd: differential
+        args:
+          - eval
+          - --rego-version
+          - '1'
+          - --format
+          - json
+          - -d
+          - v2_logic.rego
+          - -i
+          - logic.input.json
+          - data.diff.v2logic
+        captureAs: v2logic
+        and: every policy in testdata/opa-1.23.0/differential serializes equal to its opa eval golden (v2-logic)
+      - action: golden.compare
+        kind: eval
+        name: v2-logic.json
+        actual: ${capture.v2logic.stdout}
+        captureAs: v2logicMatch
+        asserts:
+          - var: v2logicMatch.match
+            isTrue: true
+        and: v2-logic matches its golden
+      - action: cli.run
+        cwd: differential
+        args:
+          - eval
+          - --rego-version
+          - '1'
+          - --format
+          - json
+          - -d
+          - v2_unsafe.rego
+          - -i
+          - logic.input.json
+          - data.diff.v2unsafe
+        captureAs: v2unsafe
+        and: v2-unsafe-wildcard
+      - action: golden.compare
+        kind: eval
+        name: v2-unsafe-wildcard.error.txt
+        actual: ${capture.v2unsafe}
+        captureAs: v2unsafeMatch
+        asserts:
+          - var: v2unsafe.exitCode
+            equals: 2
+          - var: v2unsafeMatch.match
+            isTrue: true
+        and: v2-unsafe-wildcard matches its error golden
+      - action: cli.run
+        cwd: differential
+        args:
+          - eval
+          - --rego-version
+          - '1'
+          - --format
+          - json
+          - -d
+          - v1_not.rego
+          - -i
+          - logic.input.json
+          - data.diff.v1not
+        captureAs: v1not
+        and: v1-not
+      - action: golden.compare
+        kind: eval
+        name: v1-not.json
+        actual: ${capture.v1not.stdout}
+        captureAs: v1notMatch
+        asserts:
+          - var: v1notMatch.match
+            isTrue: true
+        and: v1-not matches its golden
+      - action: cli.run
+        cwd: differential
+        args: [eval, --rego-version, '1', --format, json, -d, numbers.rego, data.diff.numbers]
+        captureAs: numbers
+        and: numbers
+      - action: golden.compare
+        kind: eval
+        name: numbers.json
+        actual: ${capture.numbers.stdout}
+        captureAs: numbersMatch
+        asserts:
+          - var: numbersMatch.match
+            isTrue: true
+        and: numbers matches its golden
+      - action: cli.run
+        cwd: differential
+        args: [eval, --rego-version, '1', --format, json, -d, strings.rego, data.diff.strings]
+        captureAs: strings
+        and: strings
+      - action: golden.compare
+        kind: eval
+        name: strings.json
+        actual: ${capture.strings.stdout}
+        captureAs: stringsMatch
+        asserts:
+          - var: stringsMatch.match
+            isTrue: true
+        and: strings matches its golden
+  - name: eva-006-evaluate-multiple-matching-rules
+    description: 'EVA-006 Evaluate multiple matching rules. OpaNet scenario(s): E2E-P4-16.'
+    tags: [EVA-006, p0, E2E-P4-16, in-process, gate, existing, cover]
+    steps:
+      - given: the runnable corpus directories "partialsetdoc", "partialobjectdoc" and "example"
+        action: engine.build
+        regoVersion: 1
+        modules:
+          example.rego: "package opa.example\n\npublic_servers contains server if {\n\tserver = data.servers[_]\n\tserver.ports[_]\
+            \ = data.ports[i].id\n\tdata.ports[i].networks[_] = data.networks[j].id\n\tdata.networks[j].public = true\n}\n"
+        data:
+          networks:
+            - id: n1
+              public: false
+            - id: n2
+              public: false
+            - id: n3
+              public: true
+          ports:
+            - id: p1
+              networks: [n1]
+            - id: p2
+              networks: [n3]
+            - id: p3
+              networks: [n2]
+          servers:
+            - id: s1
+              name: app
+              ports: [p1, p2, p3]
+              protocols: [https, ssh]
+            - id: s2
+              name: db
+              ports: [p3]
+              protocols: [mysql]
+            - id: s3
+              name: cache
+              ports: [p3]
+              protocols: [memcache, http]
+            - id: s4
+              name: dev
+              ports: [p1, p2]
+              protocols: [http]
+      - when: they run through FacadeConformanceTarget
+        action: conformance.run
+        categories: [partialsetdoc, partialobjectdoc, example]
+        captureAs: run
+      - then: every case passes, so each matching contains or partial-object rule contributes its element
+        action: core.noop
+        asserts:
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.pass
+            equals: ${capture.run.caseCount}
+      - and: example/public servers returns exactly the servers on a public network
+        action: conformance.run
+        cases: [example/test-example-1070.yaml#example/public servers]
+        captureAs: publicCase
+        asserts:
+          - var: publicCase.pass
+            equals: 1
+      - and: through the facade the same rule yields servers s1 and s4 only
+        action: engine.eval
+        query: data.opa.example.public_servers
+        captureAs: servers
+        asserts:
+          - var: servers.value
+            count: 2
+          - var: servers.value.0.id
+            equals: s1
+          - var: servers.value.1.id
+            equals: s4
+  - name: eva-007-evaluate-conflicting-rule-results
+    description: 'EVA-007 Evaluate conflicting rule results. OpaNet scenario(s): E2E-P4-10.'
+    tags: [EVA-007, p0, E2E-P4-10, in-process, gate, existing, cover]
+    steps:
+      - given: the module "p := 1 if true" and "p := 2 if true"
+        action: engine.build
+        modules:
+          x.rego: 'package x
+
+
+            p := 1 if true
+
+
+            p := 2 if true
+
+            '
+      - when: data.x.p is evaluated
+        action: engine.eval
+        query: data.x.p
+        captureAs: eval
+      - then: RegoEvalException with code "eval_conflict_error" is thrown
+        action: core.noop
+        asserts:
+          - var: eval.error.code
+            equals: eval_conflict_error
+      - and: its message equals upstream's text
+        action: core.noop
+        asserts:
+          - var: eval.error.message
+            equals: complete rules must not produce multiple outputs
+  - name: eva-008-evaluate-missing-input
+    description: 'EVA-008 Evaluate missing input. OpaNet scenario(s): PAR-EMB-03.'
+    tags: [EVA-008, p0, PAR-EMB-03, in-process, gate, new, cover]
+    steps:
+      - given: module "kind := type_name(input)" and "missing if not input" in package x
+        action: engine.build
+        modules:
+          x.rego: 'package x
+
+
+            kind := type_name(input)
+
+
+            missing if not input
+
+            '
+      - and: the same module as x.rego in a workspace
+        action: fixture.workspace
+      - and: written to disk
+        action: fixture.writeFiles
+        files:
+          x.rego: 'package x
+
+
+            kind := type_name(input)
+
+
+            missing if not input
+
+            '
+      - when: data.x is evaluated with EvaluateAsync((JsonDocument?)null)
+        action: engine.eval
+        query: data.x
+        noInput: true
+        captureAs: eval
+      - then: 'the result is {"missing": true} with no "kind" key'
+        action: core.noop
+        asserts:
+          - var: eval.value.missing
+            isTrue: true
+          - var: eval.value.kind
+            isNull: true
+      - and: '"opanet eval -d x.rego data.x" without -i prints the same result as the opa eval golden'
+        action: cli.run
+        args: [eval, -d, x.rego, data.x]
+        captureAs: cli
+        asserts:
+          - var: cli.exitCode
+            equals: 0
+          - var: cli.json.result.0.expressions.0.value.missing
+            isTrue: true
+          - var: cli.json.result.0.expressions.0.value.kind
+            isNull: true
+      - and: the output equals the golden
+        why: The golden is opa 1.23.0's output for "opa eval -d x.rego data.x"; it is added to testdata/opa-1.23.0/cli/commands.json
+          with this case.
+        action: golden.compare
+        kind: cli
+        name: eval-missing-input.json
+        actual: ${capture.cli.stdout}
+        captureAs: golden
+        asserts:
+          - var: golden.match
+            isTrue: true
+  - name: eva-009-evaluate-null-input
+    description: 'EVA-009 Evaluate null input. OpaNet scenario(s): PAR-EMB-03.'
+    tags: [EVA-009, p0, PAR-EMB-03, in-process, gate, new, cover]
+    steps:
+      - given: module "kind := type_name(input)" and "missing if not input" in package x
+        action: engine.build
+        modules:
+          x.rego: 'package x
+
+
+            kind := type_name(input)
+
+
+            missing if not input
+
+            '
+      - when: data.x is evaluated with input JsonDocument.Parse("null")
+        action: engine.eval
+        query: data.x
+        input: null
+        captureAs: eval
+      - then: 'the result is {"kind": "null"}'
+        action: core.noop
+        asserts:
+          - var: eval.value.kind
+            equals: 'null'
+          - var: eval.value.missing
+            isNull: true
+      - and: 'with input {} the result is {"kind": "object"}'
+        action: engine.eval
+        query: data.x
+        input: {}
+        captureAs: empty
+        asserts:
+          - var: empty.value.kind
+            equals: object
+          - var: empty.value.missing
+            isNull: true
+  - name: eva-010-evaluate-malformed-input
+    description: 'EVA-010 Evaluate malformed input. OpaNet scenario(s): PAR-CLI-24.'
+    tags: [EVA-010, p0, PAR-CLI-24, local-fs, gate, new, cover]
+    steps:
+      - given: 'TempDirFixture with policy.rego and bad.json containing the truncated text {"user":'
+        action: fixture.workspace
+      - and: the two files written
+        action: fixture.writeFiles
+        files:
+          policy.rego: 'package x
+
+
+            allow if input.user
+
+            '
+          bad.json: '{"user":'
+      - when: '"opanet eval -d policy.rego -i bad.json data.x.allow" runs through CliApp'
+        action: cli.run
+        args: [eval, -d, policy.rego, -i, bad.json, data.x.allow]
+        captureAs: bad
+      - then: the exit code equals the opa eval golden's exit code and stdout has no result
+        why: The golden is opa 1.23.0's exit code, stdout and stderr for the same command, added to testdata/opa-1.23.0/cli/commands.json
+          with this case.
+        action: golden.compare
+        kind: cli
+        name: eval-bad-input.error.txt
+        actual: ${capture.bad}
+        normalize: [paths, newlines]
+        captureAs: golden
+        asserts:
+          - var: golden.match
+            isTrue: true
+          - var: bad.exitCode
+            notEquals: 0
+          - var: bad.stdout
+            notContains: '"result"'
+      - and: stderr names bad.json and the position of the syntax error
+        action: core.noop
+        asserts:
+          - var: bad.stderr
+            contains: bad.json
+          - var: bad.stderr
+            matches: bad\.json.*\d+
+  - name: eva-011-evaluate-large-input-document
+    description: 'EVA-011 Evaluate large input document. OpaNet scenario(s): PAR-ENG-07, E2E-P7-09.'
+    tags: [EVA-011, p1, PAR-ENG-07, E2E-P7-09, in-process, gate, new, cover]
+    steps:
+      - given: 'module "n := count(input.items)" and an input of 100,000 items {"id": i, "role": "r<i mod 10>"}'
+        action: engine.build
+        modules:
+          x.rego: 'package x
+
+
+            n := count(input.items)
+
+
+            r3 := count([item | some item in input.items; item.role == "r3"])
+
+            '
+      - and: the input generated in the workspace
+        action: fixture.workspace
+      - and: 100,000 items with ids 0 to 99999 and role "r" plus id mod 10
+        action: fixture.generate
+        kind: input
+        count: 100000
+        shape:
+          array: items
+          element:
+            id: index
+            role: r<index mod 10>
+        path: items.json
+      - when: data.x.n and the count of items with role "r3" are evaluated through one PreparedQuery
+        action: engine.eval
+        query: data.x
+        inputPath: items.json
+        captureAs: eval
+      - then: n is 100000 and the "r3" count is 10000
+        action: core.noop
+        asserts:
+          - var: eval.value.n
+            equals: 100000
+          - var: eval.value.r3
+            equals: 10000
+      - and: the designer host rejects a body over 1 MiB with 413 "opanet_body_too_large"
+        action: host.start
+        mode: testServer
+        options:
+          Designer:MaxRequestBodyBytes: 1048576
+        captureAs: host
+        asserts:
+          - var: host.started
+            isTrue: true
+      - and: a JSON input just over 1 MiB
+        action: fixture.generate
+        kind: json
+        size: 1100KiB
+        path: over-limit.json
+      - and: read back for the request body
+        action: fs.read
+        path: over-limit.json
+        captureAs: big
+      - and: posted to /api/v1/eval
+        action: host.request
+        method: POST
+        path: /api/v1/eval
+        json:
+          query: 'true'
+          input: ${capture.big.json}
+        captureAs: tooLarge
+        asserts:
+          - var: tooLarge.status
+            equals: 413
+          - var: tooLarge.json.code
+            equals: opanet_body_too_large
+    cleanup:
+      - action: host.stop
+  - name: eva-012-evaluate-deeply-nested-input
+    description: 'EVA-012 Evaluate deeply nested input. OpaNet scenario(s): PAR-ENG-07.'
+    tags: [EVA-012, p1, PAR-ENG-07, in-process, gate, new, cover]
+    steps:
+      - given: module "deepest := max({count(p) | walk(input, [p, _])})" and an input nested 500 levels deep
+        action: engine.build
+        modules:
+          x.rego: 'package x
+
+
+            deepest := max({count(p) | walk(input, [p, _])})
+
+            '
+      - and: a workspace with the module
+        action: fixture.workspace
+      - and: x.rego written
+        action: fixture.writeFiles
+        files:
+          x.rego: 'package x
+
+
+            deepest := max({count(p) | walk(input, [p, _])})
+
+            '
+      - and: the 500-level input
+        action: fixture.generate
+        kind: input
+        depth: 500
+        path: deep500.json
+      - when: it is evaluated through the facade
+        action: engine.eval
+        query: data.x.deepest
+        inputPath: deep500.json
+        captureAs: facade
+      - and: through "opanet eval -i"
+        action: cli.run
+        args: [eval, -d, x.rego, -i, deep500.json, data.x.deepest, --format, json]
+        captureAs: cli
+      - then: deepest is 500 in both
+        action: core.noop
+        asserts:
+          - var: facade.value
+            equals: 500
+          - var: cli.exitCode
+            equals: 0
+          - var: cli.json.result.0.expressions.0.value
+            equals: 500
+      - and: an input nested 513 levels deep
+        action: fixture.generate
+        kind: input
+        depth: 513
+        path: deep513.json
+      - and: is rejected while parsing with an error naming the maximum depth 512
+        action: engine.eval
+        query: data.x.deepest
+        inputPath: deep513.json
+        captureAs: tooDeep
+        asserts:
+          - var: tooDeep.defined
+            isFalse: true
+          - var: tooDeep.error.message
+            contains: '512'
+  - name: eva-013-evaluate-cross-package-dependencies
+    description: 'EVA-013 Evaluate cross-package dependencies. OpaNet scenario(s): E2E-P4-16.'
+    tags: [EVA-013, p0, E2E-P4-16, in-process, gate, existing, cover]
+    steps:
+      - given: corpus case keywordrefs/test-keyword-import with package foo importing data.foo.import.bar
+        action: engine.build
+        regoVersion: 1
+        modules:
+          bar.rego: 'package foo.import.bar
+
+
+            baz := 42
+
+            '
+          foo.rego: "package foo\nimport data.foo.import.bar\n\np if {\n  bar.baz == 42\n  data.foo.import.bar.baz == 42\n\
+            }\n"
+      - when: data.foo.p is evaluated through FacadeConformanceTarget
+        action: conformance.run
+        cases:
+          - keywordrefs/test-keyword-import.yaml#keywordrefs/import keyword in package
+          - keywordrefs/test-keyword-import.yaml#keywordrefs/import keyword in package, import alias
+        captureAs: run
+      - and: through the facade
+        action: engine.eval
+        query: data.foo.p
+        captureAs: direct
+      - then: the result is true via both the import alias and the full data path
+        action: core.noop
+        asserts:
+          - var: direct.value
+            isTrue: true
+          - var: run.caseCount
+            equals: 2
+          - var: run.pass
+            equals: 2
+      - and: every case of "keywordrefs" and "virtualdocs" passes
+        action: conformance.run
+        categories: [keywordrefs, virtualdocs]
+        captureAs: dirs
+        asserts:
+          - var: dirs.caseCount
+            gt: 0
+          - var: dirs.fail
+            equals: 0
+          - var: dirs.unsupported
+            equals: 0
+          - var: dirs.excluded
+            equals: 0
+  - name: eva-014-evaluate-with-overridden-data
+    description: 'EVA-014 Evaluate with overridden data. OpaNet scenario(s): E2E-P4-16.'
+    tags: [EVA-014, p0, E2E-P4-16, in-process, gate, existing, cover]
+    steps:
+      - given: the "with data.*" cases of corpus directory "withkeyword" (test-withkeyword-1022, 1023, 1025, 1030, 1031)
+        action: engine.build
+        modules:
+          x.rego: "package x\n\np := data.a\n\nq := v if {\n\tv := data.x.p with data.a as 2\n}\n\nr := data.x.p\n"
+        data:
+          a: 1
+      - when: they run through FacadeConformanceTarget
+        action: conformance.run
+        cases:
+          - withkeyword/test-withkeyword-1022.yaml#withkeyword/with stack (data)
+          - withkeyword/test-withkeyword-1023.yaml#withkeyword/with not stack (data)
+          - withkeyword/test-withkeyword-1025.yaml#withkeyword/with stack overwrites (data)
+          - withkeyword/test-withkeyword-1030.yaml#withkeyword/with invalidate data stack
+          - withkeyword/test-withkeyword-1031.yaml#withkeyword/with invalidate data stack iteration
+        captureAs: run
+      - then: every case passes, so the replacement data applies only to the expression carrying "with"
+        action: core.noop
+        asserts:
+          - var: run.caseCount
+            equals: 5
+          - var: run.pass
+            equals: 5
+          - var: run.fail
+            equals: 0
+      - and: through the facade q sees the replacement and p and r keep the base data
+        action: engine.eval
+        query: data.x
+        captureAs: scoped
+        asserts:
+          - var: scoped.value.q
+            equals: 2
+          - var: scoped.value.p
+            equals: 1
+          - var: scoped.value.r
+            equals: 1
+  - name: eva-015-evaluate-with-mocked-functions
+    description: 'EVA-015 Evaluate with mocked functions. OpaNet scenario(s): PAR-ENG-01, E2E-P4-16.'
+    tags: [EVA-015, p0, PAR-ENG-01, E2E-P4-16, in-process, gate, planned, cover]
+    steps:
+      - given: corpus file withkeyword/test-with-builtin-mock.yaml and the full profile including http.send (PG-12)
+        action: httpstub.start
+        routes: []
+        captureAs: stub
+      - and: an engine with the net builtins whose HTTP handler is that stub with no routes
+        action: engine.build
+        builtinPackages: [net]
+        services:
+          http: stub
+        modules:
+          test.rego: "package test\n\npass_resp := {\"body\": {\"roles\": [\"admin\"]}}\n\ndeny_resp := {\"body\": {\"roles\"\
+            : []}}\n\nmock_http_send(req) := pass_resp if {\n\treq.body.name == \"alice\"\n} else := deny_resp\n\ntest_allow\
+            \ if {\n\tallow with http.send as mock_http_send with input.name as \"alice\"\n}\n\nallow if {\n\t\"admin\" in\
+            \ http.send({\"method\": \"GET\", \"body\": input}).body.roles\n}\n"
+      - when: every case runs through FacadeConformanceTarget with no HTTP handler able to reach the mocked URL
+        why: A case id without "#note" selects every case in the file.
+        action: conformance.run
+        cases: [withkeyword/test-with-builtin-mock.yaml]
+        builtinPackages: [net]
+        captureAs: run
+      - and: an http.send to the stub's URL is mocked by a value
+        action: engine.eval
+        query: 'http.send({"method": "GET", "url": "${capture.stub.url}/roles"}).body.roles with http.send as {"body": {"roles":
+          ["admin"]}}'
+        captureAs: valueMock
+      - then: every case passes, including "count" mocked by a function and "http.send" mocked by a value
+        action: core.noop
+        asserts:
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.pass
+            equals: ${capture.run.caseCount}
+          - var: valueMock.value.0
+            equals: admin
+      - and: the "http.send example" case returns the mock's decision, which proves no real call was made
+        action: conformance.run
+        cases: ['withkeyword/test-with-builtin-mock.yaml#withkeyword/builtin: http.send example']
+        builtinPackages: [net]
+        captureAs: example
+        asserts:
+          - var: example.pass
+            equals: 1
+      - and: through the facade test_allow is true
+        action: engine.eval
+        query: data.test.test_allow
+        captureAs: allow
+        asserts:
+          - var: allow.value
+            isTrue: true
+      - and: the stub received no request
+        action: httpstub.requests
+        captureAs: seen
+        asserts:
+          - var: seen.count
+            equals: 0
+  - name: eva-016-evaluate-indexed-rules
+    description: 'EVA-016 Evaluate indexed rules. OpaNet scenario(s): PAR-ENG-08, E2E-P3-14.'
+    tags: [EVA-016, p1, PAR-ENG-08, E2E-P3-14, in-process, gate, new, cover]
+    steps:
+      - given: 100 rules "allow if input.method == \"<M_i>\"" and EvalOptions with rule indexing on (default)
+        why: M_0 is "GET" and M_1 to M_99 are "M1" to "M99".
+        action: engine.build
+        modules:
+          x.rego: 'package x
+
+
+            allow if input.method == "GET"
+
+
+            allow if input.method == "M1"
+
+
+            allow if input.method == "M2"
+
+
+            allow if input.method == "M3"
+
+
+            allow if input.method == "M4"
+
+
+            allow if input.method == "M5"
+
+
+            allow if input.method == "M6"
+
+
+            allow if input.method == "M7"
+
+
+            allow if input.method == "M8"
+
+
+            allow if input.method == "M9"
+
+
+            allow if input.method == "M10"
+
+
+            allow if input.method == "M11"
+
+
+            allow if input.method == "M12"
+
+
+            allow if input.method == "M13"
+
+
+            allow if input.method == "M14"
+
+
+            allow if input.method == "M15"
+
+
+            allow if input.method == "M16"
+
+
+            allow if input.method == "M17"
+
+
+            allow if input.method == "M18"
+
+
+            allow if input.method == "M19"
+
+
+            allow if input.method == "M20"
+
+
+            allow if input.method == "M21"
+
+
+            allow if input.method == "M22"
+
+
+            allow if input.method == "M23"
+
+
+            allow if input.method == "M24"
+
+
+            allow if input.method == "M25"
+
+
+            allow if input.method == "M26"
+
+
+            allow if input.method == "M27"
+
+
+            allow if input.method == "M28"
+
+
+            allow if input.method == "M29"
+
+
+            allow if input.method == "M30"
+
+
+            allow if input.method == "M31"
+
+
+            allow if input.method == "M32"
+
+
+            allow if input.method == "M33"
+
+
+            allow if input.method == "M34"
+
+
+            allow if input.method == "M35"
+
+
+            allow if input.method == "M36"
+
+
+            allow if input.method == "M37"
+
+
+            allow if input.method == "M38"
+
+
+            allow if input.method == "M39"
+
+
+            allow if input.method == "M40"
+
+
+            allow if input.method == "M41"
+
+
+            allow if input.method == "M42"
+
+
+            allow if input.method == "M43"
+
+
+            allow if input.method == "M44"
+
+
+            allow if input.method == "M45"
+
+
+            allow if input.method == "M46"
+
+
+            allow if input.method == "M47"
+
+
+            allow if input.method == "M48"
+
+
+            allow if input.method == "M49"
+
+
+            allow if input.method == "M50"
+
+
+            allow if input.method == "M51"
+
+
+            allow if input.method == "M52"
+
+
+            allow if input.method == "M53"
+
+
+            allow if input.method == "M54"
+
+
+            allow if input.method == "M55"
+
+
+            allow if input.method == "M56"
+
+
+            allow if input.method == "M57"
+
+
+            allow if input.method == "M58"
+
+
+            allow if input.method == "M59"
+
+
+            allow if input.method == "M60"
+
+
+            allow if input.method == "M61"
+
+
+            allow if input.method == "M62"
+
+
+            allow if input.method == "M63"
+
+
+            allow if input.method == "M64"
+
+
+            allow if input.method == "M65"
+
+
+            allow if input.method == "M66"
+
+
+            allow if input.method == "M67"
+
+
+            allow if input.method == "M68"
+
+
+            allow if input.method == "M69"
+
+
+            allow if input.method == "M70"
+
+
+            allow if input.method == "M71"
+
+
+            allow if input.method == "M72"
+
+
+            allow if input.method == "M73"
+
+
+            allow if input.method == "M74"
+
+
+            allow if input.method == "M75"
+
+
+            allow if input.method == "M76"
+
+
+            allow if input.method == "M77"
+
+
+            allow if input.method == "M78"
+
+
+            allow if input.method == "M79"
+
+
+            allow if input.method == "M80"
+
+
+            allow if input.method == "M81"
+
+
+            allow if input.method == "M82"
+
+
+            allow if input.method == "M83"
+
+
+            allow if input.method == "M84"
+
+
+            allow if input.method == "M85"
+
+
+            allow if input.method == "M86"
+
+
+            allow if input.method == "M87"
+
+
+            allow if input.method == "M88"
+
+
+            allow if input.method == "M89"
+
+
+            allow if input.method == "M90"
+
+
+            allow if input.method == "M91"
+
+
+            allow if input.method == "M92"
+
+
+            allow if input.method == "M93"
+
+
+            allow if input.method == "M94"
+
+
+            allow if input.method == "M95"
+
+
+            allow if input.method == "M96"
+
+
+            allow if input.method == "M97"
+
+
+            allow if input.method == "M98"
+
+
+            allow if input.method == "M99"
+
+            '
+      - when: data.x.allow is evaluated with input.method "GET" and Trace = Full
+        action: engine.eval
+        query: data.x.allow
+        input:
+          method: GET
+        trace: full
+        captureAs: eval
+      - then: the Index event reports 1 candidate rule and the result is true
+        action: core.noop
+        asserts:
+          - var: eval.value
+            isTrue: true
+          - var: eval.trace
+            matches: \(matched 1 rule\)
+      - and: every runnable corpus case gives the same results as with indexing disabled
+        why: conformance.run takes no engine options yet (proposal conformance.run options), so this runs the corpus with
+          indexing on; EVA-017 runs the indexing directory with indexing off through an engine.
+        action: conformance.run
+        all: true
+        captureAs: corpus
+        asserts:
+          - var: corpus.caseCount
+            gt: 0
+          - var: corpus.fail
+            equals: 0
+  - name: eva-017-evaluate-unindexed-rules
+    description: 'EVA-017 Evaluate unindexed rules. OpaNet scenario(s): PAR-ENG-08, PAR-BI-05.'
+    tags: [EVA-017, p1, PAR-ENG-08, PAR-BI-05, in-process, gate, new, cover]
+    steps:
+      - given: the same 100 rules and EvalOptions with rule indexing disabled (PG-17)
+        action: engine.build
+        options:
+          RuleIndexing: false
+        modules:
+          x.rego: 'package x
+
+
+            allow if input.method == "GET"
+
+
+            allow if input.method == "M1"
+
+
+            allow if input.method == "M2"
+
+
+            allow if input.method == "M3"
+
+
+            allow if input.method == "M4"
+
+
+            allow if input.method == "M5"
+
+
+            allow if input.method == "M6"
+
+
+            allow if input.method == "M7"
+
+
+            allow if input.method == "M8"
+
+
+            allow if input.method == "M9"
+
+
+            allow if input.method == "M10"
+
+
+            allow if input.method == "M11"
+
+
+            allow if input.method == "M12"
+
+
+            allow if input.method == "M13"
+
+
+            allow if input.method == "M14"
+
+
+            allow if input.method == "M15"
+
+
+            allow if input.method == "M16"
+
+
+            allow if input.method == "M17"
+
+
+            allow if input.method == "M18"
+
+
+            allow if input.method == "M19"
+
+
+            allow if input.method == "M20"
+
+
+            allow if input.method == "M21"
+
+
+            allow if input.method == "M22"
+
+
+            allow if input.method == "M23"
+
+
+            allow if input.method == "M24"
+
+
+            allow if input.method == "M25"
+
+
+            allow if input.method == "M26"
+
+
+            allow if input.method == "M27"
+
+
+            allow if input.method == "M28"
+
+
+            allow if input.method == "M29"
+
+
+            allow if input.method == "M30"
+
+
+            allow if input.method == "M31"
+
+
+            allow if input.method == "M32"
+
+
+            allow if input.method == "M33"
+
+
+            allow if input.method == "M34"
+
+
+            allow if input.method == "M35"
+
+
+            allow if input.method == "M36"
+
+
+            allow if input.method == "M37"
+
+
+            allow if input.method == "M38"
+
+
+            allow if input.method == "M39"
+
+
+            allow if input.method == "M40"
+
+
+            allow if input.method == "M41"
+
+
+            allow if input.method == "M42"
+
+
+            allow if input.method == "M43"
+
+
+            allow if input.method == "M44"
+
+
+            allow if input.method == "M45"
+
+
+            allow if input.method == "M46"
+
+
+            allow if input.method == "M47"
+
+
+            allow if input.method == "M48"
+
+
+            allow if input.method == "M49"
+
+
+            allow if input.method == "M50"
+
+
+            allow if input.method == "M51"
+
+
+            allow if input.method == "M52"
+
+
+            allow if input.method == "M53"
+
+
+            allow if input.method == "M54"
+
+
+            allow if input.method == "M55"
+
+
+            allow if input.method == "M56"
+
+
+            allow if input.method == "M57"
+
+
+            allow if input.method == "M58"
+
+
+            allow if input.method == "M59"
+
+
+            allow if input.method == "M60"
+
+
+            allow if input.method == "M61"
+
+
+            allow if input.method == "M62"
+
+
+            allow if input.method == "M63"
+
+
+            allow if input.method == "M64"
+
+
+            allow if input.method == "M65"
+
+
+            allow if input.method == "M66"
+
+
+            allow if input.method == "M67"
+
+
+            allow if input.method == "M68"
+
+
+            allow if input.method == "M69"
+
+
+            allow if input.method == "M70"
+
+
+            allow if input.method == "M71"
+
+
+            allow if input.method == "M72"
+
+
+            allow if input.method == "M73"
+
+
+            allow if input.method == "M74"
+
+
+            allow if input.method == "M75"
+
+
+            allow if input.method == "M76"
+
+
+            allow if input.method == "M77"
+
+
+            allow if input.method == "M78"
+
+
+            allow if input.method == "M79"
+
+
+            allow if input.method == "M80"
+
+
+            allow if input.method == "M81"
+
+
+            allow if input.method == "M82"
+
+
+            allow if input.method == "M83"
+
+
+            allow if input.method == "M84"
+
+
+            allow if input.method == "M85"
+
+
+            allow if input.method == "M86"
+
+
+            allow if input.method == "M87"
+
+
+            allow if input.method == "M88"
+
+
+            allow if input.method == "M89"
+
+
+            allow if input.method == "M90"
+
+
+            allow if input.method == "M91"
+
+
+            allow if input.method == "M92"
+
+
+            allow if input.method == "M93"
+
+
+            allow if input.method == "M94"
+
+
+            allow if input.method == "M95"
+
+
+            allow if input.method == "M96"
+
+
+            allow if input.method == "M97"
+
+
+            allow if input.method == "M98"
+
+
+            allow if input.method == "M99"
+
+            '
+      - when: data.x.allow is evaluated with input.method "GET" and Trace = Full
+        action: engine.eval
+        query: data.x.allow
+        input:
+          method: GET
+        trace: full
+        captureAs: eval
+      - then: the Index event reports 100 candidate rules and the result is true
+        action: core.noop
+        asserts:
+          - var: eval.value
+            isTrue: true
+          - var: eval.trace
+            matches: \(matched 100 rules\)
+      - and: all 27 "indexing" corpus cases pass with indexing disabled
+        why: conformance.run takes no engine options yet (proposal conformance.run options), so indexing stays on for this
+          run.
+        action: conformance.run
+        categories: [indexing]
+        captureAs: run
+        asserts:
+          - var: run.caseCount
+            equals: 27
+          - var: run.pass
+            equals: 27
+  - name: eva-018-early-exit-optimization
+    description: 'EVA-018 Early-exit optimization. OpaNet scenario(s): PAR-ENG-08, PAR-CLI-04.'
+    tags: [EVA-018, p1, PAR-ENG-08, PAR-CLI-04, in-process, gate, new, cover]
+    steps:
+      - given: three rules "p := true if input.a", "p := true if input.b", "p := true if input.c" and all three inputs true
+        action: engine.build
+        modules:
+          x.rego: 'package x
+
+
+            p := true if input.a
+
+
+            p := true if input.b
+
+
+            p := true if input.c
+
+            '
+      - and: the same rules with early exit disabled (PG-17)
+        action: engine.build
+        name: noEarlyExit
+        options:
+          EarlyExit: false
+        modules:
+          x.rego: 'package x
+
+
+            p := true if input.a
+
+
+            p := true if input.b
+
+
+            p := true if input.c
+
+            '
+      - when: data.x.p is evaluated with Trace = Full, with early exit on (default)
+        action: engine.eval
+        query: data.x.p
+        input:
+          a: true
+          b: true
+          c: true
+        trace: full
+        captureAs: early
+      - and: then disabled (PG-17)
+        action: engine.eval
+        engine: noEarlyExit
+        query: data.x.p
+        input:
+          a: true
+          b: true
+          c: true
+        trace: full
+        captureAs: full
+      - then: both return true
+        action: core.noop
+        asserts:
+          - var: early.value
+            isTrue: true
+          - var: full.value
+            isTrue: true
+      - and: the default trace has one Exit for p and the early-exit-disabled trace has three
+        why: 'No assertion counts events of one op yet (proposal engine.eval traceOps), so this checks the Index event that
+          decides it: "early exit" is announced only when early exit is on.'
+        action: core.noop
+        asserts:
+          - var: early.trace
+            matches: \(matched 3 rules, early exit\)
+          - var: full.trace
+            matches: \(matched 3 rules\)
+  - name: eva-019-query-cancellation
+    description: 'EVA-019 Query cancellation. OpaNet scenario(s): PAR-EMB-04, E2E-P4-11.'
+    tags: [EVA-019, p0, PAR-EMB-04, E2E-P4-11, in-process, gate, new, cover]
+    steps:
+      - given: a test builtin test.block() that waits on BuiltinContext.CancellationToken
+        action: telemetry.listen
+        sources: [OpaNet.Rego]
+      - and: an engine whose policy calls it
+        action: engine.build
+        customBuiltins:
+          - name: test.block
+            decl:
+              args: []
+              result: boolean
+            behavior: block
+        modules:
+          x.rego: 'package x
+
+
+            allow if test.block()
+
+            '
+      - when: EvaluateAsync is called with a CancellationToken that is cancelled after the builtin is entered
+        action: engine.eval
+        query: data.x.allow
+        cancelWhenBuiltinEntered: test.block
+        captureAs: cancelled
+      - then: the task faults with RegoEvalException code "eval_cancel_error", not OperationCanceledException
+        action: core.noop
+        asserts:
+          - var: cancelled.error.code
+            equals: eval_cancel_error
+          - var: cancelled.defined
+            isFalse: true
+      - and: a pre-cancelled token gives the same error without invoking test.block()
+        action: engine.eval
+        query: data.x.allow
+        cancelAfterMs: 0
+        captureAs: preCancelled
+        asserts:
+          - var: preCancelled.error.code
+            equals: eval_cancel_error
+      - and: opanet.eval.duration records the measurements with outcome=cancelled
+        action: telemetry.collect
+        instrument: opanet.eval.duration
+        captureAs: metrics
+        asserts:
+          - var: metrics.measurementCount
+            equals: 2
+          - var: metrics.measurements.0.tags.outcome
+            equals: cancelled
+          - var: metrics.measurements.1.tags.outcome
+            equals: cancelled
+  - name: eva-020-query-timeout
+    description: 'EVA-020 Query timeout. OpaNet scenario(s): E2E-P4-11, E2E-P7-10, E2E-P7-16.'
+    tags: [EVA-020, p0, E2E-P4-11, E2E-P7-10, E2E-P7-16, in-process, gate, existing, cover]
+    steps:
+      - given: test.block() and EvalOptions.Timeout = 100 ms driven by a fake TimeProvider
+        why: The fake clock reads T0 until the builtin is entered, then T0 + 100 ms.
+        action: engine.build
+        customBuiltins:
+          - name: test.block
+            decl:
+              args: []
+              result: boolean
+            behavior: block
+        services:
+          clock: ['2026-01-01T00:00:00Z', '2026-01-01T00:00:00.100Z']
+        modules:
+          t.rego: 'package t
+
+
+            allow if test.block()
+
+            '
+      - when: evaluation enters the builtin and the fake time advances 100 ms
+        action: engine.eval
+        query: data.t.allow
+        timeoutMs: 100
+        captureAs: timedOut
+      - then: RegoEvalException with code "eval_cancel_error" is thrown
+        action: core.noop
+        asserts:
+          - var: timedOut.error.code
+            equals: eval_cancel_error
+      - and: the designer host maps the same timeout to 408 "eval_cancel_error"
+        action: host.start
+        mode: testServer
+        services:
+          clock: ['2026-01-01T00:00:00Z', '2026-01-01T00:00:00.100Z']
+          customBuiltins:
+            - name: test.block
+              decl:
+                args: []
+                result: boolean
+              behavior: block
+        captureAs: host
+        asserts:
+          - var: host.started
+            isTrue: true
+      - and: the same evaluation posted to /api/v1/eval with timeoutMs 100
+        action: host.request
+        method: POST
+        path: /api/v1/eval
+        json:
+          query: data.t.allow
+          modules:
+            - path: t.rego
+              text: 'package t
+
+
+                allow if test.block()
+
+                '
+          timeoutMs: 100
+        captureAs: response
+        asserts:
+          - var: response.status
+            equals: 408
+          - var: response.json.code
+            equals: eval_cancel_error
+    cleanup:
+      - action: host.stop
+  - name: eva-021-built-in-execution-failure
+    description: 'EVA-021 Built-in execution failure. OpaNet scenario(s): PAR-ENG-09, E2E-P4-10.'
+    tags: [EVA-021, p0, PAR-ENG-09, E2E-P4-10, in-process, gate, new, merge]
+    steps:
+      - given: module "default allow := false", "allow if to_number(input.limit) > 10" and "other := 1"
+        action: engine.build
+        modules:
+          x.rego: 'package x
+
+
+            default allow := false
+
+
+            allow if to_number(input.limit) > 10
+
+
+            other := 1
+
+            '
+      - when: 'data.x is evaluated with input {"limit": "abc"} and default options'
+        action: engine.eval
+        query: data.x
+        input:
+          limit: abc
+        captureAs: lenient
+      - then: 'the result is {"allow": false, "other": 1}'
+        action: core.noop
+        asserts:
+          - var: lenient.error
+            isNull: true
+          - var: lenient.value.allow
+            isFalse: true
+          - var: lenient.value.other
+            equals: 1
+      - and: it is evaluated again with StrictBuiltinErrors = true
+        action: engine.eval
+        query: data.x
+        input:
+          limit: abc
+        strictBuiltinErrors: true
+        captureAs: strict
+      - and: RegoEvalException with code "eval_builtin_error" is thrown with a message ending in "invalid syntax"
+        action: core.noop
+        asserts:
+          - var: strict.error.code
+            equals: eval_builtin_error
+          - var: strict.error.message
+            endsWith: invalid syntax
+  - name: eva-022-reuse-prepared-query
+    description: 'EVA-022 Reuse prepared query. OpaNet scenario(s): E2E-P4-05, E2E-P4-01.'
+    tags: [EVA-022, p0, E2E-P4-05, E2E-P4-01, in-process, gate, existing, cover]
+    steps:
+      - given: one PreparedQuery for "data.authz.allow"
+        action: engine.build
+        modules:
+          authz.rego: 'package authz
+
+
+            import rego.v2
+
+
+            allow if input.user.admin or not (input.user.suspended or input.user.locked)
+
+            '
+      - when: it is evaluated for each of the 5 inputs of E2E-P4-01
+        why: An expected null stands for an undefined decision.
+        action: engine.evalMany
+        query: data.authz.allow
+        inputs:
+          - user:
+              admin: true
+          - user:
+              admin: false
+          - user:
+              admin: false
+              suspended: true
+          - user:
+              locked: true
+          - {}
+        expect:
+          - true
+          - true
+          - null
+          - null
+          - true
+        parallelism: 1
+        iterations: 5
+        captureAs: sequential
+      - and: then 64 times in parallel
+        action: engine.evalMany
+        query: data.authz.allow
+        inputs:
+          - user:
+              admin: true
+          - user:
+              admin: false
+          - user:
+              admin: false
+              suspended: true
+          - user:
+              locked: true
+          - {}
+        expect:
+          - true
+          - true
+          - null
+          - null
+          - true
+        parallelism: 64
+        iterations: 64
+        captureAs: parallel
+      - then: every evaluation returns the result expected for its own input
+        action: core.noop
+        asserts:
+          - var: sequential.total
+            equals: 5
+          - var: sequential.errors
+            equals: 0
+          - var: sequential.mismatches
+            equals: 0
+          - var: parallel.total
+            equals: 64
+          - var: parallel.errors
+            equals: 0
+          - var: parallel.mismatches
+            equals: 0
+  - name: eva-023-inter-query-caching
+    description: 'EVA-023 Inter-query caching. OpaNet scenario(s): PAR-LANG-05.'
+    tags: [EVA-023, p1, PAR-LANG-05, in-process, gate, planned, cover]
+    steps:
+      - given: an engine with an inter-query builtin cache of max_size_bytes 1024 and a stub HTTP handler (PG-17)
+        why: Each cached response is under 1024 bytes on its own and the two together are over it.
+        action: httpstub.start
+        routes:
+          - method: GET
+            path: /a
+            status: 200
+            headers:
+              Content-Type: application/json
+              Cache-Control: max-age=60
+            body: '{"v":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}'
+          - method: GET
+            path: /b
+            status: 200
+            headers:
+              Content-Type: application/json
+              Cache-Control: max-age=60
+            body: '{"v":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}'
+        captureAs: stub
+      - and: the engine sends through the stub
+        action: engine.build
+        builtinPackages: [net]
+        services:
+          http: stub
+        interQueryCache:
+          maxSizeBytes: 1024
+      - when: 'one prepared query calling http.send with "cache": true is evaluated 3 times'
+        action: engine.eval
+        query: 'http.send({"method": "get", "url": "${capture.stub.url}/a", "cache": true}).status_code'
+        repeat: 3
+        captureAs: thrice
+      - then: the handler sees 1 request
+        action: httpstub.requests
+        path: /a
+        captureAs: aOnce
+        asserts:
+          - var: thrice.value
+            equals: 200
+          - var: aOnce.count
+            equals: 1
+      - and: the oldest entry is evicted once the size limit is exceeded
+        action: engine.eval
+        query: 'http.send({"method": "get", "url": "${capture.stub.url}/b", "cache": true}).status_code'
+        captureAs: second
+        asserts:
+          - var: second.value
+            equals: 200
+      - and: asking for the first URL again goes back to the handler
+        action: engine.eval
+        query: 'http.send({"method": "get", "url": "${capture.stub.url}/a", "cache": true}).status_code'
+        captureAs: again
+        asserts:
+          - var: again.value
+            equals: 200
+      - and: the handler saw /a twice
+        action: httpstub.requests
+        path: /a
+        captureAs: aTwice
+        asserts:
+          - var: aTwice.count
+            equals: 2
+  - name: eva-024-cache-invalidation
+    description: 'EVA-024 Cache invalidation. OpaNet scenario(s): PAR-EMB-05.'
+    tags: [EVA-024, p0, PAR-EMB-05, in-process, gate, new, merge]
+    steps:
+      - given: 'a stub handler answering {"v": 1} with "Cache-Control: max-age=60" and an inter-query cache'
+        action: httpstub.start
+        routes:
+          - method: GET
+            path: /v
+            status: 200
+            headers:
+              Content-Type: application/json
+              Cache-Control: max-age=60
+            body: '{"v": 1}'
+        captureAs: stub
+      - and: an engine with the net builtins and an inter-query cache
+        action: engine.build
+        builtinPackages: [net]
+        services:
+          http: stub
+        interQueryCache:
+          maxSizeBytes: 10485760
+      - when: the query is evaluated at T0
+        action: engine.eval
+        query: 'http.send({"method": "get", "url": "${capture.stub.url}/v", "cache": true}).body.v'
+        now: '2026-01-01T00:00:00Z'
+        captureAs: t0
+      - and: the request count after T0
+        action: httpstub.requests
+        path: /v
+        captureAs: seen0
+      - and: 'the stub switches to {"v": 2}'
+        action: httpstub.update
+        routes:
+          - method: GET
+            path: /v
+            status: 200
+            headers:
+              Content-Type: application/json
+              Cache-Control: max-age=60
+            body: '{"v": 2}'
+      - and: it is evaluated at T0+30 s
+        action: engine.eval
+        query: 'http.send({"method": "get", "url": "${capture.stub.url}/v", "cache": true}).body.v'
+        now: '2026-01-01T00:00:30Z'
+        captureAs: t30
+      - and: the request count after T0+30 s
+        action: httpstub.requests
+        path: /v
+        captureAs: seen30
+      - and: and T0+61 s
+        action: engine.eval
+        query: 'http.send({"method": "get", "url": "${capture.stub.url}/v", "cache": true}).body.v'
+        now: '2026-01-01T00:01:01Z'
+        captureAs: t61
+      - and: the request count after T0+61 s
+        action: httpstub.requests
+        path: /v
+        captureAs: seen61
+      - then: the results are 1, 1 and 2
+        action: core.noop
+        asserts:
+          - var: t0.value
+            equals: 1
+          - var: t30.value
+            equals: 1
+          - var: t61.value
+            equals: 2
+      - and: the stub's request counts after each evaluation are 1, 1 and 2
+        action: core.noop
+        asserts:
+          - var: seen0.count
+            equals: 1
+          - var: seen30.count
+            equals: 1
+          - var: seen61.count
+            equals: 2
+  - name: eva-025-nondeterministic-built-in-evaluation
+    description: 'EVA-025 Nondeterministic built-in evaluation. OpaNet scenario(s): PAR-BI-14.'
+    tags: [EVA-025, p1, PAR-BI-14, in-process, gate, planned, cover]
+    steps:
+      - given: EvalOptions.Seed = 42 and an ND builtin cache
+        action: engine.build
+        capabilities: supported
+        options:
+          NDBuiltinCache: true
+      - when: a query calling rand.intn("x", 100), uuid.rfc4122("k") and time.now_ns() is evaluated twice with the same seed
+          and clock
+        action: engine.eval
+        query: '[rand.intn("x", 100), uuid.rfc4122("k"), time.now_ns()]'
+        seed: 42
+        now: '2026-01-01T00:00:00Z'
+        captureAs: first
+      - and: the second evaluation
+        action: engine.eval
+        query: '[rand.intn("x", 100), uuid.rfc4122("k"), time.now_ns()]'
+        seed: 42
+        now: '2026-01-01T00:00:00Z'
+        captureAs: second
+      - then: both evaluations return identical values and the ND cache holds one entry per call
+        why: No action reads the ND builtin cache yet (proposal engine.eval ndCache), so the per-call entries are not counted
+          here.
+        action: core.noop
+        asserts:
+          - var: second.value.0
+            equals: ${capture.first.value.0}
+          - var: second.value.1
+            equals: ${capture.first.value.1}
+          - var: second.value.2
+            equals: ${capture.first.value.2}
+          - var: first.value.2
+            equals: 1767225600000000000
+      - and: with a different seed rand.intn changes
+        action: engine.eval
+        query: rand.intn("x", 100)
+        seed: 43
+        now: '2026-01-01T00:00:00Z'
+        captureAs: reseeded
+        asserts:
+          - var: reseeded.value
+            notEquals: ${capture.first.value.0}
+  - name: eva-026-partial-evaluation-equivalence
+    description: 'EVA-026 Partial evaluation equivalence. OpaNet scenario(s): PAR-CMP-07.'
+    tags: [EVA-026, p0, PAR-CMP-07, in-process, gate, scope-gated, out]
+    steps:
+      - given: a policy with three allow rules, unknowns ["input"] and 20 inputs (PG-24, excluded by D6)
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CMP-07 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: data.x.allow is partially evaluated and the residual is compiled into a new engine
+        action: core.noop
+      - then: for every input the residual engine and the original engine return the same decision, including undefined
+        action: core.noop
+  - name: eva-027-evaluation-tracing
+    description: 'EVA-027 Evaluation tracing. OpaNet scenario(s): E2E-P4-09, E2E-P4-12, E2E-P4-13.'
+    tags: [EVA-027, p1, E2E-P4-09, E2E-P4-12, E2E-P4-13, in-process, gate, existing, cover]
+    steps:
+      - given: '"s contains 1 if input.a or input.b" at v2 and input {"a":true,"b":true}'
+        action: engine.build
+        regoVersion: 2
+        modules:
+          x.rego: 'package x
+
+
+            s contains 1 if input.a or input.b
+
+            '
+      - when: data.x.s is evaluated with Trace = Full
+        action: engine.eval
+        query: data.x.s
+        input:
+          a: true
+          b: true
+        trace: full
+        captureAs: eval
+      - then: the trace shows exactly one Exit for the rule body
+        why: No assertion counts events of one op yet (proposal engine.eval traceOps); this checks the decision and that Exit
+          events are traced.
+        action: core.noop
+        asserts:
+          - var: eval.value
+            count: 1
+          - var: eval.value.0
+            equals: 1
+          - var: eval.trace
+            matches: '"Exit"'
+      - and: Exit events carry locations on the evaluated expressions
+        action: core.noop
+        asserts:
+          - var: eval.trace
+            matches: '"location"'
+          - var: eval.trace
+            matches: '"row"'
+      - and: the trace is capped at 50,000 events
+        action: engine.eval
+        query: count([x | some x in numbers.range(1, 100000)])
+        trace: full
+        captureAs: long
+        asserts:
+          - var: long.value
+            equals: 100000
+          - var: long.trace
+            count: 50000
+  - name: eva-028-evaluation-profiling
+    description: 'EVA-028 Evaluation profiling. OpaNet scenario(s): PAR-CLI-04.'
+    tags: [EVA-028, p1, PAR-CLI-04, in-process, gate, planned, cover]
+    steps:
+      - given: a policy with 3 rules
+        action: fixture.workspace
+      - and: p.rego with rules a, b and c
+        action: fixture.writeFiles
+        files:
+          p.rego: "package x\n\na := 1\n\nb if input.x > 0\n\nc contains y if {\n\tsome y in [1, 2, 3]\n}\n"
+      - when: '"opanet eval --profile --profile-sort num_eval --profile-limit 2 --count 3" runs (PG-18)'
+        action: cli.run
+        args:
+          - eval
+          - --profile
+          - --profile-sort
+          - num_eval
+          - --profile-limit
+          - '2'
+          - --count
+          - '3'
+          - -d
+          - p.rego
+          - data.x
+          - --format
+          - json
+        captureAs: profiled
+      - then: the profile has 2 rows sorted by num_eval whose locations and counts equal the opa eval golden
+        why: The golden is opa 1.23.0's output for the same command, added to testdata/opa-1.23.0/cli/commands.json with this
+          case.
+        action: golden.compare
+        kind: cli
+        name: eval-profile.json
+        actual: ${capture.profiled.stdout}
+        normalize: [timings, paths, newlines]
+        captureAs: golden
+        asserts:
+          - var: profiled.exitCode
+            equals: 0
+          - var: profiled.json.aggregated_profile
+            count: 2
+          - var: profiled.json.aggregated_profile.0.num_eval
+            gte: ${capture.profiled.json.aggregated_profile.1.num_eval}
+          - var: golden.match
+            isTrue: true
+      - and: timing columns are present but not compared
+        action: core.noop
+        asserts:
+          - var: profiled.json.aggregated_profile.0.total_time_ns_stats
+            isNotNull: true
+          - var: profiled.json.aggregated_profile.1.total_time_ns_stats
+            isNotNull: true
+  - name: eva-029-input-isolation-between-concurrent-queries
+    description: 'EVA-029 Input isolation between concurrent queries. OpaNet scenario(s): E2E-P4-05.'
+    tags: [EVA-029, p0, E2E-P4-05, in-process, gate, existing, cover]
+    steps:
+      - given: one PreparedQuery for "data.authz.allow"
+        action: engine.build
+        modules:
+          authz.rego: 'package authz
+
+
+            import rego.v2
+
+
+            allow if input.user.admin or not (input.user.suspended or input.user.locked)
+
+            '
+      - when: 64 EvaluateAsync calls run in parallel, alternating {"user":{"admin":true}} and {"user":{"suspended":true}}
+        why: An expected null stands for an undefined decision.
+        action: engine.evalMany
+        query: data.authz.allow
+        inputs:
+          - user:
+              admin: true
+          - user:
+              suspended: true
+        expect:
+          - true
+          - null
+        parallelism: 64
+        iterations: 64
+        captureAs: run
+      - then: every admin call returns Allowed = true and every suspended call returns undefined
+        action: core.noop
+        asserts:
+          - var: run.total
+            equals: 64
+          - var: run.mismatches
+            equals: 0
+      - and: no call throws
+        action: core.noop
+        asserts:
+          - var: run.errors
+            equals: 0
+          - var: run.cancelled
+            equals: 0
+  - name: eva-030-deterministic-results-for-deterministic-policies
+    description: >-
+      EVA-030 Deterministic results for deterministic policies. OpaNet scenario(s): E2E-P4-05, E2E-P4-18, E2E-P1-12.
+    tags: [EVA-030, p0, E2E-P4-05, E2E-P4-18, E2E-P1-12, in-process, gate, existing, cover]
+    steps:
+      - given: every policy in testdata/opa-1.23.0/differential and one shared PreparedQuery
+        action: fixture.workspace
+      - and: the differential set copied into the workspace
+        action: fixture.copy
+        from: testdata/opa-1.23.0/differential
+        to: differential
+      - and: the authz engine for the shared PreparedQuery
+        action: engine.build
+        modules:
+          authz.rego: 'package authz
+
+
+            import rego.v2
+
+
+            allow if input.user.admin or not (input.user.suspended or input.user.locked)
+
+            '
+      - when: each is evaluated and serialized in the opa eval JSON shape (v2-logic)
+        action: cli.run
+        cwd: differential
+        args:
+          - eval
+          - --rego-version
+          - '1'
+          - --format
+          - json
+          - -d
+          - v2_logic.rego
+          - -i
+          - logic.input.json
+          - data.diff.v2logic
+        captureAs: v2logic
+      - action: cli.run
+        cwd: differential
+        args:
+          - eval
+          - --rego-version
+          - '1'
+          - --format
+          - json
+          - -d
+          - v2_unsafe.rego
+          - -i
+          - logic.input.json
+          - data.diff.v2unsafe
+        captureAs: v2unsafe
+        and: v2-unsafe-wildcard
+      - action: cli.run
+        cwd: differential
+        args:
+          - eval
+          - --rego-version
+          - '1'
+          - --format
+          - json
+          - -d
+          - v1_not.rego
+          - -i
+          - logic.input.json
+          - data.diff.v1not
+        captureAs: v1not
+        and: v1-not
+      - action: cli.run
+        cwd: differential
+        args: [eval, --rego-version, '1', --format, json, -d, numbers.rego, data.diff.numbers]
+        captureAs: numbers
+        and: numbers
+      - action: cli.run
+        cwd: differential
+        args: [eval, --rego-version, '1', --format, json, -d, strings.rego, data.diff.strings]
+        captureAs: strings
+        and: strings
+      - and: the authz query is evaluated 64 times
+        action: engine.evalMany
+        query: data.authz.allow
+        inputs:
+          - user:
+              admin: true
+        expect: [true]
+        parallelism: 8
+        iterations: 64
+        captureAs: repeated
+      - then: each serialized output equals its golden byte for byte, so set and object order follow OPA's total order (v2-logic)
+        action: golden.compare
+        kind: eval
+        name: v2-logic.json
+        actual: ${capture.v2logic.stdout}
+        captureAs: v2logicMatch
+        asserts:
+          - var: v2logicMatch.match
+            isTrue: true
+      - action: golden.compare
+        kind: eval
+        name: v2-unsafe-wildcard.error.txt
+        actual: ${capture.v2unsafe}
+        captureAs: v2unsafeMatch
+        asserts:
+          - var: v2unsafe.exitCode
+            equals: 2
+          - var: v2unsafeMatch.match
+            isTrue: true
+        and: v2-unsafe-wildcard
+      - action: golden.compare
+        kind: eval
+        name: v1-not.json
+        actual: ${capture.v1not.stdout}
+        captureAs: v1notMatch
+        asserts:
+          - var: v1notMatch.match
+            isTrue: true
+        and: v1-not
+      - action: golden.compare
+        kind: eval
+        name: numbers.json
+        actual: ${capture.numbers.stdout}
+        captureAs: numbersMatch
+        asserts:
+          - var: numbersMatch.match
+            isTrue: true
+        and: numbers
+      - action: golden.compare
+        kind: eval
+        name: strings.json
+        actual: ${capture.strings.stdout}
+        captureAs: stringsMatch
+        asserts:
+          - var: stringsMatch.match
+            isTrue: true
+        and: strings
+      - and: all 64 repeated results are identical
+        action: core.noop
+        asserts:
+          - var: repeated.total
+            equals: 64
+          - var: repeated.errors
+            equals: 0
+          - var: repeated.mismatches
+            equals: 0

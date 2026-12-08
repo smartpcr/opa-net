@@ -1,0 +1,1277 @@
+# Generated from docs/test-scenarios/opanet/30-fuzz-and-regression-testing.feature and the authored steps;
+# edit this suite directly from now on (the feature file is the specification it came from).
+suite: fuzz-and-regression-testing
+description: >-
+  OpaNet acceptance cases for OPA test catalog TS-30 (Fuzz and regression testing), generated from docs/test-scenarios/opanet/30-fuzz-and-regression-testing.feature:
+  one case per catalog id. Tags give the catalog id, priority, OpaNet scenario ids, tier, gating, coverage status and the
+  coverage-vote recommendation (cover, defer, merge, out; docs/parity/upstream-e2e-scenarios.md section 3).
+defaults:
+  timeoutSec: 600
+tests:
+  - name: fuz-001-fuzz-rego-parser
+    description: 'FUZ-001 Fuzz Rego parser. OpaNet scenario(s): PAR-FUZZ-01, E2E-P2-02, E2E-P2-08.'
+    tags: [FUZ-001, p1, PAR-FUZZ-01, E2E-P2-02, E2E-P2-08, in-process, gate, new, cover]
+    steps:
+      - given: every embedded corpus module mutated by the seeds in testdata/fuzz/parser/seeds.txt, 2,000 mutants per gate
+          run, including U+FEFF, U+0000 and lone-surrogate escapes
+        action: fixture.workspace
+      - and: the committed parser seeds
+        action: fixture.copy
+        from: testdata/fuzz/parser/seeds.txt
+        captureAs: seeds
+        asserts:
+          - var: seeds.path
+            isNotNull: true
+      - when: each mutant is parsed by OpaNet.Syntax at V1 and at V2 with a 5-second watchdog
+        action: fuzz.run
+        target: parser
+        seed: 42
+        budget: 2000
+        captureAs: fuzz
+      - then: no exception escapes and every parse finishes within the watchdog
+        action: core.noop
+        asserts:
+          - var: fuzz.iterations
+            equals: 2000
+          - var: fuzz.crashes
+            equals: 0
+          - var: fuzz.timeouts
+            equals: 0
+      - and: printing each tree reproduces the mutant byte for byte
+        action: core.noop
+        asserts:
+          - var: fuzz.findings
+            count: 0
+      - and: every diagnostic has code rego_parse_error and a location inside the text
+        action: syntax.parse
+        source: "\uFEFFpackage p\n\nallow if {\n"
+        regoVersion: 2
+        captureAs: sample
+        asserts:
+          - var: sample.threw
+            isFalse: true
+          - var: sample.errors.0.code
+            equals: rego_parse_error
+          - var: sample.errors.0.location.row
+            lte: 3
+          - var: sample.roundTripEqual
+            isTrue: true
+      - and: a failing mutant is saved under TestResults/fuzz/parser/ with its seed and iteration
+        action: fs.list
+        path: TestResults/fuzz/parser
+        captureAs: saved
+        asserts:
+          - var: saved.count
+            equals: ${capture.fuzz.crashes}
+  - name: fuz-002-fuzz-policy-compiler
+    description: 'FUZ-002 Fuzz policy compiler. OpaNet scenario(s): PAR-FUZZ-02.'
+    tags: [FUZ-002, p1, PAR-FUZZ-02, in-process, gate, new, cover]
+    steps:
+      - given: 1,000 valid v1 and v2 modules from the seeded grammar generator, including undefined references, recursion
+          and unsafe variables
+        action: core.set
+        value:
+          target: compiler
+          seed: 42
+          budget: 1000
+        captureAs: plan
+      - when: each is compiled with RegoEngineBuilder.Build() and with CompilerPipeline.StopAfter("CheckTypes") under a 10-second
+          watchdog
+        action: fuzz.run
+        target: compiler
+        seed: ${capture.plan.seed}
+        budget: ${capture.plan.budget}
+        captureAs: fuzz
+      - then: each builds or throws RegoCompileException whose codes are all in rego_parse_error, rego_compile_error, rego_type_error,
+          rego_unsafe_var_error and rego_recursion_error
+        action: core.noop
+        asserts:
+          - var: fuzz.iterations
+            equals: 1000
+          - var: fuzz.crashes
+            equals: 0
+          - var: fuzz.timeouts
+            equals: 0
+          - var: fuzz.findings
+            count: 0
+      - and: compiling the same module twice gives the same error list in the same order
+        action: compile.check
+        modules:
+          p.rego: 'package p
+
+
+            p if { x > 1 }
+
+
+            q := r
+
+
+            r := q
+
+            '
+        captureAs: first
+      - and: the second compilation
+        action: compile.check
+        modules:
+          p.rego: 'package p
+
+
+            p if { x > 1 }
+
+
+            q := r
+
+
+            r := q
+
+            '
+        captureAs: second
+      - and: the two error lists agree
+        action: core.noop
+        asserts:
+          - var: second.errorCount
+            equals: ${capture.first.errorCount}
+          - var: second.errors.0.code
+            equals: ${capture.first.errors.0.code}
+          - var: second.errors.0.message
+            equals: ${capture.first.errors.0.message}
+      - and: every StopAfter("CheckTypes") error is also reported by the full compilation
+        action: compile.check
+        modules:
+          t.rego: 'package t
+
+
+            x := 1 + "a"
+
+            '
+        stopAfter: CheckTypes
+        captureAs: partial
+      - and: the full compilation of the same module
+        action: compile.check
+        modules:
+          t.rego: 'package t
+
+
+            x := 1 + "a"
+
+            '
+        captureAs: full
+      - and: the partial errors are among the full ones
+        action: core.noop
+        asserts:
+          - var: partial.errors.0.code
+            equals: rego_type_error
+          - var: full.errors.0.code
+            equals: ${capture.partial.errors.0.code}
+          - var: full.errorCount
+            gte: ${capture.partial.errorCount}
+  - name: fuz-003-fuzz-policy-evaluator
+    description: 'FUZ-003 Fuzz policy evaluator. OpaNet scenario(s): PAR-FUZZ-03, E2E-P4-11, E2E-P4-12.'
+    tags: [FUZ-003, p1, PAR-FUZZ-03, E2E-P4-11, E2E-P4-12, in-process, gate, new, cover]
+    steps:
+      - given: 500 compiled generated modules with seeded JSON inputs, EvalOptions.Seed = 42, EvalOptions.Now = 2026-01-01T00:00:00Z
+          and EvalOptions.Timeout = 2 s
+        action: core.set
+        value:
+          seed: 42
+          budget: 500
+        captureAs: plan
+      - when: each query is evaluated twice, with Trace = Off and with Trace = Full
+        action: fuzz.run
+        target: evaluator
+        seed: ${capture.plan.seed}
+        budget: ${capture.plan.budget}
+        captureAs: fuzz
+      - then: each evaluation returns a ResultSet or throws RegoEvalException with eval_conflict_error, eval_type_error, eval_builtin_error
+          or eval_cancel_error
+        action: core.noop
+        asserts:
+          - var: fuzz.iterations
+            equals: 500
+          - var: fuzz.crashes
+            equals: 0
+          - var: fuzz.timeouts
+            equals: 0
+      - and: both evaluations agree, and the full trace holds at most 50,000 events
+        action: core.noop
+        asserts:
+          - var: fuzz.findings
+            count: 0
+      - and: every result value round-trips through RegoJson unchanged
+        action: engine.build
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - and: a sample value round-trips through json.marshal and json.unmarshal
+        action: engine.eval
+        query: 'x := {"a": [1, 2.5, "s", null, true, {"b": {}}], "c": {1, 2}}; json.unmarshal(json.marshal(x)) == {"a": [1,
+          2.5, "s", null, true, {"b": {}}], "c": [1, 2]}'
+        seed: 42
+        now: '2026-01-01T00:00:00Z'
+        timeoutMs: 2000
+        captureAs: roundTrip
+        asserts:
+          - var: roundTrip.defined
+            isTrue: true
+  - name: fuz-004-fuzz-json-input
+    description: >-
+      FUZ-004 Fuzz JSON input. OpaNet scenario(s): PAR-FUZZ-04, E2E-P1-13. Each row writes its JSON text (rows 1-3, 5) or
+      generates it (row 4); row 5 also runs the json fuzz target over 2,000 corpus mutants, and the other rows pass budget
+      0, which runs none.
+    tags: [FUZ-004, p1, PAR-FUZZ-04, E2E-P1-13, in-process, gate, new, cover]
+    examples:
+      - input: '{"n": 1e400}'
+        text: '{"n": 1e400}'
+        depth: 1
+        genPath: gen.json
+        mutants: 0
+        valuePattern: 1e400
+        errorContains: __no_error_expected__
+      - input: a 400-digit integer
+        text: '1234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890'
+        depth: 1
+        genPath: gen.json
+        mutants: 0
+        valuePattern: ^1234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890$
+        errorContains: __no_error_expected__
+      - input: '"\ud800" (lone surrogate escape)'
+        text: '"\ud800"'
+        depth: 1
+        genPath: gen.json
+        mutants: 0
+        valuePattern: .*
+        errorContains: JsonException
+      - input: 10,000 levels of nested arrays
+        text: '[]'
+        depth: 10000
+        genPath: in.json
+        mutants: 0
+        valuePattern: ^__never__$
+        errorContains: depth
+      - input: 2,000 seeded mutants of corpus inputs
+        text: '{"seed": 42}'
+        depth: 1
+        genPath: gen.json
+        mutants: 2000
+        valuePattern: seed
+        errorContains: JsonException
+    steps:
+      - given: the seeded JSON input <input>
+        action: fixture.workspace
+      - and: its text in in.json
+        action: fixture.writeFiles
+        files:
+          in.json: ${row.text}
+      - and: generated nesting replaces it when the row asks for depth
+        action: fixture.generate
+        kind: json
+        seed: 42
+        depth: ${row.depth}
+        shape:
+          arrays: true
+        path: ${row.genPath}
+        captureAs: generated
+      - when: it is read by the JSON path of PreparedQuery.EvaluateAsync(JsonDocument) and RegoEngineBuilder.AddData
+        action: engine.build
+        dataPaths: [in.json]
+        captureAs: viaData
+      - and: the same text is evaluated as input
+        action: engine.eval
+        query: input
+        inputPath: in.json
+        captureAs: viaInput
+      - and: the row's corpus mutants run through the json fuzz target
+        action: fuzz.run
+        target: json
+        seed: 42
+        budget: ${row.mutants}
+        captureAs: mutants
+      - then: <outcome>
+        action: core.noop
+        ifCapture: viaInput.value
+        asserts:
+          - var: viaInput.value
+            matches: ${row.valuePattern}
+      - and: a read that fails names the expected reason
+        action: core.noop
+        ifCapture: viaInput.error
+        asserts:
+          - var: viaInput.error.message
+            contains: ${row.errorContains}
+      - and: no StackOverflowException, NullReferenceException or IndexOutOfRangeException escapes
+        action: core.noop
+        asserts:
+          - var: viaInput
+            notContains: NullReferenceException
+          - var: viaInput
+            notContains: IndexOutOfRangeException
+          - var: viaInput
+            notContains: StackOverflowException
+          - var: viaData
+            notContains: NullReferenceException
+          - var: viaData
+            notContains: IndexOutOfRangeException
+          - var: generated.path
+            isNotNull: true
+          - var: mutants.crashes
+            equals: 0
+          - var: mutants.findings
+            count: 0
+  - name: fuz-005-fuzz-yaml-input
+    description: >-
+      FUZ-005 Fuzz YAML input. OpaNet scenario(s): PAR-FUZZ-04, E2E-P5-04. The 64 MB allocation bound of the alias bomb is
+      not measured by any catalog action (proposal bundle.read allocatedBytes).
+    tags: [FUZ-005, p1, PAR-FUZZ-04, E2E-P5-04, in-process, gate, new, cover]
+    examples:
+      - input: 'on: yes'
+        yaml: 'on: yes
+
+          '
+        dataPattern: ^\{"on":\s*"yes"\}$
+        errorCode: none
+        mutantNote: none
+      - input: a 10-level alias expansion bomb
+        yaml: 'a: &a [x, x, x, x, x, x, x, x, x, x]
+
+          b: &b [*a, *a, *a, *a, *a, *a, *a, *a, *a, *a]
+
+          c: &c [*b, *b, *b, *b, *b, *b, *b, *b, *b, *b]
+
+          d: &d [*c, *c, *c, *c, *c, *c, *c, *c, *c, *c]
+
+          e: &e [*d, *d, *d, *d, *d, *d, *d, *d, *d, *d]
+
+          f: &f [*e, *e, *e, *e, *e, *e, *e, *e, *e, *e]
+
+          g: &g [*f, *f, *f, *f, *f, *f, *f, *f, *f, *f]
+
+          h: &h [*g, *g, *g, *g, *g, *g, *g, *g, *g, *g]
+
+          i: &i [*h, *h, *h, *h, *h, *h, *h, *h, *h, *h]
+
+          j: &j [*i, *i, *i, *i, *i, *i, *i, *i, *i, *i]
+
+          '
+        dataPattern: ^__never__$
+        errorCode: opanet_invalid_bundle
+        mutantNote: none
+      - input: a !!binary tag and a multi-document stream
+        yaml: 'a: !!binary aGVsbG8=
+
+          ---
+
+          b: 1
+
+          '
+        dataPattern: .*
+        errorCode: opanet_invalid_bundle
+        mutantNote: none
+      - input: a generated value also written as JSON
+        yaml: 'k: [1, 2.5, s, null, true]
+
+          '
+        dataPattern: ^\{"k":\s*\[1,\s*2\.5,\s*"s",\s*null,\s*true\]\}$
+        errorCode: none
+        mutantNote: none
+    steps:
+      - given: the seeded YAML document <input> as a bundle data.yaml
+        action: fixture.workspace
+      - and: the bundle
+        action: bundle.write
+        output: y.tar.gz
+        files:
+          x/x.rego: 'package x
+
+
+            ok := true
+
+            '
+          y/data.yaml: ${row.yaml}
+        manifest:
+          revision: y
+          roots: [x, y]
+        captureAs: bundle
+      - when: it is read by YamlData through BundleReader
+        action: bundle.read
+        path: ${capture.bundle.path}
+        timeoutSec: 5
+        captureAs: read
+      - then: <outcome>
+        action: core.noop
+        ifCapture: read.data.y
+        asserts:
+          - var: read.data.y
+            matches: ${row.dataPattern}
+      - and: a read that fails is a typed bundle error, never another exception type
+        action: core.noop
+        ifCapture: read.error
+        asserts:
+          - var: read.error.code
+            equals: ${row.errorCode}
+  - name: fuz-006-fuzz-rest-api-request-bodies
+    description: >-
+      FUZ-006 Fuzz REST API request bodies. OpaNet scenario(s): PAR-SEC-10, E2E-P7-05, E2E-P7-09, E2E-P7-12.
+    tags: [FUZ-006, p1, PAR-SEC-10, E2E-P7-05, E2E-P7-09, E2E-P7-12, designer-host, gate, new, cover]
+    steps:
+      - given: the designer host from DesignerHostFactory on loopback with a workspace in TempDirFixture
+        action: fixture.workspace
+        captureAs: ws
+      - and: the workspace with authz.rego
+        action: fixture.writeFiles
+        files:
+          w1/authz.rego: 'package authz
+
+
+            allow if input.user.admin
+
+            '
+      - and: the host on that root
+        action: host.start
+        mode: testServer
+        workspaceRoot: ${capture.ws.path}
+        captureAs: host
+        asserts:
+          - var: host.started
+            isTrue: true
+      - and: 500 seeded mutations of POST /api/v1/eval bodies (wrong types, missing query, timeoutMs -1 and 999999999, regoVersion
+          0, invalid UTF-8, 2 MiB bodies) and of PUT workspace file paths (../x.rego, %2e%2e/x.rego, NUL)
+        action: fixture.generate
+        kind: input
+        seed: 42
+        size: 2MiB
+        captureAs: big
+      - when: the requests are sent through the host's HttpClient
+        action: fuzz.run
+        target: hostApi
+        seed: 42
+        budget: 500
+        captureAs: fuzz
+      - then: every status is 200, 400, 408, 412, 413 or 422 and never 500
+        action: core.noop
+        asserts:
+          - var: fuzz.iterations
+            equals: 500
+          - var: fuzz.crashes
+            equals: 0
+          - var: fuzz.findings
+            count: 0
+      - and: bodies over 1 MiB get 413, and no file appears outside the workspace directory
+        action: host.request
+        method: POST
+        path: /api/v1/eval
+        json:
+          query: 'true'
+          input: ${capture.big.value}
+        captureAs: tooBig
+        asserts:
+          - var: tooBig.status
+            equals: 413
+          - var: tooBig.json.code
+            equals: opanet_body_too_large
+      - and: nothing was written outside the workspace
+        action: fs.list
+        path: ${capture.ws.path}/..
+        captureAs: outside
+        asserts:
+          - var: outside.entries
+            notContains: x.rego
+      - and: afterwards GET /healthz returns 200 and evaluating authz.rego with {"user":{"admin":true}} returns true
+        action: host.request
+        path: /healthz
+        captureAs: health
+        asserts:
+          - var: health.status
+            equals: 200
+      - and: the workspace policy still decides
+        action: host.request
+        method: POST
+        path: /api/v1/eval
+        json:
+          workspaceId: w1
+          query: data.authz.allow
+          input:
+            user:
+              admin: true
+        captureAs: decision
+        asserts:
+          - var: decision.status
+            equals: 200
+          - var: decision.json.results.0
+            isTrue: true
+    cleanup:
+      - action: host.stop
+  - name: fuz-007-fuzz-bundle-archive-parsing
+    description: >-
+      FUZ-007 Fuzz bundle archive parsing. OpaNet scenario(s): PAR-FUZZ-05, E2E-P5-02, E2E-P5-03. Row 6 runs the bundle fuzz
+      target over 1,000 mutants; the other rows pass budget 0, which runs none.
+    tags: [FUZ-007, p1, PAR-FUZZ-05, E2E-P5-02, E2E-P5-03, in-process, gate, new, cover]
+    examples:
+      - mutation: a truncated gzip stream
+        kind: truncatedGzip
+        okPattern: ^false$
+        errorContains: ''
+        mustNotContain: __none__
+        mutants: 0
+      - mutation: an entry named ../evil.rego
+        kind: dotDotEntry
+        okPattern: ^false$
+        errorContains: evil.rego
+        mustNotContain: __none__
+        mutants: 0
+      - mutation: an entry named /abs.rego or C:\x.rego
+        kind: absoluteEntry
+        okPattern: ^(true|false)$
+        errorContains: ''
+        mustNotContain: __none__
+        mutants: 0
+      - mutation: a symlink or hard-link entry
+        kind: linkEntry
+        okPattern: ^(true|false)$
+        errorContains: ''
+        mustNotContain: outside-secret
+        mutants: 0
+      - mutation: a gzip bomb or an entry declaring 2 GiB
+        kind: gzipBomb
+        okPattern: ^false$
+        errorContains: bomb.json
+        mustNotContain: __none__
+        mutants: 0
+      - mutation: 1,000 seeded mutants of built bundles
+        kind: none
+        okPattern: ^true$
+        errorContains: ''
+        mustNotContain: __none__
+        mutants: 1000
+    steps:
+      - given: a bundle archive in a MemoryStream mutated to <mutation> and a reader size limit of 1 MiB
+        action: fixture.workspace
+      - and: the mutated archive
+        action: fixture.generate
+        kind: bundle
+        seed: 42
+        shape:
+          mutation: ${row.kind}
+        path: m.tar.gz
+        captureAs: archive
+      - when: it is read with TarGzBundleSource and BundleReader
+        action: bundle.read
+        path: ${capture.archive.path}
+        sizeLimitBytes: 1048576
+        captureAs: read
+      - and: the row's seeded mutants run through the bundle fuzz target
+        action: fuzz.run
+        target: bundle
+        seed: 42
+        budget: ${row.mutants}
+        captureAs: mutants
+      - then: <outcome>
+        action: core.noop
+        asserts:
+          - var: read.ok
+            matches: ${row.okPattern}
+          - var: read
+            notContains: ${row.mustNotContain}
+          - var: mutants.crashes
+            equals: 0
+          - var: mutants.findings
+            count: 0
+      - and: a failed read is opanet_invalid_bundle naming the entry
+        action: core.noop
+        ifCapture: read.error
+        asserts:
+          - var: read.error.code
+            equals: opanet_invalid_bundle
+          - var: read.error.message
+            contains: ${row.errorContains}
+      - and: nothing resolves outside the root
+        action: fs.list
+        path: ..
+        captureAs: parent
+        asserts:
+          - var: parent.entries
+            notContains: evil.rego
+  - name: fuz-008-fuzz-bundle-manifest-parsing
+    description: >-
+      FUZ-008 Fuzz bundle manifest parsing. OpaNet scenario(s): PAR-FUZZ-05, E2E-P5-01. Row 6 runs the bundle fuzz target
+      over 1,000 manifest mutants; the other rows pass budget 0, which runs none.
+    tags: [FUZ-008, p1, PAR-FUZZ-05, E2E-P5-01, in-process, gate, new, cover]
+    examples:
+      - manifest: '{"roots": "a"}'
+        okPattern: ^false$
+        errorCode: opanet_invalid_bundle
+        errorContains: roots
+        mutants: 0
+      - manifest: '{"rego_version": 3}'
+        okPattern: ^false$
+        errorCode: opanet_invalid_rego_version
+        errorContains: rego_version
+        mutants: 0
+      - manifest: '{"rego_version": 0}'
+        okPattern: ^false$
+        errorCode: opanet_invalid_rego_version
+        errorContains: rego_version
+        mutants: 0
+      - manifest: '{"roots": ["a", "a/b"]}'
+        okPattern: ^false$
+        errorCode: opanet_invalid_bundle
+        errorContains: overlap
+        mutants: 0
+      - manifest: '{"revision": "r1", "x_unknown": true}'
+        okPattern: ^true$
+        errorCode: none
+        errorContains: ''
+        mutants: 0
+      - manifest: 1,000 seeded mutants of valid manifests
+        okPattern: ^true$
+        errorCode: none
+        errorContains: ''
+        mutants: 1000
+    steps:
+      - given: an in-memory bundle whose .manifest is <manifest>
+        action: fixture.workspace
+      - and: the bundle with that manifest text
+        action: bundle.write
+        output: m.tar.gz
+        rawEntries:
+          - name: .manifest
+            content: ${row.manifest}
+            type: file
+          - name: a/x.rego
+            content: 'package a
+
+
+              ok := true
+
+              '
+            type: file
+        captureAs: bundle
+      - when: the bundle is read
+        action: bundle.read
+        path: ${capture.bundle.path}
+        captureAs: read
+      - and: the row's seeded manifest mutants run through the bundle fuzz target
+        action: fuzz.run
+        target: bundle
+        seed: 42
+        budget: ${row.mutants}
+        captureAs: mutants
+      - then: <outcome>
+        action: core.noop
+        asserts:
+          - var: read.ok
+            matches: ${row.okPattern}
+          - var: mutants.crashes
+            equals: 0
+          - var: mutants.findings
+            count: 0
+      - and: a failed read carries the typed code and names the field
+        action: core.noop
+        ifCapture: read.error
+        asserts:
+          - var: read.error.code
+            equals: ${row.errorCode}
+          - var: read.error.message
+            contains: ${row.errorContains}
+  - name: fuz-009-fuzz-regular-expression-functions
+    description: 'FUZ-009 Fuzz regular expression functions. OpaNet scenario(s): PAR-FUZZ-06, PAR-BI-04.'
+    tags: [FUZ-009, p1, PAR-FUZZ-06, PAR-BI-04, in-process, gate, new, cover]
+    steps:
+      - given: the regex builtins of PG-06 and 1,000 seeded RE2 patterns and subjects of up to 10,000 code points, plus look-behind
+          and back-reference patterns
+        action: engine.build
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: regex.match, regex.find_n, regex.split and regex.replace are evaluated
+        action: fuzz.run
+        target: regex
+        seed: 42
+        budget: 1000
+        captureAs: fuzz
+      - then: each call returns a value or fails with eval_builtin_error, and no RegexMatchTimeoutException escapes
+        action: core.noop
+        asserts:
+          - var: fuzz.iterations
+            equals: 1000
+          - var: fuzz.crashes
+            equals: 0
+      - and: every pattern RE2 rejects fails, and every call completes within 1 second
+        action: engine.eval
+        query: regex.match("(?<=a)b", "ab")
+        strictBuiltinErrors: true
+        captureAs: lookBehind
+        asserts:
+          - var: lookBehind.error.code
+            equals: eval_builtin_error
+          - var: fuzz.timeouts
+            equals: 0
+      - and: a back-reference pattern is rejected too
+        action: engine.eval
+        query: regex.match("(a)\\1", "aa")
+        strictBuiltinErrors: true
+        captureAs: backRef
+        asserts:
+          - var: backRef.error.code
+            equals: eval_builtin_error
+      - and: 200 committed pattern and subject pairs equal their opa eval goldens
+        action: fuzz.run
+        target: regex
+        replay: true
+        captureAs: replay
+        asserts:
+          - var: replay.findings
+            count: 0
+          - var: replay.crashes
+            equals: 0
+  - name: fuz-010-fuzz-jwt-parsing
+    description: 'FUZ-010 Fuzz JWT parsing. OpaNet scenario(s): PAR-FUZZ-07, PAR-BI-09.'
+    tags: [FUZ-010, p1, PAR-FUZZ-07, PAR-BI-09, in-process, gate, new, cover]
+    steps:
+      - given: 'AddCryptoBuiltins(), test-time keys, a fixed EvalOptions.Now and 1,000 seeded mutations of corpus tokens (base64url
+          corruption, "alg": 1, "alg": "none", 1 to 5 segments, a 1 MB kid)'
+        action: engine.build
+        builtinPackages: [crypto]
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: io.jwt.decode, io.jwt.decode_verify and io.jwt.verify_rs256 are evaluated
+        action: fuzz.run
+        target: jwt
+        seed: 42
+        budget: 1000
+        captureAs: fuzz
+      - then: each call returns a value or fails with eval_builtin_error, and no exception escapes
+        action: core.noop
+        asserts:
+          - var: fuzz.iterations
+            equals: 1000
+          - var: fuzz.crashes
+            equals: 0
+          - var: fuzz.timeouts
+            equals: 0
+      - and: 'io.jwt.decode_verify never returns true as its first element for a mutated token, and "alg": "none" never verifies'
+        action: engine.eval
+        query: 'io.jwt.decode_verify("eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJzdWIiOiJ1In0.", {"secret": "s"})[0]'
+        now: '2026-01-01T00:00:00Z'
+        captureAs: algNone
+        asserts:
+          - var: algNone.value
+            isFalse: true
+          - var: fuzz.findings
+            count: 0
+  - name: fuz-011-fuzz-cryptographic-functions
+    description: 'FUZ-011 Fuzz cryptographic functions. OpaNet scenario(s): PAR-FUZZ-07, PAR-BI-08.'
+    tags: [FUZ-011, p1, PAR-FUZZ-07, PAR-BI-08, in-process, gate, new, cover]
+    steps:
+      - given: AddCryptoBuiltins() and 1,000 seeded mutations of corpus PEM keys and certificates (wrong PEM labels, DER length
+          overflow, truncation, 0-byte keys)
+        action: engine.build
+        builtinPackages: [crypto]
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: crypto.x509.parse_certificates, crypto.x509.parse_rsa_private_key and crypto.parse_private_keys are evaluated
+        action: fuzz.run
+        target: crypto
+        seed: 42
+        budget: 1000
+        captureAs: fuzz
+      - then: each call returns a value or fails with eval_builtin_error, and no exception escapes
+        action: core.noop
+        asserts:
+          - var: fuzz.iterations
+            equals: 1000
+          - var: fuzz.crashes
+            equals: 0
+      - and: each call completes within 1 second with less than 16 MB allocated on the evaluating thread
+        action: core.noop
+        asserts:
+          - var: fuzz.timeouts
+            equals: 0
+          - var: fuzz.findings
+            count: 0
+  - name: fuz-012-fuzz-json-patch-operations
+    description: 'FUZ-012 Fuzz JSON Patch operations. OpaNet scenario(s): PAR-FUZZ-08, PAR-BI-03.'
+    tags: [FUZ-012, p1, PAR-FUZZ-08, PAR-BI-03, in-process, gate, new, cover]
+    steps:
+      - given: json.patch from PG-05, 1,000 seeded documents and patch lists (add, remove, replace, move, copy, test, unknown
+          ops; paths /a/~1b, /-, out-of-range indexes, ~2) and 300 committed cases with opa eval goldens
+        action: engine.build
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: json.patch(doc, patch) is evaluated
+        action: fuzz.run
+        target: jsonPatch
+        seed: 42
+        budget: 1000
+        captureAs: fuzz
+      - then: each committed case gives the golden's value, undefined result or eval_builtin_error, and no other exception
+          escapes
+        action: fuzz.run
+        target: jsonPatch
+        replay: true
+        captureAs: replay
+        asserts:
+          - var: fuzz.crashes
+            equals: 0
+          - var: fuzz.findings
+            count: 0
+          - var: replay.crashes
+            equals: 0
+          - var: replay.findings
+            count: 0
+      - and: json.patch(d, []) equals d, a test op on the current value succeeds, and add then remove of a new key returns
+          d
+        action: engine.eval
+        query: 'd := {"a": 1, "b/c": [1, 2]}; json.patch(d, []) == d; json.patch(d, [{"op": "test", "path": "/a", "value":
+          1}]) == d; json.patch(json.patch(d, [{"op": "add", "path": "/n", "value": 2}]), [{"op": "remove", "path": "/n"}])
+          == d'
+        captureAs: laws
+        asserts:
+          - var: laws.defined
+            isTrue: true
+  - name: fuz-013-fuzz-schema-validation
+    description: 'FUZ-013 Fuzz schema validation. OpaNet scenario(s): PAR-FUZZ-09, E2E-P3-12, PAR-BI-13.'
+    tags: [FUZ-013, p1, PAR-FUZZ-09, E2E-P3-12, PAR-BI-13, in-process, gate, new, cover]
+    steps:
+      - given: 500 seeded schemas with $ref cycles, 50-member allOf and anyOf, invalid type values and remote $refs, a recording
+          stub HttpMessageHandler and capabilities with an empty allow_net
+        action: httpstub.start
+        routes:
+          - method: GET
+            path: /schema.json
+            status: 200
+            json:
+              type: object
+        captureAs: stub
+      - and: a schema with a $ref cycle and a remote $ref
+        action: core.set
+        value:
+          input:
+            type: object
+            properties:
+              a:
+                $ref: '#/definitions/node'
+              r:
+                $ref: http://svc.test/schema.json
+            definitions:
+              node:
+                type: object
+                properties:
+                  b:
+                    $ref: '#/definitions/node'
+                  c:
+                    type: string
+        captureAs: schemas
+      - when: each schema is added with AddSchema("input", ...) and WithTypeCheckAnnotations(true) and a module reading input.a.b.c
+          is built
+        action: engine.build
+        modules:
+          s.rego: 'package s
+
+
+            x := input.a.b.c
+
+            '
+        schemas: ${capture.schemas}
+        typeCheckAnnotations: true
+        services:
+          http: ${capture.stub.name}
+        options:
+          allowNet: []
+        timeoutSec: 5
+        captureAs: build
+      - and: the 500 seeded schemas run through the schema fuzz target
+        action: fuzz.run
+        target: schema
+        seed: 42
+        budget: 500
+        captureAs: fuzz
+      - then: each build succeeds or fails with rego_type_error within 5 seconds, cycles included, and no other exception
+          escapes
+        action: core.noop
+        asserts:
+          - var: build.ok
+            isNotNull: true
+          - var: fuzz.crashes
+            equals: 0
+          - var: fuzz.timeouts
+            equals: 0
+          - var: fuzz.findings
+            count: 0
+      - and: a failed build is a rego_type_error
+        action: core.noop
+        asserts:
+          - var: build
+            notContains: rego_parse_error
+          - var: build
+            notContains: rego_compile_error
+          - var: build
+            notContains: rego_unsafe_var_error
+          - var: build
+            notContains: rego_recursion_error
+      - and: the stub handler records zero requests
+        action: httpstub.requests
+        captureAs: seen
+        asserts:
+          - var: seen.count
+            equals: 0
+  - name: fuz-014-fuzz-wasm-module-input
+    description: 'FUZ-014 Fuzz Wasm module input. OpaNet scenario(s): PAR-CMP-13.'
+    tags: [FUZ-014, p1, PAR-CMP-13, in-process, gate, scope-gated, out]
+    steps:
+      - given: PD-3 has lifted Wasm and 200 mutated policy.wasm files (truncated, wrong magic, wrong ABI globals, oversized
+          memory imports, missing exports) in in-memory bundles
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CMP-13 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: each bundle is loaded and evaluated
+        action: core.noop
+      - then: each load fails with a typed bundle or Wasm error naming policy.wasm, or evaluates, and the host process never
+          crashes
+        action: core.noop
+      - and: memory use stays under the configured Wasm memory limit
+        action: core.noop
+  - name: fuz-015-fuzz-storage-paths
+    description: 'FUZ-015 Fuzz storage paths. OpaNet scenario(s): PAR-FUZZ-10, E2E-P1-14, E2E-P5-03.'
+    tags: [FUZ-015, p1, PAR-FUZZ-10, E2E-P1-14, E2E-P5-03, in-process, gate, new, defer]
+    steps:
+      - given: 500 seeded data trees whose keys include "", ".", "/", "%2F", "~1", "if", emoji, U+0000, 1,000-character keys
+          and "01", added with RegoEngineBuilder.AddData(doc, path) and as in-memory bundle directories
+        action: engine.build
+        data:
+          a/b:
+            '%2F': 1
+            ? ''
+            : 2
+            .: 3
+            /: 4
+            ~1: 5
+            if: 6
+            😀: 7
+            '01': 8
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: every leaf is read with string-key refs such as data["a/b"]["%2F"] and through walk(data)
+        action: engine.eval
+        query: data["a/b"]["%2F"] == 1; data["a/b"][""] == 2; data["a/b"]["/"] == 4; data["a/b"]["~1"] == 5; data["a/b"]["01"]
+          == 8; count([v | walk(data["a/b"], [p, v]); count(p) == 1]) == 8
+        captureAs: leaves
+      - and: the 500 seeded trees run through the dataPath fuzz target
+        action: fuzz.run
+        target: dataPath
+        seed: 42
+        budget: 500
+        captureAs: fuzz
+      - then: every leaf reads back equal to what was written, and no key containing "/" is split into two segments
+        action: engine.eval
+        query: not data.a
+        captureAs: notSplit
+        asserts:
+          - var: leaves.defined
+            isTrue: true
+          - var: notSplit.defined
+            isTrue: true
+          - var: fuzz.crashes
+            equals: 0
+          - var: fuzz.findings
+            count: 0
+      - and: a path that cannot be mounted fails with ArgumentException (AddData) or opanet_invalid_bundle (bundles) naming
+          it
+        action: fixture.workspace
+      - and: a bundle whose data file sits under a root it does not declare
+        action: bundle.write
+        output: bad.tar.gz
+        files:
+          z/data.json: '{"k": 1}'
+        manifest:
+          revision: bad
+          roots: [a]
+        captureAs: bad
+      - and: reading it names the path
+        action: bundle.read
+        path: ${capture.bad.path}
+        captureAs: badRead
+        asserts:
+          - var: badRead.ok
+            isFalse: true
+          - var: badRead.error.code
+            equals: opanet_invalid_bundle
+          - var: badRead.error.message
+            contains: z
+  - name: fuz-016-fuzz-configuration-parsing
+    description: 'FUZ-016 Fuzz configuration parsing. OpaNet scenario(s): PAR-FUZZ-11, E2E-P1-05, PAR-CP-09.'
+    tags: [FUZ-016, p1, PAR-FUZZ-11, E2E-P1-05, PAR-CP-09, in-process, gate, new, defer]
+    steps:
+      - given: '500 seeded mutations of the vendored capabilities.json (missing builtins, wrong decl types, duplicate names,
+          "allow_net": "x", truncated JSON) and 200 generated Designer:* settings sets (negative MaxEvalTimeoutMs, MaxRequestBodyBytes
+          0, non-boolean AllowNetworkBuiltins)'
+        action: fixture.workspace
+      - and: one hand-made invalid capabilities file
+        action: fixture.writeFiles
+        files:
+          caps.json: '{"builtins": [], "allow_net": "x"}'
+      - when: each file goes through Capabilities.Load and WithCapabilities(...).Build(), and each settings set configures
+          DesignerHostFactory
+        action: fuzz.run
+        target: capabilities
+        seed: 42
+        budget: 500
+        captureAs: caps
+      - and: the settings sets configure the host
+        action: fuzz.run
+        target: designerOptions
+        seed: 42
+        budget: 200
+        captureAs: settings
+      - and: the invalid capabilities file is built
+        action: engine.build
+        capabilities: caps.json
+        captureAs: badCaps
+      - then: invalid capabilities fail with RegoConfigurationException or JsonException naming the field or builtin, and
+          no other exception escapes
+        action: core.noop
+        asserts:
+          - var: caps.crashes
+            equals: 0
+          - var: caps.findings
+            count: 0
+          - var: badCaps.ok
+            isFalse: true
+          - var: badCaps.errors.0.message
+            contains: allow_net
+      - and: invalid settings stop host startup with an options validation error naming the key, so the host never runs with
+          a body limit of 0 or a negative timeout
+        action: host.start
+        mode: testServer
+        options:
+          Designer:MaxRequestBodyBytes: '0'
+        captureAs: host
+        asserts:
+          - var: settings.crashes
+            equals: 0
+          - var: settings.findings
+            count: 0
+          - var: host.started
+            isFalse: true
+          - var: host.error
+            contains: Designer:MaxRequestBodyBytes
+    cleanup:
+      - action: host.stop
+  - name: fuz-017-replay-historical-crash-inputs
+    description: >-
+      FUZ-017 Replay historical crash inputs. OpaNet scenario(s): PAR-FUZZ-12, E2E-P6-27. The negative half (an input without
+      .meta.json or with a different outcome fails naming the file) is a unit test of FuzzRegressionTests; this case asserts
+      that every committed input replays cleanly.
+    tags: [FUZ-017, p1, PAR-FUZZ-12, E2E-P6-27, in-process, gate, new, cover]
+    steps:
+      - given: testdata/fuzz/<target>/regressions/ for every fuzz target, each input with a .meta.json recording the fixing
+          change and the expected outcome
+        action: fs.list
+        path: testdata/fuzz
+        captureAs: corpus
+        asserts:
+          - var: corpus.count
+            gt: 0
+      - when: FuzzRegressionTests replays every saved input through its target with the target's watchdog
+        action: fuzz.run
+        target: ${row.target}
+        replay: true
+        table:
+          - target: parser
+          - target: compiler
+          - target: evaluator
+          - target: json
+          - target: yaml
+          - target: bundle
+          - target: regex
+          - target: jwt
+          - target: crypto
+          - target: jsonPatch
+          - target: schema
+          - target: dataPath
+          - target: capabilities
+          - target: designerOptions
+          - target: hostApi
+        captureAs: replays
+      - then: each input gives its recorded outcome and no exception escapes
+        action: core.noop
+        asserts:
+          - var: replays
+            count: 15
+          - var: replays.0.findings
+            count: 0
+          - var: replays.1.findings
+            count: 0
+          - var: replays.2.findings
+            count: 0
+          - var: replays.3.findings
+            count: 0
+          - var: replays.4.findings
+            count: 0
+          - var: replays.5.findings
+            count: 0
+          - var: replays.6.findings
+            count: 0
+          - var: replays.7.findings
+            count: 0
+          - var: replays.8.findings
+            count: 0
+          - var: replays.9.findings
+            count: 0
+          - var: replays.10.findings
+            count: 0
+          - var: replays.11.findings
+            count: 0
+          - var: replays.12.findings
+            count: 0
+          - var: replays.13.findings
+            count: 0
+          - var: replays.14.findings
+            count: 0
+      - and: an input without a .meta.json, or with a different outcome, fails the test naming the file
+        action: repo.check
+        check: testHygiene
+        args:
+          test: FuzzRegressionTests
+          requireMeta: testdata/fuzz/*/regressions/*
+        captureAs: hygiene
+        asserts:
+          - var: hygiene.ok
+            isTrue: true
+          - var: hygiene.findingCount
+            equals: 0
+  - name: fuz-018-regression-test-previously-fixed-defects
+    description: >-
+      FUZ-018 Regression test previously fixed defects. OpaNet scenario(s): E2E-P4-16, E2E-P9-03, E2E-P1-06, E2E-P4-18, PAR-ENG-06.
+    tags: [FUZ-018, p1, E2E-P4-16, E2E-P9-03, E2E-P1-06, E2E-P4-18, PAR-ENG-06, in-process, gate, existing, cover]
+    steps:
+      - given: the upstream fixed-defect corpus cases fix1863, partialsetdoc test-issue-3369, test-issue-3376 and test-issue-3819,
+          withkeyword test-with-function-mocks-issue-5299 and objectremoveidempotent
+        action: core.set
+        value:
+          categories: [fix1863, objectremoveidempotent]
+          cases:
+            - partialsetdoc/test-issue-3369.yaml
+            - partialsetdoc/test-issue-3376.yaml
+            - partialsetdoc/test-issue-3819.yaml
+            - withkeyword/test-with-function-mocks-issue-5299.yaml
+        captureAs: defects
+      - when: the conformance gate runs them through FacadeConformanceTarget
+        action: conformance.run
+        categories: ${capture.defects.categories}
+        captureAs: dirs
+      - and: the single fixed-defect cases
+        action: conformance.run
+        cases: ${capture.defects.cases}
+        captureAs: cases
+      - then: every one passes and the gate has zero unclassified failures (E2E-P4-16)
+        action: conformance.run
+        all: true
+        captureAs: gate
+        asserts:
+          - var: dirs.caseCount
+            gt: 0
+          - var: dirs.fail
+            equals: 0
+          - var: dirs.pass
+            equals: ${capture.dirs.caseCount}
+          - var: cases.fail
+            equals: 0
+          - var: cases.pass
+            equals: ${capture.cases.caseCount}
+          - var: gate.fail
+            equals: 0
+      - and: every entry in exclusions.json has a non-empty reason and owner and names an existing case (E2E-P9-03), and PAR-ENG-06
+          later empties the file
+        action: repo.check
+        check: exclusions
+        captureAs: exclusions
+        asserts:
+          - var: exclusions.ok
+            isTrue: true
+          - var: exclusions.findingCount
+            equals: 0
+      - and: a golden whose input changed without regeneration fails StaleGoldenTests with the input path (E2E-P1-06)
+        action: repo.check
+        check: testHygiene
+        args:
+          test: StaleGoldenTests
+        captureAs: stale
+        asserts:
+          - var: stale.ok
+            isTrue: true
+          - var: stale.findingCount
+            equals: 0
+  - name: fuz-019-differential-testing-across-opa-versions
+    description: >-
+      FUZ-019 Differential testing across OPA versions. OpaNet scenario(s): PAR-FUZZ-13, E2E-P4-18, E2E-P1-07, E2E-P1-06,
+      PAR-TRC-01, PAR-LANG-07. The PD-1 re-sync mode (-OldOpa and -NewOpa) runs only during a re-sync change; this case runs
+      the gate-less differential comparison at the pinned version.
+    tags: [FUZ-019, p1, PAR-FUZZ-13, E2E-P4-18, E2E-P1-07, E2E-P1-06, PAR-TRC-01, PAR-LANG-07, golden, off-gate, new, cover]
+    timeoutSec: 3900
+    steps:
+      - given: the seeded program generator of FUZ-002, opa exactly 1.23.0 on PATH (the regen-goldens version guard) and the
+          built opanet tool
+        action: fixture.workspace
+      - and: the opanet tool installed from ./packages
+        action: tool.install
+        captureAs: tool
+        asserts:
+          - var: tool.exitCode
+            equals: 0
+      - when: pwsh scripts/fuzz-differential.ps1 -Count 5000 runs opa eval --format json and opanet eval --format json on
+          each generated program
+        action: fuzz.run
+        target: differential
+        seed: 42
+        budget: 5000
+        timeoutSec: 3600
+        captureAs: diff
+      - then: stdout and exit code are equal for every program, except programs where opanet exits 2 with opanet_missing_builtins,
+          which are counted separately
+        action: core.noop
+        asserts:
+          - var: diff.iterations
+            equals: 5000
+          - var: diff.crashes
+            equals: 0
+          - var: diff.findings
+            count: 0
+      - and: each mismatch is saved as a candidate differential fixture for review and the script exits non-zero
+        action: fs.list
+        path: TestResults/fuzz/differential
+        captureAs: candidates
+        asserts:
+          - var: candidates.count
+            equals: 0
+      - and: during a PD-1 re-sync, -OldOpa and -NewOpa on the same seeds list every program whose opa output changed between
+          versions, attached to the re-sync change
+        action: core.noop
+        asserts:
+          - var: diff.timeouts
+            equals: 0
+    cleanup:
+      - action: tool.uninstall
+        toolPath: ${capture.tool.toolPath}
+  - name: fuz-020-differential-testing-between-native-and-wasm-execution
+    description: >-
+      FUZ-020 Differential testing between native and Wasm execution. OpaNet scenario(s): PAR-CMP-05.
+    tags: [FUZ-020, p1, PAR-CMP-05, process, ci-only, planned, scope-gated, out]
+    steps:
+      - given: PD-3 has lifted Wasm (PD-4 recommends never lifting) and a Wasm build of the corpus policies
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CMP-05 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the corpus cases are evaluated through the Wasm target
+        action: core.noop
+      - then: every result equals the corpus expectation that the native engine meets on the gate
+        action: core.noop

@@ -1,0 +1,755 @@
+# Generated from docs/test-scenarios/opanet/19-concurrency.feature and the authored steps;
+# edit this suite directly from now on (the feature file is the specification it came from).
+suite: concurrency
+description: >-
+  OpaNet acceptance cases for OPA test catalog TS-19 (Concurrency), generated from docs/test-scenarios/opanet/19-concurrency.feature:
+  one case per catalog id. Tags give the catalog id, priority, OpaNet scenario ids, tier, gating, coverage status and the
+  coverage-vote recommendation (cover, defer, merge, out; docs/parity/upstream-e2e-scenarios.md section 3). Not applicable
+  to OpaNet, so not listed as cases: CON-013 (Go's -race detector has no .NET counterpart; immutable values and the parallel
+  stress scenarios of CON-001, CON-002, CON-005 and TS-13 STO-007/009 stand in for it).
+defaults:
+  timeoutSec: 600
+tests:
+  - name: con-001-parallel-policy-evaluation
+    description: >-
+      CON-001 Parallel policy evaluation. OpaNet scenario(s): PAR-CON-03, E2E-P4-05. The echo and allow workers run as two
+      concurrent batches of 16 tasks one after the other; each result is checked against the caller's own id by the query
+      itself.
+    tags: [CON-001, p0, PAR-CON-03, E2E-P4-05, in-process, gate, new, cover]
+    steps:
+      - given: 'one RegoEngine with data.roles for ids 0 to 999 and module "echo := {\"id\": input.id, \"role\": data.roles[input.id]}"'
+        action: fixture.workspace
+      - and: data.roles generated for ids 0 to 999, every tenth id an admin
+        action: fixture.generate
+        kind: json
+        seed: 42
+        count: 1000
+        shape:
+          wrapIn: roles
+          keys: 0..999
+          value: role
+          adminEvery: 10
+        path: roles.json
+        captureAs: roles
+      - and: the shared engine
+        action: engine.build
+        modules:
+          x.rego: 'package x
+
+
+            echo := {"id": input.id, "role": data.roles[input.id]}
+
+
+            default allow := false
+
+
+            allow if data.roles[input.id] == "admin"
+
+            '
+        dataPaths: ['${capture.roles.path}']
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - and: 1,000 distinct ids as inputs
+        action: fixture.generate
+        kind: input
+        seed: 42
+        count: 1000
+        shape:
+          field: id
+          keys: 0..999
+          distinct: true
+        captureAs: ids
+      - when: 32 tasks each prepare data.x.echo or data.x.allow from the shared engine and evaluate it 1,000 times with their
+          own distinct ids
+        action: engine.evalMany
+        query: 'data.x.echo == {"id": input.id, "role": data.roles[input.id]}'
+        inputs: ${capture.ids.value}
+        expect: [true]
+        parallelism: 16
+        iterations: 16000
+        captureAs: echo
+      - and: the 16 allow tasks
+        action: engine.evalMany
+        query: data.x.allow == (data.roles[input.id] == "admin")
+        inputs: ${capture.ids.value}
+        expect: [true]
+        parallelism: 16
+        iterations: 16000
+        captureAs: allow
+      - then: every echo result carries the call's own id and role
+        action: core.noop
+        asserts:
+          - var: echo.mismatches
+            equals: 0
+      - and: every allow result is true exactly for admin ids
+        action: core.noop
+        asserts:
+          - var: allow.mismatches
+            equals: 0
+      - and: all 32,000 evaluations complete without an exception
+        action: core.noop
+        asserts:
+          - var: echo.total
+            equals: 16000
+          - var: allow.total
+            equals: 16000
+          - var: echo.errors
+            equals: 0
+          - var: allow.errors
+            equals: 0
+  - name: con-002-parallel-prepared-query-evaluation
+    description: >-
+      CON-002 Parallel prepared-query evaluation. OpaNet scenario(s): E2E-P4-05. The expected value null stands for an undefined
+      result.
+    tags: [CON-002, p0, E2E-P4-05, in-process, gate, existing, cover]
+    steps:
+      - given: one PreparedQuery for "data.authz.allow"
+        action: engine.build
+        modules:
+          authz.rego: 'package authz
+
+
+            allow if input.user.admin
+
+            '
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: 64 EvaluateAsync calls run in parallel, alternating {"user":{"admin":true}} and {"user":{"suspended":true}}
+        action: engine.evalMany
+        query: data.authz.allow
+        inputs:
+          - user:
+              admin: true
+          - user:
+              suspended: true
+        expect:
+          - true
+          - null
+        parallelism: 64
+        iterations: 64
+        captureAs: run
+      - then: every admin call returns Allowed = true and every suspended call returns undefined
+        action: core.noop
+        asserts:
+          - var: run.total
+            equals: 64
+          - var: run.mismatches
+            equals: 0
+      - and: no call throws
+        action: core.noop
+        asserts:
+          - var: run.errors
+            equals: 0
+  - name: con-003-simultaneous-policy-updates
+    description: 'CON-003 Simultaneous policy updates. OpaNet scenario(s): PAR-SRV-22.'
+    tags: [CON-003, p0, PAR-SRV-22, process, ci-only, scope-gated, out]
+    steps:
+      - given: OpaNet.Server on 127.0.0.1:0 and 8 writer tasks
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-SRV-22 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: each writer PUTs its own policy p<i> 50 times with "n := <round>" while 32 readers POST decisions
+        action: core.noop
+      - then: every request succeeds
+        action: core.noop
+      - and: afterwards data.w<i>.n is 49 for every writer
+        action: core.noop
+  - name: con-004-simultaneous-data-updates
+    description: 'CON-004 Simultaneous data updates. OpaNet scenario(s): PAR-SRV-22.'
+    tags: [CON-004, p0, PAR-SRV-22, process, ci-only, scope-gated, out]
+    steps:
+      - given: OpaNet.Server on 127.0.0.1:0 and 8 writer tasks
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-SRV-22 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: 'each writer PUTs /v1/data/d<i> 50 times with {"v": <round>} while 32 readers POST decisions'
+        action: core.noop
+      - then: every request succeeds
+        action: core.noop
+      - and: 'afterwards GET /v1/data/d<i> returns {"v": 49} for every writer'
+        action: core.noop
+  - name: con-005-policy-update-during-evaluation
+    description: >-
+      CON-005 Policy update during evaluation. OpaNet scenario(s): PAR-CON-04. engine.evalMany swaps once, half-way; swapping
+      every 200 evaluations needs the proposed swapEvery parameter.
+    tags: [CON-005, p0, PAR-CON-04, in-process, gate, new, merge]
+    steps:
+      - given: engines E1 and E2p that differ only in the policy and 32 workers evaluating through a shared engine reference
+        action: engine.build
+        name: E1
+        modules:
+          x.rego: 'package x
+
+
+            v := "p1"
+
+            '
+        data:
+          meta:
+            rev: d1
+        captureAs: e1
+        asserts:
+          - var: e1.ok
+            isTrue: true
+      - and: engine E2p with the changed policy and the same data
+        action: engine.build
+        name: E2p
+        modules:
+          x.rego: 'package x
+
+
+            v := "p2"
+
+            '
+        data:
+          meta:
+            rev: d1
+        captureAs: e2
+        asserts:
+          - var: e2.ok
+            isTrue: true
+      - when: the test swaps the reference between E1 and E2p every 200 evaluations for 20,000 evaluations
+        action: engine.evalMany
+        engine: E1
+        swapTo: E2p
+        query: data.x.v
+        expect: [p1, p2]
+        parallelism: 32
+        iterations: 20000
+        captureAs: run
+      - then: every result equals the expected value of the engine on which that evaluation started
+        action: core.noop
+        asserts:
+          - var: run.total
+            equals: 20000
+          - var: run.mismatches
+            equals: 0
+      - and: no evaluation throws
+        action: core.noop
+        asserts:
+          - var: run.errors
+            equals: 0
+  - name: con-006-data-update-during-evaluation
+    description: >-
+      CON-006 Data update during evaluation. OpaNet scenario(s): PAR-CON-04, E2E-P1-14. A 5 ms test builtin keeps evaluations
+      in flight across the swap; engine.evalMany swaps once, half-way (proposal swapEvery).
+    tags: [CON-006, p0, PAR-CON-04, E2E-P1-14, in-process, gate, new, merge]
+    steps:
+      - given: engines E1 and E2d that differ only in data.meta.rev and 32 workers evaluating through a shared engine reference
+        action: engine.build
+        name: E1
+        modules:
+          x.rego: 'package x
+
+
+            rev := data.meta.rev if test.slow()
+
+            '
+        customBuiltins:
+          - name: test.slow
+            decl:
+              args: []
+              result: boolean
+            behavior: sleepMs
+            sleepMs: 5
+        data:
+          meta:
+            rev: r1
+        captureAs: e1
+        asserts:
+          - var: e1.ok
+            isTrue: true
+      - and: engine E2d with data.meta.rev r2
+        action: engine.build
+        name: E2d
+        modules:
+          x.rego: 'package x
+
+
+            rev := data.meta.rev if test.slow()
+
+            '
+        customBuiltins:
+          - name: test.slow
+            decl:
+              args: []
+              result: boolean
+            behavior: sleepMs
+            sleepMs: 5
+        data:
+          meta:
+            rev: r2
+        captureAs: e2
+        asserts:
+          - var: e2.ok
+            isTrue: true
+      - when: the test swaps the reference between E1 and E2d every 200 evaluations
+        action: engine.evalMany
+        engine: E1
+        swapTo: E2d
+        query: data.x.rev
+        expect: [r1, r2]
+        parallelism: 32
+        iterations: 4000
+        captureAs: run
+      - then: every result equals the expected value of the engine on which that evaluation started
+        action: core.noop
+        asserts:
+          - var: run.mismatches
+            equals: 0
+          - var: run.errors
+            equals: 0
+      - and: an evaluation that finishes after a swap still returns its starting engine's value
+        action: core.noop
+        asserts:
+          - var: run.mixedVersions
+            equals: 0
+          - var: run.total
+            equals: 4000
+  - name: con-007-bundle-activation-during-evaluation
+    description: 'CON-007 Bundle activation during evaluation. OpaNet scenario(s): PAR-CON-04.'
+    tags: [CON-007, p0, PAR-CON-04, in-process, gate, new, merge]
+    steps:
+      - given: bundles r1 and r2 whose policy and data both name their revision, built into engines E1 and E2 with AddBundle
+        action: fixture.workspace
+      - and: bundle r1
+        action: bundle.write
+        output: r1.tar.gz
+        files:
+          x/x.rego: 'package x
+
+
+            rev := {"policy": "r1", "data": data.x.meta.rev}
+
+            '
+          x/meta/data.json: '{"rev": "r1"}'
+        manifest:
+          revision: r1
+          roots: [x]
+        captureAs: b1
+      - and: bundle r2
+        action: bundle.write
+        output: r2.tar.gz
+        files:
+          x/x.rego: 'package x
+
+
+            rev := {"policy": "r2", "data": data.x.meta.rev}
+
+            '
+          x/meta/data.json: '{"rev": "r2"}'
+        manifest:
+          revision: r2
+          roots: [x]
+        captureAs: b2
+      - and: engine E1 from bundle r1
+        action: engine.build
+        name: E1
+        bundles: ['${capture.b1.path}']
+        captureAs: e1
+        asserts:
+          - var: e1.ok
+            isTrue: true
+      - and: engine E2 from bundle r2
+        action: engine.build
+        name: E2
+        bundles: ['${capture.b2.path}']
+        captureAs: e2
+        asserts:
+          - var: e2.ok
+            isTrue: true
+      - when: 32 workers evaluate data.x.rev while the test swaps between E1 and E2 every 200 evaluations
+        action: engine.evalMany
+        engine: E1
+        swapTo: E2
+        query: data.x.rev
+        expect:
+          - policy: r1
+            data: r1
+          - policy: r2
+            data: r2
+        parallelism: 32
+        iterations: 4000
+        captureAs: run
+      - then: 'every result is {"policy": "r1", "data": "r1"} or {"policy": "r2", "data": "r2"}, never a mix'
+        action: core.noop
+        asserts:
+          - var: run.mismatches
+            equals: 0
+          - var: run.mixedVersions
+            equals: 0
+          - var: run.errors
+            equals: 0
+  - name: con-008-configuration-reload-during-evaluation
+    description: 'CON-008 Configuration reload during evaluation. OpaNet scenario(s): PAR-CP-20.'
+    tags: [CON-008, p0, PAR-CP-20, loopback-http, process, ci-only, scope-gated, out]
+    steps:
+      - given: OpaNet.Server configured by a loopback discovery service
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-20 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: 'discovery publishes a new configuration with label phase: two while 32 workers POST decisions'
+        action: core.noop
+      - then: every decision returns 200
+        action: core.noop
+      - and: decision-log events after the reload carry labels.phase = "two"
+        action: core.noop
+  - name: con-009-concurrent-cache-access
+    description: >-
+      CON-009 Concurrent cache access. OpaNet scenario(s): PAR-CON-05. The 500-URL part uses an echo route and reads the cache's
+      high-water mark from the evalMany result (proposals httpstub route pathPrefix/echo and evalMany cacheMaxBytes).
+    tags: [CON-009, p0, PAR-CON-05, in-process, gate, new, cover]
+    steps:
+      - given: an inter-query cache of 4096 bytes and a stub handler for 10 cacheable URLs, each fetched once
+        action: httpstub.start
+        routes:
+          - method: GET
+            path: /u0
+            status: 200
+            headers:
+              Cache-Control: max-age=600
+            json:
+              u: 0
+          - method: GET
+            path: /u1
+            status: 200
+            headers:
+              Cache-Control: max-age=600
+            json:
+              u: 1
+          - method: GET
+            path: /u2
+            status: 200
+            headers:
+              Cache-Control: max-age=600
+            json:
+              u: 2
+          - method: GET
+            path: /u3
+            status: 200
+            headers:
+              Cache-Control: max-age=600
+            json:
+              u: 3
+          - method: GET
+            path: /u4
+            status: 200
+            headers:
+              Cache-Control: max-age=600
+            json:
+              u: 4
+          - method: GET
+            path: /u5
+            status: 200
+            headers:
+              Cache-Control: max-age=600
+            json:
+              u: 5
+          - method: GET
+            path: /u6
+            status: 200
+            headers:
+              Cache-Control: max-age=600
+            json:
+              u: 6
+          - method: GET
+            path: /u7
+            status: 200
+            headers:
+              Cache-Control: max-age=600
+            json:
+              u: 7
+          - method: GET
+            path: /u8
+            status: 200
+            headers:
+              Cache-Control: max-age=600
+            json:
+              u: 8
+          - method: GET
+            path: /u9
+            status: 200
+            headers:
+              Cache-Control: max-age=600
+            json:
+              u: 9
+          - method: GET
+            path: /v/
+            pathPrefix: true
+            echoPath: true
+            status: 200
+            headers:
+              Cache-Control: max-age=600
+        captureAs: stub
+      - and: an engine with the net builtins, the stub as its handler and a 4096-byte inter-query cache
+        action: engine.build
+        builtinPackages: [net]
+        services:
+          http: ${capture.stub.name}
+          clock: '2026-01-01T00:00:00Z'
+        interQueryCache:
+          maxSizeBytes: 4096
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: '32 workers evaluate http.send with "cache": true 1,000 times each over the 10 URLs'
+        action: engine.evalMany
+        query: 'http.send({"method": "get", "url": sprintf("http://svc.test/u%d", [input.i]), "cache": true}).body.u == input.i'
+        inputs:
+          - i: 0
+          - i: 1
+          - i: 2
+          - i: 3
+          - i: 4
+          - i: 5
+          - i: 6
+          - i: 7
+          - i: 8
+          - i: 9
+        expect: [true]
+        parallelism: 32
+        iterations: 32000
+        captureAs: cached
+      - then: the handler's total request count stays at 10
+        action: httpstub.requests
+        captureAs: seen
+        asserts:
+          - var: cached.mismatches
+            equals: 0
+          - var: cached.errors
+            equals: 0
+          - var: seen.count
+            equals: 10
+      - and: with 500 distinct URLs every result matches its URL and the cache never exceeds 4096 bytes
+        action: fixture.generate
+        kind: input
+        seed: 42
+        count: 500
+        shape:
+          field: i
+          keys: 0..499
+          distinct: true
+        captureAs: many
+      - and: the 500-URL evaluations
+        action: engine.evalMany
+        query: 'http.send({"method": "get", "url": sprintf("http://svc.test/v/%d", [input.i]), "cache": true}).body.path ==
+          sprintf("/v/%d", [input.i])'
+        inputs: ${capture.many.value}
+        expect: [true]
+        parallelism: 32
+        iterations: 32000
+        captureAs: wide
+        asserts:
+          - var: wide.mismatches
+            equals: 0
+          - var: wide.errors
+            equals: 0
+          - var: wide.cacheMaxBytes
+            lte: 4096
+  - name: con-010-concurrent-log-delivery-and-evaluation
+    description: 'CON-010 Concurrent log delivery and evaluation. OpaNet scenario(s): PAR-CP-20.'
+    tags: [CON-010, p1, PAR-CP-20, loopback-http, process, ci-only, scope-gated, out]
+    steps:
+      - given: OpaNet.Server sending decision logs to a loopback log service
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-20 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: 32 workers POST decisions for 30 s
+        action: core.noop
+      - then: every decision id returned to a worker appears exactly once in the log service
+        action: core.noop
+      - and: no error is logged
+        action: core.noop
+  - name: con-011-transaction-lock-contention
+    description: 'CON-011 Transaction lock contention. OpaNet scenario(s): PAR-CON-06.'
+    tags: [CON-011, p0, PAR-CON-06, in-process, gate, new, merge]
+    steps:
+      - given: an InMemoryStore with {"counter" 0}
+        action: store.create
+        data:
+          counter: 0
+      - and: a write transaction W held open
+        action: store.transact
+        op: beginWrite
+        transaction: W
+        captureAs: w
+        asserts:
+          - var: w.started
+            isTrue: true
+      - when: another task calls BeginWrite(TimeSpan.Zero)
+        action: store.transact
+        op: beginWrite
+        transaction: probe
+        timeoutMs: 0
+        captureAs: probe
+      - and: 32 readers read and 16 tasks queue on BeginWriteAsync while W is open, then W commits
+        action: store.contend
+        path: /counter
+        readers: 32
+        writers: 16
+        incrementsPerWriter: 1
+        whileHeld: W
+        captureAs: run
+      - then: all reads complete while W is open and BeginWrite(TimeSpan.Zero) throws TimeoutException
+        action: core.noop
+        asserts:
+          - var: run.readsCompletedWhileHeld
+            equals: 32
+          - var: probe.error.type
+            equals: TimeoutException
+      - and: after W commits the 16 queued writers each get a transaction, never two open at once
+        action: core.noop
+        asserts:
+          - var: run.writersCompleted
+            equals: 16
+          - var: run.maxOpenWriters
+            equals: 1
+          - var: run.exceptions
+            equals: 0
+          - var: run.final
+            equals: 16
+  - name: con-012-deadlock-detection
+    description: 'CON-012 Deadlock detection. OpaNet scenario(s): PAR-CON-06.'
+    tags: [CON-012, p0, PAR-CON-06, in-process, gate, new, merge]
+    steps:
+      - given: an InMemoryStore
+        action: store.create
+        data:
+          x: 1
+      - and: a flow that holds a write transaction W
+        action: store.transact
+        op: beginWrite
+        transaction: W
+        captureAs: w
+        asserts:
+          - var: w.started
+            isTrue: true
+      - when: the same flow calls BeginWrite(TimeSpan.FromMilliseconds(100)) again
+        action: store.transact
+        op: beginWrite
+        transaction: again
+        timeoutMs: 100
+        captureAs: again
+      - then: TimeoutException is thrown naming the store write lock instead of blocking forever
+        action: core.noop
+        asserts:
+          - var: again.error.type
+            equals: TimeoutException
+          - var: again.error.message
+            matches: write lock
+          - var: again.started
+            isFalse: true
+      - and: after W is disposed
+        action: store.transact
+        op: dispose
+        transaction: W
+      - and: a new write transaction starts at once
+        action: store.transact
+        op: beginWrite
+        transaction: fresh
+        timeoutMs: 0
+        captureAs: fresh
+        asserts:
+          - var: fresh.started
+            isTrue: true
+    cleanup:
+      - action: store.transact
+        op: dispose
+        transaction: fresh
+  - name: con-014-goroutine-leak-detection
+    description: 'CON-014 Goroutine leak detection. OpaNet scenario(s): PAR-CON-07.'
+    tags: [CON-014, p1, PAR-CON-07, in-process, gate, new, merge]
+    steps:
+      - given: a prepared query calling the cancellation-aware test builtin test.block() and a baseline thread count
+        action: engine.build
+        name: blocking
+        modules:
+          b.rego: 'package b
+
+
+            r if test.block()
+
+            '
+        customBuiltins:
+          - name: test.block
+            decl:
+              args: []
+              result: boolean
+            behavior: block
+        captureAs: blk
+        asserts:
+          - var: blk.ok
+            isTrue: true
+      - and: a second engine whose query completes
+        action: engine.build
+        name: quick
+        modules:
+          b.rego: 'package b
+
+
+            r if input.x == 1
+
+            '
+        captureAs: quick
+        asserts:
+          - var: quick.ok
+            isTrue: true
+      - when: 200 evaluations are cancelled through their CancellationToken and 200 others complete
+        action: engine.evalMany
+        engine: blocking
+        query: data.b.r
+        parallelism: 200
+        iterations: 200
+        cancelRatio: 1.0
+        captureAs: cancelled
+      - and: the 200 completing evaluations
+        action: engine.evalMany
+        engine: quick
+        query: data.b.r
+        inputs:
+          - x: 1
+        expect: [true]
+        parallelism: 200
+        iterations: 200
+        captureAs: completed
+      - then: all 400 tasks are completed
+        action: core.noop
+        asserts:
+          - var: cancelled.total
+            equals: 200
+          - var: cancelled.cancelled
+            equals: 200
+          - var: completed.total
+            equals: 200
+          - var: completed.ok
+            equals: 200
+      - and: within a 10 s poll the process thread count returns to at most the baseline plus 4
+        action: engine.dispose
+        engine: blocking
+        timeoutSec: 10
+        captureAs: disposed
+        asserts:
+          - var: disposed.disposed
+            isTrue: true
+          - var: disposed.threadDelta
+            lte: 4
+  - name: con-015-shutdown-with-in-flight-requests
+    description: 'CON-015 Shutdown with in-flight requests. OpaNet scenario(s): PAR-NET-13, PAR-NET-08.'
+    tags: [CON-015, p0, PAR-NET-13, PAR-NET-08, loopback-http, process, ci-only, scope-gated, out]
+    steps:
+      - given: OpaNet.Server with --shutdown-grace-period 5 and 8 decision requests held in flight by a loopback http.send
+          endpoint
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-NET-13, PAR-NET-08 (excluded area D6/PD-3, PD-4 or
+          NG-8; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: the test sends an interrupt and releases the endpoint after 1 s
+        action: core.noop
+      - then: all 8 in-flight requests complete with 200 and the correct decision
+        action: core.noop
+      - and: the process exits with code 0 within 5 s of the interrupt
+        action: core.noop

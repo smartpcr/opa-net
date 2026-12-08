@@ -1,0 +1,417 @@
+# Generated from docs/test-scenarios/opanet/07-data-management.feature and the authored steps;
+# edit this suite directly from now on (the feature file is the specification it came from).
+suite: data-management
+description: >-
+  OpaNet acceptance cases for OPA test catalog TS-07 (Data management), generated from docs/test-scenarios/opanet/07-data-management.feature:
+  one case per catalog id. Tags give the catalog id, priority, OpaNet scenario ids, tier, gating, coverage status and the
+  coverage-vote recommendation (cover, defer, merge, out; docs/parity/upstream-e2e-scenarios.md section 3).
+defaults:
+  timeoutSec: 600
+tests:
+  - name: dat-001-create-data-document
+    description: 'DAT-001 Create data document. OpaNet scenario(s): PAR-SRV-02.'
+    tags: [DAT-001, p0, PAR-SRV-02, process, ci-only, planned, scope-gated, out]
+    steps:
+      - given: OpaNet.Server running on 127.0.0.1:0 with no document at /example
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-SRV-02 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the test sends PUT /v1/data/example with {"a":1,"items":[1,2]}
+        action: core.noop
+      - then: the response is 204
+        action: core.noop
+      - and: 'GET /v1/data/example returns {"result": {"a":1,"items":[1,2]}}'
+        action: core.noop
+  - name: dat-002-retrieve-data-document
+    description: 'DAT-002 Retrieve data document. OpaNet scenario(s): PAR-SRV-01.'
+    tags: [DAT-002, p0, PAR-SRV-01, process, ci-only, planned, scope-gated, out]
+    steps:
+      - given: OpaNet.Server started with a data file holding /example = {"a":1,"items":[1,2]}
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-SRV-01 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the test sends GET /v1/data/example
+        action: core.noop
+      - then: 'the response is 200 with {"result": {"a":1,"items":[1,2]}}, equal to upstream''s body'
+        action: core.noop
+  - name: dat-003-replace-data-document
+    description: 'DAT-003 Replace data document. OpaNet scenario(s): PAR-SRV-16.'
+    tags: [DAT-003, p0, PAR-SRV-16, process, ci-only, scope-gated, out]
+    steps:
+      - given: OpaNet.Server with /example = {"a":1,"items":[1,2]}
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-SRV-16 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the test sends PUT /v1/data/example with {"b":2}
+        action: core.noop
+      - then: GET /v1/data/example returns exactly {"b":2}
+        action: core.noop
+      - and: GET /v1/data/example/a returns {} with no result key
+        action: core.noop
+  - name: dat-004-delete-data-document
+    description: 'DAT-004 Delete data document. OpaNet scenario(s): PAR-SRV-02.'
+    tags: [DAT-004, p0, PAR-SRV-02, process, ci-only, planned, scope-gated, out]
+    steps:
+      - given: OpaNet.Server with /example = {"a":1,"items":[1,2]}
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-SRV-02 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the test sends DELETE /v1/data/example
+        action: core.noop
+      - then: the response is 204
+        action: core.noop
+      - and: GET /v1/data/example returns {} with no result key
+        action: core.noop
+  - name: dat-005-patch-data-using-json-patch
+    description: 'DAT-005 Patch data using JSON Patch. OpaNet scenario(s): PAR-SRV-02.'
+    tags: [DAT-005, p0, PAR-SRV-02, process, ci-only, planned, scope-gated, out]
+    steps:
+      - given: OpaNet.Server with /example = {"a":1,"items":[1,2]}
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-SRV-02 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the test sends PATCH /v1/data/example with [{"op":"replace","path":"/a","value":5}]
+        action: core.noop
+      - then: the response is 204
+        action: core.noop
+      - and: GET /v1/data/example returns {"a":5,"items":[1,2]}
+        action: core.noop
+  - name: dat-006-add-nested-object
+    description: 'DAT-006 Add nested object. OpaNet scenario(s): PAR-SRV-16.'
+    tags: [DAT-006, p0, PAR-SRV-16, process, ci-only, scope-gated, out]
+    steps:
+      - given: OpaNet.Server with /example = {"a":1,"items":[1,2]}
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-SRV-16 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the test sends PATCH /v1/data/example with [{"op":"add","path":"/nested","value":{"k":"v"}}]
+        action: core.noop
+      - then: GET /v1/data/example returns {"a":1,"items":[1,2],"nested":{"k":"v"}}
+        action: core.noop
+  - name: dat-007-update-nested-array
+    description: 'DAT-007 Update nested array. OpaNet scenario(s): PAR-SRV-16.'
+    tags: [DAT-007, p0, PAR-SRV-16, process, ci-only, scope-gated, out]
+    steps:
+      - given: OpaNet.Server with /example = {"a":1,"items":[1,2]}
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-SRV-16 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the test sends PATCH /v1/data/example with [{"op":"replace","path":"/items/1","value":9}]
+        action: core.noop
+      - then: GET /v1/data/example/items returns [1,9]
+        action: core.noop
+  - name: dat-008-remove-nested-value
+    description: 'DAT-008 Remove nested value. OpaNet scenario(s): PAR-SRV-16.'
+    tags: [DAT-008, p0, PAR-SRV-16, process, ci-only, scope-gated, out]
+    steps:
+      - given: OpaNet.Server with /example = {"a":1,"items":[1,2],"nested":{"k":"v","j":"w"}}
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-SRV-16 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the test sends PATCH /v1/data/example with [{"op":"remove","path":"/nested/k"}]
+        action: core.noop
+      - then: GET /v1/data/example returns {"a":1,"items":[1,2],"nested":{"j":"w"}}
+        action: core.noop
+  - name: dat-009-handle-nonexistent-data-path
+    description: 'DAT-009 Handle nonexistent data path. OpaNet scenario(s): PAR-SRV-01.'
+    tags: [DAT-009, p0, PAR-SRV-01, process, ci-only, planned, scope-gated, out]
+    steps:
+      - given: OpaNet.Server with /example = {"a":1,"items":[1,2]}
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-SRV-01 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the test sends GET /v1/data/missing
+        action: core.noop
+      - then: the response is 200 with the body {} and no result key, as upstream
+        action: core.noop
+  - name: dat-010-reject-invalid-json
+    description: 'DAT-010 Reject invalid JSON. OpaNet scenario(s): PAR-SRV-17.'
+    tags: [DAT-010, p0, PAR-SRV-17, process, ci-only, scope-gated, out]
+    steps:
+      - given: OpaNet.Server with /example = {"a":1,"items":[1,2]}
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-SRV-17 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: 'the test sends PUT /v1/data/example with the body {"a":'
+        action: core.noop
+      - then: the response is 400 with error code "invalid_parameter"
+        action: core.noop
+      - and: GET /v1/data/example still returns {"a":1,"items":[1,2]}
+        action: core.noop
+  - name: dat-011-reject-invalid-patch-operation
+    description: 'DAT-011 Reject invalid patch operation. OpaNet scenario(s): PAR-SRV-17.'
+    tags: [DAT-011, p0, PAR-SRV-17, process, ci-only, scope-gated, out]
+    steps:
+      - given: OpaNet.Server with /example = {"a":1,"items":[1,2]}
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-SRV-17 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the test sends PATCH /v1/data/example with [{"op":"frobnicate","path":"/a"}]
+        action: core.noop
+      - then: the response is 400 with error code "invalid_parameter"
+        action: core.noop
+      - and: GET /v1/data/example still returns {"a":1,"items":[1,2]}
+        action: core.noop
+  - name: dat-012-atomic-multi-operation-patch
+    description: 'DAT-012 Atomic multi-operation patch. OpaNet scenario(s): PAR-SRV-17.'
+    tags: [DAT-012, p0, PAR-SRV-17, process, ci-only, scope-gated, out]
+    steps:
+      - given: OpaNet.Server with /example = {"a":1,"items":[1,2]}
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-SRV-17 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the test sends PATCH /v1/data/example with [{"op":"replace","path":"/a","value":2},{"op":"remove","path":"/missing"}]
+        action: core.noop
+      - then: the response is 404 with error code "resource_not_found"
+        action: core.noop
+      - and: GET /v1/data/example/a still returns 1, so the first operation was not committed
+        action: core.noop
+  - name: dat-013-roll-back-failed-update
+    description: 'DAT-013 Roll back failed update. OpaNet scenario(s): PAR-SRV-17.'
+    tags: [DAT-013, p0, PAR-SRV-17, process, ci-only, scope-gated, out]
+    steps:
+      - given: OpaNet.Server with /example = {"a":1,"items":[1,2]} and policy "a := data.example.a" in package x
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-SRV-17 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: each of the three rejected writes of DAT-010 to DAT-012 has been sent
+        action: core.noop
+      - then: GET /v1/data/example returns {"a":1,"items":[1,2]}
+        action: core.noop
+      - and: 'POST /v1/data/x/a returns {"result": 1}'
+        action: core.noop
+  - name: dat-014-prevent-conflicts-with-virtual-documents
+    description: 'DAT-014 Prevent conflicts with virtual documents. OpaNet scenario(s): PAR-SRV-18.'
+    tags: [DAT-014, p0, PAR-SRV-18, process, ci-only, scope-gated, out]
+    steps:
+      - given: OpaNet.Server with policy "package example.rules" and "allow := true"
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-SRV-18 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: 'the test sends PUT /v1/data/example/rules with {"allow": false}'
+        action: core.noop
+      - then: the response is 400 with upstream's error naming the conflicting path
+        action: core.noop
+      - and: 'POST /v1/data/example/rules/allow still returns {"result": true}'
+        action: core.noop
+  - name: dat-015-prevent-modification-of-bundle-owned-data
+    description: >-
+      DAT-015 Prevent modification of bundle-owned data. OpaNet scenario(s): PAR-SRV-02, E2E-P5-03.
+    tags: [DAT-015, p0, PAR-SRV-02, E2E-P5-03, process, ci-only, planned, scope-gated, out]
+    steps:
+      - given: OpaNet.Server serving a bundle with roots ["app"]
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-SRV-02 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the test sends PUT /v1/data/app/x with 1
+        action: core.noop
+      - then: the response is 400 with upstream's bundle-root error
+        action: core.noop
+      - and: offline, a bundle whose data lies outside its roots is rejected at load with "opanet_invalid_bundle" (E2E-P5-03)
+        action: core.noop
+  - name: dat-016-load-large-data-document
+    description: 'DAT-016 Load large data document. OpaNet scenario(s): PAR-STO-02.'
+    tags: [DAT-016, p1, PAR-STO-02, local-fs, gate, new, cover]
+    steps:
+      - given: 'a data.json with 100,000 users {"id": "u<i>", "roles": ["r<i mod 10>"]} in TempDirFixture and the same data
+          as a bundle'
+        action: fixture.workspace
+      - and: the seeded generator writes the users to src/data.json
+        action: fixture.generate
+        kind: json
+        seed: 42
+        count: 100000
+        shape:
+          root: users
+          item:
+            id: u<i>
+            roles: [r<i mod 10>]
+        path: src/data.json
+        captureAs: gen
+        asserts:
+          - var: gen.bytes
+            gt: 0
+      - and: the same data is written as the bundle directory bundle/
+        action: bundle.write
+        output: bundle
+        format: directory
+        source: src
+        captureAs: bundle
+        asserts:
+          - var: bundle.entries
+            contains: data.json
+      - when: it is loaded with AddData
+        action: engine.build
+        name: added
+        dataPaths: [src/data.json]
+        captureAs: added
+        asserts:
+          - var: added.ok
+            isTrue: true
+      - and: the user count, the last id and the "r3" count are evaluated
+        action: engine.eval
+        engine: added
+        query: '[count(data.users), data.users[count(data.users) - 1].id, count([u | some u in data.users; "r3" in u.roles])]'
+        captureAs: engineResult
+      - and: with "opanet eval -d data.json"
+        action: cli.run
+        args:
+          - eval
+          - -d
+          - src/data.json
+          - --format
+          - json
+          - '[count(data.users), data.users[count(data.users) - 1].id, count([u | some u in data.users; "r3" in u.roles])]'
+        captureAs: cliData
+      - and: with "opanet eval -b bundle/"
+        action: cli.run
+        args:
+          - eval
+          - -b
+          - bundle/
+          - --format
+          - json
+          - '[count(data.users), data.users[count(data.users) - 1].id, count([u | some u in data.users; "r3" in u.roles])]'
+        captureAs: cliBundle
+      - then: each returns [100000, "u99999", 10000] for the user count, the last id and the "r3" count
+        action: core.noop
+        asserts:
+          - var: engineResult.value.0
+            equals: 100000
+          - var: engineResult.value.1
+            equals: u99999
+          - var: engineResult.value.2
+            equals: 10000
+          - var: cliData.exitCode
+            equals: 0
+          - var: cliData.json.result.0.expressions.0.value.0
+            equals: 100000
+          - var: cliData.json.result.0.expressions.0.value.1
+            equals: u99999
+          - var: cliData.json.result.0.expressions.0.value.2
+            equals: 10000
+          - var: cliBundle.exitCode
+            equals: 0
+          - var: cliBundle.json.result.0.expressions.0.value.0
+            equals: 100000
+          - var: cliBundle.json.result.0.expressions.0.value.1
+            equals: u99999
+          - var: cliBundle.json.result.0.expressions.0.value.2
+            equals: 10000
+      - and: the LoadLargeData benchmark records load times without a threshold
+        action: bench.run
+        filter: '*LoadLargeData*'
+        job: dry
+        captureAs: bench
+        asserts:
+          - var: bench.reportPath
+            isNotNull: true
+          - var: bench.decisionsCorrect
+            isTrue: true
+  - name: dat-017-evaluate-updated-data-immediately
+    description: 'DAT-017 Evaluate updated data immediately. OpaNet scenario(s): PAR-EMB-07, PAR-SRV-02.'
+    tags: [DAT-017, p0, PAR-EMB-07, PAR-SRV-02, local-fs, gate, new, cover]
+    steps:
+      - given: 'engine E1 built with data {"example": {"a": 1}} and module "allow if data.example.a == 2", and its prepared
+          query Q1'
+        action: engine.build
+        name: E1
+        modules:
+          p.rego: 'package p
+
+
+            allow if data.example.a == 2
+
+            '
+        data:
+          example:
+            a: 1
+        captureAs: e1
+        asserts:
+          - var: e1.ok
+            isTrue: true
+      - when: 'engine E2 is built from the same module with data {"example": {"a": 2}} and prepared as Q2'
+        action: engine.build
+        name: E2
+        modules:
+          p.rego: 'package p
+
+
+            allow if data.example.a == 2
+
+            '
+        data:
+          example:
+            a: 2
+        captureAs: e2
+        asserts:
+          - var: e2.ok
+            isTrue: true
+      - then: Q2 returns true on its first evaluation
+        action: engine.eval
+        engine: E2
+        query: data.p.allow
+        captureAs: q2
+        asserts:
+          - var: q2.value
+            isTrue: true
+      - and: Q1 still returns undefined, because an engine is an immutable snapshot
+        action: engine.eval
+        engine: E1
+        query: data.p.allow
+        captureAs: q1
+        asserts:
+          - var: q1.defined
+            isFalse: true
+      - and: two "opanet eval -d" runs around a rewrite of data.json print undefined and then true
+        action: fixture.workspace
+      - and: data.json holds a = 1 beside p.rego
+        action: fixture.writeFiles
+        files:
+          data.json:
+            example:
+              a: 1
+          p.rego: 'package p
+
+
+            allow if data.example.a == 2
+
+            '
+      - and: the first run prints undefined
+        action: cli.run
+        args: [eval, -d, data.json, -d, p.rego, --format, json, data.p.allow]
+        captureAs: before
+        asserts:
+          - var: before.exitCode
+            equals: 0
+          - var: before.json.result
+            isNull: true
+      - and: data.json is rewritten with a = 2
+        action: fs.mutate
+        path: data.json
+        op: write
+        content: '{"example": {"a": 2}}'
+      - and: the second run prints true
+        action: cli.run
+        args: [eval, -d, data.json, -d, p.rego, --format, json, data.p.allow]
+        captureAs: after
+        asserts:
+          - var: after.exitCode
+            equals: 0
+          - var: after.json.result.0.expressions.0.value
+            isTrue: true
+  - name: dat-018-read-consistency-during-data-update
+    description: 'DAT-018 Read consistency during data update. OpaNet scenario(s): PAR-SRV-19, E2E-P1-14.'
+    tags: [DAT-018, p0, PAR-SRV-19, E2E-P1-14, process, ci-only, scope-gated, out]
+    steps:
+      - given: OpaNet.Server with /example = {"v":0,"items":[0,0]} and policy "consistent if data.example.items == [data.example.v,
+          data.example.v]"
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-SRV-19 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: one writer PUTs {"v":n,"items":[n,n]} for n = 1 to 500 while 8 readers GET /v1/data/example and POST /v1/data/x/consistent
+        action: core.noop
+      - then: every GET satisfies items == [v, v] and every decision is true
+        action: core.noop
+      - and: the v values seen by each reader never decrease
+        action: core.noop

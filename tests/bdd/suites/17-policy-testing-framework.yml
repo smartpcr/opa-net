@@ -1,0 +1,1443 @@
+# Generated from docs/test-scenarios/opanet/17-policy-testing-framework.feature and the authored steps;
+# edit this suite directly from now on (the feature file is the specification it came from).
+suite: policy-testing-framework
+description: >-
+  OpaNet acceptance cases for OPA test catalog TS-17 (Policy testing framework), generated from docs/test-scenarios/opanet/17-policy-testing-framework.feature:
+  one case per catalog id. Tags give the catalog id, priority, OpaNet scenario ids, tier, gating, coverage status and the
+  coverage-vote recommendation (cover, defer, merge, out; docs/parity/upstream-e2e-scenarios.md section 3).
+defaults:
+  timeoutSec: 600
+tests:
+  - name: tst-001-discover-test-rules-with-test-prefix
+    description: 'TST-001 Discover test rules with test_ prefix. OpaNet scenario(s): PAR-CLI-09.'
+    tags: [TST-001, p0, PAR-CLI-09, in-process, local-fs, golden, gate, planned, cover]
+    setup:
+      - action: fixture.workspace
+    steps:
+      - given: '"x_test.rego" in package "x_test" holds "test_pass if true", "test_fail if false", "todo_test_later if true",
+          "test_error if 1 / 0 == 0" and "test_p[name] if { some name in [\"a\", \"b\"] }"'
+        action: fixture.writeFiles
+        files:
+          x_test.rego: "package x_test\n\ntest_pass if true\n\ntest_fail if false\n\ntodo_test_later if true\n\ntest_error\
+            \ if 1 / 0 == 0\n\ntest_p[name] if {\n\tsome name in [\"a\", \"b\"]\n}\n"
+      - and: '"x_test.rego" also defines a helper rule "check if true" without the test_ prefix'
+        action: fs.mutate
+        path: x_test.rego
+        op: append
+        content: '
+
+          check if true
+
+          '
+      - when: '"opanet test -v ." runs'
+        action: cli.run
+        args: [test, -v, .]
+        captureAs: run
+      - then: the verbose output lists exactly the test_ rules and the todo_ rule
+        action: core.noop
+        asserts:
+          - var: run.stdout
+            contains: data.x_test.test_pass
+          - var: run.stdout
+            contains: data.x_test.test_fail
+          - var: run.stdout
+            contains: data.x_test.test_error
+          - var: run.stdout
+            contains: data.x_test.test_p
+          - var: run.stdout
+            contains: data.x_test.todo_test_later
+      - and: as the "opa test -v" golden does
+        action: golden.compare
+        kind: test
+        name: x-test-helper-verbose.txt
+        actual: ${capture.run.stdout}
+        captureAs: golden
+        normalize: [timings]
+        asserts:
+          - var: golden.match
+            isTrue: true
+      - and: '"check" is not run or reported'
+        action: core.noop
+        asserts:
+          - var: run.stdout
+            notContains: data.x_test.check
+  - name: tst-002-passing-test
+    description: 'TST-002 Passing test. OpaNet scenario(s): PAR-CLI-09.'
+    tags: [TST-002, p0, PAR-CLI-09, in-process, local-fs, golden, gate, planned, cover]
+    setup:
+      - action: fixture.workspace
+    steps:
+      - given: '"x_test.rego" in package "x_test" holds "test_pass if true", "test_fail if false", "todo_test_later if true",
+          "test_error if 1 / 0 == 0" and "test_p[name] if { some name in [\"a\", \"b\"] }"'
+        action: fixture.writeFiles
+        files:
+          x_test.rego: "package x_test\n\ntest_pass if true\n\ntest_fail if false\n\ntodo_test_later if true\n\ntest_error\
+            \ if 1 / 0 == 0\n\ntest_p[name] if {\n\tsome name in [\"a\", \"b\"]\n}\n"
+      - when: '"opanet test -v ." runs'
+        action: cli.run
+        args: [test, -v, .]
+        captureAs: run
+      - then: '"data.x_test.test_pass" is reported as PASS'
+        action: core.noop
+        asserts:
+          - var: run.stdout
+            matches: 'data\.x_test\.test_pass: PASS'
+      - and: in the golden's format
+        action: golden.compare
+        kind: test
+        name: x-test-verbose.txt
+        actual: ${capture.run.stdout}
+        captureAs: golden
+        normalize: [timings]
+        asserts:
+          - var: golden.match
+            isTrue: true
+  - name: tst-003-failing-test
+    description: 'TST-003 Failing test. OpaNet scenario(s): PAR-CLI-09.'
+    tags: [TST-003, p0, PAR-CLI-09, in-process, local-fs, golden, gate, planned, cover]
+    setup:
+      - action: fixture.workspace
+    steps:
+      - given: '"x_test.rego" in package "x_test" holds "test_pass if true", "test_fail if false", "todo_test_later if true",
+          "test_error if 1 / 0 == 0" and "test_p[name] if { some name in [\"a\", \"b\"] }"'
+        action: fixture.writeFiles
+        files:
+          x_test.rego: "package x_test\n\ntest_pass if true\n\ntest_fail if false\n\ntodo_test_later if true\n\ntest_error\
+            \ if 1 / 0 == 0\n\ntest_p[name] if {\n\tsome name in [\"a\", \"b\"]\n}\n"
+      - when: '"opanet test ." runs'
+        action: cli.run
+        args: [test, .]
+        captureAs: run
+      - then: '"data.x_test.test_fail" is reported as FAIL with its location'
+        action: core.noop
+        asserts:
+          - var: run.stdout
+            contains: 'data.x_test.test_fail: FAIL'
+          - var: run.stdout
+            contains: x_test.rego
+      - and: '"data.x_test.test_fail" is reported as FAIL with its location (golden)'
+        action: golden.compare
+        kind: test
+        name: x-test.txt
+        actual: ${capture.run.stdout}
+        captureAs: golden
+        normalize: [timings]
+        asserts:
+          - var: golden.match
+            isTrue: true
+      - and: the exit code is 2
+        action: core.noop
+        asserts:
+          - var: run.exitCode
+            equals: 2
+  - name: tst-004-test-returning-undefined
+    description: >-
+      TST-004 Test returning undefined. OpaNet scenario(s): PAR-CLI-09, PAR-TST-01. The background x_test.rego is not written
+      here, so that the summary counts only u_test.rego.
+    tags: [TST-004, p0, PAR-CLI-09, PAR-TST-01, in-process, local-fs, golden, gate, new, cover]
+    setup:
+      - action: fixture.workspace
+    steps:
+      - given: '"u_test.rego" with "test_ok if true", "test_false if false" and "test_undefined if input.missing == 1"'
+        action: fixture.writeFiles
+        files:
+          u_test.rego: 'package u_test
+
+
+            test_ok if true
+
+
+            test_false if false
+
+
+            test_undefined if input.missing == 1
+
+            '
+      - when: '"opanet test --format json ." runs'
+        action: cli.run
+        args: [test, --format, json, .]
+        captureAs: run
+      - then: '"test_undefined" and "test_false" are both reported with "fail": true and no "error" field'
+        action: core.noop
+        asserts:
+          - var: run.json
+            count: 3
+          - var: run.json.1.name
+            equals: test_false
+          - var: run.json.1.fail
+            isTrue: true
+          - var: run.json.1.error
+            isNull: true
+          - var: run.json.2.name
+            equals: test_undefined
+          - var: run.json.2.fail
+            isTrue: true
+          - var: run.json.2.error
+            isNull: true
+      - and: as the "opa test" golden
+        action: golden.compare
+        kind: test
+        name: u-test.json
+        actual: ${capture.run.stdout}
+        captureAs: golden
+        normalize: [timings]
+        asserts:
+          - var: golden.match
+            isTrue: true
+      - and: the summary is PASS 1/3, FAIL 2/3
+        action: cli.run
+        args: [test, .]
+        captureAs: summary
+        asserts:
+          - var: summary.stdout
+            contains: 'PASS: 1/3'
+          - var: summary.stdout
+            contains: 'FAIL: 2/3'
+      - and: and the exit code is 2
+        action: core.noop
+        asserts:
+          - var: run.exitCode
+            equals: 2
+          - var: summary.exitCode
+            equals: 2
+  - name: tst-005-test-producing-runtime-error
+    description: 'TST-005 Test producing runtime error. OpaNet scenario(s): PAR-CLI-09.'
+    tags: [TST-005, p0, PAR-CLI-09, in-process, local-fs, golden, gate, planned, cover]
+    setup:
+      - action: fixture.workspace
+    steps:
+      - given: '"x_test.rego" in package "x_test" holds "test_pass if true", "test_fail if false", "todo_test_later if true",
+          "test_error if 1 / 0 == 0" and "test_p[name] if { some name in [\"a\", \"b\"] }"'
+        action: fixture.writeFiles
+        files:
+          x_test.rego: "package x_test\n\ntest_pass if true\n\ntest_fail if false\n\ntodo_test_later if true\n\ntest_error\
+            \ if 1 / 0 == 0\n\ntest_p[name] if {\n\tsome name in [\"a\", \"b\"]\n}\n"
+      - when: '"opanet test ." runs'
+        action: cli.run
+        args: [test, .]
+        captureAs: run
+      - then: '"data.x_test.test_error" is reported as ERROR with OPA''s divide-by-zero builtin error'
+        action: core.noop
+        asserts:
+          - var: run.stdout
+            contains: 'data.x_test.test_error: ERROR'
+          - var: run.stdout
+            contains: divide by zero
+      - and: the other tests still run and the exit code is 2
+        action: core.noop
+        asserts:
+          - var: run.stdout
+            contains: 'data.x_test.test_fail: FAIL'
+          - var: run.stdout
+            contains: 'PASS: '
+          - var: run.exitCode
+            equals: 2
+  - name: tst-006-skip-test-using-todo
+    description: 'TST-006 Skip test using todo_. OpaNet scenario(s): PAR-CLI-09.'
+    tags: [TST-006, p1, PAR-CLI-09, in-process, local-fs, golden, gate, planned, cover]
+    setup:
+      - action: fixture.workspace
+    steps:
+      - given: '"x_test.rego" in package "x_test" holds "test_pass if true", "test_fail if false", "todo_test_later if true",
+          "test_error if 1 / 0 == 0" and "test_p[name] if { some name in [\"a\", \"b\"] }"'
+        action: fixture.writeFiles
+        files:
+          x_test.rego: "package x_test\n\ntest_pass if true\n\ntest_fail if false\n\ntodo_test_later if true\n\ntest_error\
+            \ if 1 / 0 == 0\n\ntest_p[name] if {\n\tsome name in [\"a\", \"b\"]\n}\n"
+      - when: '"opanet test -v ." runs'
+        action: cli.run
+        args: [test, -v, .]
+        captureAs: run
+      - then: '"todo_test_later" is reported as SKIPPED and counted as a skip'
+        action: core.noop
+        asserts:
+          - var: run.stdout
+            contains: 'data.x_test.todo_test_later: SKIPPED'
+          - var: run.stdout
+            contains: 'SKIPPED: 1/'
+      - and: on a directory holding only that rule
+        action: fixture.writeFiles
+        files:
+          todo_test.rego: 'package only_test
+
+
+            todo_test_later if true
+
+            '
+        dir: only
+      - and: '"opanet test -z ." exits 0'
+        action: cli.run
+        args: [test, -z, .]
+        captureAs: onlySkipped
+        cwd: only
+        asserts:
+          - var: onlySkipped.exitCode
+            equals: 0
+  - name: tst-007-filter-tests-using-name-patterns
+    description: 'TST-007 Filter tests using name patterns. OpaNet scenario(s): PAR-CLI-09.'
+    tags: [TST-007, p1, PAR-CLI-09, in-process, local-fs, golden, gate, planned, cover]
+    setup:
+      - action: fixture.workspace
+    steps:
+      - given: '"x_test.rego" in package "x_test" holds "test_pass if true", "test_fail if false", "todo_test_later if true",
+          "test_error if 1 / 0 == 0" and "test_p[name] if { some name in [\"a\", \"b\"] }"'
+        action: fixture.writeFiles
+        files:
+          x_test.rego: "package x_test\n\ntest_pass if true\n\ntest_fail if false\n\ntodo_test_later if true\n\ntest_error\
+            \ if 1 / 0 == 0\n\ntest_p[name] if {\n\tsome name in [\"a\", \"b\"]\n}\n"
+      - when: '"opanet test -r ''test_p'' ." runs'
+        action: cli.run
+        args: [test, -r, test_p, .]
+        captureAs: run
+      - then: only "test_p" and its sub-cases run
+        action: core.noop
+        asserts:
+          - var: run.stdout
+            notContains: test_fail
+          - var: run.stdout
+            notContains: test_error
+          - var: run.stdout
+            notContains: todo_test_later
+      - and: as the "opa test -r" golden shows
+        action: golden.compare
+        kind: test
+        name: x-test-r-test_p.txt
+        actual: ${capture.run.stdout}
+        captureAs: golden
+        normalize: [timings]
+        asserts:
+          - var: golden.match
+            isTrue: true
+      - and: '"opanet test --fail-on-empty -r ''nomatch'' ." exits non-zero'
+        action: cli.run
+        args: [test, --fail-on-empty, -r, nomatch, .]
+        captureAs: empty
+        asserts:
+          - var: empty.exitCode
+            notEquals: 0
+  - name: tst-008-run-parameterized-tests
+    description: 'TST-008 Run parameterized tests. OpaNet scenario(s): PAR-CLI-09.'
+    tags: [TST-008, p0, PAR-CLI-09, in-process, local-fs, golden, gate, planned, cover]
+    setup:
+      - action: fixture.workspace
+    steps:
+      - given: '"x_test.rego" in package "x_test" holds "test_pass if true", "test_fail if false", "todo_test_later if true",
+          "test_error if 1 / 0 == 0" and "test_p[name] if { some name in [\"a\", \"b\"] }"'
+        action: fixture.writeFiles
+        files:
+          x_test.rego: "package x_test\n\ntest_pass if true\n\ntest_fail if false\n\ntodo_test_later if true\n\ntest_error\
+            \ if 1 / 0 == 0\n\ntest_p[name] if {\n\tsome name in [\"a\", \"b\"]\n}\n"
+      - when: '"opanet test -v ." runs'
+        action: cli.run
+        args: [test, -v, .]
+        captureAs: run
+      - then: '"test_p" is reported with 2 sub-cases named "a" and "b"'
+        action: core.noop
+        asserts:
+          - var: run.stdout
+            contains: data.x_test.test_p
+          - var: run.stdout
+            matches: '(^|
+
+              )\s+a\b'
+          - var: run.stdout
+            matches: '(^|
+
+              )\s+b\b'
+      - and: as the golden shows
+        action: golden.compare
+        kind: test
+        name: x-test-verbose.txt
+        actual: ${capture.run.stdout}
+        captureAs: golden
+        normalize: [timings]
+        asserts:
+          - var: golden.match
+            isTrue: true
+  - name: tst-009-run-data-driven-tests
+    description: 'TST-009 Run data-driven tests. OpaNet scenario(s): PAR-TST-02.'
+    tags: [TST-009, p0, PAR-TST-02, in-process, local-fs, golden, gate, new, cover]
+    setup:
+      - action: fixture.workspace
+    steps:
+      - given: '"policy/authz.rego" allowing users in data.admins, "fixtures/data.json" = {"admins": ["alice"]}, and "fixtures/cases/data.yaml"
+          with cases alice (want true), bob and eve (want false)'
+        action: fixture.writeFiles
+        files:
+          policy/authz.rego: 'package authz
+
+
+            default allow := false
+
+
+            allow if input.user in data.admins
+
+            '
+          fixtures/data.json:
+            admins: [alice]
+          fixtures/cases/data.yaml: "alice:\n  user: alice\n  want: true\nbob:\n  user: bob\n  want: false\neve:\n  user:\
+            \ eve\n  want: false\n"
+      - and: '"tests/authz_test.rego" with "test_case[name]" over data.cases and "test_all" using every'
+        action: fixture.writeFiles
+        files:
+          tests/authz_test.rego: "package authz_test\n\nimport data.authz\n\ntest_case[name] if {\n\tsome name, c in data.cases\n\
+            \tauthz.allow == c.want with input as {\"user\": c.user}\n}\n\ntest_all if {\n\tevery c in data.cases {\n\t\t\
+            authz.allow == c.want with input as {\"user\": c.user}\n\t}\n}\n"
+      - when: '"opanet test policy/ tests/ fixtures/ --format json" runs'
+        action: cli.run
+        args: [test, policy/, tests/, fixtures/, --format, json]
+        captureAs: run
+      - then: 3 sub-cases named alice, bob and eve pass and "test_all" passes
+        action: core.noop
+        asserts:
+          - var: run.stdout
+            contains: alice
+          - var: run.stdout
+            contains: bob
+          - var: run.stdout
+            contains: eve
+          - var: run.stdout
+            contains: test_all
+          - var: run.stdout
+            notContains: '"fail"'
+      - and: equal to the "opa test" golden
+        action: golden.compare
+        kind: test
+        name: data-driven.json
+        actual: ${capture.run.stdout}
+        captureAs: golden
+        normalize: [timings]
+        asserts:
+          - var: golden.match
+            isTrue: true
+      - and: exit 0
+        action: core.noop
+        asserts:
+          - var: run.exitCode
+            equals: 0
+      - and: after eve's want is edited to true
+        action: fs.mutate
+        path: fixtures/cases/data.yaml
+        op: replace
+        find: "user: eve\n  want: false"
+        content: "user: eve\n  want: true"
+      - and: exactly the eve sub-case and "test_all" fail, exit 2
+        action: cli.run
+        args: [test, policy/, tests/, fixtures/, --format, json]
+        captureAs: edited
+        asserts:
+          - var: edited.exitCode
+            equals: 2
+      - and: exactly the eve sub-case and "test_all" fail (golden)
+        action: golden.compare
+        kind: test
+        name: data-driven-eve-fails.json
+        actual: ${capture.edited.stdout}
+        captureAs: goldenEdited
+        normalize: [timings]
+        asserts:
+          - var: goldenEdited.match
+            isTrue: true
+  - name: tst-010-mock-input
+    description: >-
+      TST-010 Mock input. OpaNet scenario(s): PAR-ENG-01, PAR-TST-03. The copy without the with clause is prepared in copy/
+      before the run.
+    tags: [TST-010, p0, PAR-ENG-01, PAR-TST-03, in-process, local-fs, golden, gate, new, cover]
+    setup:
+      - action: fixture.workspace
+      - action: fixture.writeFiles
+        dir: copy
+        files:
+          authz.rego: 'package authz
+
+
+            allow if is_admin(input.user)
+
+
+            is_admin(user) if user in data.admins
+
+            '
+          data.json:
+            admins: [alice]
+          authz_test.rego: 'package authz_test
+
+
+            import data.authz
+
+
+            test_input if authz.allow
+
+            '
+    steps:
+      - given: '"authz.rego" with "allow if is_admin(input.user)" and data.admins = ["alice"]'
+        action: fixture.writeFiles
+        files:
+          authz.rego: 'package authz
+
+
+            allow if is_admin(input.user)
+
+
+            is_admin(user) if user in data.admins
+
+            '
+          data.json:
+            admins: [alice]
+      - and: '"test_input if authz.allow with input as {\"user\": \"alice\"}"'
+        action: fixture.writeFiles
+        files:
+          authz_test.rego: 'package authz_test
+
+
+            import data.authz
+
+
+            test_input if authz.allow with input as {"user": "alice"}
+
+            '
+      - when: '"opanet test -v ." runs'
+        action: cli.run
+        args: [test, -v, .]
+        captureAs: mocked
+      - and: then a copy without the with clause
+        action: cli.run
+        args: [test, -v, .]
+        captureAs: unmocked
+        cwd: copy
+      - then: the first reports PASS
+        action: core.noop
+        asserts:
+          - var: mocked.exitCode
+            equals: 0
+          - var: mocked.stdout
+            contains: 'data.authz_test.test_input: PASS'
+      - and: the first reports PASS (golden)
+        action: golden.compare
+        kind: test
+        name: mock-input-verbose.txt
+        actual: ${capture.mocked.stdout}
+        captureAs: golden
+        normalize: [timings]
+        asserts:
+          - var: golden.match
+            isTrue: true
+      - and: and the copy reports FAIL with exit 2
+        action: core.noop
+        asserts:
+          - var: unmocked.exitCode
+            equals: 2
+          - var: unmocked.stdout
+            contains: 'data.authz_test.test_input: FAIL'
+  - name: tst-011-mock-data
+    description: >-
+      TST-011 Mock data. OpaNet scenario(s): PAR-ENG-01, PAR-TST-03. Uses the TST-010 policy (allow if is_admin(input.user),
+      data.admins = ["alice"]); the copy without the data mock is prepared in copy/.
+    tags: [TST-011, p0, PAR-ENG-01, PAR-TST-03, in-process, local-fs, golden, gate, new, cover]
+    setup:
+      - action: fixture.workspace
+      - action: fixture.writeFiles
+        files:
+          authz.rego: 'package authz
+
+
+            allow if is_admin(input.user)
+
+
+            is_admin(user) if user in data.admins
+
+            '
+          data.json:
+            admins: [alice]
+      - action: fixture.writeFiles
+        dir: copy
+        files:
+          authz.rego: 'package authz
+
+
+            allow if is_admin(input.user)
+
+
+            is_admin(user) if user in data.admins
+
+            '
+          data.json:
+            admins: [alice]
+          authz_test.rego: 'package authz_test
+
+
+            import data.authz
+
+
+            test_data if authz.allow with input as {"user": "bob"}
+
+            '
+    steps:
+      - given: '"test_data if authz.allow with input as {\"user\": \"bob\"} with data.admins as [\"bob\"]"'
+        action: fixture.writeFiles
+        files:
+          authz_test.rego: 'package authz_test
+
+
+            import data.authz
+
+
+            test_data if authz.allow with input as {"user": "bob"} with data.admins as ["bob"]
+
+            '
+      - when: '"opanet test -v ." runs'
+        action: cli.run
+        args: [test, -v, .]
+        captureAs: mocked
+      - and: then a copy without the data mock
+        action: cli.run
+        args: [test, -v, .]
+        captureAs: unmocked
+        cwd: copy
+      - then: the first reports PASS
+        action: core.noop
+        asserts:
+          - var: mocked.exitCode
+            equals: 0
+          - var: mocked.stdout
+            contains: 'data.authz_test.test_data: PASS'
+      - and: and the copy reports FAIL
+        action: core.noop
+        asserts:
+          - var: unmocked.exitCode
+            equals: 2
+          - var: unmocked.stdout
+            contains: 'data.authz_test.test_data: FAIL'
+  - name: tst-012-mock-built-in-functions
+    description: >-
+      TST-012 Mock built-in functions. OpaNet scenario(s): PAR-ENG-01, PAR-TST-03. nomock/ holds the same tests without the
+      count mocks; arity/ mocks count with a two-argument function.
+    tags: [TST-012, p0, PAR-ENG-01, PAR-TST-03, in-process, local-fs, golden, gate, new, cover]
+    setup:
+      - action: fixture.workspace
+      - action: fixture.writeFiles
+        dir: nomock
+        files:
+          authz.rego: 'package authz
+
+
+            too_many if count(input.items) > 3
+
+            '
+          authz_test.rego: 'package authz_test
+
+
+            import data.authz
+
+
+            test_builtin if authz.too_many with input.items as [1]
+
+
+            test_builtin_fn if authz.too_many with input.items as [1]
+
+            '
+      - action: fixture.writeFiles
+        dir: arity
+        files:
+          authz.rego: 'package authz
+
+
+            too_many if count(input.items) > 3
+
+            '
+          authz_test.rego: 'package authz_test
+
+
+            import data.authz
+
+
+            mock_count2(_, _) := 10
+
+
+            test_builtin_fn if authz.too_many with input.items as [1] with count as mock_count2
+
+            '
+    steps:
+      - given: '"too_many if count(input.items) > 3"'
+        action: fixture.writeFiles
+        files:
+          authz.rego: 'package authz
+
+
+            too_many if count(input.items) > 3
+
+            '
+      - and: '"test_builtin if authz.too_many with input.items as [1] with count as 100" and "test_builtin_fn" mocking count
+          with "mock_count(_) := 10"'
+        action: fixture.writeFiles
+        files:
+          authz_test.rego: 'package authz_test
+
+
+            import data.authz
+
+
+            mock_count(_) := 10
+
+
+            test_builtin if authz.too_many with input.items as [1] with count as 100
+
+
+            test_builtin_fn if authz.too_many with input.items as [1] with count as mock_count
+
+            '
+      - when: '"opanet test -v ." runs'
+        action: cli.run
+        args: [test, -v, .]
+        captureAs: mocked
+      - then: both tests PASS
+        action: core.noop
+        asserts:
+          - var: mocked.exitCode
+            equals: 0
+          - var: mocked.stdout
+            contains: 'data.authz_test.test_builtin: PASS'
+          - var: mocked.stdout
+            contains: 'data.authz_test.test_builtin_fn: PASS'
+      - and: and without the count mocks both FAIL
+        action: cli.run
+        args: [test, -v, .]
+        captureAs: unmocked
+        cwd: nomock
+        asserts:
+          - var: unmocked.exitCode
+            equals: 2
+          - var: unmocked.stdout
+            contains: 'data.authz_test.test_builtin: FAIL'
+          - var: unmocked.stdout
+            contains: 'data.authz_test.test_builtin_fn: FAIL'
+      - and: mocking count with a function of the wrong arity is a compile error with OPA's "rego_type_error", exit 1
+        action: cli.run
+        args: [test, -v, .]
+        captureAs: wrongArity
+        cwd: arity
+        asserts:
+          - var: wrongArity.exitCode
+            equals: 1
+          - var: wrongArity.stderr
+            contains: rego_type_error
+  - name: tst-013-mock-user-defined-functions
+    description: >-
+      TST-013 Mock user-defined functions. OpaNet scenario(s): PAR-ENG-01, PAR-TST-03. Uses the TST-010 policy; nomock/ holds
+      the same test without the function mock.
+    tags: [TST-013, p0, PAR-ENG-01, PAR-TST-03, in-process, local-fs, golden, gate, new, cover]
+    setup:
+      - action: fixture.workspace
+      - action: fixture.writeFiles
+        files:
+          authz.rego: 'package authz
+
+
+            allow if is_admin(input.user)
+
+
+            is_admin(user) if user in data.admins
+
+            '
+          data.json:
+            admins: [alice]
+      - action: fixture.writeFiles
+        dir: nomock
+        files:
+          authz.rego: 'package authz
+
+
+            allow if is_admin(input.user)
+
+
+            is_admin(user) if user in data.admins
+
+            '
+          data.json:
+            admins: [alice]
+          authz_test.rego: 'package authz_test
+
+
+            import data.authz
+
+
+            test_user_fn if authz.allow with input as {"user": "eve"}
+
+            '
+    steps:
+      - given: '"test_user_fn if authz.allow with input as {\"user\": \"eve\"} with data.authz.is_admin as mock_true" and
+          "mock_true(_) := true"'
+        action: fixture.writeFiles
+        files:
+          authz_test.rego: 'package authz_test
+
+
+            import data.authz
+
+
+            mock_true(_) := true
+
+
+            test_user_fn if authz.allow with input as {"user": "eve"} with data.authz.is_admin as mock_true
+
+            '
+      - when: '"opanet test -v ." runs'
+        action: cli.run
+        args: [test, -v, .]
+        captureAs: mocked
+      - then: '"test_user_fn" passes'
+        action: core.noop
+        asserts:
+          - var: mocked.exitCode
+            equals: 0
+          - var: mocked.stdout
+            contains: 'data.authz_test.test_user_fn: PASS'
+      - and: equal to the "opa test" golden
+        action: golden.compare
+        kind: test
+        name: mock-user-fn-verbose.txt
+        actual: ${capture.mocked.stdout}
+        captureAs: golden
+        normalize: [timings]
+        asserts:
+          - var: golden.match
+            isTrue: true
+      - and: without the function mock it fails
+        action: cli.run
+        args: [test, -v, .]
+        captureAs: unmocked
+        cwd: nomock
+        asserts:
+          - var: unmocked.exitCode
+            equals: 2
+          - var: unmocked.stdout
+            contains: 'data.authz_test.test_user_fn: FAIL'
+  - name: tst-014-generate-coverage-report
+    description: 'TST-014 Generate coverage report. OpaNet scenario(s): PAR-CLI-10.'
+    tags: [TST-014, p1, PAR-CLI-10, in-process, golden, gate, planned, cover]
+    setup:
+      - action: fixture.workspace
+    steps:
+      - given: a policy with an indexed-out rule and an early-exit rule, and tests covering 60% of lines
+        action: fixture.writeFiles
+        files:
+          cov.rego: "package cov\n\ndefault role := \"none\"\n\nrole := \"admin\" if input.user == \"alice\"\n\nrole := \"\
+            guest\" if input.user == \"bob\"\n\nfirst_admin := name if {\n\tsome name in data.admins\n}\n\naudit if {\n\t\
+            input.user == \"alice\"\n\tinput.action == \"delete\"\n\tinput.reason != \"\"\n}\n"
+          cov_test.rego: 'package cov_test
+
+
+            import data.cov
+
+
+            test_alice if cov.role == "admin" with input as {"user": "alice"}
+
+
+            test_first if cov.first_admin == "ann" with data.admins as ["ann", "bob"]
+
+            '
+      - when: '"opanet test --coverage --format json ." runs'
+        action: cli.run
+        args: [test, --coverage, --format, json, .]
+        captureAs: cov
+        asserts:
+          - var: cov.exitCode
+            equals: 0
+      - then: covered and not-covered ranges and the "index_excluded" and "early_exit" reasons
+        action: core.noop
+        asserts:
+          - var: cov.json.files
+            isNotNull: true
+          - var: cov.stdout
+            contains: index_excluded
+          - var: cov.stdout
+            contains: early_exit
+      - and: equal the golden
+        action: golden.compare
+        kind: coverage
+        name: coverage-index-early-exit.json
+        actual: ${capture.cov.stdout}
+        captureAs: golden
+        normalize: [timings, paths]
+        asserts:
+          - var: golden.match
+            isTrue: true
+  - name: tst-015-enforce-coverage-threshold
+    description: 'TST-015 Enforce coverage threshold. OpaNet scenario(s): PAR-CLI-10.'
+    tags: [TST-015, p1, PAR-CLI-10, in-process, golden, gate, planned, cover]
+    setup:
+      - action: fixture.workspace
+    steps:
+      - given: the same policy and tests covering 60% of lines
+        action: fixture.writeFiles
+        files:
+          cov.rego: "package cov\n\ndefault role := \"none\"\n\nrole := \"admin\" if input.user == \"alice\"\n\nrole := \"\
+            guest\" if input.user == \"bob\"\n\nfirst_admin := name if {\n\tsome name in data.admins\n}\n\naudit if {\n\t\
+            input.user == \"alice\"\n\tinput.action == \"delete\"\n\tinput.reason != \"\"\n}\n"
+          cov_test.rego: 'package cov_test
+
+
+            import data.cov
+
+
+            test_alice if cov.role == "admin" with input as {"user": "alice"}
+
+
+            test_first if cov.first_admin == "ann" with data.admins as ["ann", "bob"]
+
+            '
+      - when: '"opanet test --coverage --threshold 80 ." runs'
+        action: cli.run
+        args: [test, --coverage, --threshold, '80', .]
+        captureAs: below
+      - then: it exits non-zero
+        action: core.noop
+        asserts:
+          - var: below.exitCode
+            notEquals: 0
+      - and: with OPA's threshold message
+        action: golden.compare
+        kind: coverage
+        name: threshold-80.stderr.txt
+        actual: ${capture.below.stderr}
+        captureAs: golden
+        asserts:
+          - var: golden.match
+            isTrue: true
+      - and: '"--threshold 101" is a usage error'
+        action: cli.run
+        args: [test, --coverage, --threshold, '101', .]
+        captureAs: tooHigh
+        asserts:
+          - var: tooHigh.exitCode
+            equals: 2
+  - name: tst-016-generate-json-test-report
+    description: 'TST-016 Generate JSON test report. OpaNet scenario(s): PAR-CLI-09.'
+    tags: [TST-016, p1, PAR-CLI-09, in-process, local-fs, golden, gate, planned, cover]
+    setup:
+      - action: fixture.workspace
+    steps:
+      - given: '"x_test.rego" in package "x_test" holds "test_pass if true", "test_fail if false", "todo_test_later if true",
+          "test_error if 1 / 0 == 0" and "test_p[name] if { some name in [\"a\", \"b\"] }"'
+        action: fixture.writeFiles
+        files:
+          x_test.rego: "package x_test\n\ntest_pass if true\n\ntest_fail if false\n\ntodo_test_later if true\n\ntest_error\
+            \ if 1 / 0 == 0\n\ntest_p[name] if {\n\tsome name in [\"a\", \"b\"]\n}\n"
+      - when: '"opanet test --format json ." runs'
+        action: cli.run
+        args: [test, --format, json, .]
+        captureAs: run
+        asserts:
+          - var: run.exitCode
+            equals: 2
+      - then: the JSON report equals the "opa test --format json" golden after removing duration fields
+        action: golden.compare
+        kind: test
+        name: x-test.json
+        actual: ${capture.run.stdout}
+        captureAs: golden
+        normalize: [timings]
+        asserts:
+          - var: golden.match
+            isTrue: true
+  - name: tst-017-generate-failure-diagnostics
+    description: 'TST-017 Generate failure diagnostics. OpaNet scenario(s): PAR-CLI-09.'
+    tags: [TST-017, p1, PAR-CLI-09, in-process, local-fs, golden, gate, planned, cover]
+    setup:
+      - action: fixture.workspace
+    steps:
+      - given: '"x_test.rego" in package "x_test" holds "test_pass if true", "test_fail if false", "todo_test_later if true",
+          "test_error if 1 / 0 == 0" and "test_p[name] if { some name in [\"a\", \"b\"] }"'
+        action: fixture.writeFiles
+        files:
+          x_test.rego: "package x_test\n\ntest_pass if true\n\ntest_fail if false\n\ntodo_test_later if true\n\ntest_error\
+            \ if 1 / 0 == 0\n\ntest_p[name] if {\n\tsome name in [\"a\", \"b\"]\n}\n"
+      - when: '"opanet test --explain fails ."'
+        action: cli.run
+        args: [test, --explain, fails, .]
+        captureAs: explain
+      - and: and "opanet test --explain fails --var-values ." run
+        action: cli.run
+        args: [test, --explain, fails, --var-values, .]
+        captureAs: varValues
+      - then: each output equals the golden
+        action: golden.compare
+        kind: test
+        name: x-test-explain-fails.txt
+        actual: ${capture.explain.stdout}
+        captureAs: goldenExplain
+        normalize: [timings]
+        asserts:
+          - var: goldenExplain.match
+            isTrue: true
+      - and: each output equals the golden (--var-values)
+        action: golden.compare
+        kind: test
+        name: x-test-explain-fails-var-values.txt
+        actual: ${capture.varValues.stdout}
+        captureAs: goldenVarValues
+        normalize: [timings]
+        asserts:
+          - var: goldenVarValues.match
+            isTrue: true
+      - and: showing the failing expression of "test_fail" with its location and variable values
+        action: core.noop
+        asserts:
+          - var: explain.stdout
+            contains: data.x_test.test_fail
+          - var: explain.stdout
+            contains: 'x_test.rego:'
+          - var: varValues.stdout
+            contains: data.x_test.test_fail
+  - name: tst-018-test-timeout
+    description: 'TST-018 Test timeout. OpaNet scenario(s): PAR-CLI-09, PAR-TST-04.'
+    tags: [TST-018, p0, PAR-CLI-09, PAR-TST-04, in-process, gate, new, cover]
+    steps:
+      - given: a workspace for the tests
+        action: fixture.workspace
+      - and: '"t_test.rego" with "test_fast if true", "test_slow if test.block()" and "test_after if true"'
+        action: fixture.writeFiles
+        files:
+          t_test.rego: 'package t
+
+
+            test_fast if true
+
+
+            test_slow if test.block()
+
+
+            test_after if true
+
+            '
+      - when: '"opanet test --timeout 100ms --format json ." runs with an injected fake time that advances 100 ms once test_slow
+          is blocked'
+        why: CliApp gets a FakeTimeProvider and the test-only blocking builtin test.block(), so the timeout fires without
+          a real clock.
+        action: cli.run
+        args: [test, --timeout, 100ms, --format, json, .]
+        services:
+          timeProvider: fake
+          advanceTimeMs: 100
+        customBuiltins:
+          - name: test.block
+            decl:
+              args: []
+              result: boolean
+            behavior: block
+        captureAs: run
+      - then: '"test_slow" is reported with an error whose code is "eval_cancel_error"'
+        action: core.noop
+        asserts:
+          - var: run.stdout
+            matches: '"name":\s*"test_slow"[\s\S]*?"code":\s*"eval_cancel_error"'
+      - and: '"test_fast" and "test_after" pass and the exit code is 2'
+        action: core.noop
+        asserts:
+          - var: run.exitCode
+            equals: 2
+          - var: run.stdout
+            contains: test_fast
+          - var: run.stdout
+            contains: test_after
+  - name: tst-019-test-execution-with-bundles
+    description: >-
+      TST-019 Test execution with bundles. OpaNet scenario(s): PAR-TST-02. badbundle/ declares roots ["authz"] but carries
+      data.admins outside them.
+    tags: [TST-019, p0, PAR-TST-02, in-process, local-fs, golden, gate, new, cover]
+    setup:
+      - action: fixture.workspace
+      - action: fixture.writeFiles
+        dir: badbundle
+        files:
+          .manifest:
+            roots: [authz]
+          authz/authz.rego: 'package authz
+
+
+            default allow := false
+
+
+            allow if input.user in data.admins
+
+            '
+          authz/authz_test.rego: 'package authz.test
+
+
+            import data.authz
+
+
+            test_alice if authz.allow with input as {"user": "alice"}
+
+            '
+          data.json:
+            admins: [alice]
+    steps:
+      - given: '"bundle/" with .manifest roots ["authz", "admins"], the authz policy, data.json and a test in "package authz.test"'
+        action: fixture.writeFiles
+        files:
+          .manifest:
+            roots: [authz, admins]
+          authz/authz.rego: 'package authz
+
+
+            default allow := false
+
+
+            allow if input.user in data.admins
+
+            '
+          authz/authz_test.rego: 'package authz.test
+
+
+            import data.authz
+
+
+            test_alice if authz.allow with input as {"user": "alice"}
+
+            '
+          data.json:
+            admins: [alice]
+        dir: bundle
+      - when: '"opanet test -b bundle/" runs'
+        action: cli.run
+        args: [test, -b, bundle/]
+        captureAs: run
+      - then: the bundle's test passes as the "opa test -b" golden shows
+        action: golden.compare
+        kind: test
+        name: bundle-test.txt
+        actual: ${capture.run.stdout}
+        captureAs: golden
+        normalize: [timings]
+        asserts:
+          - var: golden.match
+            isTrue: true
+      - and: the exit code is 0
+        action: core.noop
+        asserts:
+          - var: run.exitCode
+            equals: 0
+          - var: run.stdout
+            contains: 'PASS: 1/1'
+      - and: a bundle whose data lies outside its roots fails to load with "opanet_invalid_bundle", exit 1, and runs no test
+        action: cli.run
+        args: [test, -b, badbundle/]
+        captureAs: bad
+        asserts:
+          - var: bad.exitCode
+            equals: 1
+          - var: bad.stderr
+            contains: opanet_invalid_bundle
+          - var: bad.stdout
+            notContains: PASS
+  - name: tst-020-test-execution-in-watch-mode
+    description: 'TST-020 Test execution in watch mode. OpaNet scenario(s): PAR-CLI-12.'
+    tags: [TST-020, p1, PAR-CLI-12, local-fs, gate, planned, defer]
+    steps:
+      - given: a workspace with one passing test
+        action: fixture.workspace
+      - and: the policy, its test and a data file
+        action: fixture.writeFiles
+        files:
+          p.rego: 'package p
+
+
+            allow if data.x == 1
+
+            '
+          p_test.rego: 'package p
+
+
+            test_allow if allow
+
+            '
+          data.json:
+            x: 1
+      - and: '"opanet test --watch" running in-process on it'
+        action: cli.start
+        name: watch
+        args: [test, --watch, .]
+      - and: the first run passes
+        action: cli.output
+        name: watch
+        waitFor: PASS
+        timeoutSec: 10
+        captureAs: first
+        asserts:
+          - var: first.matches
+            gte: 1
+      - when: the test file is edited to fail
+        action: fs.mutate
+        path: p_test.rego
+        op: write
+        content: 'package p
+
+
+          test_allow if not allow
+
+          '
+      - then: a new failing run is printed within 10 s
+        action: cli.output
+        name: watch
+        waitFor: FAIL
+        timeoutSec: 10
+        captureAs: failed
+        asserts:
+          - var: failed.matches
+            gte: 1
+      - and: a data file is removed
+        action: fs.mutate
+        path: data.json
+        op: delete
+      - and: a re-run is printed within 10 s
+        action: cli.output
+        name: watch
+        waitFor: (PASS|FAIL)
+        occurrences: 3
+        timeoutSec: 10
+        captureAs: rerun
+        asserts:
+          - var: rerun.runs
+            gte: 3
+      - and: a syntax error is introduced
+        action: fs.mutate
+        path: p_test.rego
+        op: write
+        content: 'package p
+
+
+          test_allow if {
+
+          '
+      - and: a parse error is printed within 10 s
+        action: cli.output
+        name: watch
+        waitFor: rego_parse_error
+        timeoutSec: 10
+        captureAs: parseError
+        asserts:
+          - var: parseError.matches
+            gte: 1
+      - and: the syntax error is fixed and the data file restored
+        action: fixture.writeFiles
+        files:
+          p_test.rego: 'package p
+
+
+            test_allow if allow
+
+            '
+          data.json:
+            x: 1
+      - and: a passing run is printed within 10 s
+        action: cli.output
+        name: watch
+        waitFor: PASS
+        occurrences: 2
+        timeoutSec: 10
+        captureAs: passedAgain
+        asserts:
+          - var: passedAgain.matches
+            gte: 2
+      - and: cancelling the watch stops it within 5 s
+        action: cli.stop
+        name: watch
+        waitSec: 5
+        captureAs: stop
+        asserts:
+          - var: stop.stopped
+            isTrue: true
+  - name: tst-021-benchmark-individual-policies
+    description: >-
+      TST-021 Benchmark individual policies. OpaNet scenario(s): PAR-CLI-11. Timings are never asserted (NG-8); only the report
+      keys and the failure.
+    tags: [TST-021, p1, PAR-CLI-11, in-process, gate, planned, defer]
+    setup:
+      - action: fixture.workspace
+      - action: fixture.writeFiles
+        files:
+          b_test.rego: 'package b_test
+
+
+            test_ok if true
+
+
+            test_bad if false
+
+            '
+    steps:
+      - when: '"opanet test --bench --format json ." runs on a directory with a passing and a failing test'
+        action: cli.run
+        args: [test, --bench, --format, json, .]
+        captureAs: bench
+      - then: each benchmarked test reports upstream's keys "N", "ns_per_op", "allocs_per_op" and "bytes_per_op"
+        action: core.noop
+        asserts:
+          - var: bench.stdout
+            contains: '"N"'
+          - var: bench.stdout
+            contains: '"ns_per_op"'
+          - var: bench.stdout
+            contains: '"allocs_per_op"'
+          - var: bench.stdout
+            contains: '"bytes_per_op"'
+      - and: the failing test is reported as a failure
+        action: core.noop
+        asserts:
+          - var: bench.stdout
+            matches: '"fail":\s*true'
+          - var: bench.exitCode
+            equals: 2
+  - name: tst-022-test-isolation
+    description: 'TST-022 Test isolation. OpaNet scenario(s): PAR-TST-05.'
+    tags: [TST-022, p0, PAR-TST-05, in-process, local-fs, gate, new, cover]
+    setup:
+      - action: fixture.workspace
+    steps:
+      - given: 'data.json = {"cfg": {"enabled": true}}, package "a_test" with tests that mock data.cfg.enabled and input,
+          and package "b_test" with "test_data_intact", "test_no_input" and its own "test_mock_data"'
+        action: fixture.writeFiles
+        files:
+          data.json:
+            cfg:
+              enabled: true
+          a_test.rego: "package a_test\n\ntest_mock_data if {\n\tdata.cfg.enabled == false with data.cfg.enabled as false\n\
+            }\n\ntest_mock_input if {\n\tinput.user == \"alice\" with input as {\"user\": \"alice\"}\n}\n"
+          b_test.rego: "package b_test\n\ntest_data_intact if data.cfg.enabled == true\n\ntest_no_input if not input\n\ntest_mock_data\
+            \ if {\n\tdata.cfg.enabled == \"x\" with data.cfg.enabled as \"x\"\n}\n"
+      - when: '"opanet test --format json ." runs 5 times'
+        action: cli.run
+        args: [test, --format, json, .]
+        captureAs: runs
+        table:
+          - run: 1
+          - run: 2
+          - run: 3
+          - run: 4
+          - run: 5
+      - and: then with "--parallel 1"
+        action: cli.run
+        args: [test, --format, json, --parallel, '1', .]
+        captureAs: parallel1
+      - and: '"--parallel 4"'
+        action: cli.run
+        args: [test, --format, json, --parallel, '4', .]
+        captureAs: parallel4
+      - and: and "-r 'b_test'"
+        action: cli.run
+        args: [test, --format, json, -r, b_test, .]
+        captureAs: onlyB
+      - then: every run passes all selected tests
+        action: core.noop
+        asserts:
+          - var: runs.0.exitCode
+            equals: 0
+          - var: runs.1.exitCode
+            equals: 0
+          - var: runs.2.exitCode
+            equals: 0
+          - var: runs.3.exitCode
+            equals: 0
+          - var: runs.4.exitCode
+            equals: 0
+          - var: parallel1.exitCode
+            equals: 0
+          - var: parallel4.exitCode
+            equals: 0
+          - var: onlyB.exitCode
+            equals: 0
+          - var: onlyB.json
+            count: 3
+      - and: and the reports are identical apart from durations (run 1)
+        action: golden.compare
+        kind: test
+        name: isolation.json
+        actual: ${capture.runs.0.stdout}
+        captureAs: golden1
+        normalize: [timings]
+        asserts:
+          - var: golden1.match
+            isTrue: true
+      - and: and the reports are identical apart from durations (run 2)
+        action: golden.compare
+        kind: test
+        name: isolation.json
+        actual: ${capture.runs.1.stdout}
+        captureAs: golden2
+        normalize: [timings]
+        asserts:
+          - var: golden2.match
+            isTrue: true
+      - and: and the reports are identical apart from durations (run 3)
+        action: golden.compare
+        kind: test
+        name: isolation.json
+        actual: ${capture.runs.2.stdout}
+        captureAs: golden3
+        normalize: [timings]
+        asserts:
+          - var: golden3.match
+            isTrue: true
+      - and: and the reports are identical apart from durations (run 4)
+        action: golden.compare
+        kind: test
+        name: isolation.json
+        actual: ${capture.runs.3.stdout}
+        captureAs: golden4
+        normalize: [timings]
+        asserts:
+          - var: golden4.match
+            isTrue: true
+      - and: and the reports are identical apart from durations (run 5)
+        action: golden.compare
+        kind: test
+        name: isolation.json
+        actual: ${capture.runs.4.stdout}
+        captureAs: golden5
+        normalize: [timings]
+        asserts:
+          - var: golden5.match
+            isTrue: true
+      - and: and the reports are identical apart from durations (--parallel 1)
+        action: golden.compare
+        kind: test
+        name: isolation.json
+        actual: ${capture.parallel1.stdout}
+        captureAs: goldenP1
+        normalize: [timings]
+        asserts:
+          - var: goldenP1.match
+            isTrue: true
+      - and: and the reports are identical apart from durations (--parallel 4)
+        action: golden.compare
+        kind: test
+        name: isolation.json
+        actual: ${capture.parallel4.stdout}
+        captureAs: goldenP4
+        normalize: [timings]
+        asserts:
+          - var: goldenP4.match
+            isTrue: true
+      - and: and the reports are identical apart from durations (-r b_test)
+        action: golden.compare
+        kind: test
+        name: isolation-b.json
+        actual: ${capture.onlyB.stdout}
+        captureAs: goldenB
+        normalize: [timings]
+        asserts:
+          - var: goldenB.match
+            isTrue: true
+      - and: the two "test_mock_data" rules are reported separately under "data.a_test" and "data.b_test"
+        action: core.noop
+        asserts:
+          - var: runs.0.json
+            count: 5
+          - var: runs.0.json.0.package
+            equals: data.a_test
+          - var: runs.0.json.0.name
+            equals: test_mock_data
+          - var: runs.0.json.4.package
+            equals: data.b_test
+          - var: runs.0.json.4.name
+            equals: test_mock_data

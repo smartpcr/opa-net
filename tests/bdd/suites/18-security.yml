@@ -1,0 +1,1562 @@
+# Generated from docs/test-scenarios/opanet/18-security.feature and the authored steps;
+# edit this suite directly from now on (the feature file is the specification it came from).
+suite: security
+description: >-
+  OpaNet acceptance cases for OPA test catalog TS-18 (Security), generated from docs/test-scenarios/opanet/18-security.feature:
+  one case per catalog id. Tags give the catalog id, priority, OpaNet scenario ids, tier, gating, coverage status and the
+  coverage-vote recommendation (cover, defer, merge, out; docs/parity/upstream-e2e-scenarios.md section 3). Not applicable
+  to OpaNet, so not listed as cases: SEC-030 (it ships NuGet packages and a dotnet tool, no container image; the Dockerfiles
+  under tests/e2e are unpublished test fixtures (package scanning is SEC-029)).
+defaults:
+  timeoutSec: 600
+tests:
+  - name: sec-001-bearer-token-authentication
+    description: 'SEC-001 Bearer token authentication. OpaNet scenario(s): PAR-NET-04.'
+    tags: [SEC-001, p0, PAR-NET-04, process, ci-only, planned, out]
+    steps:
+      - given: the published OpaNet.Server started with "--authentication=token --authorization=basic" on 127.0.0.1:0
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-NET-04 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - and: a system.authz policy that allows exactly one bearer token "t-allowed"
+        action: core.noop
+      - when: 'a client calls GET /v1/data with "Authorization: Bearer t-allowed"'
+        action: core.noop
+      - then: the response status is 200 and the authz input matches v1/schemas/authorizationPolicy.json
+        action: core.noop
+  - name: sec-002-reject-invalid-bearer-token
+    description: 'SEC-002 Reject invalid bearer token. OpaNet scenario(s): PAR-NET-04.'
+    tags: [SEC-002, p0, PAR-NET-04, process, ci-only, planned, out]
+    steps:
+      - given: the server of SEC-001
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-NET-04 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: 'a client calls GET /v1/data with "Authorization: Bearer t-other"'
+        action: core.noop
+      - then: the response status is 401 and the body has no "result" field
+        action: core.noop
+  - name: sec-003-reject-missing-credentials
+    description: 'SEC-003 Reject missing credentials. OpaNet scenario(s): PAR-NET-04, PAR-NET-03.'
+    tags: [SEC-003, p0, PAR-NET-04, PAR-NET-03, process, ci-only, planned, out]
+    steps:
+      - given: the server of SEC-001, and a second server started with "--authentication=tls" and a test-time CA
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-NET-04, PAR-NET-03 (excluded area D6/PD-3, PD-4 or
+          NG-8; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: a client calls GET /v1/data with no Authorization header, and another connects to the TLS server without a client
+          certificate
+        action: core.noop
+      - then: the token server answers 401
+        action: core.noop
+      - and: the TLS connection fails the handshake with no HTTP status
+        action: core.noop
+  - name: sec-004-tls-server-authentication
+    description: 'SEC-004 TLS server authentication. OpaNet scenario(s): PAR-NET-11.'
+    tags: [SEC-004, p0, PAR-NET-11, process, ci-only, scope-gated, out]
+    steps:
+      - given: the server started over HTTPS with a certificate for IP SAN 127.0.0.1 signed by test-time CA "A" (valid 2000-01-01
+          to 2999-12-31)
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-NET-11 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: a client trusting "A" and a client trusting no extra CA call GET /v1/data/x/allow, and a plain http:// client
+          calls the same port
+        action: core.noop
+      - then: the trusting client gets 200 and sees issuer "A" and SAN 127.0.0.1
+        action: core.noop
+      - and: the other client fails with RemoteCertificateChainErrors
+        action: core.noop
+      - and: the plain HTTP call receives no 200
+        action: core.noop
+  - name: sec-005-mutual-tls-authentication
+    description: 'SEC-005 Mutual TLS authentication. OpaNet scenario(s): PAR-NET-03.'
+    tags: [SEC-005, p0, PAR-NET-03, process, ci-only, planned, out]
+    steps:
+      - given: the server started with "--authentication=tls --authorization=basic --tls-ca-cert-file ca.pem"
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-NET-03 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - and: a system.authz policy allowing "CN=my-client"
+        action: core.noop
+      - when: clients call /v1/data with the "my-client" certificate, the "other" certificate, and no certificate
+        action: core.noop
+      - then: the responses are 200, 401, and a transport error respectively
+        action: core.noop
+  - name: sec-006-reject-expired-certificate
+    description: 'SEC-006 Reject expired certificate. OpaNet scenario(s): PAR-NET-11.'
+    tags: [SEC-006, p0, PAR-NET-11, process, ci-only, scope-gated, out]
+    steps:
+      - given: the mTLS server of SEC-005
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-NET-11 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - and: a client certificate "my-client-expired" signed by the trusted CA and valid only from 2000-01-01 to 2001-01-01
+        action: core.noop
+      - when: the client calls GET /v1/data/x/allow with that certificate
+        action: core.noop
+      - then: the TLS handshake fails with no HTTP status
+        action: core.noop
+      - and: the server logs one handshake error and writes no access-log line for /v1/data
+        action: core.noop
+  - name: sec-007-reject-untrusted-certificate
+    description: 'SEC-007 Reject untrusted certificate. OpaNet scenario(s): PAR-NET-11.'
+    tags: [SEC-007, p0, PAR-NET-11, process, ci-only, scope-gated, out]
+    steps:
+      - given: the mTLS server of SEC-005
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-NET-11 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - and: a client certificate "my-client-foreign" signed by a second test-time CA "B" that the server does not trust
+        action: core.noop
+      - when: the client calls GET /v1/data/x/allow with that certificate
+        action: core.noop
+      - then: the TLS handshake fails with no HTTP status
+        action: core.noop
+      - and: no decision is evaluated for the request
+        action: core.noop
+  - name: sec-008-certificate-rotation
+    description: 'SEC-008 Certificate rotation. OpaNet scenario(s): PAR-NET-01.'
+    tags: [SEC-008, p0, PAR-NET-01, process, ci-only, planned, out]
+    steps:
+      - given: the server started with "--tls-cert-refresh-period 100ms" and certificate files with serial 1
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-NET-01 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the files are replaced with serial 2, then with an empty file, then with serial 1 again
+        action: core.noop
+      - then: new connections see serial 2 within 10 seconds (polled)
+        action: core.noop
+      - and: the empty file keeps serial 2 in use
+        action: core.noop
+      - and: the original serial 1 returns
+        action: core.noop
+  - name: sec-009-rest-api-authorization
+    description: 'SEC-009 REST API authorization. OpaNet scenario(s): PAR-SEC-02.'
+    tags: [SEC-009, p0, PAR-SEC-02, designer-host, gate, new, cover]
+    steps:
+      - given: the designer host with default configuration and workspace "{ws}" holding "authz.rego" = "package authz\n"
+          with etag "E1"
+        action: fixture.workspace
+        captureAs: ws
+      - and: workspace "w1" holds authz.rego
+        action: fixture.writeFiles
+        files:
+          w1/authz.rego: 'package authz
+
+            '
+      - and: the host serves that workspace root with default configuration
+        action: host.start
+        mode: testServer
+        workspaceRoot: ${capture.ws.path}
+        captureAs: host
+        asserts:
+          - var: host.started
+            isTrue: true
+      - and: the file's etag E1 is read back
+        action: host.request
+        method: GET
+        path: /api/v1/workspaces/w1/files/authz.rego
+        captureAs: before
+        asserts:
+          - var: before.status
+            equals: 200
+          - var: before.headers.ETag
+            isNotNull: true
+      - when: 'GET /healthz is sent with "Host: evil.example"'
+        action: host.request
+        method: GET
+        path: /healthz
+        headers:
+          Host: evil.example
+        captureAs: foreignHost
+      - and: 'PUT, DELETE of "authz.rego", POST /api/v1/eval and a /lsp upgrade are sent with "Origin: http://evil.example"'
+        action: host.request
+        method: PUT
+        path: /api/v1/workspaces/w1/files/authz.rego
+        headers:
+          Origin: http://evil.example
+        body: 'package authz
+
+
+          allow := true
+
+          '
+        captureAs: evilPut
+      - and: the DELETE of authz.rego with the foreign Origin
+        action: host.request
+        method: DELETE
+        path: /api/v1/workspaces/w1/files/authz.rego
+        headers:
+          Origin: http://evil.example
+        captureAs: evilDelete
+      - and: the POST /api/v1/eval with the foreign Origin
+        action: host.request
+        method: POST
+        path: /api/v1/eval
+        headers:
+          Origin: http://evil.example
+        json:
+          query: 'true'
+        captureAs: evilEval
+      - and: the /lsp WebSocket upgrade with the foreign Origin
+        action: host.request
+        method: GET
+        path: /lsp
+        headers:
+          Origin: http://evil.example
+          Connection: Upgrade
+          Upgrade: websocket
+          Sec-WebSocket-Version: '13'
+          Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==
+        captureAs: evilLsp
+      - then: the foreign Host gets 400
+        action: core.noop
+        asserts:
+          - var: foreignHost.status
+            equals: 400
+      - and: each foreign-Origin request gets 403 with code "opanet_foreign_origin" and no LSP session opens
+        action: core.noop
+        asserts:
+          - var: evilPut.status
+            equals: 403
+          - var: evilPut.json.code
+            equals: opanet_foreign_origin
+          - var: evilDelete.status
+            equals: 403
+          - var: evilDelete.json.code
+            equals: opanet_foreign_origin
+          - var: evilEval.status
+            equals: 403
+          - var: evilEval.json.code
+            equals: opanet_foreign_origin
+          - var: evilLsp.status
+            equals: 403
+          - var: evilLsp.status
+            notEquals: 101
+      - and: '"authz.rego" on disk still holds "package authz\n" with etag "E1"'
+        action: fs.read
+        path: w1/authz.rego
+        captureAs: onDisk
+        asserts:
+          - var: onDisk.exists
+            isTrue: true
+          - var: onDisk.content
+            equals: 'package authz
+
+              '
+      - and: the host still reports etag E1 for it
+        action: host.request
+        method: GET
+        path: /api/v1/workspaces/w1/files/authz.rego
+        captureAs: after
+        asserts:
+          - var: after.headers.ETag
+            equals: ${capture.before.headers.ETag}
+      - and: the same PUT with the host's own Origin, and with no Origin, returns 200
+        action: host.request
+        method: PUT
+        path: /api/v1/workspaces/w1/files/authz.rego
+        headers:
+          Origin: ${capture.host.baseUrl}
+        body: 'package authz
+
+
+          allow := true
+
+          '
+        captureAs: ownPut
+        asserts:
+          - var: ownPut.status
+            equals: 200
+      - and: the PUT with no Origin returns 200
+        action: host.request
+        method: PUT
+        path: /api/v1/workspaces/w1/files/authz.rego
+        body: 'package authz
+
+
+          allow := true
+
+          '
+        captureAs: plainPut
+        asserts:
+          - var: plainPut.status
+            equals: 200
+    cleanup:
+      - action: host.stop
+        mode: graceful
+  - name: sec-010-prevent-unauthorized-policy-modification
+    description: 'SEC-010 Prevent unauthorized policy modification. OpaNet scenario(s): PAR-NET-12.'
+    tags: [SEC-010, p0, PAR-NET-12, process, ci-only, scope-gated, out]
+    steps:
+      - given: the token-authenticated server with a system.authz policy where "reader-t" may only GET /v1/data/**
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-NET-12 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - and: policy "x" = "package x\nallow := true"
+        action: core.noop
+      - when: '"reader-t" sends PUT /v1/policies/x with "package x\nallow := false" and DELETE /v1/policies/x'
+        action: core.noop
+      - then: both return 401 with code "unauthorized" and message "request rejected by administrative policy"
+        action: core.noop
+      - and: '"admin-t" still reads policy "x" with its original text and data.x.allow = true'
+        action: core.noop
+  - name: sec-011-prevent-unauthorized-data-modification
+    description: 'SEC-011 Prevent unauthorized data modification. OpaNet scenario(s): PAR-NET-12.'
+    tags: [SEC-011, p0, PAR-NET-12, process, ci-only, scope-gated, out]
+    steps:
+      - given: 'the server of SEC-010 with data.cfg = {"mode": "strict"}'
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-NET-12 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: '"reader-t" sends PUT /v1/data/cfg {"mode": "open"} and a PATCH of /v1/data/cfg'
+        action: core.noop
+      - then: both return 401 with code "unauthorized"
+        action: core.noop
+      - and: '"admin-t" reads data.cfg = {"mode": "strict"}'
+        action: core.noop
+  - name: sec-012-prevent-unauthorized-policy-inspection
+    description: 'SEC-012 Prevent unauthorized policy inspection. OpaNet scenario(s): PAR-NET-12.'
+    tags: [SEC-012, p0, PAR-NET-12, process, ci-only, scope-gated, out]
+    steps:
+      - given: the server of SEC-010
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-NET-12 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: '"reader-t" sends GET /v1/policies and GET /v1/policies/x'
+        action: core.noop
+      - then: both return 401 and the bodies contain no policy source text
+        action: core.noop
+      - and: '"reader-t" GET /v1/data/x/allow returns 200 with {"result": true}'
+        action: core.noop
+  - name: sec-013-management-service-authentication
+    description: 'SEC-013 Management service authentication. OpaNet scenario(s): PAR-CP-07.'
+    tags: [SEC-013, p0, PAR-CP-07, process, ci-only, planned, out]
+    steps:
+      - given: a loopback bundle service that checks credentials, a loopback OAuth2 token endpoint and loopback fakes of the
+          AWS, GCP and Azure metadata endpoints
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-07 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the server downloads the bundle with bearer token, OAuth2 client credentials, OAuth2 JWT bearer, client TLS,
+          s3_signing, gcp_metadata and azure_managed_identity in turn
+        action: core.noop
+      - then: each download succeeds with the credential presented as upstream does
+        action: core.noop
+      - and: the client log masks the Authorization header
+        action: core.noop
+  - name: sec-014-outbound-service-tls-validation
+    description: 'SEC-014 Outbound service TLS validation. OpaNet scenario(s): PAR-SEC-03.'
+    tags: [SEC-014, p0, PAR-SEC-03, loopback-http, gate, new, cover]
+    steps:
+      - given: LoopbackHttpFixture serving HTTPS on 127.0.0.1:0 with a certificate signed by a test-time CA, and AddNetBuiltins()
+          with the real SocketsHttpHandler
+        action: fixture.workspace
+      - and: a test-time CA with a server certificate for 127.0.0.1 and a client certificate
+        action: fixture.certificates
+        certificates:
+          - name: server
+            subject: CN=127.0.0.1
+            sans: [127.0.0.1]
+            usage: server
+            notBefore: '2000-01-01'
+            notAfter: '2999-12-31'
+          - name: client
+            subject: CN=my-client
+            usage: client
+            notBefore: '2000-01-01'
+            notAfter: '2999-12-31'
+        captureAs: certs
+      - and: the HTTPS stub serving /ok and a client-certificate-only /mtls
+        action: httpstub.start
+        tls:
+          cert: ${capture.certs.certs.server.certPath}
+          key: ${capture.certs.certs.server.keyPath}
+          clientCa: ${capture.certs.caPath}
+        routes:
+          - method: GET
+            path: /ok
+            status: 200
+            json:
+              ok: true
+          - method: GET
+            path: /mtls
+            status: 200
+            json:
+              ok: true
+            requireClientCertificate: true
+        captureAs: stub
+      - and: the CA, client certificate and client key as PEM text
+        action: fs.read
+        path: ${capture.certs.caPath}
+        captureAs: caPem
+      - and: the client certificate PEM
+        action: fs.read
+        path: ${capture.certs.certs.client.certPath}
+        captureAs: clientCert
+      - and: the client key PEM
+        action: fs.read
+        path: ${capture.certs.certs.client.keyPath}
+        captureAs: clientKey
+      - and: an engine with the net builtins and no injected handler, so http.send uses the real SocketsHttpHandler
+        action: engine.build
+        builtinPackages: [net]
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: 'http.send({"method": "get", "url": "https://127.0.0.1:<port>/ok", "raise_error": false}) is evaluated without
+          TLS options'
+        action: engine.eval
+        query: 'http.send({"method": "get", "url": "${capture.stub.url}/ok", "raise_error": false})'
+        captureAs: noTls
+      - then: the result has status_code 0 and error.code "eval_http_send_network_error", and the fixture records no request
+        action: httpstub.requests
+        captureAs: seenNone
+        asserts:
+          - var: noTls.value.status_code
+            equals: 0
+          - var: noTls.value.error.code
+            equals: eval_http_send_network_error
+          - var: seenNone.count
+            equals: 0
+      - and: 'the same call adds "tls_ca_cert": <CA PEM>'
+        action: engine.eval
+        query: 'http.send({"method": "get", "url": "${capture.stub.url}/ok", "raise_error": false, "tls_ca_cert": input.ca})'
+        input:
+          ca: ${capture.caPem.content}
+        captureAs: withCa
+      - and: 'the result has status_code 200 and body {"ok": true}'
+        action: core.noop
+        asserts:
+          - var: withCa.value.status_code
+            equals: 200
+          - var: withCa.value.body.ok
+            isTrue: true
+      - and: '"tls_insecure_skip_verify": true also gives status_code 200'
+        action: engine.eval
+        query: 'http.send({"method": "get", "url": "${capture.stub.url}/ok", "raise_error": false, "tls_insecure_skip_verify":
+          true}).status_code'
+        captureAs: skipVerify
+        asserts:
+          - var: skipVerify.value
+            equals: 200
+      - and: GET /mtls succeeds only when tls_client_cert and tls_client_key are given
+        action: engine.eval
+        query: 'http.send({"method": "get", "url": "${capture.stub.url}/mtls", "raise_error": false, "tls_ca_cert": input.ca}).status_code'
+        input:
+          ca: ${capture.caPem.content}
+        captureAs: mtlsNoCert
+        asserts:
+          - var: mtlsNoCert.value
+            notEquals: 200
+      - and: the /mtls call with the client certificate and key returns 200
+        action: engine.eval
+        query: 'http.send({"method": "get", "url": "${capture.stub.url}/mtls", "raise_error": false, "tls_ca_cert": input.ca,
+          "tls_client_cert": input.cert, "tls_client_key": input.key}).status_code'
+        input:
+          ca: ${capture.caPem.content}
+          cert: ${capture.clientCert.content}
+          key: ${capture.clientKey.content}
+        captureAs: mtlsCert
+        asserts:
+          - var: mtlsCert.value
+            equals: 200
+  - name: sec-015-bundle-integrity-verification
+    description: >-
+      SEC-015 Bundle integrity verification. OpaNet scenario(s): PAR-BND-01, PAR-BND-03, PAR-CP-05.
+    tags: [SEC-015, p0, PAR-BND-01, PAR-BND-03, PAR-CP-05, local-fs, gate, planned, cover]
+    steps:
+      - given: a bundle directory signed with "opanet sign bundle/ --signing-key priv.pem --signing-alg RS256 --bundle"
+        action: fixture.workspace
+      - and: an RSA key pair generated at test time
+        action: fixture.keys
+        kind: rsa
+        captureAs: key
+      - and: the bundle directory
+        action: fixture.writeFiles
+        files:
+          bundle/x.rego: 'package x
+
+
+            allow := true
+
+
+            n := 1
+
+            '
+          bundle/.manifest:
+            revision: r1
+            roots: [x]
+      - and: the bundle is signed
+        action: cli.run
+        args:
+          - sign
+          - bundle/
+          - --signing-key
+          - ${capture.key.privateKeyPath}
+          - --signing-alg
+          - RS256
+          - --bundle
+        captureAs: sign
+        asserts:
+          - var: sign.exitCode
+            equals: 0
+      - when: '"opanet build -b bundle/ --verification-key pub.pem -o b.tar.gz" runs, then one byte of a .rego file is changed
+          and the build runs again'
+        action: cli.run
+        args: [build, -b, bundle/, --verification-key, '${capture.key.publicKeyPath}', -o, b.tar.gz]
+        captureAs: build1
+      - and: one byte of x.rego is changed
+        action: fs.mutate
+        path: bundle/x.rego
+        op: replace
+        find: n := 1
+        content: n := 2
+      - and: the build runs again
+        action: cli.run
+        args: [build, -b, bundle/, --verification-key, '${capture.key.publicKeyPath}', -o, b2.tar.gz]
+        captureAs: build2
+      - then: the first build verifies and "opanet eval -b b.tar.gz --verification-key pub.pem 'data.x.allow'" decides
+        action: cli.run
+        args: [eval, -b, b.tar.gz, --verification-key, '${capture.key.publicKeyPath}', data.x.allow]
+        captureAs: decide
+        asserts:
+          - var: build1.exitCode
+            equals: 0
+          - var: decide.exitCode
+            equals: 0
+          - var: decide.stdout
+            contains: 'true'
+      - and: the second fails with OPA's digest-mismatch error and prints no decision
+        action: fs.read
+        path: b2.tar.gz
+        captureAs: b2
+        asserts:
+          - var: build2.exitCode
+            notEquals: 0
+          - var: build2.stderr
+            contains: digest mismatch
+          - var: build2.stdout
+            notContains: 'true'
+          - var: b2.exists
+            isFalse: true
+  - name: sec-016-jwt-expiration-validation
+    description: 'SEC-016 JWT expiration validation. OpaNet scenario(s): PAR-BI-09.'
+    tags: [SEC-016, p0, PAR-BI-09, in-process, gate, planned, cover]
+    steps:
+      - given: an engine built with AddCryptoBuiltins() and EvalOptions.Now = 2026-01-01T00:00:00Z
+        action: engine.build
+        builtinPackages: [crypto]
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - and: an HS256 token signed at test time with "exp" = 2025-12-31T23:59:59Z
+        action: fixture.workspace
+      - and: an HMAC secret generated at test time
+        action: fixture.keys
+        kind: hmac
+        captureAs: key
+      - and: the token is signed with exp 1767225599 (2025-12-31T23:59:59Z)
+        action: engine.eval
+        query: 'io.jwt.encode_sign({"typ": "JWT", "alg": "HS256"}, {"sub": "u", "exp": 1767225599}, {"kty": "oct", "k": base64url.encode_no_pad(input.secret)})'
+        input:
+          secret: ${capture.key.secret}
+        now: '2026-01-01T00:00:00Z'
+        captureAs: token
+        asserts:
+          - var: token.defined
+            isTrue: true
+      - when: 'io.jwt.decode_verify(<token>, {"secret": "<key>"}) is evaluated'
+        action: engine.eval
+        query: 'io.jwt.decode_verify(input.token, {"secret": input.secret})'
+        input:
+          token: ${capture.token.value}
+          secret: ${capture.key.secret}
+        now: '2026-01-01T00:00:00Z'
+        captureAs: verified
+      - then: the result is [false, {}, {}]
+        action: engine.eval
+        query: 'io.jwt.decode_verify(input.token, {"secret": input.secret}) == [false, {}, {}]'
+        input:
+          token: ${capture.token.value}
+          secret: ${capture.key.secret}
+        now: '2026-01-01T00:00:00Z'
+        captureAs: isEmpty
+        asserts:
+          - var: verified.value.0
+            isFalse: true
+          - var: verified.error
+            isNull: true
+          - var: isEmpty.value
+            isTrue: true
+  - name: sec-017-jwt-issuer-and-audience-validation
+    description: 'SEC-017 JWT issuer and audience validation. OpaNet scenario(s): PAR-BI-09.'
+    tags: [SEC-017, p0, PAR-BI-09, in-process, gate, planned, cover]
+    steps:
+      - given: AddCryptoBuiltins() and the vendored "jwtdecodeverify" corpus directory
+        action: core.set
+        value: [jwtdecodeverify]
+        captureAs: dirs
+      - when: its cases with "iss" and "aud" constraints run through the conformance runner
+        action: conformance.run
+        categories: ${capture.dirs}
+        builtinPackages: [crypto]
+        now: '2026-01-01T00:00:00Z'
+        captureAs: run
+      - then: 'every case passes: a mismatched "iss" or a missing "aud" gives [false, {}, {}]'
+        action: core.noop
+        asserts:
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.pass
+            equals: ${capture.run.caseCount}
+  - name: sec-018-jwt-invalid-signature-rejection
+    description: 'SEC-018 JWT invalid signature rejection. OpaNet scenario(s): PAR-BI-09.'
+    tags: [SEC-018, p0, PAR-BI-09, in-process, gate, planned, cover]
+    steps:
+      - given: AddCryptoBuiltins() and the vendored "jwt*" corpus directories
+        action: core.set
+        value:
+          - jwtbuiltins
+          - jwtdecodeverify
+          - jwtverifyeddsa
+          - jwtverifyhs256
+          - jwtverifyhs384
+          - jwtverifyhs512
+          - jwtverifyrsa
+        captureAs: dirs
+      - when: the io.jwt.verify_* and io.jwt.decode_verify cases that use a wrong key run
+        action: conformance.run
+        categories: ${capture.dirs}
+        builtinPackages: [crypto]
+        now: '2026-01-01T00:00:00Z'
+        captureAs: run
+      - then: each verify call returns false and each decode_verify call returns [false, {}, {}]
+        action: core.noop
+        asserts:
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.pass
+            equals: ${capture.run.caseCount}
+      - and: an io.jwt.encode_sign token verifies with io.jwt.verify_<alg> for HS, RS, PS, ES and EdDSA
+        action: fixture.workspace
+      - and: an HMAC secret, an RSA key, a P-256 key and an Ed25519 key generated at test time
+        action: fixture.keys
+        kind: hmac
+        captureAs: hs
+      - and: the RSA key
+        action: fixture.keys
+        kind: rsa
+        captureAs: rsa
+      - and: the P-256 key
+        action: fixture.keys
+        kind: ecdsa-p256
+        captureAs: es
+      - and: the Ed25519 key
+        action: fixture.keys
+        kind: ed25519
+        captureAs: ed
+      - and: the RSA private key PEM
+        action: fs.read
+        path: ${capture.rsa.privateKeyPath}
+        captureAs: rsaPriv
+      - and: the RSA public key PEM
+        action: fs.read
+        path: ${capture.rsa.publicKeyPath}
+        captureAs: rsaPub
+      - and: the P-256 private key PEM
+        action: fs.read
+        path: ${capture.es.privateKeyPath}
+        captureAs: esPriv
+      - and: the P-256 public key PEM
+        action: fs.read
+        path: ${capture.es.publicKeyPath}
+        captureAs: esPub
+      - and: the Ed25519 private key PEM
+        action: fs.read
+        path: ${capture.ed.privateKeyPath}
+        captureAs: edPriv
+      - and: the Ed25519 public key PEM
+        action: fs.read
+        path: ${capture.ed.publicKeyPath}
+        captureAs: edPub
+      - and: an engine with the crypto builtins
+        action: engine.build
+        builtinPackages: [crypto]
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - and: each signed token verifies with its algorithm's verify builtin
+        action: engine.eval
+        query: '[io.jwt.verify_hs256(io.jwt.encode_sign({"typ": "JWT", "alg": "HS256"}, {"sub": "u"}, {"kty": "oct", "k":
+          base64url.encode_no_pad(input.hs)}), input.hs), io.jwt.verify_rs256(io.jwt.encode_sign({"typ": "JWT", "alg": "RS256"},
+          {"sub": "u"}, crypto.parse_private_keys(input.rsaPriv)[0]), input.rsaPub), io.jwt.verify_ps256(io.jwt.encode_sign({"typ":
+          "JWT", "alg": "PS256"}, {"sub": "u"}, crypto.parse_private_keys(input.rsaPriv)[0]), input.rsaPub), io.jwt.verify_es256(io.jwt.encode_sign({"typ":
+          "JWT", "alg": "ES256"}, {"sub": "u"}, crypto.parse_private_keys(input.esPriv)[0]), input.esPub), io.jwt.verify_eddsa(io.jwt.encode_sign({"typ":
+          "JWT", "alg": "EdDSA"}, {"sub": "u"}, crypto.parse_private_keys(input.edPriv)[0]), input.edPub)]'
+        input:
+          hs: ${capture.hs.secret}
+          rsaPriv: ${capture.rsaPriv.content}
+          rsaPub: ${capture.rsaPub.content}
+          esPriv: ${capture.esPriv.content}
+          esPub: ${capture.esPub.content}
+          edPriv: ${capture.edPriv.content}
+          edPub: ${capture.edPub.content}
+        captureAs: roundTrip
+        asserts:
+          - var: roundTrip.error
+            isNull: true
+          - var: roundTrip.value
+            count: 5
+          - var: roundTrip.value.0
+            isTrue: true
+          - var: roundTrip.value.1
+            isTrue: true
+          - var: roundTrip.value.2
+            isTrue: true
+          - var: roundTrip.value.3
+            isTrue: true
+          - var: roundTrip.value.4
+            isTrue: true
+  - name: sec-019-sensitive-data-masking
+    description: 'SEC-019 Sensitive data masking. OpaNet scenario(s): PAR-OBS-07.'
+    tags: [SEC-019, p0, PAR-OBS-07, process, ci-only, planned, out]
+    steps:
+      - given: the server with a remote decision-log service and a system.log.mask policy removing "/input/password" and upserting
+          "/input/ssn"
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-OBS-07 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: 10 decisions are made
+        action: core.noop
+      - then: the uploaded events have no "input.password", a replaced "input.ssn", and list them under "erased" and "masked"
+        action: core.noop
+  - name: sec-020-restrict-outbound-http-destinations
+    description: 'SEC-020 Restrict outbound HTTP destinations. OpaNet scenario(s): PAR-SEC-04.'
+    tags: [SEC-020, p0, PAR-SEC-04, in-process, golden, gate, new, cover]
+    steps:
+      - given: AddNetBuiltins() with a recording stub handler and capabilities with allow_net ["allowed.test"]
+        action: httpstub.start
+        routes:
+          - method: GET
+            path: /x
+            status: 200
+            json:
+              ok: true
+        captureAs: stub
+      - and: the engine restricted to allowed.test
+        action: engine.build
+        name: restricted
+        builtinPackages: [net]
+        services:
+          http: ${capture.stub.name}
+        options:
+          allowNet: [allowed.test]
+        captureAs: restricted
+        asserts:
+          - var: restricted.ok
+            isTrue: true
+      - and: EvalOptions.StrictBuiltinErrors = true
+        action: core.set
+        value: true
+        captureAs: strict
+      - when: http.send to "http://allowed.test/x" and to "http://blocked.test/x" are evaluated
+        action: engine.eval
+        engine: restricted
+        query: 'http.send({"method": "get", "url": "http://allowed.test/x"}).status_code'
+        strictBuiltinErrors: ${capture.strict}
+        captureAs: allowed
+      - and: the call to blocked.test
+        action: engine.eval
+        engine: restricted
+        query: 'http.send({"method": "get", "url": "http://blocked.test/x"}).status_code'
+        strictBuiltinErrors: ${capture.strict}
+        captureAs: blocked
+      - then: the first returns status_code 200
+        action: core.noop
+        asserts:
+          - var: allowed.value
+            equals: 200
+      - and: 'the second fails with eval_builtin_error "http.send: unallowed host: blocked.test"'
+        action: golden.compare
+        kind: error
+        name: http-send-unallowed-host
+        actual: ${capture.blocked.error.message}
+        captureAs: golden
+        asserts:
+          - var: blocked.error.code
+            equals: eval_builtin_error
+          - var: blocked.error.message
+            contains: 'http.send: unallowed host: blocked.test'
+          - var: golden.match
+            isTrue: true
+      - and: the stub handler recorded only the request to "allowed.test"
+        action: httpstub.requests
+        captureAs: seen
+        asserts:
+          - var: seen.count
+            equals: 1
+          - var: seen.requests.0.url
+            contains: allowed.test
+      - and: with allow_net [] both calls fail, and without allow_net both reach the handler
+        action: engine.build
+        name: none
+        builtinPackages: [net]
+        services:
+          http: ${capture.stub.name}
+        options:
+          allowNet: []
+        captureAs: none
+        asserts:
+          - var: none.ok
+            isTrue: true
+      - and: allow_net [] refuses allowed.test
+        action: engine.eval
+        engine: none
+        query: 'http.send({"method": "get", "url": "http://allowed.test/x"}).status_code'
+        strictBuiltinErrors: ${capture.strict}
+        captureAs: noneAllowed
+        asserts:
+          - var: noneAllowed.error.code
+            equals: eval_builtin_error
+      - and: allow_net [] refuses blocked.test
+        action: engine.eval
+        engine: none
+        query: 'http.send({"method": "get", "url": "http://blocked.test/x"}).status_code'
+        strictBuiltinErrors: ${capture.strict}
+        captureAs: noneBlocked
+        asserts:
+          - var: noneBlocked.error.code
+            equals: eval_builtin_error
+      - and: an engine without allow_net
+        action: engine.build
+        name: open
+        builtinPackages: [net]
+        services:
+          http: ${capture.stub.name}
+        captureAs: open
+        asserts:
+          - var: open.ok
+            isTrue: true
+      - and: without allow_net allowed.test reaches the handler
+        action: engine.eval
+        engine: open
+        query: 'http.send({"method": "get", "url": "http://allowed.test/x"}).status_code'
+        strictBuiltinErrors: ${capture.strict}
+        captureAs: openAllowed
+        asserts:
+          - var: openAllowed.value
+            equals: 200
+      - and: without allow_net blocked.test reaches the handler
+        action: engine.eval
+        engine: open
+        query: 'http.send({"method": "get", "url": "http://blocked.test/x"}).status_code'
+        strictBuiltinErrors: ${capture.strict}
+        captureAs: openBlocked
+        asserts:
+          - var: openBlocked.value
+            equals: 200
+      - and: the handler saw exactly the three permitted requests
+        action: httpstub.requests
+        captureAs: seenAll
+        asserts:
+          - var: seenAll.count
+            equals: 3
+  - name: sec-021-restrict-unavailable-built-ins
+    description: 'SEC-021 Restrict unavailable built-ins. OpaNet scenario(s): E2E-P3-02, E2E-P7-09.'
+    tags: [SEC-021, p0, E2E-P3-02, E2E-P7-09, in-process, gate, existing, cover]
+    steps:
+      - given: the default supported capabilities, which do not include "crypto.sha256" in this release
+        action: engine.build
+        name: base
+        captureAs: base
+        asserts:
+          - var: base.ok
+            isTrue: true
+          - var: base.profile
+            notContains: crypto.sha256
+      - when: the rule h := crypto.sha256("x") is compiled through RegoEngineBuilder
+        action: engine.build
+        name: sha
+        modules:
+          h.rego: 'package h
+
+
+            h := crypto.sha256("x")
+
+            '
+        captureAs: build
+      - then: a rego_type_error with upstream's undefined-function message is raised, not a RegoConfigurationException
+        action: core.noop
+        asserts:
+          - var: build.ok
+            isFalse: true
+          - var: build.errors.0.code
+            equals: rego_type_error
+          - var: build.errors.0.message
+            contains: undefined function crypto.sha256
+      - and: the designer host with default configuration
+        action: host.start
+        mode: testServer
+        captureAs: host
+        asserts:
+          - var: host.started
+            isTrue: true
+      - and: POST /api/v1/eval with a module calling crypto.sha256 returns 422 with errors[0].code "rego_type_error"
+        action: host.request
+        method: POST
+        path: /api/v1/eval
+        json:
+          modules:
+            - path: h.rego
+              text: 'package h
+
+
+                h := crypto.sha256("x")
+
+                '
+          query: data.h.h
+        captureAs: eval
+        asserts:
+          - var: eval.status
+            equals: 422
+          - var: eval.json.errors.0.code
+            equals: rego_type_error
+    cleanup:
+      - action: host.stop
+  - name: sec-022-archive-path-traversal-prevention
+    description: 'SEC-022 Archive path traversal prevention. OpaNet scenario(s): PAR-BND-12.'
+    tags: [SEC-022, p0, PAR-BND-12, local-fs, gate, new, merge]
+    examples:
+      - entry: ../escape.rego
+      - entry: a/../../escape.rego
+      - entry: ..\escape.rego
+      - entry: C:/escape.rego
+      - entry: policy.rego:ads
+    steps:
+      - given: a hand-written "evil.tar.gz" holding "/.manifest", "/policy.rego" and the entry "<entry>"
+        action: fixture.workspace
+        captureAs: ws
+      - and: the archive is written entry by entry
+        action: bundle.write
+        output: evil.tar.gz
+        format: targz
+        rawEntries:
+          - name: /.manifest
+            content: '{"revision": "r1"}'
+            type: file
+          - name: /policy.rego
+            content: 'package p
+
+
+              allow := true
+
+              '
+            type: file
+          - name: ${row.entry}
+            content: 'package escape
+
+
+              x := 1
+
+              '
+            type: file
+        captureAs: evil
+        asserts:
+          - var: evil.entries
+            contains: ${row.entry}
+      - when: '"opanet eval -b evil.tar.gz ''data.p.allow''" runs'
+        action: cli.run
+        args: [eval, -b, evil.tar.gz, data.p.allow]
+        captureAs: run
+      - then: 'the exit code is 1 and stderr is "error: bundle file path ''<entry>'' is not a relative path inside the bundle"'
+        action: core.noop
+        asserts:
+          - var: run.exitCode
+            equals: 1
+          - var: run.stderr
+            startsWith: 'error: bundle file path ''${row.entry}'' is not a relative path inside the bundle'
+          - var: run.stdout
+            notContains: 'true'
+      - and: no file named "escape.rego" exists under the fixture's parent directory
+        action: fs.list
+        path: ${capture.ws.path}/..
+        recursive: true
+        captureAs: parent
+        asserts:
+          - var: parent.entries
+            notContains: escape.rego
+      - and: no escape.rego exists inside the workspace either
+        action: fs.read
+        path: escape.rego
+        captureAs: inside
+        asserts:
+          - var: inside.exists
+            isFalse: true
+  - name: sec-023-untrusted-input-cannot-change-policy-semantics
+    description: 'SEC-023 Untrusted input cannot change policy semantics. OpaNet scenario(s): PAR-SEC-05.'
+    tags: [SEC-023, p0, PAR-SEC-05, in-process, gate, new, cover]
+    examples:
+      - input: '{"user": {"role": "user\" }\nallow if { true"}}'
+      - input: '{"user": {"role": "user"}, "data": {"admins": ["mallory"]}}'
+      - input: '{"user": {"role": ["admin"]}}'
+      - input: '{"user": {"role": "ADMIN"}}'
+      - input: '{"user": {"role": "admin\u0000"}}'
+    steps:
+      - given: 'the policy "allow if input.user.role == \"admin\"" with "default allow := false" and data {"admins": ["alice"]}'
+        action: engine.build
+        modules:
+          authz.rego: 'package authz
+
+
+            default allow := false
+
+
+            allow if input.user.role == "admin"
+
+            '
+        data:
+          authz:
+            admins: [alice]
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - and: the untrusted input written as a JSON file
+        action: fixture.workspace
+      - and: the input file
+        action: fixture.writeFiles
+        files:
+          input.json: ${row.input}
+      - and: a meter listener on OpaNet.Rego, started after the build
+        action: telemetry.listen
+        sources: [OpaNet.Rego]
+      - when: data.authz.allow is evaluated with input <input>
+        action: engine.eval
+        query: data.authz.allow
+        inputPath: input.json
+        captureAs: decision
+      - then: the result is false and the compile meter recorded no measurement
+        action: telemetry.collect
+        instrument: opanet.compile.duration
+        captureAs: compiles
+        asserts:
+          - var: decision.value
+            isFalse: true
+          - var: decision.error
+            isNull: true
+          - var: compiles.measurementCount
+            equals: 0
+      - and: data.authz.admins is ["alice"]
+        action: engine.eval
+        query: data.authz.admins
+        inputPath: input.json
+        captureAs: admins
+        asserts:
+          - var: admins.value
+            count: 1
+          - var: admins.value.0
+            equals: alice
+  - name: sec-024-request-resource-exhaustion-protection
+    description: >-
+      SEC-024 Request resource exhaustion protection. OpaNet scenario(s): PAR-SEC-06, E2E-P4-11, E2E-P2-08, E2E-P4-12, E2E-P7-07,
+      E2E-P7-09, E2E-P7-10. The /healthz probe is sent after the cancelled evaluation, not while it runs: the catalog has
+      no action that holds one request in flight while another is sent (proposal host.request background).
+    tags: [SEC-024, p0, PAR-SEC-06, E2E-P4-11, E2E-P2-08, E2E-P4-12, E2E-P7-07, E2E-P7-09, E2E-P7-10, designer-host, gate,
+      new, cover]
+    steps:
+      - given: the designer host with a FakeTimeProvider
+        action: host.start
+        mode: testServer
+        services:
+          timeProvider: fake
+          autoAdvanceMs: 100
+        captureAs: host
+        asserts:
+          - var: host.started
+            isTrue: true
+      - and: inputs nested 255 and 256 levels deep, so the request bodies are 256 and 257 levels deep
+        action: fixture.generate
+        kind: json
+        seed: 42
+        depth: 255
+        shape:
+          arrays: true
+        captureAs: d255
+      - and: the deeper input
+        action: fixture.generate
+        kind: json
+        seed: 42
+        depth: 256
+        shape:
+          arrays: true
+        captureAs: d256
+      - when: POST /api/v1/eval is sent with a body nested 256 levels deep, then 257 levels deep
+        action: host.request
+        method: POST
+        path: /api/v1/eval
+        json:
+          query: 'true'
+          input: ${capture.d255.value}
+        captureAs: ok256
+      - and: the body nested 257 levels deep
+        action: host.request
+        method: POST
+        path: /api/v1/eval
+        json:
+          query: 'true'
+          input: ${capture.d256.value}
+        captureAs: deep257
+      - then: the first returns 200 and the second returns 400 "opanet_invalid_request"
+        action: core.noop
+        asserts:
+          - var: ok256.status
+            equals: 200
+          - var: deep257.status
+            equals: 400
+          - var: deep257.json.code
+            equals: opanet_invalid_request
+      - and: the CPU-bound query count([1 | some i in numbers.range(1, 10000); some j in numbers.range(1, 10000)]) is posted
+          with timeoutMs 100 and fake time advances 100 ms
+        action: host.request
+        method: POST
+        path: /api/v1/eval
+        json:
+          query: count([1 | some i in numbers.range(1, 10000); some j in numbers.range(1, 10000)])
+          timeoutMs: 100
+        timeoutSec: 10
+        captureAs: cpu
+      - and: the response is 408 "eval_cancel_error" within 10 seconds of wall time
+        action: core.noop
+        asserts:
+          - var: cpu.status
+            equals: 408
+          - var: cpu.body
+            contains: eval_cancel_error
+      - and: GET /healthz returns 200 while the evaluation runs
+        action: host.request
+        method: GET
+        path: /healthz
+        captureAs: health
+        asserts:
+          - var: health.status
+            equals: 200
+      - and: '"opanet eval -i" on an input nested 513 levels deep exits 1 with stderr starting "error: "'
+        action: fixture.workspace
+      - and: the 513-level input file
+        action: fixture.generate
+        kind: json
+        seed: 42
+        depth: 513
+        shape:
+          arrays: true
+        path: deep.json
+        captureAs: d513
+      - and: opanet eval reads it
+        action: cli.run
+        args: [eval, -i, '${capture.d513.path}', input]
+        captureAs: cli
+        asserts:
+          - var: cli.exitCode
+            equals: 1
+          - var: cli.stderr
+            startsWith: 'error: '
+    cleanup:
+      - action: host.stop
+  - name: sec-025-configuration-secret-redaction
+    description: 'SEC-025 Configuration secret redaction. OpaNet scenario(s): PAR-SRV-11, PAR-CP-09.'
+    tags: [SEC-025, p0, PAR-SRV-11, PAR-CP-09, process, ci-only, planned, out]
+    steps:
+      - given: the server started with a config file holding a bearer token for service "s" via "$TOKEN" substitution
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-SRV-11, PAR-CP-09 (excluded area D6/PD-3, PD-4 or
+          NG-8; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: GET /v1/config is requested
+        action: core.noop
+      - then: the response omits the token value and reflects the merged configuration
+        action: core.noop
+  - name: sec-026-management-credential-rotation
+    description: 'SEC-026 Management credential rotation. OpaNet scenario(s): PAR-CP-07.'
+    tags: [SEC-026, p0, PAR-CP-07, process, ci-only, planned, out]
+    steps:
+      - given: the server downloading from a loopback bundle service with "token_path" pointing at a token file
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-07 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the token file is rewritten with a new token and the next download runs
+        action: core.noop
+      - then: the service receives the new token and the download succeeds
+        action: core.noop
+  - name: sec-027-default-deny-enforcement-integration
+    description: >-
+      SEC-027 Default-deny enforcement integration. OpaNet scenario(s): PAR-SEC-07, E2E-P4-01, E2E-P4-05.
+    tags: [SEC-027, p0, PAR-SEC-07, E2E-P4-01, E2E-P4-05, in-process, gate, new, cover]
+    steps:
+      - given: 'prepared queries for data.app.allow over modules where allow is: true; "default allow := false"; a never-matching
+          rule; "true" (a string); 1; a set; and two complete definitions "allow = true if input.a" and "allow = false if
+          input.b"'
+        action: engine.build
+        name: ${row.name}
+        modules:
+          app.rego: ${row.module}
+        table:
+          - name: t
+            module: 'package app
+
+
+              allow := true
+
+              '
+          - name: f
+            module: 'package app
+
+
+              default allow := false
+
+              '
+          - name: u
+            module: 'package app
+
+
+              allow if input.never == 1
+
+              '
+          - name: s
+            module: 'package app
+
+
+              allow := "true"
+
+              '
+          - name: n
+            module: 'package app
+
+
+              allow := 1
+
+              '
+          - name: set
+            module: 'package app
+
+
+              allow := {"a"}
+
+              '
+          - name: two
+            module: 'package app
+
+
+              allow = true if input.a
+
+
+              allow = false if input.b
+
+              '
+        captureAs: builds
+        asserts:
+          - var: builds
+            count: 7
+      - and: a sample guard that returns ResultSet.Allowed and returns false on any RegoEvalException
+        action: core.set
+        value:
+          input:
+            a: true
+            b: true
+        captureAs: guard
+      - when: 'each is evaluated with input {"a": true, "b": true}'
+        action: engine.eval
+        engine: ${row.name}
+        query: data.app.allow
+        input: ${capture.guard.input}
+        table:
+          - name: t
+          - name: f
+          - name: u
+          - name: s
+          - name: n
+          - name: set
+          - name: two
+        captureAs: evals
+      - then: ResultSet.Allowed is true only for "allow := true"
+        action: core.noop
+        asserts:
+          - var: builds.0.ok
+            isTrue: true
+          - var: evals.0.allowed
+            isTrue: true
+      - and: it is false for false, undefined (IsUndefined = true), "true", 1 and the set
+        action: core.noop
+        asserts:
+          - var: evals.1.allowed
+            isFalse: true
+          - var: evals.2.allowed
+            isFalse: true
+          - var: evals.2.defined
+            isFalse: true
+          - var: evals.3.allowed
+            isFalse: true
+          - var: evals.4.allowed
+            isFalse: true
+          - var: evals.5.allowed
+            isFalse: true
+      - and: the two-definition module throws RegoEvalException with code "eval_conflict_error" and the guard returns false
+        action: core.noop
+        asserts:
+          - var: builds.6.ok
+            isTrue: true
+          - var: evals.6.error.code
+            equals: eval_conflict_error
+          - var: evals.6.allowed
+            notEquals: 'true'
+      - and: a blocking test builtin with EvalOptions.Timeout = 100 ms on a fake TimeProvider throws "eval_cancel_error" and
+          the guard returns false
+        action: engine.build
+        name: blocking
+        modules:
+          app.rego: 'package app
+
+
+            allow if test.block()
+
+            '
+        customBuiltins:
+          - name: test.block
+            decl:
+              args: []
+              result: boolean
+            behavior: block
+        services:
+          timeProvider: fake
+          autoAdvanceMs: 100
+        captureAs: blocking
+        asserts:
+          - var: blocking.ok
+            isTrue: true
+      - and: the blocked evaluation is cancelled by its timeout
+        action: engine.eval
+        engine: blocking
+        query: data.app.allow
+        input: ${capture.guard.input}
+        timeoutMs: 100
+        timeoutSec: 30
+        captureAs: blocked
+        asserts:
+          - var: blocked.error.code
+            equals: eval_cancel_error
+          - var: blocked.allowed
+            notEquals: 'true'
+      - and: 'the query data.app.r[x] over r := {"a": true, "b": true} has two results and ResultSet.Allowed is false'
+        action: engine.build
+        name: multi
+        modules:
+          app.rego: 'package app
+
+
+            r := {"a": true, "b": true}
+
+            '
+        captureAs: multi
+        asserts:
+          - var: multi.ok
+            isTrue: true
+      - and: the multi-result query is evaluated
+        action: engine.eval
+        engine: multi
+        query: data.app.r[x]
+        input: ${capture.guard.input}
+        captureAs: multiEval
+        asserts:
+          - var: multiEval.resultCount
+            equals: 2
+          - var: multiEval.allowed
+            isFalse: true
+  - name: sec-028-tenant-data-isolation-in-hosting-architecture
+    description: >-
+      SEC-028 Tenant data isolation in hosting architecture. OpaNet scenario(s): PAR-SEC-08, E2E-P7-12. The three evaluation
+      mixes run as three concurrent batches one after another rather than interleaved in one batch: engine.evalMany drives
+      one engine per call (proposal engine.evalMany engines).
+    tags: [SEC-028, p0, PAR-SEC-08, E2E-P7-12, designer-host, gate, new, cover]
+    steps:
+      - given: engines A and B built from "package t\nsecret := data.tenant.secret" with secrets "sa" and "sb"
+        action: engine.build
+        name: A
+        modules:
+          t.rego: 'package t
+
+
+            secret := data.tenant.secret
+
+            '
+        data:
+          tenant:
+            secret: sa
+        captureAs: engA
+        asserts:
+          - var: engA.ok
+            isTrue: true
+      - and: engine B with secret sb
+        action: engine.build
+        name: B
+        modules:
+          t.rego: 'package t
+
+
+            secret := data.tenant.secret
+
+            '
+        data:
+          tenant:
+            secret: sb
+        captureAs: engB
+        asserts:
+          - var: engB.ok
+            isTrue: true
+      - and: designer workspaces "{wsA}" holding t.rego and "{wsB}" holding u.rego with "secret := \"sb\""
+        action: fixture.workspace
+        captureAs: ws
+      - and: the two workspace folders
+        action: fixture.writeFiles
+        files:
+          wsA/t.rego: 'package t
+
+
+            secret := data.tenant.secret
+
+            '
+          wsB/u.rego: 'package u
+
+
+            secret := "sb"
+
+            '
+      - and: the designer host on that root
+        action: host.start
+        mode: testServer
+        workspaceRoot: ${capture.ws.path}
+        captureAs: host
+        asserts:
+          - var: host.started
+            isTrue: true
+      - when: 128 parallel evaluations alternate A and B, half of A's using "with data.tenant.secret as \"x\""
+        action: engine.evalMany
+        engine: A
+        query: data.t.secret
+        expect: [sa]
+        parallelism: 128
+        iterations: 128
+        captureAs: plainA
+      - and: A's evaluations with the with-override
+        action: engine.evalMany
+        engine: A
+        query: data.t.secret with data.tenant.secret as "x"
+        expect: [x]
+        parallelism: 128
+        iterations: 128
+        captureAs: withA
+      - and: B's evaluations
+        action: engine.evalMany
+        engine: B
+        query: data.t.secret
+        expect: [sb]
+        parallelism: 128
+        iterations: 256
+        captureAs: plainB
+      - then: plain A calls return "sa", with-calls return "x" and B calls return "sb"
+        action: core.noop
+        asserts:
+          - var: plainA.mismatches
+            equals: 0
+          - var: plainA.errors
+            equals: 0
+          - var: withA.mismatches
+            equals: 0
+          - var: withA.errors
+            equals: 0
+          - var: plainB.mismatches
+            equals: 0
+          - var: plainB.errors
+            equals: 0
+      - and: POST /api/v1/eval with workspaceId "{wsA}" and query data.u.secret returns 200 with results []
+        action: host.request
+        method: POST
+        path: /api/v1/eval
+        json:
+          workspaceId: wsA
+          query: data.u.secret
+        captureAs: crossTenant
+        asserts:
+          - var: crossTenant.status
+            equals: 200
+          - var: crossTenant.json.results
+            count: 0
+      - and: workspaceId "../{wsB}" returns 400 "opanet_invalid_path"
+        action: host.request
+        method: POST
+        path: /api/v1/eval
+        json:
+          workspaceId: ../wsB
+          query: data.u.secret
+        captureAs: traversal
+        asserts:
+          - var: traversal.status
+            equals: 400
+          - var: traversal.json.code
+            equals: opanet_invalid_path
+    cleanup:
+      - action: host.stop
+  - name: sec-029-dependency-vulnerability-scanning
+    description: 'SEC-029 Dependency vulnerability scanning. OpaNet scenario(s): PAR-SEC-09.'
+    tags: [SEC-029, p1, PAR-SEC-09, local-fs, ci-only, new, cover]
+    steps:
+      - given: the CI job "dependency-audit" after "dotnet restore OpaNet.sln" and "npm ci" in web/designer
+        action: repo.check
+        check: workflowGuard
+        args:
+          job: dependency-audit
+        captureAs: guard
+      - when: '"dotnet list OpaNet.sln package --vulnerable --include-transitive --format json" and "npm audit --omit=dev
+          --audit-level=high" run'
+        action: repo.check
+        check: vulnerabilities
+        args:
+          dotnet: dotnet list OpaNet.sln package --vulnerable --include-transitive --format json
+          npm: npm audit --omit=dev --audit-level=high
+          npmDir: web/designer
+          failOn: [High, Critical]
+        captureAs: audit
+      - then: the job fails on any High or Critical advisory and names the package, version and advisory URL
+        action: core.noop
+        asserts:
+          - var: audit.ok
+            isTrue: true
+          - var: audit.findingCount
+            equals: 0
+      - and: the reports are uploaded as artifact "vulnerability-report"
+        action: repo.check
+        check: workflowGuard
+        args:
+          job: dependency-audit
+          artifact: vulnerability-report
+        captureAs: artifact
+        asserts:
+          - var: artifact.ok
+            isTrue: true
+      - and: WorkflowGuardTests on the gate asserts the audit step exists and is not continue-on-error
+        action: core.noop
+        asserts:
+          - var: guard.ok
+            isTrue: true
+          - var: guard.findingCount
+            equals: 0

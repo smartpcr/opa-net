@@ -75,6 +75,8 @@
     <PackageVersion Include="Microsoft.CodeAnalysis.NetAnalyzers" Version="7.0.4" />
     <!-- Command Line Parsing -->
     <PackageVersion Include="CommandLineParser" Version="2.9.1" />
+    <!-- YAML acceptance suites (tests/bdd): bdd-code-extension's C# runtime, at the Suite Authoring extension's release -->
+    <PackageVersion Include="Smartpcr.BddSuite" Version="0.8.1" />
     <!-- test -->
     <PackageVersion Include="coverlet.collector" Version="6.0.4" />
     <PackageVersion Include="FluentAssertions" Version="6.12.0" />

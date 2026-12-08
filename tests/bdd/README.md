@@ -1,0 +1,157 @@
+# OpaNet acceptance suites (YAML)
+
+OpaNet's acceptance scenarios, written as behaviour-driven YAML suites for the **Suite Authoring** VS Code
+extension and its `suiterun` runtime ([bdd-code-extension](https://github.com/smartpcr/bdd-code-extension)). This
+is the same layout and tooling the Update Service uses for its BVTs. Every step names an **action**; OpaNet's
+actions are declared in one catalog and implemented in C#.
+
+**Status: specified, not implemented.** The 691 cases are authored and lint clean. Every C# action handler is a
+stub that throws `NotImplementedException`, so a real run fails at the first OpaNet step of every case. Lint,
+list and `--dry-run` work today.
+
+| Path | What it is |
+| --- | --- |
+| `schema/actions.catalog.yaml` | OpaNet's 54 actions: parameters, capture shapes, bindings (`csharp`). Imports the core actions (`core.*`, `wait`) by name (`bdd-suite:core`). |
+| `schema/suite.schema.json`, `suite.schema.md` | Generated from the catalog by the extension's `Build-Schema.ps1`; `suite.schema.md` lists every action with its parameters and captures. Do not edit. |
+| `suites/NN-<category>.yml` | One suite per category of the [OPA test catalog](../../docs/test-scenarios/README.md), one case per catalog id |
+| `bindings/dotnet/OpaNet.Acceptance` | The C# extension: `OpaNetExtension` (one registration line per action) and `OpaNetActions.<Family>.cs` (one stub per action) |
+| `bindings/dotnet/OpaNet.Acceptance.Cli` | `suiterun` = the runtime (`Smartpcr.BddSuite`, namespace `Bdd.Suite`) + OpaNet's extension |
+
+## Where the suites came from
+
+Each suite was generated from the matching OpaNet feature file in
+[docs/test-scenarios/opanet/](../../docs/test-scenarios/opanet/), which maps every catalog scenario to OpaNet. The
+feature files stay as the specification; **the YAML suites are what you edit from now on.**
+
+- Every Gherkin sentence of the feature is kept as a step's `given` / `when` / `then` / `and` text, and each
+  step calls an action with concrete parameters and assertions.
+- Cases whose coverage-vote recommendation is **Out** keep their sentences, but their first step is
+  `core.skip` with the decision that rules them out (D6/PD-3, PD-4 or NG-8). They become real cases only if that
+  decision changes.
+- The 12 catalog scenarios marked not applicable are not cases. Each suite's description lists them with the
+  reason.
+
+## Case tags
+
+```yaml
+tags: [BLT-030, p0, PAR-BI-17, loopback-http, gate, new, cover]
+```
+
+| Position | Values |
+| --- | --- |
+| Catalog id, priority | `BLT-030`, `p0` / `p1` / `p2` |
+| OpaNet scenario(s) | `PAR-*` ([upstream-e2e-scenarios.md](../../docs/parity/upstream-e2e-scenarios.md), [catalog-scenarios.md](../../docs/test-scenarios/catalog-scenarios.md)) and `E2E-P*` (story scenarios) |
+| Tier | `in-process`, `golden`, `local-fs`, `loopback-http`, `designer-host`, `process`, `container` |
+| Gating | `gate`, `ci-only`, `off-gate` |
+| Coverage | `existing`, `planned`, `new`, `scope-gated` |
+| **Vote (last tag)** | `cover`, `defer`, `merge`, `out`: the recommendation of the [coverage vote](../../docs/parity/upstream-e2e-scenarios.md#3-coverage-vote) for the case's scenarios (the best one when there are several). Update it when the vote closes. |
+
+Select what to run with tags, for example `--tags cover,gate`.
+
+| Suite | Cases | Steps | cover | defer | merge | out | n/a (not cases) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [01-rego-language.yml](suites/01-rego-language.yml) | 40 | 183 | 40 | 0 | 0 | 0 | 0 |
+| [02-parser.yml](suites/02-parser.yml) | 14 | 103 | 13 | 1 | 0 | 0 | 1 |
+| [03-compiler.yml](suites/03-compiler.yml) | 24 | 166 | 17 | 0 | 0 | 7 | 0 |
+| [04-built-in-functions.yml](suites/04-built-in-functions.yml) | 43 | 202 | 43 | 0 | 0 | 0 | 0 |
+| [05-policy-evaluation-engine.yml](suites/05-policy-evaluation-engine.yml) | 30 | 187 | 27 | 0 | 2 | 1 | 0 |
+| [06-policy-management.yml](suites/06-policy-management.yml) | 15 | 95 | 11 | 0 | 1 | 3 | 0 |
+| [07-data-management.yml](suites/07-data-management.yml) | 18 | 77 | 2 | 0 | 0 | 16 | 0 |
+| [08-rest-api.yml](suites/08-rest-api.yml) | 33 | 119 | 1 | 0 | 0 | 32 | 0 |
+| [09-bundle-management.yml](suites/09-bundle-management.yml) | 35 | 231 | 21 | 0 | 0 | 14 | 0 |
+| [10-discovery.yml](suites/10-discovery.yml) | 15 | 55 | 0 | 0 | 0 | 15 | 0 |
+| [11-decision-logging.yml](suites/11-decision-logging.yml) | 22 | 76 | 0 | 0 | 0 | 22 | 0 |
+| [12-status-reporting-and-health.yml](suites/12-status-reporting-and-health.yml) | 14 | 69 | 1 | 0 | 0 | 13 | 0 |
+| [13-storage-and-transactions.yml](suites/13-storage-and-transactions.yml) | 20 | 90 | 8 | 3 | 0 | 9 | 0 |
+| [14-go-sdk.yml](suites/14-go-sdk.yml) | 20 | 110 | 15 | 0 | 2 | 3 | 0 |
+| [15-webassembly.yml](suites/15-webassembly.yml) | 20 | 72 | 1 | 0 | 0 | 19 | 2 |
+| [16-command-line-interface.yml](suites/16-command-line-interface.yml) | 26 | 181 | 19 | 3 | 0 | 4 | 0 |
+| [17-policy-testing-framework.yml](suites/17-policy-testing-framework.yml) | 22 | 159 | 20 | 2 | 0 | 0 | 0 |
+| [18-security.yml](suites/18-security.yml) | 29 | 199 | 13 | 0 | 1 | 15 | 1 |
+| [19-concurrency.yml](suites/19-concurrency.yml) | 14 | 75 | 3 | 0 | 6 | 5 | 1 |
+| [20-reliability-and-fault-injection.yml](suites/20-reliability-and-fault-injection.yml) | 25 | 184 | 10 | 7 | 0 | 8 | 0 |
+| [21-high-availability.yml](suites/21-high-availability.yml) | 14 | 70 | 4 | 0 | 0 | 10 | 2 |
+| [22-performance.yml](suites/22-performance.yml) | 25 | 99 | 0 | 0 | 0 | 25 | 0 |
+| [23-scalability.yml](suites/23-scalability.yml) | 15 | 62 | 0 | 0 | 0 | 15 | 0 |
+| [24-observability.yml](suites/24-observability.yml) | 21 | 118 | 4 | 6 | 0 | 11 | 1 |
+| [25-compatibility.yml](suites/25-compatibility.yml) | 16 | 123 | 10 | 3 | 0 | 3 | 2 |
+| [26-deployment-lifecycle.yml](suites/26-deployment-lifecycle.yml) | 20 | 101 | 3 | 3 | 2 | 12 | 0 |
+| [27-kubernetes-integration.yml](suites/27-kubernetes-integration.yml) | 30 | 228 | 2 | 23 | 0 | 5 | 0 |
+| [28-application-and-authorization-integration.yml](suites/28-application-and-authorization-integration.yml) | 33 | 252 | 12 | 18 | 0 | 3 | 2 |
+| [29-extensibility-and-plugins.yml](suites/29-extensibility-and-plugins.yml) | 18 | 83 | 2 | 1 | 0 | 15 | 0 |
+| [30-fuzz-and-regression-testing.yml](suites/30-fuzz-and-regression-testing.yml) | 20 | 124 | 16 | 2 | 0 | 2 | 0 |
+| **Total** | **691** | **3893** | **318** | **72** | **14** | **287** | **12** |
+
+## Authoring in VS Code
+
+1. Install the **Suite Authoring** extension at release 0.8.1 (the version of `Smartpcr.BddSuite` in
+   `Directory.Packages.props`), and open the repository root. The committed `.vscode/settings.json` points it at
+   this catalog, these suites and the C# binding.
+2. Build the binding once: *Suite: Build lint tool*, or
+   `dotnet build tests/bdd/bindings/dotnet/OpaNet.Acceptance.Cli/OpaNet.Acceptance.Cli.csproj`.
+3. Edit a case. Every step has one Gherkin keyword (`given`, then `when`, then `then`; `and` continues), an
+   `action` and that action's parameters; assertions go on the step whose capture they read, or on a following
+   `then`/`and` step with `action: core.noop`. Write a literal dollar-brace as `$NAME`: `${...}` is always an
+   expression and has no escape.
+4. Need a new action? Use *Declare action* on the step: it adds the catalog entry, regenerates the schema and
+   writes a registration and a stub. Keep every new handler a stub that throws `NotImplementedException` until
+   the action is implemented.
+
+From `tests/bdd`:
+
+```powershell
+$suiterun = 'bindings/dotnet/OpaNet.Acceptance.Cli/bin/Debug/net10.0/suiterun.exe'
+& $suiterun lint --path 'suites/*.yml' --schema-root schema --binding-check --binding csharp --strict
+& $suiterun list --path 'suites/*.yml' --schema-root schema --tags cover
+& $suiterun run  --path 'suites/*.yml' --schema-root schema --tags cover --dry-run
+```
+
+Both linters are clean today: this `suiterun` with the binding check, and the TypeScript runtime the extension
+bundles.
+
+## The C# binding
+
+`OpaNetExtension` registers every catalog action, one `["name"] = OpaNetActions.Handler,` line each: the shape the
+extension reads for navigation, hover, the binding table and *Implement in C#*. Each handler is a documented stub:
+
+```csharp
+/// <summary>Builds a named engine through RegoEngineBuilder ...</summary>
+/// <remarks>Parameters ... Returns the value published under the step's captureAs, with ok, name, errors ...</remarks>
+public static object? EngineBuild(ActionRequest request) =>
+    throw new NotImplementedException("engine.build: not implemented in the C# binding yet (tests/bdd/README.md)");
+```
+
+Implementing an action means replacing its stub: read parameters from `request.Step`, call OpaNet, and return an
+object whose keys match the catalog's capture shape. Keep the hard test rules: no real clock, DNS, random source or
+non-loopback network on the gate (C-43); ports are always `127.0.0.1:0`.
+
+## Known gaps
+
+**Fixtures and goldens the suites name but that do not exist yet.** They are owed by the deliverable in brackets
+([feature-parity.md §4.2](../../docs/parity/feature-parity.md#42-deliverables)):
+
+- `testdata/integration/{k8s,authz,terraform,cicd,cloud}`: Kubernetes AdmissionReview and application
+  authorization fixture policies and inputs (PG-36).
+- `testdata/opa-1.23.0/cli/parse-errors/`, `cli/compile-errors/`, and several new CLI goldens such as
+  `eval-profile.json` and `eval-missing-input.json`: opa 1.23.0 goldens (PG-34, regenerated with
+  `scripts/regen-goldens.ps1`).
+- `testdata/fuzz/`: seed and regression inputs (PG-35).
+
+**Cases that approximate their scenario.** The authoring notes recorded these; tighten them when the action they
+need exists:
+
+- Trace event counts (REGO-014, BLT-039, EVA-018, EVA-027, REGO-023, CMP-014) are matched on trace text, not
+  counted; `engine.eval` now captures `traceCounts`, so they can assert exact counts.
+- "Every corpus module" cases (PAR-001, PAR-004, PAR-005, PAR-008, REGO-031) check one or two real corpus modules
+  against their goldens rather than the whole corpus.
+- Some outline rows with different outcomes (PAR-009, PAR-014, CMP-004 to CMP-006, CMP-011, STS-011) choose their
+  steps with `ifCapture`, because table cells must be scalars.
+- Concurrency and swap cases (CON-005 to CON-007, DEP-016, PLG-016, SEC-028) swap or cancel once rather than
+  repeatedly; REL-002, SEC-024, POL-011 and API-031 run what should overlap one after the other.
+- CPT-001 to CPT-005 stand in `conformance.run` and `repo.check` for a full `dotnet test` on another platform.
+
+**Action proposals not adopted yet** (from authoring; add them with *Declare action* when a case needs them):
+`host.await` with a background `host.request`, `host.logs`, `host.inspect`, `syntax.corpus`, an in-process
+`lsp.request`, `tool.pack` / `tool.update`, `engine.evalMany` `swapEvery` and `engines`, httpstub route options
+`fault`, `abort`, `pathPrefix` and `requireClientCertificate`, `fs.read` `allocatedBytes`, `ci.*` checks for other
+platforms.

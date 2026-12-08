@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    OpaNet's extension of the YAML suite runtime (tests/bdd/README.md): one handler per action that
+    tests/bdd/schema/actions.catalog.yaml declares, registered in OpaNetExtension. Every handler is a
+    stub that throws NotImplementedException until its action is implemented; the suites are specified,
+    not implemented.
+
+    It builds against bdd-code-extension's C# runtime, the Smartpcr.BddSuite package from nuget.org
+    (assembly and namespaces Bdd.Suite), at the release of the Suite Authoring extension.
+  -->
+  <PropertyGroup>
+    <TargetFrameworks>net10.0</TargetFrameworks>
+    <RootNamespace>OpaNet.Acceptance</RootNamespace>
+    <AssemblyName>OpaNet.Acceptance</AssemblyName>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Smartpcr.BddSuite" />
+  </ItemGroup>
+
+  <ItemGroup Label="BddSuites">
+    <!-- The catalog, schema and suites, linked so the IDE shows them beside the actions that implement them.
+         Not copied to the output. -->
+    <Content Include="..\..\..\schema\**" Link="schema\%(RecursiveDir)%(Filename)%(Extension)" Pack="false" />
+    <Content Include="..\..\..\suites\**" Link="suites\%(RecursiveDir)%(Filename)%(Extension)" Pack="false" />
+  </ItemGroup>
+
+</Project>

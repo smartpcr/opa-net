@@ -1,0 +1,1614 @@
+# Generated from docs/test-scenarios/opanet/20-reliability-and-fault-injection.feature and the authored steps;
+# edit this suite directly from now on (the feature file is the specification it came from).
+suite: reliability-and-fault-injection
+description: >-
+  OpaNet acceptance cases for OPA test catalog TS-20 (Reliability and fault injection), generated from docs/test-scenarios/opanet/20-reliability-and-fault-injection.feature:
+  one case per catalog id. Tags give the catalog id, priority, OpaNet scenario ids, tier, gating, coverage status and the
+  coverage-vote recommendation (cover, defer, merge, out; docs/parity/upstream-e2e-scenarios.md section 3).
+defaults:
+  timeoutSec: 600
+tests:
+  - name: rel-001-unexpected-process-termination
+    description: 'REL-001 Unexpected process termination. OpaNet scenario(s): PAR-REL-05, E2E-P8-02.'
+    tags: [REL-001, p0, PAR-REL-05, E2E-P8-02, process, ci-only, new, defer]
+    steps:
+      - given: the published designer host started as a child process with "--urls http://127.0.0.1:0 --Workspace:Root <temp>/ws"
+        action: fixture.workspace
+        captureAs: tmp
+      - and: workspace w1 exists under <temp>/ws
+        action: fixture.writeFiles
+        files:
+          ws/w1/seed.rego: 'package seed
+
+            '
+      - and: the host process on that root
+        action: host.start
+        mode: process
+        workspaceRoot: ${capture.tmp.path}/ws
+        captureAs: host
+        asserts:
+          - var: host.started
+            isTrue: true
+          - var: host.pid
+            gt: 0
+      - and: '"d.rego" was saved with PUT and answered 201 with etag "Ed"'
+        action: host.request
+        method: PUT
+        path: /api/v1/workspaces/w1/files/d.rego
+        body: 'package d
+
+
+          allow := true
+
+          '
+        captureAs: saved
+        asserts:
+          - var: saved.status
+            equals: 201
+          - var: saved.headers.ETag
+            isNotNull: true
+      - when: 'the process tree is killed with Process.Kill(entireProcessTree: true) and the host is started again on the
+          same root'
+        action: host.stop
+        mode: kill
+        captureAs: killed
+        asserts:
+          - var: killed.exitCode
+            notEquals: 0
+      - and: the host is started again on the same root
+        action: host.start
+        mode: process
+        workspaceRoot: ${capture.tmp.path}/ws
+        captureAs: restarted
+        asserts:
+          - var: restarted.started
+            isTrue: true
+      - then: GET /healthz returns 200
+        action: host.request
+        path: /healthz
+        captureAs: health
+        asserts:
+          - var: health.status
+            equals: 200
+      - and: GET /api/v1/workspaces/{ws}/files lists "d.rego" with etag "Ed" and no temporary file
+        action: host.request
+        path: /api/v1/workspaces/w1/files
+        captureAs: listing
+        asserts:
+          - var: listing.status
+            equals: 200
+          - var: listing.body
+            contains: d.rego
+          - var: listing.body
+            notContains: .tmp
+      - and: d.rego still carries etag Ed
+        action: host.request
+        path: /api/v1/workspaces/w1/files/d.rego
+        captureAs: reread
+        asserts:
+          - var: reread.headers.ETag
+            equals: ${capture.saved.headers.ETag}
+      - and: no temporary file is left on disk
+        action: fs.list
+        path: ws/w1
+        captureAs: disk
+        asserts:
+          - var: disk.count
+            equals: 2
+      - and: a new /lsp client completes "initialize"
+        action: host.lsp
+        session: fresh
+        method: initialize
+        params:
+          processId: null
+          rootUri: null
+          capabilities: {}
+        captureAs: init
+        asserts:
+          - var: init.result.capabilities
+            isNotNull: true
+          - var: init.error
+            isNull: true
+    cleanup:
+      - action: host.stop
+        mode: graceful
+  - name: rel-002-graceful-service-restart
+    description: >-
+      REL-002 Graceful service restart. OpaNet scenario(s): PAR-REL-05, E2E-P8-02. The eval is sent and answered before the
+      interrupt: host.request waits for its response, so the catalog cannot keep it in flight across the stop (proposal host.request
+      background with host.await).
+    tags: [REL-002, p0, PAR-REL-05, E2E-P8-02, process, ci-only, new, defer]
+    steps:
+      - given: the published designer host with saved files "a.rego", "b.rego", "c.rego" and an open /lsp session
+        action: fixture.workspace
+        captureAs: tmp
+      - and: workspace w1
+        action: fixture.writeFiles
+        files:
+          ws/w1/seed.rego: 'package seed
+
+            '
+      - and: the host process
+        action: host.start
+        mode: process
+        workspaceRoot: ${capture.tmp.path}/ws
+        captureAs: host
+        asserts:
+          - var: host.started
+            isTrue: true
+      - and: a.rego is saved
+        action: host.request
+        method: PUT
+        path: /api/v1/workspaces/w1/files/a.rego
+        body: 'package a
+
+
+          x := 1
+
+          '
+        captureAs: a
+      - and: b.rego is saved
+        action: host.request
+        method: PUT
+        path: /api/v1/workspaces/w1/files/b.rego
+        body: 'package b
+
+
+          x := 2
+
+          '
+        captureAs: b
+      - and: c.rego is saved
+        action: host.request
+        method: PUT
+        path: /api/v1/workspaces/w1/files/c.rego
+        body: 'package c
+
+
+          x := 3
+
+          '
+        captureAs: c
+      - and: an /lsp session is open
+        action: host.lsp
+        session: s1
+        method: initialize
+        params:
+          processId: null
+          rootUri: null
+          capabilities: {}
+        captureAs: lsp
+        asserts:
+          - var: lsp.result.capabilities
+            isNotNull: true
+      - and: an in-flight POST /api/v1/eval of count([1 | some i in numbers.range(1, 3000); some j in numbers.range(1, 3000)])
+        action: host.request
+        method: POST
+        path: /api/v1/eval
+        json:
+          query: count([1 | some i in numbers.range(1, 3000); some j in numbers.range(1, 3000)])
+          timeoutMs: 30000
+        captureAs: eval
+      - when: the platform interrupt is sent to the host process
+        action: host.stop
+        mode: graceful
+        timeoutSec: 35
+        captureAs: stopped
+      - then: the in-flight eval returns 200 with results[0] = 9000000
+        action: core.noop
+        asserts:
+          - var: eval.status
+            equals: 200
+          - var: eval.json.results.0
+            equals: 9000000
+      - and: the /lsp socket closes with status 1001 and new connections are refused
+        action: host.lsp
+        session: s1
+        method: shutdown
+        captureAs: closed
+        asserts:
+          - var: closed.closeCode
+            equals: 1001
+      - and: a new connection is refused
+        action: host.request
+        path: /healthz
+        captureAs: refused
+        asserts:
+          - var: refused.status
+            notEquals: 200
+      - and: the process exits with code 0 within 35 seconds
+        action: core.noop
+        asserts:
+          - var: stopped.exitCode
+            equals: 0
+      - and: after a restart the three files are listed with their previous etags
+        action: host.start
+        mode: process
+        workspaceRoot: ${capture.tmp.path}/ws
+        captureAs: again
+        asserts:
+          - var: again.started
+            isTrue: true
+      - and: a.rego keeps its etag
+        action: host.request
+        path: /api/v1/workspaces/w1/files/a.rego
+        captureAs: a2
+        asserts:
+          - var: a2.headers.ETag
+            equals: ${capture.a.headers.ETag}
+      - and: b.rego keeps its etag
+        action: host.request
+        path: /api/v1/workspaces/w1/files/b.rego
+        captureAs: b2
+        asserts:
+          - var: b2.headers.ETag
+            equals: ${capture.b.headers.ETag}
+      - and: c.rego keeps its etag
+        action: host.request
+        path: /api/v1/workspaces/w1/files/c.rego
+        captureAs: c2
+        asserts:
+          - var: c2.headers.ETag
+            equals: ${capture.c.headers.ETag}
+    cleanup:
+      - action: host.stop
+        mode: graceful
+  - name: rel-003-host-reboot
+    description: 'REL-003 Host reboot. OpaNet scenario(s): PAR-CP-04.'
+    tags: [REL-003, p0, PAR-CP-04, process, ci-only, planned, out]
+    steps:
+      - given: 'the server with a loopback bundle service, "persist: true" and a persistence_directory, and the bundle activated'
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-04 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the server stops, the bundle service stops, and the server starts again
+        action: core.noop
+      - then: decisions are served from the persisted bundle immediately after the restart
+        action: core.noop
+  - name: rel-004-bundle-server-unavailable
+    description: 'REL-004 Bundle server unavailable. OpaNet scenario(s): PAR-CP-21.'
+    tags: [REL-004, p0, PAR-CP-21, process, ci-only, scope-gated, out]
+    steps:
+      - given: the server with revision "r1" active from a loopback bundle service, min_delay_seconds 1 and max_delay_seconds
+          4
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-21 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: 'the bundle service is stopped, then answers 500, 503 and 429 with "Retry-After: 1"'
+        action: core.noop
+      - then: POST /v1/data/x/allow keeps returning true and /health?bundles stays 200
+        action: core.noop
+      - and: the service's recorded request gaps are between 1 and 4 seconds and grow across consecutive failures
+        action: core.noop
+      - and: after the service serves revision "r2" the decision changes within 4 seconds
+        action: core.noop
+  - name: rel-005-discovery-server-unavailable
+    description: 'REL-005 Discovery server unavailable. OpaNet scenario(s): PAR-CP-22.'
+    tags: [REL-005, p0, PAR-CP-22, process, ci-only, scope-gated, out]
+    steps:
+      - given: the server configured by a loopback discovery service that enabled bundle "b" (revision "r1") and console decision
+          logs
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-22 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the discovery service is stopped, then answers 503
+        action: core.noop
+      - then: decisions keep coming from "r1" and each one is still written to the console decision log
+        action: core.noop
+      - and: GET /v1/config is unchanged
+        action: core.noop
+  - name: rel-006-decision-log-server-unavailable
+    description: 'REL-006 Decision-log server unavailable. OpaNet scenario(s): PAR-OBS-21.'
+    tags: [REL-006, p0, PAR-OBS-21, process, ci-only, scope-gated, out]
+    steps:
+      - given: the server with decision_logs.reporting.buffer_type "event" and buffer_size_limit_events 5, and a log service
+          answering 503
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-OBS-21 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: 10 decisions are made and the log service then recovers
+        action: core.noop
+      - then: all 10 decisions return 200 with correct results
+        action: core.noop
+      - and: the log service receives exactly the 5 newest decision events
+        action: core.noop
+      - and: the next status report counts 5 dropped events
+        action: core.noop
+  - name: rel-007-status-server-unavailable
+    description: 'REL-007 Status server unavailable. OpaNet scenario(s): PAR-OBS-21.'
+    tags: [REL-007, p0, PAR-OBS-21, process, ci-only, scope-gated, out]
+    steps:
+      - given: the server with status.service pointing at a loopback status service answering 503
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-OBS-21 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: decisions are made and the status service then recovers
+        action: core.noop
+      - then: every decision returns 200 and /health stays 200 while the service is down
+        action: core.noop
+      - and: the log has upstream's status-upload error, and after recovery the service receives a report with the active
+          revision
+        action: core.noop
+  - name: rel-008-dns-failure
+    description: 'REL-008 DNS failure. OpaNet scenario(s): PAR-REL-06, PAR-BI-10.'
+    tags: [REL-008, p0, PAR-REL-06, PAR-BI-10, in-process, gate, new, cover]
+    steps:
+      - given: AddNetBuiltins() with a fake IDnsResolver that throws SocketException(HostNotFound) twice and then returns
+          "10.0.0.1"
+        action: engine.build
+        builtinPackages: [net]
+        services:
+          dns:
+            svc.example.test:
+              sequence:
+                - throw: HostNotFound
+                - throw: HostNotFound
+                - [10.0.0.1]
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: net.lookup_ip_addr("svc.example.test") is evaluated non-strict, then with StrictBuiltinErrors = true, then non-strict
+        action: engine.eval
+        query: net.lookup_ip_addr("svc.example.test")
+        captureAs: first
+      - and: the strict evaluation
+        action: engine.eval
+        query: net.lookup_ip_addr("svc.example.test")
+        strictBuiltinErrors: true
+        captureAs: second
+      - and: the third, non-strict evaluation
+        action: engine.eval
+        query: net.lookup_ip_addr("svc.example.test")
+        captureAs: third
+      - then: the first result is undefined
+        action: core.noop
+        asserts:
+          - var: first.defined
+            isFalse: true
+          - var: first.error
+            isNull: true
+      - and: the second fails with eval_builtin_error carrying upstream's lookup-failure text
+        action: core.noop
+        asserts:
+          - var: second.error.code
+            equals: eval_builtin_error
+          - var: second.error.message
+            contains: 'net.lookup_ip_addr: lookup svc.example.test'
+      - and: the third returns {"10.0.0.1"}
+        action: core.noop
+        asserts:
+          - var: third.value
+            count: 1
+          - var: third.value.0
+            equals: 10.0.0.1
+  - name: rel-009-network-partition
+    description: >-
+      REL-009 Network partition. OpaNet scenario(s): PAR-REL-07, E2E-P9-01, E2E-P9-02. The HTTP handler is a stub with no
+      routes that records calls; the resolver throws on every call.
+    tags: [REL-009, p0, PAR-REL-07, E2E-P9-01, E2E-P9-02, in-process, gate, new, cover]
+    steps:
+      - given: AddNetBuiltins() with an HttpMessageHandler and an IDnsResolver that throw on every call and count calls
+        action: httpstub.start
+        routes: []
+        captureAs: stub
+      - and: the engine whose net seams both fail
+        action: engine.build
+        builtinPackages: [net]
+        services:
+          http: ${capture.stub.name}
+          dns:
+            throwAll: true
+            countCalls: true
+        modules:
+          p.rego: 'package p
+
+
+            local_ok if input.user == "alice"
+
+            '
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - and: the rule local_ok if input.user == "alice"
+        action: engine.inspect
+        what: ruleIndex
+        path: data.p.local_ok
+        captureAs: rule
+        asserts:
+          - var: rule
+            isNotNull: true
+      - when: 'data.p.local_ok is evaluated 1,000 times with {"user": "alice"}'
+        action: engine.eval
+        query: data.p.local_ok
+        input:
+          user: alice
+        repeat: 1000
+        captureAs: run
+      - then: every result is true
+        action: core.noop
+        asserts:
+          - var: run.value
+            isTrue: true
+          - var: run.error
+            isNull: true
+      - and: the handler and resolver call counts are 0
+        action: httpstub.requests
+        captureAs: seen
+        asserts:
+          - var: seen.count
+            equals: 0
+  - name: rel-010-high-network-latency
+    description: >-
+      REL-010 High network latency. OpaNet scenario(s): PAR-REL-08, E2E-P4-11, E2E-P7-10. The fake TimeProvider advances itself
+      by the awaited amount (proposal clock.advance).
+    tags: [REL-010, p0, PAR-REL-08, E2E-P4-11, E2E-P7-10, in-process, gate, new, cover]
+    steps:
+      - given: a stub HttpMessageHandler that completes only when its CancellationToken fires, and one FakeTimeProvider for
+          builtin timeouts and EvalOptions.Timeout
+        action: httpstub.start
+        routes:
+          - method: GET
+            path: /hang
+            status: 200
+            delayMs: 3600000
+        captureAs: stub
+      - and: the engine sharing the fake TimeProvider
+        action: engine.build
+        builtinPackages: [net]
+        services:
+          http: ${capture.stub.name}
+          timeProvider: fake
+          autoAdvance: true
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: 'http.send with "timeout": "100ms" and "raise_error": false is evaluated and fake time advances 100 ms'
+        action: engine.eval
+        query: 'http.send({"method": "get", "url": "http://svc.test/hang", "timeout": "100ms", "raise_error": false})'
+        timeoutSec: 30
+        captureAs: short
+      - then: the result has status_code 0 and error.code "eval_http_send_network_error"
+        action: core.noop
+        asserts:
+          - var: short.value.status_code
+            equals: 0
+          - var: short.value.error.code
+            equals: eval_http_send_network_error
+      - and: 'http.send with "timeout": "5s" runs under EvalOptions.Timeout = 1 s and fake time advances 1 s'
+        action: engine.eval
+        query: 'http.send({"method": "get", "url": "http://svc.test/hang", "timeout": "5s", "raise_error": false})'
+        timeoutMs: 1000
+        timeoutSec: 30
+        captureAs: long
+      - and: RegoEvalException with code "eval_cancel_error" is thrown
+        action: core.noop
+        asserts:
+          - var: long.error.code
+            equals: eval_cancel_error
+      - and: the handler saw its token cancelled in both cases
+        action: httpstub.requests
+        path: /hang
+        captureAs: seen
+        asserts:
+          - var: seen.count
+            equals: 2
+          - var: seen.requests.0.cancelled
+            isTrue: true
+          - var: seen.requests.1.cancelled
+            isTrue: true
+  - name: rel-011-intermittent-network-failure
+    description: 'REL-011 Intermittent network failure. OpaNet scenario(s): PAR-REL-06.'
+    tags: [REL-011, p0, PAR-REL-06, in-process, gate, new, cover]
+    steps:
+      - given: 'a stub HttpMessageHandler that throws HttpRequestException once and then answers 200 {"ok": true} with "Cache-Control:
+          max-age=60"'
+        action: httpstub.start
+        routes:
+          - method: GET
+            path: /x
+            sequence:
+              - abort: true
+              - status: 200
+                headers:
+                  Cache-Control: max-age=60
+                json:
+                  ok: true
+        captureAs: stub
+      - and: the engine using the stub
+        action: engine.build
+        builtinPackages: [net]
+        services:
+          http: ${capture.stub.name}
+          clock: '2026-01-01T00:00:00Z'
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: 'http.send({"method": "get", "url": "http://svc.example.test/x", "raise_error": false, "cache": true}) is evaluated
+          twice'
+        action: engine.eval
+        query: 'http.send({"method": "get", "url": "http://svc.example.test/x", "raise_error": false, "cache": true})'
+        captureAs: first
+      - and: the second evaluation
+        action: engine.eval
+        query: 'http.send({"method": "get", "url": "http://svc.example.test/x", "raise_error": false, "cache": true})'
+        captureAs: second
+      - then: the first result has status_code 0 and error.code "eval_http_send_network_error"
+        action: core.noop
+        asserts:
+          - var: first.value.status_code
+            equals: 0
+          - var: first.value.error.code
+            equals: eval_http_send_network_error
+      - and: 'the second result has status_code 200 and body {"ok": true}'
+        action: core.noop
+        asserts:
+          - var: second.value.status_code
+            equals: 200
+          - var: second.value.body.ok
+            isTrue: true
+      - and: the handler saw 2 requests
+        action: httpstub.requests
+        captureAs: seen
+        asserts:
+          - var: seen.count
+            equals: 2
+  - name: rel-012-http-429-response
+    description: 'REL-012 HTTP 429 response. OpaNet scenario(s): PAR-REL-09.'
+    tags: [REL-012, p0, PAR-REL-09, in-process, gate, new, cover]
+    steps:
+      - given: 'a stub handler answering 429 with "Retry-After: 1" and "Cache-Control: max-age=60" on "/rl"'
+        action: httpstub.start
+        routes:
+          - method: GET
+            path: /rl
+            status: 429
+            headers:
+              Retry-After: '1'
+              Cache-Control: max-age=60
+        captureAs: stub
+      - and: the engine using the stub
+        action: engine.build
+        builtinPackages: [net]
+        services:
+          http: ${capture.stub.name}
+          clock: '2026-01-01T00:00:00Z'
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: 'http.send to "/rl" with "cache": true is evaluated twice'
+        action: engine.eval
+        query: 'http.send({"method": "get", "url": "http://svc.test/rl", "cache": true}).status_code'
+        captureAs: first
+      - and: the second evaluation
+        action: engine.eval
+        query: 'http.send({"method": "get", "url": "http://svc.test/rl", "cache": true}).status_code'
+        captureAs: second
+      - then: each result has status_code 429 and no evaluation error is raised
+        action: core.noop
+        asserts:
+          - var: first.value
+            equals: 429
+          - var: first.error
+            isNull: true
+          - var: second.value
+            equals: 429
+          - var: second.error
+            isNull: true
+      - and: 'the handler saw exactly 2 requests: a 429 is neither cached nor retried by http.send'
+        action: httpstub.requests
+        path: /rl
+        captureAs: seen
+        asserts:
+          - var: seen.count
+            equals: 2
+  - name: rel-013-http-500-503-response
+    description: 'REL-013 HTTP 500/503 response. OpaNet scenario(s): PAR-REL-09.'
+    tags: [REL-013, p0, PAR-REL-09, in-process, gate, new, cover]
+    examples:
+      - status: 500
+      - status: 503
+    steps:
+      - given: 'a stub handler answering <status> with "Cache-Control: max-age=60" on "/e<status>"'
+        action: httpstub.start
+        routes:
+          - method: GET
+            path: /e${row.status}
+            status: ${row.status}
+            headers:
+              Cache-Control: max-age=60
+          - method: GET
+            path: /flaky
+            sequence:
+              - abort: true
+              - abort: true
+              - status: 200
+                json:
+                  ok: true
+        captureAs: stub
+      - and: the engine using the stub and a fake clock for retry waits
+        action: engine.build
+        builtinPackages: [net]
+        services:
+          http: ${capture.stub.name}
+          clock: '2026-01-01T00:00:00Z'
+          timeProvider: fake
+          autoAdvance: true
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: 'http.send to "/e<status>" with "cache": true is evaluated twice'
+        action: engine.eval
+        query: 'http.send({"method": "get", "url": "http://svc.test/e${row.status}", "cache": true}).status_code'
+        captureAs: first
+      - and: the second evaluation
+        action: engine.eval
+        query: 'http.send({"method": "get", "url": "http://svc.test/e${row.status}", "cache": true}).status_code'
+        captureAs: second
+      - then: each result has status_code <status> and the handler saw exactly 2 requests
+        action: httpstub.requests
+        path: /e${row.status}
+        captureAs: seen
+        asserts:
+          - var: first.value
+            equals: ${row.status}
+          - var: second.value
+            equals: ${row.status}
+          - var: seen.count
+            equals: 2
+      - and: 'a path "/flaky" that throws twice then answers 200 returns status_code 200 with "max_retry_attempts": 2, using
+          fake-clock waits'
+        action: engine.eval
+        query: 'http.send({"method": "get", "url": "http://svc.test/flaky", "max_retry_attempts": 2}).status_code'
+        timeoutSec: 30
+        captureAs: flaky
+        asserts:
+          - var: flaky.value
+            equals: 200
+          - var: flaky.error
+            isNull: true
+  - name: rel-014-management-endpoint-returns-invalid-content
+    description: >-
+      REL-014 Management endpoint returns invalid content. OpaNet scenario(s): PAR-CP-21, PAR-CP-05.
+    tags: [REL-014, p0, PAR-CP-21, PAR-CP-05, process, ci-only, scope-gated, out]
+    examples:
+      - body: bytes that are not gzip
+      - body: a truncated .tar.gz
+      - body: a tarball whose .manifest is not JSON
+      - body: an HTML error page
+    steps:
+      - given: the server with revision "r1" active from a loopback bundle service
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-21, PAR-CP-05 (excluded area D6/PD-3, PD-4 or
+          NG-8; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: the service answers 200 with <body>
+        action: core.noop
+      - then: the body is not activated and upstream's bundle error is logged
+        action: core.noop
+      - and: POST /v1/data/x/allow still returns the "r1" decision
+        action: core.noop
+  - name: rel-015-disk-full
+    description: 'REL-015 Disk full. OpaNet scenario(s): PAR-REL-10.'
+    tags: [REL-015, p0, PAR-REL-10, local-fs, gate, new, defer]
+    steps:
+      - given: a TempDirFixture with a bundle directory "bundle/" on the Linux leg
+        action: fixture.workspace
+      - and: the bundle directory
+        action: fixture.writeFiles
+        files:
+          bundle/x.rego: 'package x
+
+
+            allow := true
+
+            '
+      - when: '"opanet build -b bundle/ -o /dev/full" runs'
+        action: cli.run
+        args: [build, -b, bundle/, -o, /dev/full]
+        captureAs: run
+      - then: the exit code is 1
+        action: core.noop
+        asserts:
+          - var: run.exitCode
+            equals: 1
+      - and: 'stderr starts with "error: " and contains "No space left on device"'
+        action: core.noop
+        asserts:
+          - var: run.stderr
+            startsWith: 'error: '
+          - var: run.stderr
+            contains: No space left on device
+      - and: stdout is empty
+        action: core.noop
+        asserts:
+          - var: run.stdout
+            equals: ''
+  - name: rel-016-disk-permission-failure
+    description: 'REL-016 Disk permission failure. OpaNet scenario(s): PAR-REL-10.'
+    tags: [REL-016, p0, PAR-REL-10, local-fs, designer-host, gate, new, defer]
+    steps:
+      - given: a read-only file "ro.rego" with unformatted content, a read-only directory "ro-dir/", and a designer workspace
+          saved with etag "E1" whose directory is then made read-only
+        action: fixture.workspace
+        captureAs: tmp
+      - and: the files
+        action: fixture.writeFiles
+        files:
+          ro.rego: 'package p
+
+            allow:=true
+
+            '
+          ro-dir/placeholder: x
+          bundle/x.rego: 'package x
+
+
+            allow := true
+
+            '
+          root/w1/seed.rego: 'package seed
+
+            '
+      - and: ro-dir/ is emptied
+        action: fs.mutate
+        path: ro-dir/placeholder
+        op: delete
+      - and: ro.rego is made read-only
+        action: fs.mutate
+        path: ro.rego
+        op: chmod
+        mode: '444'
+      - and: ro-dir/ is made read-only
+        action: fs.mutate
+        path: ro-dir
+        op: chmod
+        mode: '555'
+      - and: the designer host on root/
+        action: host.start
+        mode: testServer
+        workspaceRoot: ${capture.tmp.path}/root
+        captureAs: host
+        asserts:
+          - var: host.started
+            isTrue: true
+      - and: p.rego is saved with etag E1
+        action: host.request
+        method: PUT
+        path: /api/v1/workspaces/w1/files/p.rego
+        body: 'package p
+
+
+          allow := true
+
+          '
+        captureAs: saved
+        asserts:
+          - var: saved.headers.ETag
+            isNotNull: true
+      - and: the workspace directory is made read-only
+        action: fs.mutate
+        path: root/w1
+        op: chmod
+        mode: '555'
+      - when: '"opanet fmt -w ro.rego" and "opanet build -b bundle/ -o ro-dir/b.tar.gz" run, and the workspace file is PUT
+          with "If-Match: E1"'
+        action: cli.run
+        args: [fmt, -w, ro.rego]
+        captureAs: fmt
+      - and: the build into ro-dir/
+        action: cli.run
+        args: [build, -b, bundle/, -o, ro-dir/b.tar.gz]
+        captureAs: build
+      - and: the PUT with If-Match E1
+        action: host.request
+        method: PUT
+        path: /api/v1/workspaces/w1/files/p.rego
+        headers:
+          If-Match: ${capture.saved.headers.ETag}
+        body: 'package p
+
+
+          allow := false
+
+          '
+        captureAs: denied
+      - then: both commands exit 1 with stderr naming the path and the access-denied reason
+        action: core.noop
+        asserts:
+          - var: fmt.exitCode
+            equals: 1
+          - var: fmt.stderr
+            contains: ro.rego
+          - var: fmt.stderr
+            matches: (denied|permission)
+          - var: build.exitCode
+            equals: 1
+          - var: build.stderr
+            contains: ro-dir
+          - var: build.stderr
+            matches: (denied|permission)
+      - and: '"ro.rego" keeps its original bytes and "ro-dir/" stays empty'
+        action: fs.read
+        path: ro.rego
+        captureAs: ro
+        asserts:
+          - var: ro.content
+            equals: 'package p
+
+              allow:=true
+
+              '
+      - and: ro-dir/ is still empty
+        action: fs.list
+        path: ro-dir
+        captureAs: roDir
+        asserts:
+          - var: roDir.count
+            equals: 0
+      - and: the PUT returns a 5xx status, GET still returns etag "E1", and no temporary file remains
+        action: host.request
+        path: /api/v1/workspaces/w1/files/p.rego
+        captureAs: after
+        asserts:
+          - var: denied.status
+            gte: 500
+          - var: denied.status
+            lt: 600
+          - var: after.headers.ETag
+            equals: ${capture.saved.headers.ETag}
+      - and: the workspace folder holds no temporary file
+        action: fs.list
+        path: root/w1
+        captureAs: wsFiles
+        asserts:
+          - var: wsFiles.count
+            equals: 2
+          - var: wsFiles.entries
+            notContains: .tmp
+      - and: after permissions are restored the same PUT returns 200
+        action: fs.mutate
+        path: root/w1
+        op: chmod
+        mode: '755'
+      - and: the PUT is sent again
+        action: host.request
+        method: PUT
+        path: /api/v1/workspaces/w1/files/p.rego
+        headers:
+          If-Match: ${capture.saved.headers.ETag}
+        body: 'package p
+
+
+          allow := false
+
+          '
+        captureAs: retried
+        asserts:
+          - var: retried.status
+            equals: 200
+    cleanup:
+      - action: fs.mutate
+        path: ro-dir
+        op: chmod
+        mode: '755'
+      - action: fs.mutate
+        path: ro.rego
+        op: chmod
+        mode: '644'
+      - action: host.stop
+  - name: rel-017-memory-pressure
+    description: >-
+      REL-017 Memory pressure. OpaNet scenario(s): PAR-REL-11. The 100 authz runs are a step table, so a failing run is named
+      by its row.
+    tags: [REL-017, p0, PAR-REL-11, process, ci-only, new, defer]
+    steps:
+      - given: the packed opanet tool run with DOTNET_GCHeapHardLimit=0x8000000
+        action: fixture.workspace
+      - and: the tool installed from ./packages
+        action: tool.install
+        captureAs: tool
+        asserts:
+          - var: tool.exitCode
+            equals: 0
+      - and: the policies and input
+        action: fixture.writeFiles
+        files:
+          big.rego: 'package big
+
+
+            allow if count([x | some x in numbers.range(1, 200000000)]) > 0
+
+            '
+          authz.rego: 'package authz
+
+
+            allow if input.user.admin
+
+            '
+          admin.json:
+            user:
+              admin: true
+      - when: '"opanet eval -d big.rego ''data.big.allow''" runs on a policy that builds a 200,000,000-element array'
+        action: tool.run
+        toolPath: ${capture.tool.toolPath}
+        args: [eval, -d, big.rego, data.big.allow]
+        env:
+          DOTNET_GCHeapHardLimit: '0x8000000'
+        timeoutSec: 300
+        captureAs: big
+      - then: 'the exit code is not 0 and stdout contains no "\"value\": true"'
+        action: core.noop
+        asserts:
+          - var: big.exitCode
+            notEquals: 0
+          - var: big.stdout
+            notContains: '"value": true'
+      - and: 100 runs of "opanet eval -d authz.rego -i admin.json 'data.authz.allow'" under the same limit each print true
+          and exit 0
+        action: tool.run
+        toolPath: ${capture.tool.toolPath}
+        args: [eval, -d, authz.rego, -i, admin.json, data.authz.allow]
+        env:
+          DOTNET_GCHeapHardLimit: '0x8000000'
+        captureAs: runs
+        asserts:
+          - var: runs
+            count: 100
+          - var: runs.0.exitCode
+            equals: 0
+          - var: runs.0.stdout
+            contains: 'true'
+          - var: runs.99.exitCode
+            equals: 0
+          - var: runs.99.stdout
+            contains: 'true'
+        table:
+          - run: 1
+          - run: 2
+          - run: 3
+          - run: 4
+          - run: 5
+          - run: 6
+          - run: 7
+          - run: 8
+          - run: 9
+          - run: 10
+          - run: 11
+          - run: 12
+          - run: 13
+          - run: 14
+          - run: 15
+          - run: 16
+          - run: 17
+          - run: 18
+          - run: 19
+          - run: 20
+          - run: 21
+          - run: 22
+          - run: 23
+          - run: 24
+          - run: 25
+          - run: 26
+          - run: 27
+          - run: 28
+          - run: 29
+          - run: 30
+          - run: 31
+          - run: 32
+          - run: 33
+          - run: 34
+          - run: 35
+          - run: 36
+          - run: 37
+          - run: 38
+          - run: 39
+          - run: 40
+          - run: 41
+          - run: 42
+          - run: 43
+          - run: 44
+          - run: 45
+          - run: 46
+          - run: 47
+          - run: 48
+          - run: 49
+          - run: 50
+          - run: 51
+          - run: 52
+          - run: 53
+          - run: 54
+          - run: 55
+          - run: 56
+          - run: 57
+          - run: 58
+          - run: 59
+          - run: 60
+          - run: 61
+          - run: 62
+          - run: 63
+          - run: 64
+          - run: 65
+          - run: 66
+          - run: 67
+          - run: 68
+          - run: 69
+          - run: 70
+          - run: 71
+          - run: 72
+          - run: 73
+          - run: 74
+          - run: 75
+          - run: 76
+          - run: 77
+          - run: 78
+          - run: 79
+          - run: 80
+          - run: 81
+          - run: 82
+          - run: 83
+          - run: 84
+          - run: 85
+          - run: 86
+          - run: 87
+          - run: 88
+          - run: 89
+          - run: 90
+          - run: 91
+          - run: 92
+          - run: 93
+          - run: 94
+          - run: 95
+          - run: 96
+          - run: 97
+          - run: 98
+          - run: 99
+          - run: 100
+    cleanup:
+      - action: tool.uninstall
+        toolPath: ${capture.tool.toolPath}
+  - name: rel-018-cpu-saturation
+    description: 'REL-018 CPU saturation. OpaNet scenario(s): PAR-PERF-06, E2E-P4-05.'
+    tags: [REL-018, p0, PAR-PERF-06, E2E-P4-05, in-process, off-gate, new, out]
+    steps:
+      - given: the benchmark policy set prepared once and 2 × ProcessorCount busy background threads
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-PERF-06 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: 4 × ProcessorCount tasks each evaluate data.authz.allow 10,000 times with alternating admin and suspended inputs
+        action: core.noop
+      - then: every admin evaluation is true, every suspended evaluation is undefined and none throws
+        action: core.noop
+      - and: p50, p95, p99 and throughput with and without load are written to "artifacts/benchmarks/cpu-saturation.json"
+          with no threshold
+        action: core.noop
+  - name: rel-019-invalid-configuration-at-startup
+    description: >-
+      REL-019 Invalid configuration at startup. OpaNet scenario(s): PAR-DES-04, E2E-P4-04, E2E-P5-07.
+    tags: [REL-019, p0, PAR-DES-04, E2E-P4-04, E2E-P5-07, designer-host, gate, new, defer]
+    examples:
+      - setting: Designer:MaxEvalTimeoutMs=0
+        key: Designer:MaxEvalTimeoutMs
+        maxEval: '0'
+        defaultEval: '5000'
+        maxBody: '1048576'
+        evalEnabled: 'true'
+      - setting: Designer:DefaultEvalTimeoutMs=60000 and Designer:MaxEvalTimeoutMs=30000
+        key: Designer:DefaultEvalTimeoutMs
+        maxEval: '30000'
+        defaultEval: '60000'
+        maxBody: '1048576'
+        evalEnabled: 'true'
+      - setting: Designer:MaxRequestBodyBytes=-1
+        key: Designer:MaxRequestBodyBytes
+        maxEval: '30000'
+        defaultEval: '5000'
+        maxBody: '-1'
+        evalEnabled: 'true'
+      - setting: Designer:EvalEnabled=maybe
+        key: Designer:EvalEnabled
+        maxEval: '30000'
+        defaultEval: '5000'
+        maxBody: '1048576'
+        evalEnabled: maybe
+    steps:
+      - given: the designer host configured with <setting>
+        action: core.set
+        value:
+          Designer:MaxEvalTimeoutMs: ${row.maxEval}
+          Designer:DefaultEvalTimeoutMs: ${row.defaultEval}
+          Designer:MaxRequestBodyBytes: ${row.maxBody}
+          Designer:EvalEnabled: ${row.evalEnabled}
+        captureAs: settings
+      - when: the host starts
+        action: host.start
+        mode: testServer
+        options: ${capture.settings}
+        captureAs: host
+      - then: startup fails with OptionsValidationException naming "<key>"
+        action: core.noop
+        asserts:
+          - var: host.started
+            isFalse: true
+          - var: host.error
+            contains: OptionsValidationException
+          - var: host.error
+            contains: ${row.key}
+      - and: no endpoint answers
+        action: core.noop
+        asserts:
+          - var: host.baseUrl
+            isNull: true
+    cleanup:
+      - action: host.stop
+  - name: rel-020-invalid-configuration-update
+    description: >-
+      REL-020 Invalid configuration update. OpaNet scenario(s): PAR-DES-04. The configuration-reload warning is not asserted:
+      the catalog has no action that reads the designer host's log (proposal host.logs).
+    tags: [REL-020, p0, PAR-DES-04, designer-host, local-fs, gate, new, defer]
+    steps:
+      - given: a running designer host whose appsettings.json is reloaded on change
+        action: fixture.workspace
+        captureAs: tmp
+      - and: appsettings.json with eval enabled
+        action: fixture.writeFiles
+        files:
+          appsettings.json:
+            Designer:
+              EvalEnabled: true
+      - and: the host reading it with reloadOnChange
+        action: host.start
+        mode: testServer
+        env:
+          ASPNETCORE_CONTENTROOT: ${capture.tmp.path}
+        captureAs: host
+        asserts:
+          - var: host.started
+            isTrue: true
+      - when: 'appsettings.json is rewritten with "EvalEnabled": "maybe"'
+        action: fs.mutate
+        path: appsettings.json
+        op: write
+        content: '{"Designer": {"EvalEnabled": "maybe"}}'
+      - then: POST /api/v1/eval still returns 200 and the log has one warning naming "Designer:EvalEnabled"
+        action: host.request
+        method: POST
+        path: /api/v1/eval
+        json:
+          query: 'true'
+        captureAs: stillOn
+        asserts:
+          - var: stillOn.status
+            equals: 200
+      - and: 'appsettings.json is rewritten with "EvalEnabled": false'
+        action: fs.mutate
+        path: appsettings.json
+        op: write
+        content: '{"Designer": {"EvalEnabled": false}}'
+      - and: POST /api/v1/eval returns 503 "opanet_eval_disabled" within 10 seconds (polled)
+        action: wait
+        intervalSec: 1
+        timeoutSec: 10
+        forStep:
+          action: host.request
+          method: POST
+          path: /api/v1/eval
+          json:
+            query: 'true'
+          captureAs: polled
+        until:
+          var: polled.status
+          equals: 503
+        captureAs: waited
+        asserts:
+          - var: waited.waited
+            isTrue: true
+          - var: polled.json.code
+            equals: opanet_eval_disabled
+    cleanup:
+      - action: host.stop
+  - name: rel-021-certificate-expiration
+    description: 'REL-021 Certificate expiration. OpaNet scenario(s): PAR-REL-12.'
+    tags: [REL-021, p0, PAR-REL-12, loopback-http, gate, new, cover]
+    examples:
+      - from: '2000-01-01'
+        to: '2999-12-31'
+        status: 200
+      - from: '2000-01-01'
+        to: '2001-01-01'
+        status: 0
+      - from: '2990-01-01'
+        to: '2999-12-31'
+        status: 0
+    steps:
+      - given: LoopbackHttpFixture on HTTPS 127.0.0.1:0 with a server certificate valid from <from> to <to>, signed by a test-time
+          CA
+        action: fixture.workspace
+      - and: the test-time CA and server certificate
+        action: fixture.certificates
+        certificates:
+          - name: server
+            subject: CN=127.0.0.1
+            sans: [127.0.0.1]
+            usage: server
+            notBefore: ${row.from}
+            notAfter: ${row.to}
+        captureAs: certs
+      - and: the HTTPS stub
+        action: httpstub.start
+        tls:
+          cert: ${capture.certs.certs.server.certPath}
+          key: ${capture.certs.certs.server.keyPath}
+        routes:
+          - method: GET
+            path: /ok
+            status: 200
+            json:
+              ok: true
+        captureAs: stub
+      - and: the CA certificate PEM
+        action: fs.read
+        path: ${capture.certs.caPath}
+        captureAs: ca
+      - and: an engine with the net builtins and the real SocketsHttpHandler
+        action: engine.build
+        builtinPackages: [net]
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: 'http.send to "/ok" is evaluated with "raise_error": false and "tls_ca_cert" set to the CA certificate PEM'
+        action: engine.eval
+        query: 'http.send({"method": "get", "url": "${capture.stub.url}/ok", "raise_error": false, "tls_ca_cert": input.ca}).status_code'
+        input:
+          ca: ${capture.ca.content}
+        captureAs: result
+      - then: the result has status_code <status>
+        action: core.noop
+        asserts:
+          - var: result.value
+            equals: ${row.status}
+  - name: rel-022-system-clock-changes
+    description: 'REL-022 System clock changes. OpaNet scenario(s): PAR-REL-13, PAR-BI-07.'
+    tags: [REL-022, p0, PAR-REL-13, PAR-BI-07, in-process, gate, new, cover]
+    steps:
+      - given: an IClock returning 02:00, then 01:00, then 03:00 UTC on 2026-03-08, EvalOptions.Timeout = 1 s, and a FakeTimeProvider
+          that is never advanced
+        action: engine.build
+        name: clocked
+        builtinPackages: [crypto]
+        services:
+          clock: ['2026-03-08T02:00:00Z', '2026-03-08T01:00:00Z', '2026-03-08T03:00:00Z']
+          timeProvider: fake
+        captureAs: clocked
+        asserts:
+          - var: clocked.ok
+            isTrue: true
+      - and: an HS256 token with "exp" = 2026-03-08T01:30:00Z
+        action: fixture.workspace
+      - and: an HMAC secret
+        action: fixture.keys
+        kind: hmac
+        captureAs: key
+      - and: a separate signing engine
+        action: engine.build
+        name: signer
+        builtinPackages: [crypto]
+        captureAs: signer
+        asserts:
+          - var: signer.ok
+            isTrue: true
+      - and: the token with exp 1772933400
+        action: engine.eval
+        engine: signer
+        query: 'io.jwt.encode_sign({"typ": "JWT", "alg": "HS256"}, {"sub": "u", "exp": 1772933400}, {"kty": "oct", "k": base64url.encode_no_pad(input.secret)})'
+        input:
+          secret: ${capture.key.secret}
+        captureAs: token
+      - when: '[time.now_ns(), time.now_ns(), io.jwt.decode_verify(<token>, {"secret": "<key>"})[0]] is evaluated three times'
+        action: engine.eval
+        engine: clocked
+        query: '[time.now_ns(), time.now_ns(), io.jwt.decode_verify(input.token, {"secret": input.secret})[0]]'
+        input:
+          token: ${capture.token.value}
+          secret: ${capture.key.secret}
+        timeoutMs: 1000
+        captureAs: at2
+      - and: the second evaluation
+        action: engine.eval
+        engine: clocked
+        query: '[time.now_ns(), time.now_ns(), io.jwt.decode_verify(input.token, {"secret": input.secret})[0]]'
+        input:
+          token: ${capture.token.value}
+          secret: ${capture.key.secret}
+        timeoutMs: 1000
+        captureAs: at1
+      - and: the third evaluation
+        action: engine.eval
+        engine: clocked
+        query: '[time.now_ns(), time.now_ns(), io.jwt.decode_verify(input.token, {"secret": input.secret})[0]]'
+        input:
+          token: ${capture.token.value}
+          secret: ${capture.key.secret}
+        timeoutMs: 1000
+        captureAs: at3
+      - then: each evaluation's two timestamps are equal and match its clock reading
+        action: core.noop
+        asserts:
+          - var: at2.value.0
+            equals: '1772935200000000000'
+          - var: at2.value.1
+            equals: ${capture.at2.value.0}
+          - var: at1.value.0
+            equals: '1772931600000000000'
+          - var: at1.value.1
+            equals: ${capture.at1.value.0}
+          - var: at3.value.0
+            equals: '1772938800000000000'
+          - var: at3.value.1
+            equals: ${capture.at3.value.0}
+      - and: the decode_verify flags are false, true, false
+        action: core.noop
+        asserts:
+          - var: at2.value.2
+            isFalse: true
+          - var: at1.value.2
+            isTrue: true
+          - var: at3.value.2
+            isFalse: true
+      - and: no evaluation is cancelled
+        action: core.noop
+        asserts:
+          - var: at2.error
+            isNull: true
+          - var: at1.error
+            isNull: true
+          - var: at3.error
+            isNull: true
+  - name: rel-023-external-built-in-service-failure
+    description: >-
+      REL-023 External built-in service failure. OpaNet scenario(s): PAR-REL-07, PAR-BI-10, PAR-BI-11.
+    tags: [REL-023, p0, PAR-REL-07, PAR-BI-10, PAR-BI-11, in-process, gate, new, cover]
+    examples:
+      - query: 'http.send({"method": "get", "url": "http://svc.test/x"}).status_code'
+        strict: false
+        outcome: undefined
+        defined: false
+        code: none
+        value: none
+        mustContain: defined
+        mustNotContain: eval_http_send_network_error
+      - query: 'http.send({"method": "get", "url": "http://svc.test/x"}).status_code'
+        strict: true
+        outcome: error "eval_http_send_network_error"
+        defined: false
+        code: eval_http_send_network_error
+        value: none
+        mustContain: eval_http_send_network_error
+        mustNotContain: '"value"'
+      - query: 'http.send({"method": "get", "url": "http://svc.test/x", "raise_error": false}).status_code'
+        strict: false
+        outcome: '0'
+        defined: true
+        code: none
+        value: '0'
+        mustContain: defined
+        mustNotContain: eval_http_send_network_error
+      - query: 'http.send({"method": "get", "url": "http://svc.test/x", "raise_error": false}).status_code'
+        strict: true
+        outcome: '0'
+        defined: true
+        code: none
+        value: '0'
+        mustContain: defined
+        mustNotContain: eval_http_send_network_error
+    steps:
+      - given: AddNetBuiltins() with an HttpMessageHandler that throws on every call
+        action: httpstub.start
+        routes:
+          - method: GET
+            path: /x
+            abort: true
+        captureAs: stub
+      - and: the engine using that handler
+        action: engine.build
+        builtinPackages: [net]
+        services:
+          http: ${capture.stub.name}
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: <query> is evaluated with StrictBuiltinErrors = <strict>
+        action: engine.eval
+        query: ${row.query}
+        strictBuiltinErrors: ${row.strict}
+        captureAs: r
+      - then: the outcome is <outcome>
+        action: core.noop
+        asserts:
+          - var: r.defined
+            equals: ${row.defined}
+          - var: r
+            contains: ${row.mustContain}
+          - var: r
+            notContains: ${row.mustNotContain}
+      - and: an expected error carries its code
+        action: core.noop
+        ifCapture: r.error
+        asserts:
+          - var: r.error.code
+            equals: ${row.code}
+      - and: an expected value is that status code
+        action: core.noop
+        ifCapture: r.value
+        asserts:
+          - var: r.value
+            equals: ${row.value}
+  - name: rel-024-evaluation-cancellation-storm
+    description: >-
+      REL-024 Evaluation cancellation storm. OpaNet scenario(s): PAR-REL-14, E2E-P4-11, E2E-P6-03. The 50 designer requests
+      are aborted by the client after 50 ms; the host's active-evaluation gauge is not readable through the catalog (proposal
+      host.request of a diagnostics endpoint or host.inspect).
+    tags: [REL-024, p0, PAR-REL-14, E2E-P4-11, E2E-P6-03, in-process, gate, new, cover]
+    steps:
+      - given: a test builtin test.block() that waits on BuiltinContext.CancellationToken and counts active calls
+        action: engine.build
+        modules:
+          b.rego: 'package b
+
+
+            r if test.block()
+
+            '
+        customBuiltins:
+          - name: test.block
+            decl:
+              args: []
+              result: boolean
+            behavior: block
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - and: a meter listener on OpaNet.Rego
+        action: telemetry.listen
+        sources: [OpaNet.Rego]
+      - when: 200 EvaluateAsync calls are started, reach test.block(), and all their tokens are cancelled at once
+        action: engine.evalMany
+        query: data.b.r
+        parallelism: 200
+        iterations: 200
+        cancelRatio: 1.0
+        timeoutSec: 10
+        captureAs: storm
+      - then: all 200 tasks finish within 10 seconds with RegoEvalException code "eval_cancel_error"
+        action: core.noop
+        asserts:
+          - var: storm.total
+            equals: 200
+          - var: storm.cancelled
+            equals: 200
+          - var: storm.errorCodes.eval_cancel_error
+            equals: 200
+      - and: the active count returns to 0 and opanet.eval.duration records 200 measurements tagged outcome=cancelled
+        action: telemetry.collect
+        instrument: opanet.eval.duration
+        captureAs: metrics
+        asserts:
+          - var: metrics.measurementCount
+            equals: 200
+          - var: metrics.measurements.0.tags.outcome
+            equals: cancelled
+          - var: metrics.measurements.199.tags.outcome
+            equals: cancelled
+      - and: weak references to the 200 inputs are collected after GC.Collect()
+        action: engine.dispose
+        collect: true
+        captureAs: disposed
+        asserts:
+          - var: disposed.unreachable
+            isTrue: true
+          - var: disposed.liveActivities
+            equals: 0
+      - and: after 50 aborted POST /api/v1/eval requests the designer host's active count returns to 0 and GET /healthz is
+          200
+        action: host.start
+        mode: testServer
+        captureAs: host
+        asserts:
+          - var: host.started
+            isTrue: true
+      - and: the 50 aborted requests
+        action: host.request
+        method: POST
+        path: /api/v1/eval
+        json:
+          query: count([1 | some i in numbers.range(1, 10000); some j in numbers.range(1, 10000)])
+          timeoutMs: 30000
+        cancelAfterMs: 50
+        captureAs: aborted
+        asserts:
+          - var: aborted
+            count: 50
+        table:
+          - run: 1
+          - run: 2
+          - run: 3
+          - run: 4
+          - run: 5
+          - run: 6
+          - run: 7
+          - run: 8
+          - run: 9
+          - run: 10
+          - run: 11
+          - run: 12
+          - run: 13
+          - run: 14
+          - run: 15
+          - run: 16
+          - run: 17
+          - run: 18
+          - run: 19
+          - run: 20
+          - run: 21
+          - run: 22
+          - run: 23
+          - run: 24
+          - run: 25
+          - run: 26
+          - run: 27
+          - run: 28
+          - run: 29
+          - run: 30
+          - run: 31
+          - run: 32
+          - run: 33
+          - run: 34
+          - run: 35
+          - run: 36
+          - run: 37
+          - run: 38
+          - run: 39
+          - run: 40
+          - run: 41
+          - run: 42
+          - run: 43
+          - run: 44
+          - run: 45
+          - run: 46
+          - run: 47
+          - run: 48
+          - run: 49
+          - run: 50
+      - and: GET /healthz is 200
+        action: host.request
+        path: /healthz
+        captureAs: health
+        asserts:
+          - var: health.status
+            equals: 200
+    cleanup:
+      - action: host.stop
+  - name: rel-025-continuous-operation-for-seven-days
+    description: 'REL-025 Continuous operation for seven days. OpaNet scenario(s): PAR-PERF-07.'
+    tags: [REL-025, p0, PAR-PERF-07, process, off-gate, new, out]
+    steps:
+      - given: the published designer host and the soak driver with duration 7 days
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-PERF-07 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the driver sends one eval per second, one LSP session every 10 seconds and one workspace save per minute
+        action: core.noop
+      - then: every decision is correct and every LSP request succeeds
+        action: core.noop
+      - and: working set, GC heap, gen-2 count, handles, threads and active sessions are recorded each minute in "soak.csv"
+          with a per-day trend
+        action: core.noop
+      - and: no growth budget is enforced; a person reviews the trend
+        action: core.noop

@@ -1,0 +1,1587 @@
+# Generated from docs/test-scenarios/opanet/03-compiler.feature and the authored steps;
+# edit this suite directly from now on (the feature file is the specification it came from).
+suite: compiler
+description: >-
+  OpaNet acceptance cases for OPA test catalog TS-03 (Compiler), generated from docs/test-scenarios/opanet/03-compiler.feature:
+  one case per catalog id. Tags give the catalog id, priority, OpaNet scenario ids, tier, gating, coverage status and the
+  coverage-vote recommendation (cover, defer, merge, out; docs/parity/upstream-e2e-scenarios.md section 3).
+defaults:
+  timeoutSec: 600
+tests:
+  - name: cmp-001-compile-valid-policy
+    description: >-
+      CMP-001 Compile valid policy. OpaNet scenario(s): E2E-P4-01, E2E-P3-09, E2E-P3-03, E2E-P4-16.
+    tags: [CMP-001, p0, E2E-P4-01, E2E-P3-09, E2E-P3-03, E2E-P4-16, in-process, gate, existing, cover]
+    steps:
+      - given: a RegoEngineBuilder with default options and authz.rego added with AddModule
+        action: engine.build
+        modules:
+          authz.rego: 'package authz
+
+
+            import rego.v2
+
+
+            allow if input.user.admin or not (input.user.suspended or input.user.locked)
+
+            '
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: Build() and Prepare("data.authz.allow") run
+        action: engine.eval
+        query: data.authz.allow
+        input:
+          user:
+            admin: true
+        captureAs: ev
+      - then: no exception is thrown and EvaluateAsync({"user":{"admin":true}}) returns Allowed = true
+        action: core.noop
+        asserts:
+          - var: ev.error
+            isNull: true
+          - var: ev.defined
+            isTrue: true
+          - var: ev.value
+            isTrue: true
+      - and: the pipeline's stage names equal the list transcribed from compile.go at 7c0ba9d, with RewriteNegationV2 at its
+          documented position (E2E-P3-03)
+        action: compile.check
+        modules:
+          authz.rego: 'package authz
+
+
+            import rego.v2
+
+
+            allow if input.user.admin or not (input.user.suspended or input.user.locked)
+
+            '
+        captureAs: pipe
+        asserts:
+          - var: pipe.stages
+            count: 36
+          - var: pipe.stages.0
+            equals: ResolveRefs
+          - var: pipe.stages.1
+            equals: RewriteNegationV2
+          - var: pipe.stages.2
+            equals: CheckUnusedImports
+          - var: pipe.stages.30
+            equals: CheckTypes
+          - var: pipe.stages.35
+            equals: BuildRequiredCapabilities
+  - name: cmp-002-detect-unsafe-variables
+    description: >-
+      CMP-002 Detect unsafe variables. OpaNet scenario(s): E2E-P3-04, E2E-P4-02, E2E-P3-08, E2E-P5-07, PAR-ENG-03.
+    tags: [CMP-002, p0, E2E-P3-04, E2E-P4-02, E2E-P3-08, E2E-P5-07, PAR-ENG-03, in-process, gate, existing, cover]
+    setup:
+      - action: fixture.workspace
+      - action: fixture.writeFiles
+        files:
+          x.rego: 'package x
+
+            p if { x > 1 }
+
+            '
+    steps:
+      - given: a builder with the module "package x" and "p if { x > 1 }"
+        action: fs.read
+        path: x.rego
+        captureAs: src
+        asserts:
+          - var: src.content
+            contains: p if { x > 1 }
+      - when: Build() is called
+        action: engine.build
+        modulePaths: [x.rego]
+        captureAs: build
+      - then: 'RegoCompileException is thrown with exactly one error: code rego_unsafe_var_error, message "var x is unsafe",
+          row 2'
+        action: core.noop
+        asserts:
+          - var: build.ok
+            isFalse: true
+          - var: build.errorCount
+            equals: 1
+          - var: build.errors.0.code
+            equals: rego_unsafe_var_error
+          - var: build.errors.0.message
+            equals: var x is unsafe
+          - var: build.errors.0.location.row
+            equals: 2
+      - and: '"p if { { x := 1 } or true; x > 0 }" at V2 raises rego_unsafe_var_error for x (E2E-P3-08)'
+        action: compile.check
+        regoVersion: 2
+        modules:
+          scope.rego: 'package x
+
+
+            p if { { x := 1 } or true; x > 0 }
+
+            '
+        captureAs: scope
+        asserts:
+          - var: scope.ok
+            isFalse: true
+          - var: scope.errors.0.code
+            equals: rego_unsafe_var_error
+          - var: scope.errors.0.message
+            equals: var x is unsafe
+      - and: opanet check on the same file exits 1 with rego_unsafe_var_error on stdout (E2E-P5-07)
+        action: cli.run
+        args: [check, x.rego]
+        captureAs: cli
+        asserts:
+          - var: cli.exitCode
+            equals: 1
+          - var: cli.stdout
+            contains: rego_unsafe_var_error
+  - name: cmp-003-detect-recursive-rules
+    description: 'CMP-003 Detect recursive rules. OpaNet scenario(s): E2E-P3-04.'
+    tags: [CMP-003, p0, E2E-P3-04, in-process, gate, existing, cover]
+    steps:
+      - given: the module body "p if q" and "q if p"
+        action: core.set
+        value: 'package x
+
+
+          p if q
+
+
+          q if p
+
+          '
+        captureAs: src
+      - when: it is compiled through CompilerPipeline
+        action: compile.check
+        modules:
+          x.rego: ${capture.src}
+        captureAs: chk
+      - then: exactly one error with code rego_recursion_error is raised
+        action: core.noop
+        asserts:
+          - var: chk.ok
+            isFalse: true
+          - var: chk.errorCount
+            equals: 1
+          - var: chk.errors.0.code
+            equals: rego_recursion_error
+      - and: its message is upstream's recursion message naming p and q
+        action: core.noop
+        asserts:
+          - var: chk.errors.0.message
+            matches: '^rule data\.x\.(p|q) is recursive: data\.x\.(p|q) -> data\.x\.(p|q) -> data\.x\.(p|q)$'
+  - name: cmp-004-detect-circular-dependencies
+    description: >-
+      CMP-004 Detect circular dependencies. OpaNet scenario(s): PAR-LANG-12, E2E-P3-04. Each row copies its committed module
+      set from testdata/opa-1.23.0/cli/compile-errors/<set>.
+    tags: [CMP-004, p0, PAR-LANG-12, E2E-P3-04, golden, gate, new, cover]
+    examples:
+      - modules: f(x) := g(x) and g(x) := f(x)
+        set: recursion-functions
+        builds: false
+        exitCode: 1
+        kind: fails
+      - modules: 'package a: p if data.b.q / package b: q if data.a.p (two files)'
+        set: recursion-packages
+        builds: false
+        exitCode: 1
+        kind: fails
+      - modules: 'package a: import data.b as other; p if other.q / package b: q if data.a.p'
+        set: recursion-import
+        builds: false
+        exitCode: 1
+        kind: fails
+      - modules: p := [x | some x in p]
+        set: recursion-comprehension
+        builds: false
+        exitCode: 1
+        kind: fails
+      - modules: a.b[x] := 1 if data.p.a.c[x] and a.c[x] := 1 if data.p.a.b[x]
+        set: recursion-refheads
+        builds: false
+        exitCode: 1
+        kind: fails
+      - modules: 'package a: p if data.b.q / package b: q := true'
+        set: recursion-control
+        builds: true
+        exitCode: 0
+        kind: builds
+    setup:
+      - action: fixture.workspace
+      - action: fixture.copy
+        from: testdata/opa-1.23.0/cli/compile-errors/${row.set}
+        to: set
+      - action: engine.build
+        name: flags
+        captureAs: flagsEngine
+        asserts:
+          - var: flagsEngine.ok
+            isTrue: true
+      - action: engine.eval
+        engine: flags
+        query: '{"${row.kind}": true}'
+        captureAs: expect
+    steps:
+      - given: the module set <modules> and its opa check --format json golden
+        action: fs.list
+        path: set
+        captureAs: files
+        asserts:
+          - var: files.count
+            gt: 0
+      - when: it is compiled with RegoEngineBuilder.Build()
+        action: engine.build
+        modulePaths: [set]
+        captureAs: build
+      - and: checked with opanet check --format json
+        action: cli.run
+        args: [check, --format, json, set]
+        captureAs: check
+      - then: <outcome>
+        action: golden.compare
+        kind: check
+        name: ${row.set}.json
+        actual: ${capture.check.stdout}
+        normalize: [paths]
+        captureAs: gold
+        asserts:
+          - var: gold.match
+            isTrue: true
+          - var: build.ok
+            equals: ${row.builds}
+          - var: check.exitCode
+            equals: ${row.exitCode}
+      - and: rego_recursion_error list equals the golden; opanet check exits 1
+        action: core.noop
+        ifCapture: expect.value.fails
+        asserts:
+          - var: build.errors.0.code
+            equals: rego_recursion_error
+      - and: builds, and data.a.p evaluates to true
+        action: engine.eval
+        ifCapture: expect.value.builds
+        query: data.a.p
+        captureAs: ev
+        asserts:
+          - var: ev.value
+            isTrue: true
+  - name: cmp-005-detect-conflicting-rules
+    description: >-
+      CMP-005 Detect conflicting rules. OpaNet scenario(s): PAR-LANG-13, E2E-P4-10, PAR-ENG-06. Each row copies its committed
+      module set from testdata/opa-1.23.0/cli/compile-errors/<set>.
+    tags: [CMP-005, p0, PAR-LANG-13, E2E-P4-10, PAR-ENG-06, golden, gate, new, cover]
+    examples:
+      - rules: p := 1 and p contains 1
+        set: conflict-rule-kinds
+        builds: false
+        exitCode: 1
+        kind: fails
+      - rules: default p := 1 and default p := 2
+        set: conflict-multiple-defaults
+        builds: false
+        exitCode: 1
+        kind: fails
+      - rules: f(a) := a and f(a, b) := a
+        set: conflict-function-arity
+        builds: false
+        exitCode: 1
+        kind: fails
+      - rules: p := 1 in one.rego and p[k] := 1 if k := "a" in two.rego
+        set: conflict-across-files
+        builds: false
+        exitCode: 1
+        kind: fails
+      - rules: f(a) := a and f := 1
+        set: conflict-function-rule
+        builds: false
+        exitCode: 1
+        kind: fails
+      - rules: p := 1 if input.a and p := 2 if input.b
+        set: conflict-eval-control
+        builds: true
+        exitCode: 0
+        kind: builds
+    setup:
+      - action: fixture.workspace
+      - action: fixture.copy
+        from: testdata/opa-1.23.0/cli/compile-errors/${row.set}
+        to: set
+      - action: engine.build
+        name: flags
+        captureAs: flagsEngine
+        asserts:
+          - var: flagsEngine.ok
+            isTrue: true
+      - action: engine.eval
+        engine: flags
+        query: '{"${row.kind}": true}'
+        captureAs: expect
+    steps:
+      - given: '"package x" with <rules> and its opa check --format json golden'
+        action: fs.list
+        path: set
+        captureAs: files
+        asserts:
+          - var: files.count
+            gt: 0
+      - when: it is compiled through the facade
+        action: engine.build
+        modulePaths: [set]
+        captureAs: build
+      - and: checked with opanet check --format json
+        action: cli.run
+        args: [check, --format, json, set]
+        captureAs: check
+      - then: <outcome>
+        action: golden.compare
+        kind: check
+        name: ${row.set}.json
+        actual: ${capture.check.stdout}
+        normalize: [paths]
+        captureAs: gold
+        asserts:
+          - var: gold.match
+            isTrue: true
+          - var: build.ok
+            equals: ${row.builds}
+          - var: check.exitCode
+            equals: ${row.exitCode}
+      - and: RegoCompileException whose codes, messages, rows and columns equal the golden
+        action: golden.compare
+        ifCapture: expect.value.fails
+        kind: check
+        name: ${row.set}.json
+        actual: ${capture.build.errors}
+        normalize: [paths]
+        captureAs: facadeGold
+        asserts:
+          - var: facadeGold.match
+            isTrue: true
+      - and: 'compiles; data.x.p with {"a": true, "b": true} throws eval_conflict_error'
+        action: engine.eval
+        ifCapture: expect.value.builds
+        query: data.x.p
+        input:
+          a: true
+          b: true
+        captureAs: ev
+        asserts:
+          - var: ev.error.code
+            equals: eval_conflict_error
+  - name: cmp-006-detect-invalid-function-arguments
+    description: >-
+      CMP-006 Detect invalid function arguments. OpaNet scenario(s): PAR-LANG-14, E2E-P3-04, E2E-P3-02, E2E-P4-10. Each row
+      copies its committed module from testdata/opa-1.23.0/cli/compile-errors/<set>.
+    tags: [CMP-006, p0, PAR-LANG-14, E2E-P3-04, E2E-P3-02, E2E-P4-10, golden, gate, new, cover]
+    examples:
+      - rule: p := count(1)
+        set: args-count-type
+        builds: false
+        exitCode: 1
+        kind: fails
+      - rule: p := upper()
+        set: args-upper-arity
+        builds: false
+        exitCode: 1
+        kind: fails
+      - rule: p := concat(",", [1, 2])
+        set: args-concat-type
+        builds: false
+        exitCode: 1
+        kind: fails
+      - rule: f(a) := a; p := f(1, 2, 3)
+        set: args-function-arity
+        builds: false
+        exitCode: 1
+        kind: fails
+      - rule: p := count([1], [2], [3])
+        set: args-count-arity
+        builds: false
+        exitCode: 1
+        kind: fails
+      - rule: p := count([1, 2])
+        set: args-control
+        builds: true
+        exitCode: 0
+        kind: builds
+    setup:
+      - action: fixture.workspace
+      - action: fixture.copy
+        from: testdata/opa-1.23.0/cli/compile-errors/${row.set}
+        to: set
+      - action: engine.build
+        name: flags
+        captureAs: flagsEngine
+        asserts:
+          - var: flagsEngine.ok
+            isTrue: true
+      - action: engine.eval
+        engine: flags
+        query: '{"${row.kind}": true}'
+        captureAs: expect
+    steps:
+      - given: '"package x" with <rule> and its opa check --format json golden'
+        action: fs.list
+        path: set
+        captureAs: files
+        asserts:
+          - var: files.count
+            gt: 0
+      - when: it is compiled with RegoEngineBuilder.Build()
+        action: engine.build
+        modulePaths: [set]
+        captureAs: build
+      - and: with CompilerPipeline.StopAfter("CheckTypes")
+        action: compile.check
+        modulePaths: [set]
+        stopAfter: CheckTypes
+        captureAs: typed
+      - and: checked with opanet check --format json
+        action: cli.run
+        args: [check, --format, json, set]
+        captureAs: check
+      - then: <outcome>
+        action: golden.compare
+        kind: check
+        name: ${row.set}.json
+        actual: ${capture.check.stdout}
+        normalize: [paths]
+        captureAs: gold
+        asserts:
+          - var: gold.match
+            isTrue: true
+          - var: build.ok
+            equals: ${row.builds}
+          - var: typed.ok
+            equals: ${row.builds}
+          - var: check.exitCode
+            equals: ${row.exitCode}
+      - and: rego_type_error; message, row and column equal the golden; same error from StopAfter
+        action: core.noop
+        ifCapture: expect.value.fails
+        asserts:
+          - var: build.errors.0.code
+            equals: rego_type_error
+          - var: typed.errors.0.code
+            equals: rego_type_error
+          - var: typed.errors.0.message
+            equals: ${capture.build.errors.0.message}
+          - var: typed.errors.0.location.row
+            equals: ${capture.build.errors.0.location.row}
+          - var: typed.errors.0.location.col
+            equals: ${capture.build.errors.0.location.col}
+      - and: compiles and data.x.p evaluates to 2
+        action: engine.eval
+        ifCapture: expect.value.builds
+        query: data.x.p
+        captureAs: ev
+        asserts:
+          - var: ev.value
+            equals: 2
+  - name: cmp-007-detect-type-mismatches
+    description: >-
+      CMP-007 Detect type mismatches. OpaNet scenario(s): E2E-P3-11, E2E-P3-12, E2E-P5-10, E2E-P4-10.
+    tags: [CMP-007, p0, E2E-P3-11, E2E-P3-12, E2E-P5-10, E2E-P4-10, in-process, gate, existing, cover]
+    setup:
+      - action: engine.build
+        name: count
+        modules:
+          count.rego: 'package x
+
+
+            p := count(input.n)
+
+            '
+        captureAs: cnt
+        asserts:
+          - var: cnt.ok
+            isTrue: true
+    steps:
+      - given: user.schema.json bound to input by a "# METADATA" schemas annotation and the rule "p if input.user.age == \"x\""
+        action: core.set
+        value: '# METADATA
+
+          # schemas:
+
+          #   - input: schema.user
+
+          package x
+
+
+          p if input.user.age == "x"
+
+          '
+        captureAs: src
+      - when: the module is compiled
+        action: compile.check
+        modules:
+          age.rego: ${capture.src}
+        schemas:
+          user:
+            type: object
+            properties:
+              user:
+                type: object
+                properties:
+                  age:
+                    type: number
+                  role:
+                    type: string
+        captureAs: typed
+      - then: a rego_type_error reports the number/string mismatch at the rule's location
+        action: core.noop
+        asserts:
+          - var: typed.ok
+            isFalse: true
+          - var: typed.errors.0.code
+            equals: rego_type_error
+          - var: typed.errors.0.message
+            contains: number
+          - var: typed.errors.0.message
+            contains: string
+          - var: typed.errors.0.location.row
+            equals: 6
+      - and: without the annotation the module compiles
+        action: compile.check
+        modules:
+          age.rego: 'package x
+
+
+            p if input.user.age == "x"
+
+            '
+        schemas:
+          user:
+            type: object
+            properties:
+              user:
+                type: object
+                properties:
+                  age:
+                    type: number
+                  role:
+                    type: string
+        captureAs: plain
+        asserts:
+          - var: plain.ok
+            isTrue: true
+          - var: plain.errorCount
+            equals: 0
+      - and: '"p := count(input.n)" with input {"n":1} throws RegoEvalException with eval_type_error at evaluation time (E2E-P4-10)'
+        action: engine.eval
+        engine: count
+        query: data.x.p
+        input:
+          n: 1
+        captureAs: ev
+        asserts:
+          - var: ev.error.code
+            equals: eval_type_error
+  - name: cmp-008-resolve-cross-module-dependencies
+    description: >-
+      CMP-008 Resolve cross-module dependencies. OpaNet scenario(s): E2E-P3-07, E2E-P4-16, E2E-P5-05.
+    tags: [CMP-008, p0, E2E-P3-07, E2E-P4-16, E2E-P5-05, in-process, gate, existing, cover]
+    setup:
+      - action: engine.build
+        name: mixed
+        regoVersion: 1
+        modules:
+          a.rego: 'package a
+
+
+            import rego.v2
+
+
+            deny if not count(input.user.roles) > 0
+
+            '
+          b.rego: 'package b
+
+
+            deny if not count(input.user.roles) > 0
+
+            '
+        captureAs: mixed
+        asserts:
+          - var: mixed.ok
+            isTrue: true
+    steps:
+      - given: corpus case "functions/basic call", whose four modules in packages test, test.l1.l3, test.l1.l2 and test.omit_result
+          call each other's functions
+        action: engine.build
+        capabilities: supported
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: the conformance gate compiles and evaluates it
+        action: conformance.run
+        cases: [functions/test-functions-0990.yaml#functions/basic call]
+        captureAs: run
+      - then: the case passes
+        action: core.noop
+        asserts:
+          - var: run.caseCount
+            equals: 1
+          - var: run.pass
+            equals: 1
+      - and: negation.rego loaded as a v2 module A and a v1 module B in one compilation gives A the RewriteNegationV2 wrapper
+        action: engine.eval
+        engine: mixed
+        query: data.a.deny
+        input:
+          user: {}
+        captureAs: a
+        asserts:
+          - var: a.value
+            isTrue: true
+      - and: B none (E2E-P3-07)
+        action: engine.eval
+        engine: mixed
+        query: data.b.deny
+        input:
+          user: {}
+        captureAs: b
+        asserts:
+          - var: b.defined
+            isFalse: true
+  - name: cmp-009-resolve-imported-packages
+    description: 'CMP-009 Resolve imported packages. OpaNet scenario(s): E2E-P4-16, E2E-P2-06, PAR-ENG-03.'
+    tags: [CMP-009, p0, E2E-P4-16, E2E-P2-06, PAR-ENG-03, in-process, gate, existing, cover]
+    steps:
+      - given: the keywordrefs modules that "import data.foo.as as my_if" from "package foo"
+        action: engine.build
+        regoVersion: 1
+        modules:
+          foo_as.rego: 'package foo.as
+
+
+            bar := 42
+
+            '
+          foo.rego: "package foo\nimport data.foo.as as my_if\n\np if {\n  my_if.bar == 42\n  data.foo.as.bar == 42\n}\n"
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: the conformance gate evaluates "my_if.bar == 42; data.foo.as.bar == 42"
+        action: engine.eval
+        query: data.foo.p
+        captureAs: p
+      - then: the result is true
+        action: core.noop
+        asserts:
+          - var: p.value
+            isTrue: true
+      - and: '"import future.keywords.and" at V1 makes "p if input.a and input.b" parse with and as the logical keyword (E2E-P2-06)'
+        action: syntax.parse
+        source: 'package p
+
+
+          import future.keywords.and
+
+
+          p if input.a and input.b
+
+          '
+        regoVersion: 1
+        captureAs: and
+        asserts:
+          - var: and.ok
+            isTrue: true
+          - var: and.errors
+            count: 0
+      - and: PAR-ENG-03 later checks the compilecases/imports error texts
+        action: conformance.run
+        source: compilecases
+        categories: [imports]
+        captureAs: imp
+        asserts:
+          - var: imp.errorTextCases
+            gt: 0
+          - var: imp.fail
+            equals: 0
+          - var: imp.failures
+            count: 0
+  - name: cmp-010-compile-multiple-modules
+    description: 'CMP-010 Compile multiple modules. OpaNet scenario(s): E2E-P3-07, E2E-P5-12, E2E-P4-16.'
+    tags: [CMP-010, p0, E2E-P3-07, E2E-P5-12, E2E-P4-16, local-fs, gate, existing, cover]
+    setup:
+      - action: fixture.workspace
+      - action: fixture.copy
+        from: testdata/opa-1.23.0/cli/policy
+        to: policy
+      - action: fixture.copy
+        from: testdata/opa-1.23.0/cli/input.json
+        to: input.json
+    steps:
+      - given: a TempDirFixture with policy/authz.rego and input.json
+        action: fs.list
+        path: .
+        captureAs: ws
+        asserts:
+          - var: ws.entries
+            contains: policy/authz.rego
+          - var: ws.entries
+            contains: input.json
+      - when: opanet build -b policy/ -o bundle.tar.gz runs
+        action: cli.run
+        args: [build, -b, policy/, -o, bundle.tar.gz]
+        captureAs: build
+        asserts:
+          - var: build.exitCode
+            equals: 0
+      - and: then opanet eval -b bundle.tar.gz -i input.json data.authz.allow --format json
+        action: cli.run
+        args: [eval, -b, bundle.tar.gz, -i, input.json, data.authz.allow, --format, json]
+        captureAs: evalBundle
+        asserts:
+          - var: evalBundle.exitCode
+            equals: 0
+      - then: the bundle's .manifest has rego_version 2
+        action: bundle.read
+        path: bundle.tar.gz
+        captureAs: bundle
+        asserts:
+          - var: bundle.ok
+            isTrue: true
+          - var: bundle.manifest.rego_version
+            equals: 2
+      - and: the eval output equals the output of opanet eval -d policy/ -i input.json data.authz.allow --format json
+        action: cli.run
+        args: [eval, -d, policy/, -i, input.json, data.authz.allow, --format, json]
+        captureAs: evalDir
+        asserts:
+          - var: evalDir.exitCode
+            equals: 0
+          - var: evalDir.stdout
+            equals: ${capture.evalBundle.stdout}
+  - name: cmp-011-reject-conflicting-package-paths
+    description: >-
+      CMP-011 Reject conflicting package paths. OpaNet scenario(s): PAR-LANG-15, PAR-ENG-06, PAR-CLI-08. Each row copies its
+      committed module set from testdata/opa-1.23.0/cli/compile-errors/<set>.
+    tags: [CMP-011, p0, PAR-LANG-15, PAR-ENG-06, PAR-CLI-08, golden, gate, new, cover]
+    examples:
+      - modules: package a with b := 1, and package a.b with c := 2
+        set: package-rule
+        builds: false
+        exitCode: 1
+        kind: fails
+      - modules: package a with b.c := 1, and package a.b.c with d := 1
+        set: package-refhead
+        builds: false
+        exitCode: 1
+        kind: fails
+      - modules: package a with b := 1, and package a.x with c := 2
+        set: package-control
+        builds: true
+        exitCode: 0
+        kind: builds
+    setup:
+      - action: fixture.workspace
+      - action: fixture.copy
+        from: testdata/opa-1.23.0/cli/compile-errors/${row.set}
+        to: set
+      - action: engine.build
+        name: flags
+        captureAs: flagsEngine
+        asserts:
+          - var: flagsEngine.ok
+            isTrue: true
+      - action: engine.eval
+        engine: flags
+        query: '{"${row.kind}": true}'
+        captureAs: expect
+    steps:
+      - given: the modules <modules> and their opa check --format json golden
+        action: fs.list
+        path: set
+        captureAs: files
+        asserts:
+          - var: files.count
+            equals: 2
+      - when: they are compiled through the facade
+        action: engine.build
+        modulePaths: [set]
+        captureAs: build
+      - and: checked with opanet check --format json
+        action: cli.run
+        args: [check, --format, json, set]
+        captureAs: check
+      - then: <outcome>
+        action: golden.compare
+        kind: check
+        name: ${row.set}.json
+        actual: ${capture.check.stdout}
+        normalize: [paths]
+        captureAs: gold
+        asserts:
+          - var: gold.match
+            isTrue: true
+          - var: build.ok
+            equals: ${row.builds}
+          - var: check.exitCode
+            equals: ${row.exitCode}
+      - and: code, message, file, row and column equal the golden; opanet check exits 1
+        action: golden.compare
+        ifCapture: expect.value.fails
+        kind: check
+        name: ${row.set}.json
+        actual: ${capture.build.errors}
+        normalize: [paths]
+        captureAs: facadeGold
+        asserts:
+          - var: facadeGold.match
+            isTrue: true
+      - and: 'compiles; data.a evaluates to {"b": 1, "x": {"c": 2}}'
+        action: engine.eval
+        ifCapture: expect.value.builds
+        query: data.a
+        captureAs: ev
+        asserts:
+          - var: ev.value.b
+            equals: 1
+          - var: ev.value.x.c
+            equals: 2
+  - name: cmp-012-validate-input-against-json-schema
+    description: >-
+      CMP-012 Validate input against JSON Schema. OpaNet scenario(s): E2E-P3-11, E2E-P3-12, E2E-P5-10, PAR-CLI-01, PAR-BI-13.
+    tags: [CMP-012, p1, E2E-P3-11, E2E-P3-12, E2E-P5-10, PAR-CLI-01, PAR-BI-13, in-process, gate, existing, cover]
+    setup:
+      - action: fixture.workspace
+      - action: fixture.writeFiles
+        files:
+          policy/age.rego: 'package age
+
+            p if input.user.age == "x"
+
+            '
+          schema/input.json:
+            type: object
+            properties:
+              user:
+                type: object
+                properties:
+                  age:
+                    type: number
+                  role:
+                    type: string
+    steps:
+      - given: policy/age.rego = "package age" + "p if input.user.age == \"x\"" and schema/input.json = user.schema.json
+        action: fs.read
+        path: policy/age.rego
+        captureAs: src
+        asserts:
+          - var: src.lines.1
+            equals: p if input.user.age == "x"
+      - when: opanet check --strict -s schema/ policy/ --format json runs
+        action: cli.run
+        args: [check, --strict, -s, schema/, policy/, --format, json]
+        captureAs: cli
+      - then: the exit code is 1 and the JSON lists one rego_type_error at policy/age.rego row 2
+        action: core.noop
+        asserts:
+          - var: cli.exitCode
+            equals: 1
+          - var: cli.json.errors
+            count: 1
+          - var: cli.json.errors.0.code
+            equals: rego_type_error
+          - var: cli.json.errors.0.location.file
+            endsWith: policy/age.rego
+          - var: cli.json.errors.0.location.row
+            equals: 2
+      - and: 'a schema whose user property is {"$ref": "#/definitions/user"} types input.user.role as string (E2E-P3-12)'
+        action: compile.check
+        modules:
+          role.rego: '# METADATA
+
+            # schemas:
+
+            #   - input: schema.ref
+
+            package role
+
+
+            p if input.user.role == 1
+
+            '
+        schemas:
+          ref:
+            type: object
+            definitions:
+              user:
+                type: object
+                properties:
+                  role:
+                    type: string
+            properties:
+              user:
+                $ref: '#/definitions/user'
+        captureAs: ref
+        asserts:
+          - var: ref.ok
+            isFalse: true
+          - var: ref.errors.0.code
+            equals: rego_type_error
+          - var: ref.errors.0.message
+            contains: string
+  - name: cmp-013-strict-compilation-mode
+    description: 'CMP-013 Strict compilation mode. OpaNet scenario(s): PAR-LANG-02, PAR-CLI-05.'
+    tags: [CMP-013, p1, PAR-LANG-02, PAR-CLI-05, golden, gate, planned, cover]
+    setup:
+      - action: fixture.workspace
+      - action: fixture.writeFiles
+        files:
+          strict.rego: "package x\n\nimport data.unused\n\nf(a) := 1\n\np if {\n\tx := 1\n\ttrue\n}\n\nq if {\n\tinput :=\
+            \ {\"a\": 1}\n\tinput.a == 1\n}\n\nr := any([true])\n"
+    steps:
+      - given: a module with an unused import, an unused local assignment, an unused function argument, a shadowed input and
+          a deprecated builtin
+        action: fs.read
+        path: strict.rego
+        captureAs: src
+        asserts:
+          - var: src.content
+            contains: import data.unused
+      - when: it is compiled with RegoEngineBuilder.WithStrict(true)
+        action: engine.build
+        name: strict
+        modulePaths: [strict.rego]
+        strict: true
+        captureAs: strict
+      - and: checked with opanet check --strict --format json
+        action: cli.run
+        args: [check, --strict, --format, json, strict.rego]
+        captureAs: cli
+      - then: both report all five errors with the codes, messages and locations of the opa check --strict golden
+        action: golden.compare
+        kind: check
+        name: strict.json
+        actual: ${capture.cli.stdout}
+        normalize: [paths]
+        captureAs: gold
+        asserts:
+          - var: gold.match
+            isTrue: true
+          - var: cli.exitCode
+            equals: 1
+          - var: cli.json.errors
+            count: 5
+          - var: strict.errorCount
+            equals: 5
+      - and: without strict mode
+        action: engine.build
+        name: loose
+        modulePaths: [strict.rego]
+        strict: false
+        captureAs: loose
+        asserts:
+          - var: loose.errorCount
+            lt: 5
+      - and: only the errors that v1 always enforces are reported
+        action: cli.run
+        args: [check, --format, json, strict.rego]
+        captureAs: plain
+      - and: they equal the opa check golden without --strict
+        action: golden.compare
+        kind: check
+        name: strict-off.json
+        actual: ${capture.plain.stdout}
+        normalize: [paths]
+        captureAs: plainGold
+        asserts:
+          - var: plainGold.match
+            isTrue: true
+          - var: plain.json.errors
+            count: ${capture.loose.errorCount}
+  - name: cmp-014-rule-indexing
+    description: >-
+      CMP-014 Rule indexing. OpaNet scenario(s): E2E-P3-13, E2E-P3-14, PAR-BI-05. Candidate counts are read from the Index
+      trace event; engine.inspect ruleIndex takes no input yet (proposal).
+    tags: [CMP-014, p1, E2E-P3-13, E2E-P3-14, PAR-BI-05, in-process, gate, existing, cover]
+    setup:
+      - action: fixture.workspace
+      - action: fixture.generate
+        kind: module
+        count: 100
+        seed: 42
+        shape:
+          package: methods
+          rule: allow
+          guard: input.method == <value>
+          distinctValues: true
+          include: [GET]
+        path: methods.rego
+        captureAs: gen_methods
+      - action: engine.build
+        name: methods
+        modulePaths: ['${capture.gen_methods.path}']
+        captureAs: eng_methods
+        asserts:
+          - var: eng_methods.ok
+            isTrue: true
+      - action: fixture.generate
+        kind: module
+        count: 100
+        seed: 42
+        shape:
+          package: prefixes
+          rule: allow
+          guard: startswith(input.path, <value>)
+          distinctValues: true
+          include: [/api/v7]
+        path: prefixes.rego
+        captureAs: gen_prefixes
+      - action: engine.build
+        name: prefixes
+        modulePaths: ['${capture.gen_prefixes.path}']
+        captureAs: eng_prefixes
+        asserts:
+          - var: eng_prefixes.ok
+            isTrue: true
+      - action: fixture.generate
+        kind: module
+        count: 100
+        seed: 42
+        shape:
+          package: globs
+          rule: allow
+          guard: glob.match(<value>, ["/"], input.path)
+          distinctValues: true
+          include: [/files/7/*]
+        path: globs.rego
+        captureAs: gen_globs
+      - action: engine.build
+        name: globs
+        modulePaths: ['${capture.gen_globs.path}']
+        captureAs: eng_globs
+        asserts:
+          - var: eng_globs.ok
+            isTrue: true
+    steps:
+      - given: '"allow if input.method == \"GET\" or input.method == \"HEAD\"" and "allow if input.method == \"POST\"" at
+          V2'
+        action: engine.build
+        name: http
+        regoVersion: 2
+        modules:
+          http.rego: 'package http
+
+
+            allow if input.method == "GET" or input.method == "HEAD"
+
+
+            allow if input.method == "POST"
+
+            '
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+      - when: the rule index is queried with input.method = "HEAD"
+        action: engine.eval
+        engine: http
+        query: data.http.allow
+        input:
+          method: HEAD
+        trace: full
+        captureAs: head
+      - then: only the first rule is a candidate (E2E-P3-13)
+        action: core.noop
+        asserts:
+          - var: head.value
+            isTrue: true
+          - var: head.trace
+            matches: matched 1 rule
+      - and: with 100 rules guarded by distinct methods, input.method = "GET" yields exactly one candidate (E2E-P3-14)
+        action: engine.eval
+        engine: methods
+        query: data.methods.allow
+        input:
+          method: GET
+        trace: full
+        captureAs: get
+        asserts:
+          - var: get.value
+            isTrue: true
+          - var: get.trace
+            matches: matched 1 rule
+      - and: PAR-BI-05 later requires startswith guards to narrow to 1 candidate of 100
+        action: engine.eval
+        engine: prefixes
+        query: data.prefixes.allow
+        input:
+          path: /api/v7/items
+        trace: full
+        captureAs: prefix
+        asserts:
+          - var: prefix.value
+            isTrue: true
+          - var: prefix.trace
+            matches: matched 1 rule
+      - and: and glob.match guards to narrow to 1 candidate of 100
+        action: engine.eval
+        engine: globs
+        query: data.globs.allow
+        input:
+          path: /files/7/a
+        trace: full
+        captureAs: glob
+        asserts:
+          - var: glob.value
+            isTrue: true
+          - var: glob.trace
+            matches: matched 1 rule
+  - name: cmp-015-comprehension-indexing
+    description: >-
+      CMP-015 Comprehension indexing. OpaNet scenario(s): PAR-LANG-16, E2E-P4-16, PAR-ENG-06. engine.inspect has no comprehensionIndices
+      view yet; ruleIndex is used and a what=comprehensionIndices value is proposed.
+    tags: [CMP-015, p1, PAR-LANG-16, E2E-P4-16, PAR-ENG-06, in-process, gate, new, cover]
+    setup:
+      - action: fixture.generate
+        kind: json
+        count: 1000
+        seed: 42
+        shape:
+          root: items
+          element:
+            k: [a, b, c]
+        captureAs: items
+      - action: engine.build
+        name: closureFree
+        modules:
+          ci.rego: "package ci\n\np contains [k, ys] if {\n\tsome k in input.keys\n\tys := [x | some x in data.items]\n}\n"
+        data: ${capture.items.value}
+        captureAs: engB
+        asserts:
+          - var: engB.ok
+            isTrue: true
+      - action: engine.build
+        name: walk
+        modules:
+          ci.rego: "package ci\n\np contains [k, ys] if {\n\tsome k in input.keys\n\tys := [x | walk(data.items, [_, x]);\
+            \ x.k == k]\n}\n"
+        data: ${capture.items.value}
+        captureAs: engC
+        asserts:
+          - var: engC.ok
+            isTrue: true
+      - action: engine.build
+        name: function
+        modules:
+          ci.rego: "package ci\n\nitems_for(k) := [x | some x in data.items; x.k == k]\n\np contains [k, ys] if {\n\tsome\
+            \ k in input.keys\n\tys := items_for(k)\n}\n"
+        data: ${capture.items.value}
+        captureAs: engF
+        asserts:
+          - var: engF.ok
+            isTrue: true
+    steps:
+      - given: '"p contains [k, ys] if { some k in input.keys; ys := [x | some x in data.items; x.k == k] }" in package ci,
+          plus a variant without the x.k == k closure and a variant generating x with walk'
+        action: engine.build
+        name: indexed
+        modules:
+          ci.rego: "package ci\n\np contains [k, ys] if {\n\tsome k in input.keys\n\tys := [x | some x in data.items; x.k\
+            \ == k]\n}\n"
+        data: ${capture.items.value}
+        captureAs: engA
+        asserts:
+          - var: engA.ok
+            isTrue: true
+      - when: the module is compiled and CompilerPipeline.ComprehensionIndices is read
+        action: engine.inspect
+        engine: indexed
+        what: ruleIndex
+        path: data.ci.p
+        captureAs: idxA
+      - then: exactly one ComprehensionIndex exists, for the first comprehension, keyed on the rewritten local of k
+        action: core.noop
+        asserts:
+          - var: idxA.comprehensionIndices
+            count: 1
+          - var: idxA.comprehensionIndices.0.keys
+            count: 1
+          - var: idxA.comprehensionIndices.0.keys.0
+            matches: ^__local[0-9]+__$
+      - and: the closure-free variant has no index
+        action: engine.inspect
+        engine: closureFree
+        what: ruleIndex
+        path: data.ci.p
+        captureAs: idxB
+        asserts:
+          - var: idxB.comprehensionIndices
+            count: 0
+      - and: the walk variant has no index
+        action: engine.inspect
+        engine: walk
+        what: ruleIndex
+        path: data.ci.p
+        captureAs: idxC
+        asserts:
+          - var: idxC.comprehensionIndices
+            count: 0
+      - and: 'data.ci.p with input {"keys": ["a", "b", "a"]} and 1,000 items'
+        action: engine.eval
+        engine: indexed
+        query: data.ci.p
+        input:
+          keys: [a, b, a]
+        captureAs: evA
+        asserts:
+          - var: evA.value
+            count: 2
+      - and: equals the result of the same logic written through a function items_for(k)
+        action: engine.eval
+        engine: function
+        query: data.ci.p
+        input:
+          keys: [a, b, a]
+        captureAs: evF
+        asserts:
+          - var: evF.value
+            equals: ${capture.evA.value}
+  - name: cmp-016-partial-evaluation
+    description: 'CMP-016 Partial evaluation. OpaNet scenario(s): PAR-LANG-08.'
+    tags: [CMP-016, p0, PAR-LANG-08, golden, gate, planned, scope-gated, out]
+    steps:
+      - given: the partial-eval goldens of opa eval -p -u input --format json for a fixed policy set
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-LANG-08 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: OpaNet partially evaluates the same queries with the same unknowns (after PD-3 lifts partial evaluation)
+        action: core.noop
+      - then: the residual queries and support modules equal the goldens after normalising generated variable names
+        action: core.noop
+  - name: cmp-017-unknown-input-handling
+    description: 'CMP-017 Unknown input handling. OpaNet scenario(s): PAR-LANG-08, PAR-CLI-22.'
+    tags: [CMP-017, p0, PAR-LANG-08, PAR-CLI-22, golden, gate, planned, scope-gated, out]
+    steps:
+      - given: the partial-eval policy set of PAR-LANG-08
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-LANG-08, PAR-CLI-22 (excluded area D6/PD-3, PD-4
+          or NG-8; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: opanet eval -p -u input runs with valid unknowns and with illegal -u arguments
+        action: core.noop
+      - then: the residuals equal the goldens, and illegal unknowns are usage errors with OPA's text
+        action: core.noop
+  - name: cmp-018-residual-policy-generation
+    description: 'CMP-018 Residual policy generation. OpaNet scenario(s): PAR-LANG-08, PAR-CLI-22.'
+    tags: [CMP-018, p0, PAR-LANG-08, PAR-CLI-22, golden, gate, planned, scope-gated, out]
+    steps:
+      - given: the partial-eval policy set of PAR-LANG-08
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-LANG-08, PAR-CLI-22 (excluded area D6/PD-3, PD-4
+          or NG-8; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: opanet eval -p -u input --format pretty and --format source run
+        action: core.noop
+      - then: the residual queries and support modules equal the opa goldens
+        action: core.noop
+  - name: cmp-019-dead-code-elimination-and-optimization
+    description: >-
+      CMP-019 Dead-code elimination and optimization. OpaNet scenario(s): PAR-CMP-06, PAR-CLI-23.
+    tags: [CMP-019, p1, PAR-CMP-06, PAR-CLI-23, local-fs, gate, scope-gated, out]
+    steps:
+      - given: a policy with entrypoint x/allow, an unreferenced rule unused with a helper, and a constant limit := 10 used
+          by allow
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CMP-06, PAR-CLI-23 (excluded area D6/PD-3, PD-4 or
+          NG-8; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: opanet build -O 1 -e x/allow, -O 2 -e x/allow and --prune-unused run in a TempDirFixture
+        action: core.noop
+      - then: 'the optimised module files and manifest equal the opa build goldens: unused and its helper are removed and
+          limit is folded into allow'
+        action: core.noop
+      - and: each optimised bundle gives the same decision as the unoptimised one for the four fixture inputs
+        action: core.noop
+  - name: cmp-020-capability-constrained-compilation
+    description: >-
+      CMP-020 Capability-constrained compilation. OpaNet scenario(s): E2E-P3-02, E2E-P3-01, E2E-P4-03, E2E-P5-07, PAR-BND-07,
+      PAR-CLI-05.
+    tags: [CMP-020, p1, E2E-P3-02, E2E-P3-01, E2E-P4-03, E2E-P5-07, PAR-BND-07, PAR-CLI-05, in-process, gate, existing, cover]
+    setup:
+      - action: fixture.workspace
+      - action: fixture.writeFiles
+        files:
+          caps.json:
+            builtins:
+              - name: eq
+                decl:
+                  type: function
+                  args:
+                    - type: any
+                    - type: any
+                  result:
+                    type: boolean
+                infix: '='
+            future_keywords: []
+            features: []
+          templates.rego: 'package t
+
+
+            import future.keywords.in
+
+
+            msg := $"x"
+
+            '
+    steps:
+      - given: the default supported capabilities and the rule h := crypto.sha256("x")
+        action: engine.build
+        name: supported
+        capabilities: supported
+        modules:
+          h.rego: 'package x
+
+
+            h := crypto.sha256("x")
+
+            '
+        captureAs: build
+      - when: it is compiled
+        action: compile.check
+        capabilities: supported
+        modules:
+          h.rego: 'package x
+
+
+            h := crypto.sha256("x")
+
+            '
+        captureAs: chk
+      - then: a rego_type_error with upstream's undefined-function message for crypto.sha256 is raised
+        action: core.noop
+        asserts:
+          - var: chk.errors.0.code
+            equals: rego_type_error
+          - var: chk.errors.0.message
+            equals: undefined function crypto.sha256
+      - and: no RegoConfigurationException is thrown
+        action: core.noop
+        asserts:
+          - var: build.ok
+            isFalse: true
+          - var: build.errors.0.code
+            equals: rego_type_error
+      - and: WithCapabilities(Capabilities.Opa_1_23_0) makes Build() throw opanet_missing_builtins listing crypto.sha256 but
+          not count (E2E-P4-03)
+        action: engine.build
+        name: pinned
+        capabilities: v1.23.0
+        modules:
+          h.rego: 'package x
+
+
+            h := crypto.sha256("x")
+
+            '
+          n.rego: 'package y
+
+
+            n := count([1])
+
+            '
+        captureAs: pinned
+        asserts:
+          - var: pinned.ok
+            isFalse: true
+          - var: pinned.errors.0.code
+            equals: opanet_missing_builtins
+          - var: pinned.errors.0.message
+            contains: crypto.sha256
+          - var: pinned.errors.0.message
+            notContains: count
+      - and: PAR-BND-07 later rejects template strings and future keywords missing from a capabilities file
+        action: compile.check
+        capabilities: caps.json
+        modulePaths: [templates.rego]
+        captureAs: capchk
+        asserts:
+          - var: capchk.ok
+            isFalse: true
+      - and: with OPA's error text
+        action: golden.compare
+        kind: capabilities
+        name: missing-template-strings-and-future-keywords.json
+        actual: ${capture.capchk.errors}
+        normalize: [paths]
+        captureAs: gold
+        asserts:
+          - var: gold.match
+            isTrue: true
+  - name: cmp-021-compile-policy-to-webassembly
+    description: 'CMP-021 Compile policy to WebAssembly. OpaNet scenario(s): PAR-CMP-05, PAR-CLI-23.'
+    tags: [CMP-021, p0, PAR-CMP-05, PAR-CLI-23, process, ci-only, planned, scope-gated, out]
+    steps:
+      - given: a Wasm build of the corpus policies (only if PD-3 lifts Wasm; PD-4 recommends never lifting)
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CMP-05, PAR-CLI-23 (excluded area D6/PD-3, PD-4 or
+          NG-8; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: they are evaluated through the Wasm target
+        action: core.noop
+      - then: results equal the corpus expectations
+        action: core.noop
+  - name: cmp-022-compile-policy-to-intermediate-representation
+    description: >-
+      CMP-022 Compile policy to intermediate representation. OpaNet scenario(s): PAR-CMP-04, PAR-CLI-23.
+    tags: [CMP-022, p1, PAR-CMP-04, PAR-CLI-23, golden, gate, planned, scope-gated, out]
+    steps:
+      - given: the corpus and the plan goldens of opa build -t plan
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CMP-04, PAR-CLI-23 (excluded area D6/PD-3, PD-4 or
+          NG-8; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: OpaNet plans each case (only if PD-3 lifts IR)
+        action: core.noop
+      - then: the plan JSON equals the golden and round-trips through the protobuf form
+        action: core.noop
+  - name: cmp-023-data-filtering-compilation
+    description: 'CMP-023 Data filtering compilation. OpaNet scenario(s): PAR-CMP-02, PAR-CMP-03.'
+    tags: [CMP-023, p1, PAR-CMP-02, PAR-CMP-03, container, ci-only, planned, scope-gated, out]
+    steps:
+      - given: PostgreSQL, MySQL, SQL Server and Solr containers seeded with the upstream fixtures
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CMP-02, PAR-CMP-03 (excluded area D6/PD-3, PD-4 or
+          NG-8; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: POST /v1/compile/filters/include is sent for each SQL dialect, UCAST and Lucene
+        action: core.noop
+      - then: each generated filter returns exactly the expected rows or documents, with quoted identifiers and MySQL rejecting
+          affix functions
+        action: core.noop
+  - name: cmp-024-evaluation-equivalence-before-and-after-optimization
+    description: >-
+      CMP-024 Evaluation equivalence before and after optimization. OpaNet scenario(s): PAR-LANG-17, PAR-CLI-23, PAR-BI-05.
+      conformance.run cannot yet disable the optimisations, so the corpus half compares against the corpus expectations and
+      the differential half compares two engines directly (proposal: conformance.run evalOptions).
+    tags: [CMP-024, p0, PAR-LANG-17, PAR-CLI-23, PAR-BI-05, in-process, gate, new, cover]
+    setup:
+      - action: fixture.workspace
+      - action: fixture.copy
+        from: testdata/opa-1.23.0/differential
+        to: differential
+      - action: fixture.copy
+        from: testdata/opa-1.23.0/cli/policy
+        to: policy
+      - action: fixture.copy
+        from: testdata/opa-1.23.0/cli/input.json
+        to: input.json
+      - action: engine.build
+        name: optimised
+        modulePaths: [differential/v2_logic.rego]
+        captureAs: engO
+        asserts:
+          - var: engO.ok
+            isTrue: true
+      - action: engine.build
+        name: unoptimised
+        modulePaths: [differential/v2_logic.rego]
+        options:
+          disableIndexing: true
+          disableComprehensionIndexing: true
+          disableEarlyExit: true
+        captureAs: engU
+        asserts:
+          - var: engU.ok
+            isTrue: true
+      - action: engine.build
+        name: index
+        regoVersion: 2
+        modules:
+          ix.rego: 'package ix
+
+
+            allow if input.m == "a"
+
+
+            allow if input.m == "b"
+
+
+            allow if input.m == "c"
+
+            '
+        captureAs: engI
+        asserts:
+          - var: engI.ok
+            isTrue: true
+      - action: cli.run
+        args: [eval, -d, policy/, -i, input.json, data.authz.allow, --format, json]
+        captureAs: plain
+    steps:
+      - given: the runnable corpus directories indexing, disjunction, comprehensions, logic_operators, virtualdocs, elsekeyword
+          and completedoc, and the differential set
+        action: fs.list
+        path: differential
+        captureAs: diffset
+        asserts:
+          - var: diffset.count
+            gt: 0
+      - when: every case is evaluated with default EvalOptions
+        action: conformance.run
+        categories:
+          - indexing
+          - disjunction
+          - comprehensions
+          - logic_operators
+          - virtualdocs
+          - elsekeyword
+          - completedoc
+        captureAs: dflt
+      - and: the differential set is evaluated with default EvalOptions
+        action: engine.eval
+        engine: optimised
+        query: data.diff.v2logic
+        inputPath: differential/logic.input.json
+        captureAs: evO
+      - and: again with rule indexing, comprehension indexing and early exit disabled
+        action: engine.eval
+        engine: unoptimised
+        query: data.diff.v2logic
+        inputPath: differential/logic.input.json
+        captureAs: evU
+      - then: both runs give equal result sets or the same error code for every case
+        action: core.noop
+        asserts:
+          - var: dflt.fail
+            equals: 0
+          - var: dflt.excluded
+            equals: 1
+          - var: evU.error
+            isNull: true
+          - var: evU.value
+            equals: ${capture.evO.value}
+      - and: the default run's Index trace events report fewer candidates than rules for the indexing directory
+        action: engine.eval
+        engine: index
+        query: data.ix.allow
+        input:
+          m: a
+        trace: full
+        captureAs: ix
+        asserts:
+          - var: ix.value
+            isTrue: true
+          - var: ix.trace
+            matches: matched 1 rule
+      - and: opanet eval --disable-indexing --disable-early-exit prints the same JSON as opanet eval for authz.rego
+        action: cli.run
+        args:
+          - eval
+          - --disable-indexing
+          - --disable-early-exit
+          - -d
+          - policy/
+          - -i
+          - input.json
+          - data.authz.allow
+          - --format
+          - json
+        captureAs: noopt
+        asserts:
+          - var: noopt.exitCode
+            equals: 0
+          - var: noopt.stdout
+            equals: ${capture.plain.stdout}

@@ -1,0 +1,3397 @@
+# Generated from docs/test-scenarios/opanet/27-kubernetes-integration.feature and the authored steps;
+# edit this suite directly from now on (the feature file is the specification it came from).
+suite: kubernetes-integration
+description: >-
+  OpaNet acceptance cases for OPA test catalog TS-27 (Kubernetes integration), generated from docs/test-scenarios/opanet/27-kubernetes-integration.feature:
+  one case per catalog id. Tags give the catalog id, priority, OpaNet scenario ids, tier, gating, coverage status and the
+  coverage-vote recommendation (cover, defer, merge, out; docs/parity/upstream-e2e-scenarios.md section 3).
+defaults:
+  timeoutSec: 600
+tests:
+  - name: k8s-001-allow-compliant-pod-creation
+    description: 'K8S-001 Allow compliant Pod creation. OpaNet scenario(s): PAR-INT-01.'
+    tags: [K8S-001, p0, PAR-INT-01, in-process, gate, new, cover]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/k8s copied into it as k8s
+        action: fixture.copy
+        from: testdata/integration/k8s
+        to: k8s
+      - and: an engine built from testdata/integration/k8s/admission.rego, audit.rego and config.json with default options
+        action: engine.build
+        modulePaths: [k8s/admission.rego, k8s/audit.rego]
+        dataPaths: [k8s/config.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: the compliant AdmissionReview fixture "pod-compliant.json" for Pod "web" in namespace "prod" with uid "705ab4f5-6393-11e8-b7cc-42010a800002"
+        action: fs.read
+        path: k8s/pod-compliant.json
+        captureAs: fixture
+        asserts:
+          - var: fixture.exists
+            isTrue: true
+          - var: fixture.json.request.uid
+            equals: 705ab4f5-6393-11e8-b7cc-42010a800002
+          - var: fixture.json.request.operation
+            equals: CREATE
+          - var: fixture.json.request.object.kind
+            equals: Pod
+          - var: fixture.json.request.object.metadata.name
+            equals: web
+          - var: fixture.json.request.object.metadata.namespace
+            equals: prod
+    steps:
+      - when: '"data.k8s.admission.response" is evaluated with the compliant fixture'
+        action: engine.eval
+        query: data.k8s.admission.response
+        inputPath: k8s/pod-compliant.json
+        captureAs: resp
+      - and: '"data.k8s.admission.deny" is evaluated with the same fixture'
+        action: engine.eval
+        query: data.k8s.admission.deny
+        inputPath: k8s/pod-compliant.json
+        captureAs: deny
+      - then: data.k8s.admission.deny is the empty set
+        action: core.noop
+        asserts:
+          - var: deny.defined
+            isTrue: true
+          - var: deny.value
+            count: 0
+      - and: the response is {"uid":"705ab4f5-6393-11e8-b7cc-42010a800002","allowed":true}
+        action: core.noop
+        asserts:
+          - var: resp.error
+            isNull: true
+          - var: resp.value.uid
+            equals: ${capture.fixture.json.request.uid}
+          - var: resp.value.allowed
+            isTrue: true
+          - var: resp.value.status
+            isNull: true
+      - and: '"opanet eval -d testdata/integration/k8s -i pod-compliant.json ''data.k8s.admission.response''" exits 0 with
+          the same value'
+        action: cli.run
+        args: [eval, -d, k8s, -i, k8s/pod-compliant.json, data.k8s.admission.response]
+        captureAs: cli
+        asserts:
+          - var: cli.exitCode
+            equals: 0
+          - var: cli.json.result.0.expressions.0.value.uid
+            equals: ${capture.resp.value.uid}
+          - var: cli.json.result.0.expressions.0.value.allowed
+            isTrue: true
+          - var: cli.json.result.0.expressions.0.value.status
+            isNull: true
+  - name: k8s-002-deny-noncompliant-pod-creation
+    description: >-
+      K8S-002 Deny noncompliant Pod creation. OpaNet scenario(s): PAR-INT-01. The AdmissionReview variants are inline copies
+      of the compliant fixture with the one field the scenario names changed.
+    tags: [K8S-002, p0, PAR-INT-01, in-process, gate, new, cover]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/k8s copied into it as k8s
+        action: fixture.copy
+        from: testdata/integration/k8s
+        to: k8s
+      - and: an engine built from testdata/integration/k8s/admission.rego, audit.rego and config.json with default options
+        action: engine.build
+        modulePaths: [k8s/admission.rego, k8s/audit.rego]
+        dataPaths: [k8s/config.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: the compliant AdmissionReview fixture "pod-compliant.json" for Pod "web" in namespace "prod" with uid "705ab4f5-6393-11e8-b7cc-42010a800002"
+        action: fs.read
+        path: k8s/pod-compliant.json
+        captureAs: fixture
+        asserts:
+          - var: fixture.exists
+            isTrue: true
+          - var: fixture.json.request.uid
+            equals: 705ab4f5-6393-11e8-b7cc-42010a800002
+          - var: fixture.json.request.operation
+            equals: CREATE
+          - var: fixture.json.request.object.kind
+            equals: Pod
+          - var: fixture.json.request.object.metadata.name
+            equals: web
+          - var: fixture.json.request.object.metadata.namespace
+            equals: prod
+    steps:
+      - given: the fixture with securityContext.privileged true on container "app"
+        action: core.set
+        value:
+          apiVersion: admission.k8s.io/v1
+          kind: AdmissionReview
+          request:
+            uid: 705ab4f5-6393-11e8-b7cc-42010a800002
+            kind:
+              group: ''
+              version: v1
+              kind: Pod
+            resource:
+              group: ''
+              version: v1
+              resource: pods
+            name: web
+            operation: CREATE
+            userInfo:
+              username: deployer
+            dryRun: false
+            object:
+              apiVersion: v1
+              kind: Pod
+              metadata:
+                name: web
+                namespace: prod
+                labels:
+                  app: web
+                  owner: team-a
+                annotations:
+                  example.test/cost-center: cc-1234
+              spec:
+                serviceAccountName: web
+                containers:
+                  - name: app
+                    image: registry.example.test/app@sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+                    securityContext:
+                      runAsNonRoot: true
+                      privileged: true
+                    resources:
+                      limits:
+                        cpu: 500m
+                        memory: 256Mi
+            oldObject: null
+            namespace: prod
+        captureAs: review
+      - when: '"data.k8s.admission.response" is evaluated'
+        action: engine.eval
+        query: data.k8s.admission.response
+        input: ${capture.review}
+        captureAs: resp
+      - then: the response is {"uid":"705ab4f5-6393-11e8-b7cc-42010a800002","allowed":false,"status":{"message":"container
+          \"app\" must not be privileged"}}
+        action: core.noop
+        asserts:
+          - var: resp.error
+            isNull: true
+          - var: resp.value.uid
+            equals: 705ab4f5-6393-11e8-b7cc-42010a800002
+          - var: resp.value.allowed
+            isFalse: true
+          - var: resp.value.status.message
+            equals: container "app" must not be privileged
+  - name: k8s-003-reject-privileged-containers
+    description: >-
+      K8S-003 Reject privileged containers. OpaNet scenario(s): PAR-INT-02. The AdmissionReview variants are inline copies
+      of the compliant fixture with the one field the scenario names changed.
+    tags: [K8S-003, p0, PAR-INT-02, in-process, gate, new, defer]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/k8s copied into it as k8s
+        action: fixture.copy
+        from: testdata/integration/k8s
+        to: k8s
+      - and: an engine built from testdata/integration/k8s/admission.rego, audit.rego and config.json with default options
+        action: engine.build
+        modulePaths: [k8s/admission.rego, k8s/audit.rego]
+        dataPaths: [k8s/config.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: the compliant AdmissionReview fixture "pod-compliant.json" for Pod "web" in namespace "prod" with uid "705ab4f5-6393-11e8-b7cc-42010a800002"
+        action: fs.read
+        path: k8s/pod-compliant.json
+        captureAs: fixture
+        asserts:
+          - var: fixture.exists
+            isTrue: true
+          - var: fixture.json.request.uid
+            equals: 705ab4f5-6393-11e8-b7cc-42010a800002
+          - var: fixture.json.request.operation
+            equals: CREATE
+          - var: fixture.json.request.object.kind
+            equals: Pod
+          - var: fixture.json.request.object.metadata.name
+            equals: web
+          - var: fixture.json.request.object.metadata.namespace
+            equals: prod
+    steps:
+      - given: the fixture with securityContext.privileged true on container "app"
+        action: core.set
+        value:
+          apiVersion: admission.k8s.io/v1
+          kind: AdmissionReview
+          request:
+            uid: 705ab4f5-6393-11e8-b7cc-42010a800002
+            kind:
+              group: ''
+              version: v1
+              kind: Pod
+            resource:
+              group: ''
+              version: v1
+              resource: pods
+            name: web
+            operation: CREATE
+            userInfo:
+              username: deployer
+            dryRun: false
+            object:
+              apiVersion: v1
+              kind: Pod
+              metadata:
+                name: web
+                namespace: prod
+                labels:
+                  app: web
+                  owner: team-a
+                annotations:
+                  example.test/cost-center: cc-1234
+              spec:
+                serviceAccountName: web
+                containers:
+                  - name: app
+                    image: registry.example.test/app@sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+                    securityContext:
+                      runAsNonRoot: true
+                      privileged: true
+                    resources:
+                      limits:
+                        cpu: 500m
+                        memory: 256Mi
+            oldObject: null
+            namespace: prod
+        captureAs: review
+      - when: '"data.k8s.admission.deny" is evaluated'
+        action: engine.eval
+        query: data.k8s.admission.deny
+        input: ${capture.review}
+        captureAs: deny
+      - then: deny is exactly {"container \"app\" must not be privileged"}
+        action: core.noop
+        asserts:
+          - var: deny.error
+            isNull: true
+          - var: deny.defined
+            isTrue: true
+          - var: deny.value
+            count: 1
+          - var: deny.value
+            contains: container "app" must not be privileged
+  - name: k8s-004-require-non-root-container-user
+    description: >-
+      K8S-004 Require non-root container user. OpaNet scenario(s): PAR-INT-02. The AdmissionReview variants are inline copies
+      of the compliant fixture with the one field the scenario names changed.
+    tags: [K8S-004, p0, PAR-INT-02, in-process, gate, new, defer]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/k8s copied into it as k8s
+        action: fixture.copy
+        from: testdata/integration/k8s
+        to: k8s
+      - and: an engine built from testdata/integration/k8s/admission.rego, audit.rego and config.json with default options
+        action: engine.build
+        modulePaths: [k8s/admission.rego, k8s/audit.rego]
+        dataPaths: [k8s/config.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: the compliant AdmissionReview fixture "pod-compliant.json" for Pod "web" in namespace "prod" with uid "705ab4f5-6393-11e8-b7cc-42010a800002"
+        action: fs.read
+        path: k8s/pod-compliant.json
+        captureAs: fixture
+        asserts:
+          - var: fixture.exists
+            isTrue: true
+          - var: fixture.json.request.uid
+            equals: 705ab4f5-6393-11e8-b7cc-42010a800002
+          - var: fixture.json.request.operation
+            equals: CREATE
+          - var: fixture.json.request.object.kind
+            equals: Pod
+          - var: fixture.json.request.object.metadata.name
+            equals: web
+          - var: fixture.json.request.object.metadata.namespace
+            equals: prod
+    steps:
+      - given: the fixture with securityContext.runAsNonRoot removed from container "app"
+        action: core.set
+        value:
+          apiVersion: admission.k8s.io/v1
+          kind: AdmissionReview
+          request:
+            uid: 705ab4f5-6393-11e8-b7cc-42010a800002
+            kind:
+              group: ''
+              version: v1
+              kind: Pod
+            resource:
+              group: ''
+              version: v1
+              resource: pods
+            name: web
+            operation: CREATE
+            userInfo:
+              username: deployer
+            dryRun: false
+            object:
+              apiVersion: v1
+              kind: Pod
+              metadata:
+                name: web
+                namespace: prod
+                labels:
+                  app: web
+                  owner: team-a
+                annotations:
+                  example.test/cost-center: cc-1234
+              spec:
+                serviceAccountName: web
+                containers:
+                  - name: app
+                    image: registry.example.test/app@sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+                    securityContext: {}
+                    resources:
+                      limits:
+                        cpu: 500m
+                        memory: 256Mi
+            oldObject: null
+            namespace: prod
+        captureAs: review
+      - when: '"data.k8s.admission.deny" is evaluated'
+        action: engine.eval
+        query: data.k8s.admission.deny
+        input: ${capture.review}
+        captureAs: deny
+      - then: deny is exactly {"container \"app\" must set securityContext.runAsNonRoot to true"}
+        action: core.noop
+        asserts:
+          - var: deny.error
+            isNull: true
+          - var: deny.defined
+            isTrue: true
+          - var: deny.value
+            count: 1
+          - var: deny.value
+            contains: container "app" must set securityContext.runAsNonRoot to true
+  - name: k8s-005-reject-unauthorized-host-networking
+    description: >-
+      K8S-005 Reject unauthorized host networking. OpaNet scenario(s): PAR-INT-02. The AdmissionReview variants are inline
+      copies of the compliant fixture with the one field the scenario names changed.
+    tags: [K8S-005, p0, PAR-INT-02, in-process, gate, new, defer]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/k8s copied into it as k8s
+        action: fixture.copy
+        from: testdata/integration/k8s
+        to: k8s
+      - and: an engine built from testdata/integration/k8s/admission.rego, audit.rego and config.json with default options
+        action: engine.build
+        modulePaths: [k8s/admission.rego, k8s/audit.rego]
+        dataPaths: [k8s/config.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: the compliant AdmissionReview fixture "pod-compliant.json" for Pod "web" in namespace "prod" with uid "705ab4f5-6393-11e8-b7cc-42010a800002"
+        action: fs.read
+        path: k8s/pod-compliant.json
+        captureAs: fixture
+        asserts:
+          - var: fixture.exists
+            isTrue: true
+          - var: fixture.json.request.uid
+            equals: 705ab4f5-6393-11e8-b7cc-42010a800002
+          - var: fixture.json.request.operation
+            equals: CREATE
+          - var: fixture.json.request.object.kind
+            equals: Pod
+          - var: fixture.json.request.object.metadata.name
+            equals: web
+          - var: fixture.json.request.object.metadata.namespace
+            equals: prod
+    steps:
+      - given: the fixture with spec.hostNetwork true
+        action: core.set
+        value:
+          apiVersion: admission.k8s.io/v1
+          kind: AdmissionReview
+          request:
+            uid: 705ab4f5-6393-11e8-b7cc-42010a800002
+            kind:
+              group: ''
+              version: v1
+              kind: Pod
+            resource:
+              group: ''
+              version: v1
+              resource: pods
+            name: web
+            operation: CREATE
+            userInfo:
+              username: deployer
+            dryRun: false
+            object:
+              apiVersion: v1
+              kind: Pod
+              metadata:
+                name: web
+                namespace: prod
+                labels:
+                  app: web
+                  owner: team-a
+                annotations:
+                  example.test/cost-center: cc-1234
+              spec:
+                serviceAccountName: web
+                containers:
+                  - name: app
+                    image: registry.example.test/app@sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+                    securityContext:
+                      runAsNonRoot: true
+                    resources:
+                      limits:
+                        cpu: 500m
+                        memory: 256Mi
+                hostNetwork: true
+            oldObject: null
+            namespace: prod
+        captureAs: review
+      - when: '"data.k8s.admission.deny" is evaluated'
+        action: engine.eval
+        query: data.k8s.admission.deny
+        input: ${capture.review}
+        captureAs: deny
+      - then: deny is exactly {"pod must not use hostNetwork"}
+        action: core.noop
+        asserts:
+          - var: deny.error
+            isNull: true
+          - var: deny.defined
+            isTrue: true
+          - var: deny.value
+            count: 1
+          - var: deny.value
+            contains: pod must not use hostNetwork
+  - name: k8s-006-reject-unauthorized-hostpath-mounts
+    description: >-
+      K8S-006 Reject unauthorized hostPath mounts. OpaNet scenario(s): PAR-INT-02. The AdmissionReview variants are inline
+      copies of the compliant fixture with the one field the scenario names changed.
+    tags: [K8S-006, p0, PAR-INT-02, in-process, gate, new, defer]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/k8s copied into it as k8s
+        action: fixture.copy
+        from: testdata/integration/k8s
+        to: k8s
+      - and: an engine built from testdata/integration/k8s/admission.rego, audit.rego and config.json with default options
+        action: engine.build
+        modulePaths: [k8s/admission.rego, k8s/audit.rego]
+        dataPaths: [k8s/config.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: the compliant AdmissionReview fixture "pod-compliant.json" for Pod "web" in namespace "prod" with uid "705ab4f5-6393-11e8-b7cc-42010a800002"
+        action: fs.read
+        path: k8s/pod-compliant.json
+        captureAs: fixture
+        asserts:
+          - var: fixture.exists
+            isTrue: true
+          - var: fixture.json.request.uid
+            equals: 705ab4f5-6393-11e8-b7cc-42010a800002
+          - var: fixture.json.request.operation
+            equals: CREATE
+          - var: fixture.json.request.object.kind
+            equals: Pod
+          - var: fixture.json.request.object.metadata.name
+            equals: web
+          - var: fixture.json.request.object.metadata.namespace
+            equals: prod
+    steps:
+      - given: the fixture with a volume "host" of hostPath {"path":"/var/run"}
+        action: core.set
+        value:
+          apiVersion: admission.k8s.io/v1
+          kind: AdmissionReview
+          request:
+            uid: 705ab4f5-6393-11e8-b7cc-42010a800002
+            kind:
+              group: ''
+              version: v1
+              kind: Pod
+            resource:
+              group: ''
+              version: v1
+              resource: pods
+            name: web
+            operation: CREATE
+            userInfo:
+              username: deployer
+            dryRun: false
+            object:
+              apiVersion: v1
+              kind: Pod
+              metadata:
+                name: web
+                namespace: prod
+                labels:
+                  app: web
+                  owner: team-a
+                annotations:
+                  example.test/cost-center: cc-1234
+              spec:
+                serviceAccountName: web
+                containers:
+                  - name: app
+                    image: registry.example.test/app@sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+                    securityContext:
+                      runAsNonRoot: true
+                    resources:
+                      limits:
+                        cpu: 500m
+                        memory: 256Mi
+                volumes:
+                  - name: host
+                    hostPath:
+                      path: /var/run
+            oldObject: null
+            namespace: prod
+        captureAs: review
+      - when: '"data.k8s.admission.deny" is evaluated'
+        action: engine.eval
+        query: data.k8s.admission.deny
+        input: ${capture.review}
+        captureAs: deny
+      - then: deny is exactly {"volume \"host\" must not use hostPath"}
+        action: core.noop
+        asserts:
+          - var: deny.error
+            isNull: true
+          - var: deny.defined
+            isTrue: true
+          - var: deny.value
+            count: 1
+          - var: deny.value
+            contains: volume "host" must not use hostPath
+  - name: k8s-007-require-cpu-and-memory-limits
+    description: >-
+      K8S-007 Require CPU and memory limits. OpaNet scenario(s): PAR-INT-02. The AdmissionReview variants are inline copies
+      of the compliant fixture with the one field the scenario names changed.
+    tags: [K8S-007, p0, PAR-INT-02, in-process, gate, new, defer]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/k8s copied into it as k8s
+        action: fixture.copy
+        from: testdata/integration/k8s
+        to: k8s
+      - and: an engine built from testdata/integration/k8s/admission.rego, audit.rego and config.json with default options
+        action: engine.build
+        modulePaths: [k8s/admission.rego, k8s/audit.rego]
+        dataPaths: [k8s/config.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: the compliant AdmissionReview fixture "pod-compliant.json" for Pod "web" in namespace "prod" with uid "705ab4f5-6393-11e8-b7cc-42010a800002"
+        action: fs.read
+        path: k8s/pod-compliant.json
+        captureAs: fixture
+        asserts:
+          - var: fixture.exists
+            isTrue: true
+          - var: fixture.json.request.uid
+            equals: 705ab4f5-6393-11e8-b7cc-42010a800002
+          - var: fixture.json.request.operation
+            equals: CREATE
+          - var: fixture.json.request.object.kind
+            equals: Pod
+          - var: fixture.json.request.object.metadata.name
+            equals: web
+          - var: fixture.json.request.object.metadata.namespace
+            equals: prod
+    steps:
+      - given: the fixture with resources.limits.memory removed from container "app"
+        action: core.set
+        value:
+          apiVersion: admission.k8s.io/v1
+          kind: AdmissionReview
+          request:
+            uid: 705ab4f5-6393-11e8-b7cc-42010a800002
+            kind:
+              group: ''
+              version: v1
+              kind: Pod
+            resource:
+              group: ''
+              version: v1
+              resource: pods
+            name: web
+            operation: CREATE
+            userInfo:
+              username: deployer
+            dryRun: false
+            object:
+              apiVersion: v1
+              kind: Pod
+              metadata:
+                name: web
+                namespace: prod
+                labels:
+                  app: web
+                  owner: team-a
+                annotations:
+                  example.test/cost-center: cc-1234
+              spec:
+                serviceAccountName: web
+                containers:
+                  - name: app
+                    image: registry.example.test/app@sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+                    securityContext:
+                      runAsNonRoot: true
+                    resources:
+                      limits:
+                        cpu: 500m
+            oldObject: null
+            namespace: prod
+        captureAs: review
+      - when: '"data.k8s.admission.deny" is evaluated'
+        action: engine.eval
+        query: data.k8s.admission.deny
+        input: ${capture.review}
+        captureAs: deny
+      - then: deny is exactly {"container \"app\" must set resources.limits.cpu and resources.limits.memory"}
+        action: core.noop
+        asserts:
+          - var: deny.error
+            isNull: true
+          - var: deny.defined
+            isTrue: true
+          - var: deny.value
+            count: 1
+          - var: deny.value
+            contains: container "app" must set resources.limits.cpu and resources.limits.memory
+  - name: k8s-008-require-approved-container-registries
+    description: >-
+      K8S-008 Require approved container registries. OpaNet scenario(s): PAR-INT-03. The AdmissionReview variants are inline
+      copies of the compliant fixture with the one field the scenario names changed.
+    tags: [K8S-008, p0, PAR-INT-03, in-process, gate, new, defer]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/k8s copied into it as k8s
+        action: fixture.copy
+        from: testdata/integration/k8s
+        to: k8s
+      - and: an engine built from testdata/integration/k8s/admission.rego, audit.rego and config.json with default options
+        action: engine.build
+        modulePaths: [k8s/admission.rego, k8s/audit.rego]
+        dataPaths: [k8s/config.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: the compliant AdmissionReview fixture "pod-compliant.json" for Pod "web" in namespace "prod" with uid "705ab4f5-6393-11e8-b7cc-42010a800002"
+        action: fs.read
+        path: k8s/pod-compliant.json
+        captureAs: fixture
+        asserts:
+          - var: fixture.exists
+            isTrue: true
+          - var: fixture.json.request.uid
+            equals: 705ab4f5-6393-11e8-b7cc-42010a800002
+          - var: fixture.json.request.operation
+            equals: CREATE
+          - var: fixture.json.request.object.kind
+            equals: Pod
+          - var: fixture.json.request.object.metadata.name
+            equals: web
+          - var: fixture.json.request.object.metadata.namespace
+            equals: prod
+    steps:
+      - given: the fixture with image "docker.io/library/nginx@sha256:<64 hex>" on container "app"
+        action: core.set
+        value:
+          apiVersion: admission.k8s.io/v1
+          kind: AdmissionReview
+          request:
+            uid: 705ab4f5-6393-11e8-b7cc-42010a800002
+            kind:
+              group: ''
+              version: v1
+              kind: Pod
+            resource:
+              group: ''
+              version: v1
+              resource: pods
+            name: web
+            operation: CREATE
+            userInfo:
+              username: deployer
+            dryRun: false
+            object:
+              apiVersion: v1
+              kind: Pod
+              metadata:
+                name: web
+                namespace: prod
+                labels:
+                  app: web
+                  owner: team-a
+                annotations:
+                  example.test/cost-center: cc-1234
+              spec:
+                serviceAccountName: web
+                containers:
+                  - name: app
+                    image: docker.io/library/nginx@sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+                    securityContext:
+                      runAsNonRoot: true
+                    resources:
+                      limits:
+                        cpu: 500m
+                        memory: 256Mi
+            oldObject: null
+            namespace: prod
+        captureAs: review
+      - when: '"data.k8s.admission.deny" is evaluated'
+        action: engine.eval
+        query: data.k8s.admission.deny
+        input: ${capture.review}
+        captureAs: deny
+      - then: deny is exactly {"image \"docker.io/library/nginx@sha256:<64 hex>\" is not from an approved registry"}
+        action: core.noop
+        asserts:
+          - var: deny.error
+            isNull: true
+          - var: deny.defined
+            isTrue: true
+          - var: deny.value
+            count: 1
+          - var: deny.value
+            contains: image "docker.io/library/nginx@sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+              is not from an approved registry
+  - name: k8s-009-reject-latest-image-tags
+    description: >-
+      K8S-009 Reject latest image tags. OpaNet scenario(s): PAR-INT-03. The AdmissionReview variants are inline copies of
+      the compliant fixture with the one field the scenario names changed.
+    tags: [K8S-009, p0, PAR-INT-03, in-process, gate, new, defer]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/k8s copied into it as k8s
+        action: fixture.copy
+        from: testdata/integration/k8s
+        to: k8s
+      - and: an engine built from testdata/integration/k8s/admission.rego, audit.rego and config.json with default options
+        action: engine.build
+        modulePaths: [k8s/admission.rego, k8s/audit.rego]
+        dataPaths: [k8s/config.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: the compliant AdmissionReview fixture "pod-compliant.json" for Pod "web" in namespace "prod" with uid "705ab4f5-6393-11e8-b7cc-42010a800002"
+        action: fs.read
+        path: k8s/pod-compliant.json
+        captureAs: fixture
+        asserts:
+          - var: fixture.exists
+            isTrue: true
+          - var: fixture.json.request.uid
+            equals: 705ab4f5-6393-11e8-b7cc-42010a800002
+          - var: fixture.json.request.operation
+            equals: CREATE
+          - var: fixture.json.request.object.kind
+            equals: Pod
+          - var: fixture.json.request.object.metadata.name
+            equals: web
+          - var: fixture.json.request.object.metadata.namespace
+            equals: prod
+    steps:
+      - given: the fixture with image "registry.example.test/app:latest" on container "app"
+        action: core.set
+        value:
+          apiVersion: admission.k8s.io/v1
+          kind: AdmissionReview
+          request:
+            uid: 705ab4f5-6393-11e8-b7cc-42010a800002
+            kind:
+              group: ''
+              version: v1
+              kind: Pod
+            resource:
+              group: ''
+              version: v1
+              resource: pods
+            name: web
+            operation: CREATE
+            userInfo:
+              username: deployer
+            dryRun: false
+            object:
+              apiVersion: v1
+              kind: Pod
+              metadata:
+                name: web
+                namespace: prod
+                labels:
+                  app: web
+                  owner: team-a
+                annotations:
+                  example.test/cost-center: cc-1234
+              spec:
+                serviceAccountName: web
+                containers:
+                  - name: app
+                    image: registry.example.test/app:latest
+                    securityContext:
+                      runAsNonRoot: true
+                    resources:
+                      limits:
+                        cpu: 500m
+                        memory: 256Mi
+            oldObject: null
+            namespace: prod
+        captureAs: review
+      - when: '"data.k8s.admission.deny" is evaluated'
+        action: engine.eval
+        query: data.k8s.admission.deny
+        input: ${capture.review}
+        captureAs: deny
+      - then: deny has exactly 2 messages
+        action: core.noop
+        asserts:
+          - var: deny.error
+            isNull: true
+          - var: deny.value
+            count: 2
+      - and: deny contains "image \"registry.example.test/app:latest\" must not use the latest tag"
+        action: core.noop
+        asserts:
+          - var: deny.value
+            contains: image "registry.example.test/app:latest" must not use the latest tag
+          - var: deny.value
+            contains: image "registry.example.test/app:latest" must be pinned by digest
+  - name: k8s-010-require-image-digest
+    description: >-
+      K8S-010 Require image digest. OpaNet scenario(s): PAR-INT-03. The AdmissionReview variants are inline copies of the
+      compliant fixture with the one field the scenario names changed.
+    tags: [K8S-010, p0, PAR-INT-03, in-process, gate, new, defer]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/k8s copied into it as k8s
+        action: fixture.copy
+        from: testdata/integration/k8s
+        to: k8s
+      - and: an engine built from testdata/integration/k8s/admission.rego, audit.rego and config.json with default options
+        action: engine.build
+        modulePaths: [k8s/admission.rego, k8s/audit.rego]
+        dataPaths: [k8s/config.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: the compliant AdmissionReview fixture "pod-compliant.json" for Pod "web" in namespace "prod" with uid "705ab4f5-6393-11e8-b7cc-42010a800002"
+        action: fs.read
+        path: k8s/pod-compliant.json
+        captureAs: fixture
+        asserts:
+          - var: fixture.exists
+            isTrue: true
+          - var: fixture.json.request.uid
+            equals: 705ab4f5-6393-11e8-b7cc-42010a800002
+          - var: fixture.json.request.operation
+            equals: CREATE
+          - var: fixture.json.request.object.kind
+            equals: Pod
+          - var: fixture.json.request.object.metadata.name
+            equals: web
+          - var: fixture.json.request.object.metadata.namespace
+            equals: prod
+    steps:
+      - given: the fixture with image "registry.example.test/app:1.2.3" on container "app"
+        action: core.set
+        value:
+          apiVersion: admission.k8s.io/v1
+          kind: AdmissionReview
+          request:
+            uid: 705ab4f5-6393-11e8-b7cc-42010a800002
+            kind:
+              group: ''
+              version: v1
+              kind: Pod
+            resource:
+              group: ''
+              version: v1
+              resource: pods
+            name: web
+            operation: CREATE
+            userInfo:
+              username: deployer
+            dryRun: false
+            object:
+              apiVersion: v1
+              kind: Pod
+              metadata:
+                name: web
+                namespace: prod
+                labels:
+                  app: web
+                  owner: team-a
+                annotations:
+                  example.test/cost-center: cc-1234
+              spec:
+                serviceAccountName: web
+                containers:
+                  - name: app
+                    image: registry.example.test/app:1.2.3
+                    securityContext:
+                      runAsNonRoot: true
+                    resources:
+                      limits:
+                        cpu: 500m
+                        memory: 256Mi
+            oldObject: null
+            namespace: prod
+        captureAs: review
+      - when: '"data.k8s.admission.deny" is evaluated'
+        action: engine.eval
+        query: data.k8s.admission.deny
+        input: ${capture.review}
+        captureAs: deny
+      - then: deny is exactly {"image \"registry.example.test/app:1.2.3\" must be pinned by digest"}
+        action: core.noop
+        asserts:
+          - var: deny.error
+            isNull: true
+          - var: deny.defined
+            isTrue: true
+          - var: deny.value
+            count: 1
+          - var: deny.value
+            contains: image "registry.example.test/app:1.2.3" must be pinned by digest
+  - name: k8s-011-require-mandatory-resource-labels
+    description: >-
+      K8S-011 Require mandatory resource labels. OpaNet scenario(s): PAR-INT-04. The AdmissionReview variants are inline copies
+      of the compliant fixture with the one field the scenario names changed.
+    tags: [K8S-011, p0, PAR-INT-04, in-process, gate, new, defer]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/k8s copied into it as k8s
+        action: fixture.copy
+        from: testdata/integration/k8s
+        to: k8s
+      - and: an engine built from testdata/integration/k8s/admission.rego, audit.rego and config.json with default options
+        action: engine.build
+        modulePaths: [k8s/admission.rego, k8s/audit.rego]
+        dataPaths: [k8s/config.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: the compliant AdmissionReview fixture "pod-compliant.json" for Pod "web" in namespace "prod" with uid "705ab4f5-6393-11e8-b7cc-42010a800002"
+        action: fs.read
+        path: k8s/pod-compliant.json
+        captureAs: fixture
+        asserts:
+          - var: fixture.exists
+            isTrue: true
+          - var: fixture.json.request.uid
+            equals: 705ab4f5-6393-11e8-b7cc-42010a800002
+          - var: fixture.json.request.operation
+            equals: CREATE
+          - var: fixture.json.request.object.kind
+            equals: Pod
+          - var: fixture.json.request.object.metadata.name
+            equals: web
+          - var: fixture.json.request.object.metadata.namespace
+            equals: prod
+    steps:
+      - given: the fixture with label "owner" removed
+        action: core.set
+        value:
+          apiVersion: admission.k8s.io/v1
+          kind: AdmissionReview
+          request:
+            uid: 705ab4f5-6393-11e8-b7cc-42010a800002
+            kind:
+              group: ''
+              version: v1
+              kind: Pod
+            resource:
+              group: ''
+              version: v1
+              resource: pods
+            name: web
+            operation: CREATE
+            userInfo:
+              username: deployer
+            dryRun: false
+            object:
+              apiVersion: v1
+              kind: Pod
+              metadata:
+                name: web
+                namespace: prod
+                labels:
+                  app: web
+                annotations:
+                  example.test/cost-center: cc-1234
+              spec:
+                serviceAccountName: web
+                containers:
+                  - name: app
+                    image: registry.example.test/app@sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+                    securityContext:
+                      runAsNonRoot: true
+                    resources:
+                      limits:
+                        cpu: 500m
+                        memory: 256Mi
+            oldObject: null
+            namespace: prod
+        captureAs: review
+      - when: '"data.k8s.admission.deny" is evaluated'
+        action: engine.eval
+        query: data.k8s.admission.deny
+        input: ${capture.review}
+        captureAs: deny
+      - then: deny is exactly {"missing required label \"owner\""}
+        action: core.noop
+        asserts:
+          - var: deny.error
+            isNull: true
+          - var: deny.defined
+            isTrue: true
+          - var: deny.value
+            count: 1
+          - var: deny.value
+            contains: missing required label "owner"
+  - name: k8s-012-require-mandatory-annotations
+    description: >-
+      K8S-012 Require mandatory annotations. OpaNet scenario(s): PAR-INT-04. The AdmissionReview variants are inline copies
+      of the compliant fixture with the one field the scenario names changed.
+    tags: [K8S-012, p0, PAR-INT-04, in-process, gate, new, defer]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/k8s copied into it as k8s
+        action: fixture.copy
+        from: testdata/integration/k8s
+        to: k8s
+      - and: an engine built from testdata/integration/k8s/admission.rego, audit.rego and config.json with default options
+        action: engine.build
+        modulePaths: [k8s/admission.rego, k8s/audit.rego]
+        dataPaths: [k8s/config.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: the compliant AdmissionReview fixture "pod-compliant.json" for Pod "web" in namespace "prod" with uid "705ab4f5-6393-11e8-b7cc-42010a800002"
+        action: fs.read
+        path: k8s/pod-compliant.json
+        captureAs: fixture
+        asserts:
+          - var: fixture.exists
+            isTrue: true
+          - var: fixture.json.request.uid
+            equals: 705ab4f5-6393-11e8-b7cc-42010a800002
+          - var: fixture.json.request.operation
+            equals: CREATE
+          - var: fixture.json.request.object.kind
+            equals: Pod
+          - var: fixture.json.request.object.metadata.name
+            equals: web
+          - var: fixture.json.request.object.metadata.namespace
+            equals: prod
+    steps:
+      - given: the fixture with annotation "example.test/cost-center" removed
+        action: core.set
+        value:
+          apiVersion: admission.k8s.io/v1
+          kind: AdmissionReview
+          request:
+            uid: 705ab4f5-6393-11e8-b7cc-42010a800002
+            kind:
+              group: ''
+              version: v1
+              kind: Pod
+            resource:
+              group: ''
+              version: v1
+              resource: pods
+            name: web
+            operation: CREATE
+            userInfo:
+              username: deployer
+            dryRun: false
+            object:
+              apiVersion: v1
+              kind: Pod
+              metadata:
+                name: web
+                namespace: prod
+                labels:
+                  app: web
+                  owner: team-a
+                annotations: {}
+              spec:
+                serviceAccountName: web
+                containers:
+                  - name: app
+                    image: registry.example.test/app@sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+                    securityContext:
+                      runAsNonRoot: true
+                    resources:
+                      limits:
+                        cpu: 500m
+                        memory: 256Mi
+            oldObject: null
+            namespace: prod
+        captureAs: review
+      - when: '"data.k8s.admission.deny" is evaluated'
+        action: engine.eval
+        query: data.k8s.admission.deny
+        input: ${capture.review}
+        captureAs: deny
+      - then: deny is exactly {"missing required annotation \"example.test/cost-center\""}
+        action: core.noop
+        asserts:
+          - var: deny.error
+            isNull: true
+          - var: deny.defined
+            isTrue: true
+          - var: deny.value
+            count: 1
+          - var: deny.value
+            contains: missing required annotation "example.test/cost-center"
+  - name: k8s-013-validate-namespace-restrictions
+    description: >-
+      K8S-013 Validate namespace restrictions. OpaNet scenario(s): PAR-INT-04. The AdmissionReview variants are inline copies
+      of the compliant fixture with the one field the scenario names changed.
+    tags: [K8S-013, p0, PAR-INT-04, in-process, gate, new, defer]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/k8s copied into it as k8s
+        action: fixture.copy
+        from: testdata/integration/k8s
+        to: k8s
+      - and: an engine built from testdata/integration/k8s/admission.rego, audit.rego and config.json with default options
+        action: engine.build
+        modulePaths: [k8s/admission.rego, k8s/audit.rego]
+        dataPaths: [k8s/config.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: the compliant AdmissionReview fixture "pod-compliant.json" for Pod "web" in namespace "prod" with uid "705ab4f5-6393-11e8-b7cc-42010a800002"
+        action: fs.read
+        path: k8s/pod-compliant.json
+        captureAs: fixture
+        asserts:
+          - var: fixture.exists
+            isTrue: true
+          - var: fixture.json.request.uid
+            equals: 705ab4f5-6393-11e8-b7cc-42010a800002
+          - var: fixture.json.request.operation
+            equals: CREATE
+          - var: fixture.json.request.object.kind
+            equals: Pod
+          - var: fixture.json.request.object.metadata.name
+            equals: web
+          - var: fixture.json.request.object.metadata.namespace
+            equals: prod
+    steps:
+      - given: the fixture with request.namespace and metadata.namespace set to "kube-system"
+        action: core.set
+        value:
+          apiVersion: admission.k8s.io/v1
+          kind: AdmissionReview
+          request:
+            uid: 705ab4f5-6393-11e8-b7cc-42010a800002
+            kind:
+              group: ''
+              version: v1
+              kind: Pod
+            resource:
+              group: ''
+              version: v1
+              resource: pods
+            name: web
+            operation: CREATE
+            userInfo:
+              username: deployer
+            dryRun: false
+            object:
+              apiVersion: v1
+              kind: Pod
+              metadata:
+                name: web
+                namespace: kube-system
+                labels:
+                  app: web
+                  owner: team-a
+                annotations:
+                  example.test/cost-center: cc-1234
+              spec:
+                serviceAccountName: web
+                containers:
+                  - name: app
+                    image: registry.example.test/app@sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+                    securityContext:
+                      runAsNonRoot: true
+                    resources:
+                      limits:
+                        cpu: 500m
+                        memory: 256Mi
+            oldObject: null
+            namespace: kube-system
+        captureAs: review
+      - when: '"data.k8s.admission.deny" is evaluated'
+        action: engine.eval
+        query: data.k8s.admission.deny
+        input: ${capture.review}
+        captureAs: deny
+      - then: deny is exactly {"namespace \"kube-system\" is reserved"}
+        action: core.noop
+        asserts:
+          - var: deny.error
+            isNull: true
+          - var: deny.defined
+            isTrue: true
+          - var: deny.value
+            count: 1
+          - var: deny.value
+            contains: namespace "kube-system" is reserved
+  - name: k8s-014-validate-service-account-restrictions
+    description: >-
+      K8S-014 Validate service account restrictions. OpaNet scenario(s): PAR-INT-04. The AdmissionReview variants are inline
+      copies of the compliant fixture with the one field the scenario names changed.
+    tags: [K8S-014, p0, PAR-INT-04, in-process, gate, new, defer]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/k8s copied into it as k8s
+        action: fixture.copy
+        from: testdata/integration/k8s
+        to: k8s
+      - and: an engine built from testdata/integration/k8s/admission.rego, audit.rego and config.json with default options
+        action: engine.build
+        modulePaths: [k8s/admission.rego, k8s/audit.rego]
+        dataPaths: [k8s/config.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: the compliant AdmissionReview fixture "pod-compliant.json" for Pod "web" in namespace "prod" with uid "705ab4f5-6393-11e8-b7cc-42010a800002"
+        action: fs.read
+        path: k8s/pod-compliant.json
+        captureAs: fixture
+        asserts:
+          - var: fixture.exists
+            isTrue: true
+          - var: fixture.json.request.uid
+            equals: 705ab4f5-6393-11e8-b7cc-42010a800002
+          - var: fixture.json.request.operation
+            equals: CREATE
+          - var: fixture.json.request.object.kind
+            equals: Pod
+          - var: fixture.json.request.object.metadata.name
+            equals: web
+          - var: fixture.json.request.object.metadata.namespace
+            equals: prod
+    steps:
+      - given: the fixture with serviceAccountName "default"
+        action: core.set
+        value:
+          apiVersion: admission.k8s.io/v1
+          kind: AdmissionReview
+          request:
+            uid: 705ab4f5-6393-11e8-b7cc-42010a800002
+            kind:
+              group: ''
+              version: v1
+              kind: Pod
+            resource:
+              group: ''
+              version: v1
+              resource: pods
+            name: web
+            operation: CREATE
+            userInfo:
+              username: deployer
+            dryRun: false
+            object:
+              apiVersion: v1
+              kind: Pod
+              metadata:
+                name: web
+                namespace: prod
+                labels:
+                  app: web
+                  owner: team-a
+                annotations:
+                  example.test/cost-center: cc-1234
+              spec:
+                serviceAccountName: default
+                containers:
+                  - name: app
+                    image: registry.example.test/app@sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+                    securityContext:
+                      runAsNonRoot: true
+                    resources:
+                      limits:
+                        cpu: 500m
+                        memory: 256Mi
+            oldObject: null
+            namespace: prod
+        captureAs: saDefault
+      - and: a second fixture with serviceAccountName removed
+        action: core.set
+        value:
+          apiVersion: admission.k8s.io/v1
+          kind: AdmissionReview
+          request:
+            uid: 705ab4f5-6393-11e8-b7cc-42010a800002
+            kind:
+              group: ''
+              version: v1
+              kind: Pod
+            resource:
+              group: ''
+              version: v1
+              resource: pods
+            name: web
+            operation: CREATE
+            userInfo:
+              username: deployer
+            dryRun: false
+            object:
+              apiVersion: v1
+              kind: Pod
+              metadata:
+                name: web
+                namespace: prod
+                labels:
+                  app: web
+                  owner: team-a
+                annotations:
+                  example.test/cost-center: cc-1234
+              spec:
+                containers:
+                  - name: app
+                    image: registry.example.test/app@sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+                    securityContext:
+                      runAsNonRoot: true
+                    resources:
+                      limits:
+                        cpu: 500m
+                        memory: 256Mi
+            oldObject: null
+            namespace: prod
+        captureAs: saMissing
+      - when: '"data.k8s.admission.deny" is evaluated for each'
+        action: engine.eval
+        query: data.k8s.admission.deny
+        input: ${capture.saDefault}
+        captureAs: denyDefault
+      - and: for the fixture without serviceAccountName
+        action: engine.eval
+        query: data.k8s.admission.deny
+        input: ${capture.saMissing}
+        captureAs: denyMissing
+      - then: both give exactly {"pod must not use the \"default\" service account"}
+        action: core.noop
+        asserts:
+          - var: denyDefault.error
+            isNull: true
+          - var: denyDefault.defined
+            isTrue: true
+          - var: denyDefault.value
+            count: 1
+          - var: denyDefault.value
+            contains: pod must not use the "default" service account
+      - and: the fixture without serviceAccountName gives the same single message
+        action: core.noop
+        asserts:
+          - var: denyMissing.error
+            isNull: true
+          - var: denyMissing.defined
+            isTrue: true
+          - var: denyMissing.value
+            count: 1
+          - var: denyMissing.value
+            contains: pod must not use the "default" service account
+  - name: k8s-015-validate-rbac-resource-definitions
+    description: >-
+      K8S-015 Validate RBAC resource definitions. OpaNet scenario(s): PAR-INT-05. The AdmissionReview variants are inline
+      copies of the compliant fixture with the one field the scenario names changed.
+    tags: [K8S-015, p0, PAR-INT-05, in-process, gate, new, defer]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/k8s copied into it as k8s
+        action: fixture.copy
+        from: testdata/integration/k8s
+        to: k8s
+      - and: an engine built from testdata/integration/k8s/admission.rego, audit.rego and config.json with default options
+        action: engine.build
+        modulePaths: [k8s/admission.rego, k8s/audit.rego]
+        dataPaths: [k8s/config.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: the compliant AdmissionReview fixture "pod-compliant.json" for Pod "web" in namespace "prod" with uid "705ab4f5-6393-11e8-b7cc-42010a800002"
+        action: fs.read
+        path: k8s/pod-compliant.json
+        captureAs: fixture
+        asserts:
+          - var: fixture.exists
+            isTrue: true
+          - var: fixture.json.request.uid
+            equals: 705ab4f5-6393-11e8-b7cc-42010a800002
+          - var: fixture.json.request.operation
+            equals: CREATE
+          - var: fixture.json.request.object.kind
+            equals: Pod
+          - var: fixture.json.request.object.metadata.name
+            equals: web
+          - var: fixture.json.request.object.metadata.namespace
+            equals: prod
+    steps:
+      - given: an AdmissionReview for ClusterRole "admin-all" with a rule of verbs ["*"] on resources ["*"]
+        action: core.set
+        value:
+          apiVersion: admission.k8s.io/v1
+          kind: AdmissionReview
+          request:
+            uid: 705ab4f5-6393-11e8-b7cc-42010a800002
+            kind:
+              group: rbac.authorization.k8s.io
+              version: v1
+              kind: ClusterRole
+            resource:
+              group: rbac.authorization.k8s.io
+              version: v1
+              resource: clusterroles
+            name: admin-all
+            operation: CREATE
+            userInfo:
+              username: deployer
+            dryRun: false
+            object:
+              apiVersion: rbac.authorization.k8s.io/v1
+              kind: ClusterRole
+              metadata:
+                name: admin-all
+                labels:
+                  app: web
+                  owner: team-a
+                annotations:
+                  example.test/cost-center: cc-1234
+              rules:
+                - apiGroups: ['']
+                  verbs: ['*']
+                  resources: ['*']
+            oldObject: null
+        captureAs: adminAll
+      - and: a ClusterRole "reader" with verbs ["get","list"] on ["pods"]
+        action: core.set
+        value:
+          apiVersion: admission.k8s.io/v1
+          kind: AdmissionReview
+          request:
+            uid: 705ab4f5-6393-11e8-b7cc-42010a800002
+            kind:
+              group: rbac.authorization.k8s.io
+              version: v1
+              kind: ClusterRole
+            resource:
+              group: rbac.authorization.k8s.io
+              version: v1
+              resource: clusterroles
+            name: reader
+            operation: CREATE
+            userInfo:
+              username: deployer
+            dryRun: false
+            object:
+              apiVersion: rbac.authorization.k8s.io/v1
+              kind: ClusterRole
+              metadata:
+                name: reader
+                labels:
+                  app: web
+                  owner: team-a
+                annotations:
+                  example.test/cost-center: cc-1234
+              rules:
+                - apiGroups: ['']
+                  verbs: [get, list]
+                  resources: [pods]
+            oldObject: null
+        captureAs: reader
+      - when: '"data.k8s.admission.deny" is evaluated for each'
+        action: engine.eval
+        query: data.k8s.admission.deny
+        input: ${capture.adminAll}
+        captureAs: denyAdminAll
+      - and: and for ClusterRole "reader"
+        action: engine.eval
+        query: data.k8s.admission.deny
+        input: ${capture.reader}
+        captureAs: denyReader
+      - then: '"admin-all" gives exactly {"ClusterRole \"admin-all\" grants wildcard verbs on wildcard resources"}'
+        action: core.noop
+        asserts:
+          - var: denyAdminAll.error
+            isNull: true
+          - var: denyAdminAll.defined
+            isTrue: true
+          - var: denyAdminAll.value
+            count: 1
+          - var: denyAdminAll.value
+            contains: ClusterRole "admin-all" grants wildcard verbs on wildcard resources
+      - and: '"reader" gives the empty set'
+        action: core.noop
+        asserts:
+          - var: denyReader.error
+            isNull: true
+          - var: denyReader.defined
+            isTrue: true
+          - var: denyReader.value
+            count: 0
+  - name: k8s-016-validate-ingress-configuration
+    description: >-
+      K8S-016 Validate ingress configuration. OpaNet scenario(s): PAR-INT-05. The AdmissionReview variants are inline copies
+      of the compliant fixture with the one field the scenario names changed.
+    tags: [K8S-016, p0, PAR-INT-05, in-process, gate, new, defer]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/k8s copied into it as k8s
+        action: fixture.copy
+        from: testdata/integration/k8s
+        to: k8s
+      - and: an engine built from testdata/integration/k8s/admission.rego, audit.rego and config.json with default options
+        action: engine.build
+        modulePaths: [k8s/admission.rego, k8s/audit.rego]
+        dataPaths: [k8s/config.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: the compliant AdmissionReview fixture "pod-compliant.json" for Pod "web" in namespace "prod" with uid "705ab4f5-6393-11e8-b7cc-42010a800002"
+        action: fs.read
+        path: k8s/pod-compliant.json
+        captureAs: fixture
+        asserts:
+          - var: fixture.exists
+            isTrue: true
+          - var: fixture.json.request.uid
+            equals: 705ab4f5-6393-11e8-b7cc-42010a800002
+          - var: fixture.json.request.operation
+            equals: CREATE
+          - var: fixture.json.request.object.kind
+            equals: Pod
+          - var: fixture.json.request.object.metadata.name
+            equals: web
+          - var: fixture.json.request.object.metadata.namespace
+            equals: prod
+    steps:
+      - given: an AdmissionReview for Ingress "web" with host "web.other.test" and no tls
+        action: core.set
+        value:
+          apiVersion: admission.k8s.io/v1
+          kind: AdmissionReview
+          request:
+            uid: 705ab4f5-6393-11e8-b7cc-42010a800002
+            kind:
+              group: networking.k8s.io
+              version: v1
+              kind: Ingress
+            resource:
+              group: networking.k8s.io
+              version: v1
+              resource: ingresses
+            name: web
+            operation: CREATE
+            userInfo:
+              username: deployer
+            dryRun: false
+            object:
+              apiVersion: networking.k8s.io/v1
+              kind: Ingress
+              metadata:
+                name: web
+                labels:
+                  app: web
+                  owner: team-a
+                annotations:
+                  example.test/cost-center: cc-1234
+                namespace: prod
+              spec:
+                rules:
+                  - host: web.other.test
+                    http:
+                      paths:
+                        - path: /
+                          pathType: Prefix
+                          backend:
+                            service:
+                              name: web
+                              port:
+                                number: 80
+            oldObject: null
+            namespace: prod
+        captureAs: bad
+      - and: one with host "web.example.test" and tls
+        action: core.set
+        value:
+          apiVersion: admission.k8s.io/v1
+          kind: AdmissionReview
+          request:
+            uid: 705ab4f5-6393-11e8-b7cc-42010a800002
+            kind:
+              group: networking.k8s.io
+              version: v1
+              kind: Ingress
+            resource:
+              group: networking.k8s.io
+              version: v1
+              resource: ingresses
+            name: web
+            operation: CREATE
+            userInfo:
+              username: deployer
+            dryRun: false
+            object:
+              apiVersion: networking.k8s.io/v1
+              kind: Ingress
+              metadata:
+                name: web
+                labels:
+                  app: web
+                  owner: team-a
+                annotations:
+                  example.test/cost-center: cc-1234
+                namespace: prod
+              spec:
+                rules:
+                  - host: web.example.test
+                    http:
+                      paths:
+                        - path: /
+                          pathType: Prefix
+                          backend:
+                            service:
+                              name: web
+                              port:
+                                number: 80
+                tls:
+                  - hosts: [web.example.test]
+                    secretName: web-tls
+            oldObject: null
+            namespace: prod
+        captureAs: good
+      - when: '"data.k8s.admission.deny" is evaluated for each'
+        action: engine.eval
+        query: data.k8s.admission.deny
+        input: ${capture.bad}
+        captureAs: denyBad
+      - and: and for the Ingress with tls
+        action: engine.eval
+        query: data.k8s.admission.deny
+        input: ${capture.good}
+        captureAs: denyGood
+      - then: the first gives exactly {"ingress \"web\" host \"web.other.test\" is not under an allowed domain", "ingress
+          \"web\" must define tls"}
+        action: core.noop
+        asserts:
+          - var: denyBad.error
+            isNull: true
+          - var: denyBad.defined
+            isTrue: true
+          - var: denyBad.value
+            count: 2
+          - var: denyBad.value
+            contains: ingress "web" host "web.other.test" is not under an allowed domain
+          - var: denyBad.value
+            contains: ingress "web" must define tls
+      - and: the second gives the empty set
+        action: core.noop
+        asserts:
+          - var: denyGood.error
+            isNull: true
+          - var: denyGood.defined
+            isTrue: true
+          - var: denyGood.value
+            count: 0
+  - name: k8s-017-validate-network-policy-configuration
+    description: >-
+      K8S-017 Validate network policy configuration. OpaNet scenario(s): PAR-INT-05. The AdmissionReview variants are inline
+      copies of the compliant fixture with the one field the scenario names changed.
+    tags: [K8S-017, p0, PAR-INT-05, in-process, gate, new, defer]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/k8s copied into it as k8s
+        action: fixture.copy
+        from: testdata/integration/k8s
+        to: k8s
+      - and: an engine built from testdata/integration/k8s/admission.rego, audit.rego and config.json with default options
+        action: engine.build
+        modulePaths: [k8s/admission.rego, k8s/audit.rego]
+        dataPaths: [k8s/config.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: the compliant AdmissionReview fixture "pod-compliant.json" for Pod "web" in namespace "prod" with uid "705ab4f5-6393-11e8-b7cc-42010a800002"
+        action: fs.read
+        path: k8s/pod-compliant.json
+        captureAs: fixture
+        asserts:
+          - var: fixture.exists
+            isTrue: true
+          - var: fixture.json.request.uid
+            equals: 705ab4f5-6393-11e8-b7cc-42010a800002
+          - var: fixture.json.request.operation
+            equals: CREATE
+          - var: fixture.json.request.object.kind
+            equals: Pod
+          - var: fixture.json.request.object.metadata.name
+            equals: web
+          - var: fixture.json.request.object.metadata.namespace
+            equals: prod
+    steps:
+      - given: an AdmissionReview for NetworkPolicy "allow-all" in "prod" whose spec.ingress contains an empty rule {}
+        action: core.set
+        value:
+          apiVersion: admission.k8s.io/v1
+          kind: AdmissionReview
+          request:
+            uid: 705ab4f5-6393-11e8-b7cc-42010a800002
+            kind:
+              group: networking.k8s.io
+              version: v1
+              kind: NetworkPolicy
+            resource:
+              group: networking.k8s.io
+              version: v1
+              resource: networkpolicies
+            name: allow-all
+            operation: CREATE
+            userInfo:
+              username: deployer
+            dryRun: false
+            object:
+              apiVersion: networking.k8s.io/v1
+              kind: NetworkPolicy
+              metadata:
+                name: allow-all
+                labels:
+                  app: web
+                  owner: team-a
+                annotations:
+                  example.test/cost-center: cc-1234
+                namespace: prod
+              spec:
+                podSelector: {}
+                policyTypes: [Ingress]
+                ingress:
+                  - {}
+            oldObject: null
+            namespace: prod
+        captureAs: allowAll
+      - when: '"data.k8s.admission.deny" is evaluated'
+        action: engine.eval
+        query: data.k8s.admission.deny
+        input: ${capture.allowAll}
+        captureAs: denyAllowAll
+      - then: deny is exactly {"NetworkPolicy \"allow-all\" must not allow ingress from all sources"}
+        action: core.noop
+        asserts:
+          - var: denyAllowAll.error
+            isNull: true
+          - var: denyAllowAll.defined
+            isTrue: true
+          - var: denyAllowAll.value
+            count: 1
+          - var: denyAllowAll.value
+            contains: NetworkPolicy "allow-all" must not allow ingress from all sources
+      - and: a NetworkPolicy whose ingress rule has a podSelector
+        action: core.set
+        value:
+          apiVersion: admission.k8s.io/v1
+          kind: AdmissionReview
+          request:
+            uid: 705ab4f5-6393-11e8-b7cc-42010a800002
+            kind:
+              group: networking.k8s.io
+              version: v1
+              kind: NetworkPolicy
+            resource:
+              group: networking.k8s.io
+              version: v1
+              resource: networkpolicies
+            name: from-web
+            operation: CREATE
+            userInfo:
+              username: deployer
+            dryRun: false
+            object:
+              apiVersion: networking.k8s.io/v1
+              kind: NetworkPolicy
+              metadata:
+                name: from-web
+                labels:
+                  app: web
+                  owner: team-a
+                annotations:
+                  example.test/cost-center: cc-1234
+                namespace: prod
+              spec:
+                podSelector: {}
+                policyTypes: [Ingress]
+                ingress:
+                  - from:
+                      - podSelector:
+                          matchLabels:
+                            app: web
+            oldObject: null
+            namespace: prod
+        captureAs: scoped
+      - and: is evaluated the same way
+        action: engine.eval
+        query: data.k8s.admission.deny
+        input: ${capture.scoped}
+        captureAs: denyScoped
+      - and: gives the empty set
+        action: core.noop
+        asserts:
+          - var: denyScoped.error
+            isNull: true
+          - var: denyScoped.defined
+            isTrue: true
+          - var: denyScoped.value
+            count: 0
+  - name: k8s-018-validate-persistent-volume-requirements
+    description: >-
+      K8S-018 Validate persistent volume requirements. OpaNet scenario(s): PAR-INT-05. The AdmissionReview variants are inline
+      copies of the compliant fixture with the one field the scenario names changed.
+    tags: [K8S-018, p0, PAR-INT-05, in-process, gate, new, defer]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/k8s copied into it as k8s
+        action: fixture.copy
+        from: testdata/integration/k8s
+        to: k8s
+      - and: an engine built from testdata/integration/k8s/admission.rego, audit.rego and config.json with default options
+        action: engine.build
+        modulePaths: [k8s/admission.rego, k8s/audit.rego]
+        dataPaths: [k8s/config.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: the compliant AdmissionReview fixture "pod-compliant.json" for Pod "web" in namespace "prod" with uid "705ab4f5-6393-11e8-b7cc-42010a800002"
+        action: fs.read
+        path: k8s/pod-compliant.json
+        captureAs: fixture
+        asserts:
+          - var: fixture.exists
+            isTrue: true
+          - var: fixture.json.request.uid
+            equals: 705ab4f5-6393-11e8-b7cc-42010a800002
+          - var: fixture.json.request.operation
+            equals: CREATE
+          - var: fixture.json.request.object.kind
+            equals: Pod
+          - var: fixture.json.request.object.metadata.name
+            equals: web
+          - var: fixture.json.request.object.metadata.namespace
+            equals: prod
+    steps:
+      - given: an AdmissionReview for PersistentVolume "pv1" with hostPath {"path":"/data"}
+        action: core.set
+        value:
+          apiVersion: admission.k8s.io/v1
+          kind: AdmissionReview
+          request:
+            uid: 705ab4f5-6393-11e8-b7cc-42010a800002
+            kind:
+              group: ''
+              version: v1
+              kind: PersistentVolume
+            resource:
+              group: ''
+              version: v1
+              resource: persistentvolumes
+            name: pv1
+            operation: CREATE
+            userInfo:
+              username: deployer
+            dryRun: false
+            object:
+              apiVersion: v1
+              kind: PersistentVolume
+              metadata:
+                name: pv1
+                labels:
+                  app: web
+                  owner: team-a
+                annotations:
+                  example.test/cost-center: cc-1234
+              spec:
+                capacity:
+                  storage: 10Gi
+                accessModes: [ReadWriteOnce]
+                hostPath:
+                  path: /data
+            oldObject: null
+        captureAs: hostPv
+      - when: '"data.k8s.admission.deny" is evaluated'
+        action: engine.eval
+        query: data.k8s.admission.deny
+        input: ${capture.hostPv}
+        captureAs: denyHostPv
+      - then: deny is exactly {"PersistentVolume \"pv1\" must not use hostPath"}
+        action: core.noop
+        asserts:
+          - var: denyHostPv.error
+            isNull: true
+          - var: denyHostPv.defined
+            isTrue: true
+          - var: denyHostPv.value
+            count: 1
+          - var: denyHostPv.value
+            contains: PersistentVolume "pv1" must not use hostPath
+      - and: a PersistentVolume backed by a csi driver
+        action: core.set
+        value:
+          apiVersion: admission.k8s.io/v1
+          kind: AdmissionReview
+          request:
+            uid: 705ab4f5-6393-11e8-b7cc-42010a800002
+            kind:
+              group: ''
+              version: v1
+              kind: PersistentVolume
+            resource:
+              group: ''
+              version: v1
+              resource: persistentvolumes
+            name: pv2
+            operation: CREATE
+            userInfo:
+              username: deployer
+            dryRun: false
+            object:
+              apiVersion: v1
+              kind: PersistentVolume
+              metadata:
+                name: pv2
+                labels:
+                  app: web
+                  owner: team-a
+                annotations:
+                  example.test/cost-center: cc-1234
+              spec:
+                capacity:
+                  storage: 10Gi
+                accessModes: [ReadWriteOnce]
+                csi:
+                  driver: disk.csi.example.test
+                  volumeHandle: vol-2
+            oldObject: null
+        captureAs: csiPv
+      - and: is evaluated the same way
+        action: engine.eval
+        query: data.k8s.admission.deny
+        input: ${capture.csiPv}
+        captureAs: denyCsiPv
+      - and: gives the empty set
+        action: core.noop
+        asserts:
+          - var: denyCsiPv.error
+            isNull: true
+          - var: denyCsiPv.defined
+            isTrue: true
+          - var: denyCsiPv.value
+            count: 0
+  - name: k8s-019-validate-storage-class-restrictions
+    description: >-
+      K8S-019 Validate storage class restrictions. OpaNet scenario(s): PAR-INT-05. The AdmissionReview variants are inline
+      copies of the compliant fixture with the one field the scenario names changed.
+    tags: [K8S-019, p0, PAR-INT-05, in-process, gate, new, defer]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/k8s copied into it as k8s
+        action: fixture.copy
+        from: testdata/integration/k8s
+        to: k8s
+      - and: an engine built from testdata/integration/k8s/admission.rego, audit.rego and config.json with default options
+        action: engine.build
+        modulePaths: [k8s/admission.rego, k8s/audit.rego]
+        dataPaths: [k8s/config.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: the compliant AdmissionReview fixture "pod-compliant.json" for Pod "web" in namespace "prod" with uid "705ab4f5-6393-11e8-b7cc-42010a800002"
+        action: fs.read
+        path: k8s/pod-compliant.json
+        captureAs: fixture
+        asserts:
+          - var: fixture.exists
+            isTrue: true
+          - var: fixture.json.request.uid
+            equals: 705ab4f5-6393-11e8-b7cc-42010a800002
+          - var: fixture.json.request.operation
+            equals: CREATE
+          - var: fixture.json.request.object.kind
+            equals: Pod
+          - var: fixture.json.request.object.metadata.name
+            equals: web
+          - var: fixture.json.request.object.metadata.namespace
+            equals: prod
+    steps:
+      - given: an AdmissionReview for PersistentVolumeClaim "data" with storageClassName "premium"
+        action: core.set
+        value:
+          apiVersion: admission.k8s.io/v1
+          kind: AdmissionReview
+          request:
+            uid: 705ab4f5-6393-11e8-b7cc-42010a800002
+            kind:
+              group: ''
+              version: v1
+              kind: PersistentVolumeClaim
+            resource:
+              group: ''
+              version: v1
+              resource: persistentvolumeclaims
+            name: data
+            operation: CREATE
+            userInfo:
+              username: deployer
+            dryRun: false
+            object:
+              apiVersion: v1
+              kind: PersistentVolumeClaim
+              metadata:
+                name: data
+                labels:
+                  app: web
+                  owner: team-a
+                annotations:
+                  example.test/cost-center: cc-1234
+                namespace: prod
+              spec:
+                storageClassName: premium
+                accessModes: [ReadWriteOnce]
+                resources:
+                  requests:
+                    storage: 10Gi
+            oldObject: null
+            namespace: prod
+        captureAs: premium
+      - when: '"data.k8s.admission.deny" is evaluated'
+        action: engine.eval
+        query: data.k8s.admission.deny
+        input: ${capture.premium}
+        captureAs: denyPremium
+      - then: deny is exactly {"PersistentVolumeClaim \"data\" uses storage class \"premium\" which is not allowed"}
+        action: core.noop
+        asserts:
+          - var: denyPremium.error
+            isNull: true
+          - var: denyPremium.defined
+            isTrue: true
+          - var: denyPremium.value
+            count: 1
+          - var: denyPremium.value
+            contains: PersistentVolumeClaim "data" uses storage class "premium" which is not allowed
+      - and: storageClassName "fast"
+        action: core.set
+        value:
+          apiVersion: admission.k8s.io/v1
+          kind: AdmissionReview
+          request:
+            uid: 705ab4f5-6393-11e8-b7cc-42010a800002
+            kind:
+              group: ''
+              version: v1
+              kind: PersistentVolumeClaim
+            resource:
+              group: ''
+              version: v1
+              resource: persistentvolumeclaims
+            name: data
+            operation: CREATE
+            userInfo:
+              username: deployer
+            dryRun: false
+            object:
+              apiVersion: v1
+              kind: PersistentVolumeClaim
+              metadata:
+                name: data
+                labels:
+                  app: web
+                  owner: team-a
+                annotations:
+                  example.test/cost-center: cc-1234
+                namespace: prod
+              spec:
+                storageClassName: fast
+                accessModes: [ReadWriteOnce]
+                resources:
+                  requests:
+                    storage: 10Gi
+            oldObject: null
+            namespace: prod
+        captureAs: fast
+      - and: is evaluated the same way
+        action: engine.eval
+        query: data.k8s.admission.deny
+        input: ${capture.fast}
+        captureAs: denyFast
+      - and: gives the empty set
+        action: core.noop
+        asserts:
+          - var: denyFast.error
+            isNull: true
+          - var: denyFast.defined
+            isTrue: true
+          - var: denyFast.value
+            count: 0
+  - name: k8s-020-validate-deployment-replica-requirements
+    description: >-
+      K8S-020 Validate deployment replica requirements. OpaNet scenario(s): PAR-INT-05. The AdmissionReview variants are inline
+      copies of the compliant fixture with the one field the scenario names changed.
+    tags: [K8S-020, p0, PAR-INT-05, in-process, gate, new, defer]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/k8s copied into it as k8s
+        action: fixture.copy
+        from: testdata/integration/k8s
+        to: k8s
+      - and: an engine built from testdata/integration/k8s/admission.rego, audit.rego and config.json with default options
+        action: engine.build
+        modulePaths: [k8s/admission.rego, k8s/audit.rego]
+        dataPaths: [k8s/config.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: the compliant AdmissionReview fixture "pod-compliant.json" for Pod "web" in namespace "prod" with uid "705ab4f5-6393-11e8-b7cc-42010a800002"
+        action: fs.read
+        path: k8s/pod-compliant.json
+        captureAs: fixture
+        asserts:
+          - var: fixture.exists
+            isTrue: true
+          - var: fixture.json.request.uid
+            equals: 705ab4f5-6393-11e8-b7cc-42010a800002
+          - var: fixture.json.request.operation
+            equals: CREATE
+          - var: fixture.json.request.object.kind
+            equals: Pod
+          - var: fixture.json.request.object.metadata.name
+            equals: web
+          - var: fixture.json.request.object.metadata.namespace
+            equals: prod
+    steps:
+      - given: an AdmissionReview for Deployment "web" in namespace "prod" with spec.replicas 1
+        action: core.set
+        value:
+          apiVersion: admission.k8s.io/v1
+          kind: AdmissionReview
+          request:
+            uid: 705ab4f5-6393-11e8-b7cc-42010a800002
+            kind:
+              group: apps
+              version: v1
+              kind: Deployment
+            resource:
+              group: apps
+              version: v1
+              resource: deployments
+            name: web
+            operation: CREATE
+            userInfo:
+              username: deployer
+            dryRun: false
+            object:
+              apiVersion: apps/v1
+              kind: Deployment
+              metadata:
+                name: web
+                labels:
+                  app: web
+                  owner: team-a
+                annotations:
+                  example.test/cost-center: cc-1234
+                namespace: prod
+              spec:
+                replicas: 1
+                selector:
+                  matchLabels:
+                    app: web
+                template:
+                  metadata:
+                    labels:
+                      app: web
+                      owner: team-a
+                    annotations:
+                      example.test/cost-center: cc-1234
+                  spec:
+                    serviceAccountName: web
+                    containers:
+                      - name: app
+                        image: registry.example.test/app@sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+                        securityContext:
+                          runAsNonRoot: true
+                        resources:
+                          limits:
+                            cpu: 500m
+                            memory: 256Mi
+            oldObject: null
+            namespace: prod
+        captureAs: one
+      - when: '"data.k8s.admission.deny" is evaluated'
+        action: engine.eval
+        query: data.k8s.admission.deny
+        input: ${capture.one}
+        captureAs: denyOne
+      - then: deny is exactly {"Deployment \"web\" in namespace \"prod\" must have at least 2 replicas"}
+        action: core.noop
+        asserts:
+          - var: denyOne.error
+            isNull: true
+          - var: denyOne.defined
+            isTrue: true
+          - var: denyOne.value
+            count: 1
+          - var: denyOne.value
+            contains: Deployment "web" in namespace "prod" must have at least 2 replicas
+      - and: spec.replicas 2
+        action: core.set
+        value:
+          apiVersion: admission.k8s.io/v1
+          kind: AdmissionReview
+          request:
+            uid: 705ab4f5-6393-11e8-b7cc-42010a800002
+            kind:
+              group: apps
+              version: v1
+              kind: Deployment
+            resource:
+              group: apps
+              version: v1
+              resource: deployments
+            name: web
+            operation: CREATE
+            userInfo:
+              username: deployer
+            dryRun: false
+            object:
+              apiVersion: apps/v1
+              kind: Deployment
+              metadata:
+                name: web
+                labels:
+                  app: web
+                  owner: team-a
+                annotations:
+                  example.test/cost-center: cc-1234
+                namespace: prod
+              spec:
+                replicas: 2
+                selector:
+                  matchLabels:
+                    app: web
+                template:
+                  metadata:
+                    labels:
+                      app: web
+                      owner: team-a
+                    annotations:
+                      example.test/cost-center: cc-1234
+                  spec:
+                    serviceAccountName: web
+                    containers:
+                      - name: app
+                        image: registry.example.test/app@sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+                        securityContext:
+                          runAsNonRoot: true
+                        resources:
+                          limits:
+                            cpu: 500m
+                            memory: 256Mi
+            oldObject: null
+            namespace: prod
+        captureAs: two
+      - and: is evaluated the same way
+        action: engine.eval
+        query: data.k8s.admission.deny
+        input: ${capture.two}
+        captureAs: denyTwo
+      - and: gives the empty set
+        action: core.noop
+        asserts:
+          - var: denyTwo.error
+            isNull: true
+          - var: denyTwo.defined
+            isTrue: true
+          - var: denyTwo.value
+            count: 0
+  - name: k8s-021-validate-custom-resources
+    description: >-
+      K8S-021 Validate custom resources. OpaNet scenario(s): PAR-INT-05. The AdmissionReview variants are inline copies of
+      the compliant fixture with the one field the scenario names changed.
+    tags: [K8S-021, p0, PAR-INT-05, in-process, gate, new, defer]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/k8s copied into it as k8s
+        action: fixture.copy
+        from: testdata/integration/k8s
+        to: k8s
+      - and: an engine built from testdata/integration/k8s/admission.rego, audit.rego and config.json with default options
+        action: engine.build
+        modulePaths: [k8s/admission.rego, k8s/audit.rego]
+        dataPaths: [k8s/config.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: the compliant AdmissionReview fixture "pod-compliant.json" for Pod "web" in namespace "prod" with uid "705ab4f5-6393-11e8-b7cc-42010a800002"
+        action: fs.read
+        path: k8s/pod-compliant.json
+        captureAs: fixture
+        asserts:
+          - var: fixture.exists
+            isTrue: true
+          - var: fixture.json.request.uid
+            equals: 705ab4f5-6393-11e8-b7cc-42010a800002
+          - var: fixture.json.request.operation
+            equals: CREATE
+          - var: fixture.json.request.object.kind
+            equals: Pod
+          - var: fixture.json.request.object.metadata.name
+            equals: web
+          - var: fixture.json.request.object.metadata.namespace
+            equals: prod
+    steps:
+      - given: an AdmissionReview for kind "Database" group "db.example.test" version "v1" named "orders" with spec.backup.enabled
+          false
+        action: core.set
+        value:
+          apiVersion: admission.k8s.io/v1
+          kind: AdmissionReview
+          request:
+            uid: 705ab4f5-6393-11e8-b7cc-42010a800002
+            kind:
+              group: db.example.test
+              version: v1
+              kind: Database
+            resource:
+              group: db.example.test
+              version: v1
+              resource: databases
+            name: orders
+            operation: CREATE
+            userInfo:
+              username: deployer
+            dryRun: false
+            object:
+              apiVersion: db.example.test/v1
+              kind: Database
+              metadata:
+                name: orders
+                labels:
+                  app: web
+                  owner: team-a
+                annotations:
+                  example.test/cost-center: cc-1234
+                namespace: prod
+              spec:
+                engine: postgres
+                backup:
+                  enabled: false
+            oldObject: null
+            namespace: prod
+        captureAs: db
+      - when: '"data.k8s.admission.deny" is evaluated'
+        action: engine.eval
+        query: data.k8s.admission.deny
+        input: ${capture.db}
+        captureAs: denyDb
+      - then: deny is exactly {"Database \"orders\" must enable backups"}
+        action: core.noop
+        asserts:
+          - var: denyDb.error
+            isNull: true
+          - var: denyDb.defined
+            isTrue: true
+          - var: denyDb.value
+            count: 1
+          - var: denyDb.value
+            contains: Database "orders" must enable backups
+      - and: a ConfigMap, a kind the policy does not know
+        action: core.set
+        value:
+          apiVersion: admission.k8s.io/v1
+          kind: AdmissionReview
+          request:
+            uid: 705ab4f5-6393-11e8-b7cc-42010a800002
+            kind:
+              group: ''
+              version: v1
+              kind: ConfigMap
+            resource:
+              group: ''
+              version: v1
+              resource: configmaps
+            name: settings
+            operation: CREATE
+            userInfo:
+              username: deployer
+            dryRun: false
+            object:
+              apiVersion: v1
+              kind: ConfigMap
+              metadata:
+                name: settings
+                labels:
+                  app: web
+                  owner: team-a
+                annotations:
+                  example.test/cost-center: cc-1234
+                namespace: prod
+              data:
+                mode: production
+            oldObject: null
+            namespace: prod
+        captureAs: cm
+      - and: is evaluated the same way
+        action: engine.eval
+        query: data.k8s.admission.deny
+        input: ${capture.cm}
+        captureAs: denyCm
+      - and: gives the empty set
+        action: core.noop
+        asserts:
+          - var: denyCm.error
+            isNull: true
+          - var: denyCm.defined
+            isTrue: true
+          - var: denyCm.value
+            count: 0
+  - name: k8s-022-validate-resource-updates
+    description: >-
+      K8S-022 Validate resource updates. OpaNet scenario(s): PAR-INT-06. The AdmissionReview variants are inline copies of
+      the compliant fixture with the one field the scenario names changed.
+    tags: [K8S-022, p0, PAR-INT-06, in-process, gate, new, defer]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/k8s copied into it as k8s
+        action: fixture.copy
+        from: testdata/integration/k8s
+        to: k8s
+      - and: an engine built from testdata/integration/k8s/admission.rego, audit.rego and config.json with default options
+        action: engine.build
+        modulePaths: [k8s/admission.rego, k8s/audit.rego]
+        dataPaths: [k8s/config.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: the compliant AdmissionReview fixture "pod-compliant.json" for Pod "web" in namespace "prod" with uid "705ab4f5-6393-11e8-b7cc-42010a800002"
+        action: fs.read
+        path: k8s/pod-compliant.json
+        captureAs: fixture
+        asserts:
+          - var: fixture.exists
+            isTrue: true
+          - var: fixture.json.request.uid
+            equals: 705ab4f5-6393-11e8-b7cc-42010a800002
+          - var: fixture.json.request.operation
+            equals: CREATE
+          - var: fixture.json.request.object.kind
+            equals: Pod
+          - var: fixture.json.request.object.metadata.name
+            equals: web
+          - var: fixture.json.request.object.metadata.namespace
+            equals: prod
+    steps:
+      - given: an UPDATE request whose oldObject has label owner "team-a" and whose object has owner "team-b"
+        action: core.set
+        value:
+          apiVersion: admission.k8s.io/v1
+          kind: AdmissionReview
+          request:
+            uid: 705ab4f5-6393-11e8-b7cc-42010a800002
+            kind:
+              group: ''
+              version: v1
+              kind: Pod
+            resource:
+              group: ''
+              version: v1
+              resource: pods
+            name: web
+            operation: UPDATE
+            userInfo:
+              username: deployer
+            dryRun: false
+            object:
+              apiVersion: v1
+              kind: Pod
+              metadata:
+                name: web
+                namespace: prod
+                labels:
+                  app: web
+                  owner: team-b
+                annotations:
+                  example.test/cost-center: cc-1234
+              spec:
+                serviceAccountName: web
+                containers:
+                  - name: app
+                    image: registry.example.test/app@sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+                    securityContext:
+                      runAsNonRoot: true
+                    resources:
+                      limits:
+                        cpu: 500m
+                        memory: 256Mi
+            oldObject:
+              apiVersion: v1
+              kind: Pod
+              metadata:
+                name: web
+                namespace: prod
+                labels:
+                  app: web
+                  owner: team-a
+                annotations:
+                  example.test/cost-center: cc-1234
+              spec:
+                serviceAccountName: web
+                containers:
+                  - name: app
+                    image: registry.example.test/app@sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+                    securityContext:
+                      runAsNonRoot: true
+                    resources:
+                      limits:
+                        cpu: 500m
+                        memory: 256Mi
+            namespace: prod
+        captureAs: review
+      - when: '"data.k8s.admission.deny" is evaluated'
+        action: engine.eval
+        query: data.k8s.admission.deny
+        input: ${capture.review}
+        captureAs: deny
+      - then: deny is exactly {"label \"owner\" is immutable"}
+        action: core.noop
+        asserts:
+          - var: deny.error
+            isNull: true
+          - var: deny.defined
+            isTrue: true
+          - var: deny.value
+            count: 1
+          - var: deny.value
+            contains: label "owner" is immutable
+  - name: k8s-023-validate-resource-deletion
+    description: >-
+      K8S-023 Validate resource deletion. OpaNet scenario(s): PAR-INT-06. The AdmissionReview variants are inline copies of
+      the compliant fixture with the one field the scenario names changed.
+    tags: [K8S-023, p0, PAR-INT-06, in-process, gate, new, defer]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/k8s copied into it as k8s
+        action: fixture.copy
+        from: testdata/integration/k8s
+        to: k8s
+      - and: an engine built from testdata/integration/k8s/admission.rego, audit.rego and config.json with default options
+        action: engine.build
+        modulePaths: [k8s/admission.rego, k8s/audit.rego]
+        dataPaths: [k8s/config.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: the compliant AdmissionReview fixture "pod-compliant.json" for Pod "web" in namespace "prod" with uid "705ab4f5-6393-11e8-b7cc-42010a800002"
+        action: fs.read
+        path: k8s/pod-compliant.json
+        captureAs: fixture
+        asserts:
+          - var: fixture.exists
+            isTrue: true
+          - var: fixture.json.request.uid
+            equals: 705ab4f5-6393-11e8-b7cc-42010a800002
+          - var: fixture.json.request.operation
+            equals: CREATE
+          - var: fixture.json.request.object.kind
+            equals: Pod
+          - var: fixture.json.request.object.metadata.name
+            equals: web
+          - var: fixture.json.request.object.metadata.namespace
+            equals: prod
+    steps:
+      - given: a DELETE request with object null and oldObject labelled protected "true"
+        action: core.set
+        value:
+          apiVersion: admission.k8s.io/v1
+          kind: AdmissionReview
+          request:
+            uid: 705ab4f5-6393-11e8-b7cc-42010a800002
+            kind:
+              group: ''
+              version: v1
+              kind: Pod
+            resource:
+              group: ''
+              version: v1
+              resource: pods
+            name: web
+            operation: DELETE
+            userInfo:
+              username: deployer
+            dryRun: false
+            object: null
+            oldObject:
+              apiVersion: v1
+              kind: Pod
+              metadata:
+                name: web
+                namespace: prod
+                labels:
+                  app: web
+                  owner: team-a
+                  protected: 'true'
+                annotations:
+                  example.test/cost-center: cc-1234
+              spec:
+                serviceAccountName: web
+                containers:
+                  - name: app
+                    image: registry.example.test/app@sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+                    securityContext:
+                      runAsNonRoot: true
+                    resources:
+                      limits:
+                        cpu: 500m
+                        memory: 256Mi
+            namespace: prod
+        captureAs: protectedDelete
+      - and: the same request without the label
+        action: core.set
+        value:
+          apiVersion: admission.k8s.io/v1
+          kind: AdmissionReview
+          request:
+            uid: 705ab4f5-6393-11e8-b7cc-42010a800002
+            kind:
+              group: ''
+              version: v1
+              kind: Pod
+            resource:
+              group: ''
+              version: v1
+              resource: pods
+            name: web
+            operation: DELETE
+            userInfo:
+              username: deployer
+            dryRun: false
+            object: null
+            oldObject:
+              apiVersion: v1
+              kind: Pod
+              metadata:
+                name: web
+                namespace: prod
+                labels:
+                  app: web
+                  owner: team-a
+                annotations:
+                  example.test/cost-center: cc-1234
+              spec:
+                serviceAccountName: web
+                containers:
+                  - name: app
+                    image: registry.example.test/app@sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+                    securityContext:
+                      runAsNonRoot: true
+                    resources:
+                      limits:
+                        cpu: 500m
+                        memory: 256Mi
+            namespace: prod
+        captureAs: plainDelete
+      - when: '"data.k8s.admission.deny" is evaluated for each'
+        action: engine.eval
+        query: data.k8s.admission.deny
+        input: ${capture.protectedDelete}
+        captureAs: denyProtected
+      - and: and for the unprotected DELETE
+        action: engine.eval
+        query: data.k8s.admission.deny
+        input: ${capture.plainDelete}
+        captureAs: denyPlain
+      - then: the protected one gives exactly {"Pod \"web\" is protected and cannot be deleted"}
+        action: core.noop
+        asserts:
+          - var: denyProtected.error
+            isNull: true
+          - var: denyProtected.defined
+            isTrue: true
+          - var: denyProtected.value
+            count: 1
+          - var: denyProtected.value
+            contains: Pod "web" is protected and cannot be deleted
+      - and: the unprotected one gives the empty set and no evaluation error is raised
+        action: core.noop
+        asserts:
+          - var: denyPlain.error
+            isNull: true
+          - var: denyPlain.defined
+            isTrue: true
+          - var: denyPlain.value
+            count: 0
+  - name: k8s-024-validate-dry-run-admission
+    description: >-
+      K8S-024 Validate dry-run admission. OpaNet scenario(s): PAR-INT-06. The AdmissionReview variants are inline copies of
+      the compliant fixture with the one field the scenario names changed.
+    tags: [K8S-024, p0, PAR-INT-06, in-process, gate, new, defer]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/k8s copied into it as k8s
+        action: fixture.copy
+        from: testdata/integration/k8s
+        to: k8s
+      - and: an engine built from testdata/integration/k8s/admission.rego, audit.rego and config.json with default options
+        action: engine.build
+        modulePaths: [k8s/admission.rego, k8s/audit.rego]
+        dataPaths: [k8s/config.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: the compliant AdmissionReview fixture "pod-compliant.json" for Pod "web" in namespace "prod" with uid "705ab4f5-6393-11e8-b7cc-42010a800002"
+        action: fs.read
+        path: k8s/pod-compliant.json
+        captureAs: fixture
+        asserts:
+          - var: fixture.exists
+            isTrue: true
+          - var: fixture.json.request.uid
+            equals: 705ab4f5-6393-11e8-b7cc-42010a800002
+          - var: fixture.json.request.operation
+            equals: CREATE
+          - var: fixture.json.request.object.kind
+            equals: Pod
+          - var: fixture.json.request.object.metadata.name
+            equals: web
+          - var: fixture.json.request.object.metadata.namespace
+            equals: prod
+    steps:
+      - given: the compliant fixture and the privileged fixture, each with request.dryRun true
+        action: core.set
+        value:
+          apiVersion: admission.k8s.io/v1
+          kind: AdmissionReview
+          request:
+            uid: 705ab4f5-6393-11e8-b7cc-42010a800002
+            kind:
+              group: ''
+              version: v1
+              kind: Pod
+            resource:
+              group: ''
+              version: v1
+              resource: pods
+            name: web
+            operation: CREATE
+            userInfo:
+              username: deployer
+            dryRun: true
+            object:
+              apiVersion: v1
+              kind: Pod
+              metadata:
+                name: web
+                namespace: prod
+                labels:
+                  app: web
+                  owner: team-a
+                annotations:
+                  example.test/cost-center: cc-1234
+              spec:
+                serviceAccountName: web
+                containers:
+                  - name: app
+                    image: registry.example.test/app@sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+                    securityContext:
+                      runAsNonRoot: true
+                    resources:
+                      limits:
+                        cpu: 500m
+                        memory: 256Mi
+            oldObject: null
+            namespace: prod
+        captureAs: dryCompliant
+      - and: the privileged fixture with request.dryRun true
+        action: core.set
+        value:
+          apiVersion: admission.k8s.io/v1
+          kind: AdmissionReview
+          request:
+            uid: 705ab4f5-6393-11e8-b7cc-42010a800002
+            kind:
+              group: ''
+              version: v1
+              kind: Pod
+            resource:
+              group: ''
+              version: v1
+              resource: pods
+            name: web
+            operation: CREATE
+            userInfo:
+              username: deployer
+            dryRun: true
+            object:
+              apiVersion: v1
+              kind: Pod
+              metadata:
+                name: web
+                namespace: prod
+                labels:
+                  app: web
+                  owner: team-a
+                annotations:
+                  example.test/cost-center: cc-1234
+              spec:
+                serviceAccountName: web
+                containers:
+                  - name: app
+                    image: registry.example.test/app@sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+                    securityContext:
+                      runAsNonRoot: true
+                      privileged: true
+                    resources:
+                      limits:
+                        cpu: 500m
+                        memory: 256Mi
+            oldObject: null
+            namespace: prod
+        captureAs: dryPrivileged
+      - and: the same two fixtures with dryRun false
+        action: core.set
+        value:
+          apiVersion: admission.k8s.io/v1
+          kind: AdmissionReview
+          request:
+            uid: 705ab4f5-6393-11e8-b7cc-42010a800002
+            kind:
+              group: ''
+              version: v1
+              kind: Pod
+            resource:
+              group: ''
+              version: v1
+              resource: pods
+            name: web
+            operation: CREATE
+            userInfo:
+              username: deployer
+            dryRun: false
+            object:
+              apiVersion: v1
+              kind: Pod
+              metadata:
+                name: web
+                namespace: prod
+                labels:
+                  app: web
+                  owner: team-a
+                annotations:
+                  example.test/cost-center: cc-1234
+              spec:
+                serviceAccountName: web
+                containers:
+                  - name: app
+                    image: registry.example.test/app@sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+                    securityContext:
+                      runAsNonRoot: true
+                    resources:
+                      limits:
+                        cpu: 500m
+                        memory: 256Mi
+            oldObject: null
+            namespace: prod
+        captureAs: wetCompliant
+      - and: the privileged fixture with dryRun false
+        action: core.set
+        value:
+          apiVersion: admission.k8s.io/v1
+          kind: AdmissionReview
+          request:
+            uid: 705ab4f5-6393-11e8-b7cc-42010a800002
+            kind:
+              group: ''
+              version: v1
+              kind: Pod
+            resource:
+              group: ''
+              version: v1
+              resource: pods
+            name: web
+            operation: CREATE
+            userInfo:
+              username: deployer
+            dryRun: false
+            object:
+              apiVersion: v1
+              kind: Pod
+              metadata:
+                name: web
+                namespace: prod
+                labels:
+                  app: web
+                  owner: team-a
+                annotations:
+                  example.test/cost-center: cc-1234
+              spec:
+                serviceAccountName: web
+                containers:
+                  - name: app
+                    image: registry.example.test/app@sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+                    securityContext:
+                      runAsNonRoot: true
+                      privileged: true
+                    resources:
+                      limits:
+                        cpu: 500m
+                        memory: 256Mi
+            oldObject: null
+            namespace: prod
+        captureAs: wetPrivileged
+      - when: '"data.k8s.admission.response" is evaluated for each'
+        action: engine.eval
+        query: data.k8s.admission.response
+        input: ${capture.dryCompliant}
+        captureAs: respDryCompliant
+      - and: for the privileged dry-run fixture
+        action: engine.eval
+        query: data.k8s.admission.response
+        input: ${capture.dryPrivileged}
+        captureAs: respDryPrivileged
+      - and: for the compliant fixture with dryRun false
+        action: engine.eval
+        query: data.k8s.admission.response
+        input: ${capture.wetCompliant}
+        captureAs: respWetCompliant
+      - and: for the privileged fixture with dryRun false
+        action: engine.eval
+        query: data.k8s.admission.response
+        input: ${capture.wetPrivileged}
+        captureAs: respWetPrivileged
+      - then: each response equals the response for the same fixture with dryRun false
+        action: core.noop
+        asserts:
+          - var: respWetCompliant.value.allowed
+            isTrue: true
+          - var: respDryCompliant.value.allowed
+            equals: ${capture.respWetCompliant.value.allowed}
+          - var: respDryCompliant.value.uid
+            equals: ${capture.respWetCompliant.value.uid}
+          - var: respDryCompliant.value.status
+            isNull: true
+          - var: respWetPrivileged.value.allowed
+            isFalse: true
+          - var: respDryPrivileged.value.allowed
+            equals: ${capture.respWetPrivileged.value.allowed}
+          - var: respDryPrivileged.value.uid
+            equals: ${capture.respWetPrivileged.value.uid}
+          - var: respDryPrivileged.value.status.message
+            equals: ${capture.respWetPrivileged.value.status.message}
+  - name: k8s-025-admission-webhook-timeout
+    description: 'K8S-025 Admission webhook timeout. OpaNet scenario(s): PAR-INT-07, E2E-P4-11.'
+    tags: [K8S-025, p0, PAR-INT-07, E2E-P4-11, container, ci-only, scope-gated, out]
+    steps:
+      - given: a kind cluster with OpaNet.Server as a validating webhook with timeoutSeconds 2, and a policy variant whose
+          deny calls a loopback stub that sleeps 5 s
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-INT-07 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: a compliant Pod is created in namespace "guarded"
+        action: core.noop
+      - then: the API server stops waiting after about 2 s and applies the webhook's failurePolicy
+        action: core.noop
+  - name: k8s-026-fail-open-configuration
+    description: 'K8S-026 Fail-open configuration. OpaNet scenario(s): PAR-INT-07.'
+    tags: [K8S-026, p0, PAR-INT-07, container, ci-only, scope-gated, out]
+    steps:
+      - given: the K8S-025 setup with failurePolicy Ignore
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-INT-07 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: a compliant Pod is created while the webhook times out
+        action: core.noop
+      - then: the Pod is admitted
+        action: core.noop
+  - name: k8s-027-fail-closed-configuration
+    description: 'K8S-027 Fail-closed configuration. OpaNet scenario(s): PAR-INT-07.'
+    tags: [K8S-027, p0, PAR-INT-07, container, ci-only, scope-gated, out]
+    steps:
+      - given: the K8S-025 setup with failurePolicy Fail
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-INT-07 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: a compliant Pod is created while the webhook times out
+        action: core.noop
+      - then: the Pod is rejected with the API server's webhook timeout error
+        action: core.noop
+  - name: k8s-028-webhook-certificate-rotation
+    description: 'K8S-028 Webhook certificate rotation. OpaNet scenario(s): PAR-NET-01.'
+    tags: [K8S-028, p0, PAR-NET-01, process, ci-only, planned, scope-gated, out]
+    steps:
+      - given: OpaNet.Server over HTTPS with --tls-cert-file, --tls-private-key-file and --tls-cert-refresh-period 100ms
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-NET-01 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the certificate files are replaced with a new serial, then with an empty file, then with the original
+        action: core.noop
+      - then: new connections see the new serial within 10 s, the empty file keeps the previous certificate, and the original
+          returns
+        action: core.noop
+  - name: k8s-029-admission-availability-during-rolling-upgrade
+    description: 'K8S-029 Admission availability during rolling upgrade. OpaNet scenario(s): PAR-INT-07.'
+    tags: [K8S-029, p0, PAR-INT-07, container, ci-only, scope-gated, out]
+    steps:
+      - given: OpaNet.Server with 2 replicas and a PodDisruptionBudget minAvailable 1 serving the admission policy
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-INT-07 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: '"kubectl rollout restart" runs while 100 Pod creations, half privileged, are submitted'
+        action: core.noop
+      - then: every compliant Pod is admitted, every privileged Pod is denied with "container \"app\" must not be privileged",
+          and no request fails with a webhook-unavailable error
+        action: core.noop
+  - name: k8s-030-detect-existing-noncompliant-resources
+    description: 'K8S-030 Detect existing noncompliant resources. OpaNet scenario(s): PAR-INT-08.'
+    tags: [K8S-030, p0, PAR-INT-08, in-process, gate, new, defer]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/k8s copied into it as k8s
+        action: fixture.copy
+        from: testdata/integration/k8s
+        to: k8s
+      - and: an engine built from testdata/integration/k8s/admission.rego, audit.rego and config.json with default options
+        action: engine.build
+        modulePaths: [k8s/admission.rego, k8s/audit.rego]
+        dataPaths: [k8s/config.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: the compliant AdmissionReview fixture "pod-compliant.json" for Pod "web" in namespace "prod" with uid "705ab4f5-6393-11e8-b7cc-42010a800002"
+        action: fs.read
+        path: k8s/pod-compliant.json
+        captureAs: fixture
+        asserts:
+          - var: fixture.exists
+            isTrue: true
+          - var: fixture.json.request.uid
+            equals: 705ab4f5-6393-11e8-b7cc-42010a800002
+          - var: fixture.json.request.operation
+            equals: CREATE
+          - var: fixture.json.request.object.kind
+            equals: Pod
+          - var: fixture.json.request.object.metadata.name
+            equals: web
+          - var: fixture.json.request.object.metadata.namespace
+            equals: prod
+    steps:
+      - given: 'replicated Pods added with AddData at "kubernetes/pods": prod/web compliant, prod/batch with container "worker"
+          privileged, dev/tool compliant'
+        action: engine.build
+        name: replicated
+        modulePaths: [k8s/admission.rego, k8s/audit.rego]
+        dataPaths: [k8s/config.json]
+        data:
+          kubernetes:
+            pods:
+              prod:
+                web:
+                  apiVersion: v1
+                  kind: Pod
+                  metadata:
+                    name: web
+                    namespace: prod
+                    labels:
+                      app: web
+                      owner: team-a
+                    annotations:
+                      example.test/cost-center: cc-1234
+                  spec:
+                    serviceAccountName: web
+                    containers:
+                      - name: app
+                        image: registry.example.test/app@sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+                        securityContext:
+                          runAsNonRoot: true
+                        resources:
+                          limits:
+                            cpu: 500m
+                            memory: 256Mi
+                batch:
+                  apiVersion: v1
+                  kind: Pod
+                  metadata:
+                    name: batch
+                    namespace: prod
+                    labels:
+                      app: web
+                      owner: team-a
+                    annotations:
+                      example.test/cost-center: cc-1234
+                  spec:
+                    serviceAccountName: web
+                    containers:
+                      - name: worker
+                        image: registry.example.test/app@sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+                        securityContext:
+                          runAsNonRoot: true
+                          privileged: true
+                        resources:
+                          limits:
+                            cpu: 500m
+                            memory: 256Mi
+              dev:
+                tool:
+                  apiVersion: v1
+                  kind: Pod
+                  metadata:
+                    name: tool
+                    namespace: dev
+                    labels:
+                      app: web
+                      owner: team-a
+                    annotations:
+                      example.test/cost-center: cc-1234
+                  spec:
+                    serviceAccountName: web
+                    containers:
+                      - name: app
+                        image: registry.example.test/app@sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+                        securityContext:
+                          runAsNonRoot: true
+                        resources:
+                          limits:
+                            cpu: 500m
+                            memory: 256Mi
+        captureAs: replicated
+        asserts:
+          - var: replicated.ok
+            isTrue: true
+      - when: '"data.k8s.audit.violations" is evaluated with no input'
+        action: engine.eval
+        engine: replicated
+        query: data.k8s.audit.violations
+        noInput: true
+        captureAs: violations
+      - then: the result is exactly [{"namespace":"prod","name":"batch","message":"container \"worker\" must not be privileged"}]
+        action: core.noop
+        asserts:
+          - var: violations.error
+            isNull: true
+          - var: violations.value
+            count: 1
+          - var: violations.value.0.namespace
+            equals: prod
+          - var: violations.value.0.name
+            equals: batch
+          - var: violations.value.0.message
+            equals: container "worker" must not be privileged
+      - and: after rebuilding the engine with prod/batch fixed
+        action: engine.build
+        name: replicated
+        modulePaths: [k8s/admission.rego, k8s/audit.rego]
+        dataPaths: [k8s/config.json]
+        data:
+          kubernetes:
+            pods:
+              prod:
+                web:
+                  apiVersion: v1
+                  kind: Pod
+                  metadata:
+                    name: web
+                    namespace: prod
+                    labels:
+                      app: web
+                      owner: team-a
+                    annotations:
+                      example.test/cost-center: cc-1234
+                  spec:
+                    serviceAccountName: web
+                    containers:
+                      - name: app
+                        image: registry.example.test/app@sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+                        securityContext:
+                          runAsNonRoot: true
+                        resources:
+                          limits:
+                            cpu: 500m
+                            memory: 256Mi
+                batch:
+                  apiVersion: v1
+                  kind: Pod
+                  metadata:
+                    name: batch
+                    namespace: prod
+                    labels:
+                      app: web
+                      owner: team-a
+                    annotations:
+                      example.test/cost-center: cc-1234
+                  spec:
+                    serviceAccountName: web
+                    containers:
+                      - name: worker
+                        image: registry.example.test/app@sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+                        securityContext:
+                          runAsNonRoot: true
+                        resources:
+                          limits:
+                            cpu: 500m
+                            memory: 256Mi
+              dev:
+                tool:
+                  apiVersion: v1
+                  kind: Pod
+                  metadata:
+                    name: tool
+                    namespace: dev
+                    labels:
+                      app: web
+                      owner: team-a
+                    annotations:
+                      example.test/cost-center: cc-1234
+                  spec:
+                    serviceAccountName: web
+                    containers:
+                      - name: app
+                        image: registry.example.test/app@sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+                        securityContext:
+                          runAsNonRoot: true
+                        resources:
+                          limits:
+                            cpu: 500m
+                            memory: 256Mi
+        captureAs: rebuilt
+        asserts:
+          - var: rebuilt.ok
+            isTrue: true
+      - and: the result is []
+        action: engine.eval
+        engine: replicated
+        query: data.k8s.audit.violations
+        noInput: true
+        captureAs: violationsAfter
+        asserts:
+          - var: violationsAfter.error
+            isNull: true
+          - var: violationsAfter.defined
+            isTrue: true
+          - var: violationsAfter.value
+            count: 0

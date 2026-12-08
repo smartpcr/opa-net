@@ -1,0 +1,3504 @@
+# Generated from docs/test-scenarios/opanet/28-application-and-authorization-integration.feature and the authored steps;
+# edit this suite directly from now on (the feature file is the specification it came from).
+suite: application-and-authorization-integration
+description: >-
+  OpaNet acceptance cases for OPA test catalog TS-28 (Application and authorization integration), generated from docs/test-scenarios/opanet/28-application-and-authorization-integration.feature:
+  one case per catalog id. Tags give the catalog id, priority, OpaNet scenario ids, tier, gating, coverage status and the
+  coverage-vote recommendation (cover, defer, merge, out; docs/parity/upstream-e2e-scenarios.md section 3). Not applicable
+  to OpaNet, so not listed as cases: AUTH-030 (Envoy ext_authz is served by opa-envoy-plugin, a separate Go product; an embedder
+  can host the facade behind its own ext_authz service); AUTH-031 (service-mesh integration depends on opa-envoy-plugin, a
+  separate Go product; the policy contract is AUTH-022).
+defaults:
+  timeoutSec: 600
+tests:
+  - name: auth-001-role-based-access-control-rbac
+    description: 'AUTH-001 Role-based access control (RBAC). OpaNet scenario(s): PAR-INT-09.'
+    tags: [AUTH-001, p0, PAR-INT-09, in-process, gate, new, cover]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/authz copied into it as authz
+        action: fixture.copy
+        from: testdata/integration/authz
+        to: authz
+      - and: an engine built from testdata/integration/authz/app.rego and data.json with default options
+        action: engine.build
+        modulePaths: [authz/app.rego]
+        dataPaths: [authz/data.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: users alice (tenant t1, department eng, clearance 3, role editor), bob (t1, eng, 1, reader), carol (t1, reader
+          and billing), dave (t2, group finance), erin (t1, editor, blocked)
+        action: fs.read
+        path: authz/data.json
+        captureAs: appData
+        asserts:
+          - var: appData.json.users.alice.tenant
+            equals: t1
+          - var: appData.json.users.alice.department
+            equals: eng
+          - var: appData.json.users.alice.clearance
+            equals: 3
+          - var: appData.json.user_roles.alice
+            contains: editor
+          - var: appData.json.users.bob.tenant
+            equals: t1
+          - var: appData.json.users.bob.department
+            equals: eng
+          - var: appData.json.users.bob.clearance
+            equals: 1
+          - var: appData.json.user_roles.bob
+            contains: reader
+          - var: appData.json.users.carol.tenant
+            equals: t1
+          - var: appData.json.user_roles.carol
+            contains: reader
+          - var: appData.json.user_roles.carol
+            contains: billing
+          - var: appData.json.users.dave.tenant
+            equals: t2
+          - var: appData.json.groups.finance
+            contains: dave
+          - var: appData.json.group_roles.finance
+            contains: billing
+          - var: appData.json.users.erin.tenant
+            equals: t1
+          - var: appData.json.user_roles.erin
+            contains: editor
+          - var: appData.json.blocked
+            contains: erin
+    steps:
+      - when: data.app.authz.allow is evaluated for "alice write docs", "bob write docs" and "bob read docs"
+        action: engine.eval
+        query: data.app.authz.allow
+        input:
+          user: ${row.user}
+          action: ${row.action}
+          resource:
+            type: ${row.type}
+            tenant: ${row.tenant}
+        captureAs: allow
+        table:
+          - user: alice
+            action: write
+            type: docs
+            tenant: t1
+          - user: bob
+            action: write
+            type: docs
+            tenant: t1
+          - user: bob
+            action: read
+            type: docs
+            tenant: t1
+      - then: the results are true, false and true
+        action: core.noop
+        asserts:
+          - var: allow.0.error
+            isNull: true
+          - var: allow.0.value
+            isTrue: true
+          - var: allow.1.error
+            isNull: true
+          - var: allow.1.value
+            isFalse: true
+          - var: allow.2.error
+            isNull: true
+          - var: allow.2.value
+            isTrue: true
+      - and: the false result is defined (ResultSet.Allowed false, IsUndefined false)
+        action: core.noop
+        asserts:
+          - var: allow.1.defined
+            isTrue: true
+          - var: allow.1.resultCount
+            equals: 1
+          - var: allow.1.value
+            isFalse: true
+  - name: auth-002-attribute-based-access-control-abac
+    description: 'AUTH-002 Attribute-based access control (ABAC). OpaNet scenario(s): PAR-INT-09, E2E-P4-01.'
+    tags: [AUTH-002, p0, PAR-INT-09, E2E-P4-01, in-process, gate, new, cover]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/authz copied into it as authz
+        action: fixture.copy
+        from: testdata/integration/authz
+        to: authz
+      - and: an engine built from testdata/integration/authz/app.rego and data.json with default options
+        action: engine.build
+        modulePaths: [authz/app.rego]
+        dataPaths: [authz/data.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: users alice (tenant t1, department eng, clearance 3, role editor), bob (t1, eng, 1, reader), carol (t1, reader
+          and billing), dave (t2, group finance), erin (t1, editor, blocked)
+        action: fs.read
+        path: authz/data.json
+        captureAs: appData
+        asserts:
+          - var: appData.json.users.alice.tenant
+            equals: t1
+          - var: appData.json.users.alice.department
+            equals: eng
+          - var: appData.json.users.alice.clearance
+            equals: 3
+          - var: appData.json.user_roles.alice
+            contains: editor
+          - var: appData.json.users.bob.tenant
+            equals: t1
+          - var: appData.json.users.bob.department
+            equals: eng
+          - var: appData.json.users.bob.clearance
+            equals: 1
+          - var: appData.json.user_roles.bob
+            contains: reader
+          - var: appData.json.users.carol.tenant
+            equals: t1
+          - var: appData.json.user_roles.carol
+            contains: reader
+          - var: appData.json.user_roles.carol
+            contains: billing
+          - var: appData.json.users.dave.tenant
+            equals: t2
+          - var: appData.json.groups.finance
+            contains: dave
+          - var: appData.json.group_roles.finance
+            contains: billing
+          - var: appData.json.users.erin.tenant
+            equals: t1
+          - var: appData.json.user_roles.erin
+            contains: editor
+          - var: appData.json.blocked
+            contains: erin
+    steps:
+      - when: data.app.authz.allow is evaluated for "read" of a confidential doc in department eng by alice and by bob, and
+          of a confidential doc in department sales by alice
+        action: engine.eval
+        query: data.app.authz.allow
+        input:
+          user: ${row.user}
+          action: read
+          resource:
+            type: docs
+            id: design-review
+            tenant: t1
+            department: ${row.department}
+            classification: confidential
+        captureAs: allow
+        table:
+          - user: alice
+            department: eng
+          - user: bob
+            department: eng
+          - user: alice
+            department: sales
+      - then: the results are true (clearance 3), false (clearance 1) and false (other department)
+        action: core.noop
+        asserts:
+          - var: allow.0.error
+            isNull: true
+          - var: allow.0.value
+            isTrue: true
+          - var: allow.1.error
+            isNull: true
+          - var: allow.1.value
+            isFalse: true
+          - var: allow.2.error
+            isNull: true
+          - var: allow.2.value
+            isFalse: true
+  - name: auth-003-relationship-based-access-control-rebac
+    description: >-
+      AUTH-003 Relationship-based access control (ReBAC). OpaNet scenario(s): PAR-INT-10. Extra data is added to data.json
+      with engine.build data; the graph rules live in authz/rebac.rego, kept out of app.rego so the default engine builds
+      without graph.reachable.
+    tags: [AUTH-003, p0, PAR-INT-10, in-process, gate, new, defer]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/authz copied into it as authz
+        action: fixture.copy
+        from: testdata/integration/authz
+        to: authz
+      - and: an engine built from testdata/integration/authz/app.rego and data.json with default options
+        action: engine.build
+        modulePaths: [authz/app.rego]
+        dataPaths: [authz/data.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: users alice (tenant t1, department eng, clearance 3, role editor), bob (t1, eng, 1, reader), carol (t1, reader
+          and billing), dave (t2, group finance), erin (t1, editor, blocked)
+        action: fs.read
+        path: authz/data.json
+        captureAs: appData
+        asserts:
+          - var: appData.json.users.alice.tenant
+            equals: t1
+          - var: appData.json.users.alice.department
+            equals: eng
+          - var: appData.json.users.alice.clearance
+            equals: 3
+          - var: appData.json.user_roles.alice
+            contains: editor
+          - var: appData.json.users.bob.tenant
+            equals: t1
+          - var: appData.json.users.bob.department
+            equals: eng
+          - var: appData.json.users.bob.clearance
+            equals: 1
+          - var: appData.json.user_roles.bob
+            contains: reader
+          - var: appData.json.users.carol.tenant
+            equals: t1
+          - var: appData.json.user_roles.carol
+            contains: reader
+          - var: appData.json.user_roles.carol
+            contains: billing
+          - var: appData.json.users.dave.tenant
+            equals: t2
+          - var: appData.json.groups.finance
+            contains: dave
+          - var: appData.json.group_roles.finance
+            contains: billing
+          - var: appData.json.users.erin.tenant
+            equals: t1
+          - var: appData.json.user_roles.erin
+            contains: editor
+          - var: appData.json.blocked
+            contains: erin
+    steps:
+      - given: 'relations {"doc:d1": {"parent": ["folder:f1"]}} and viewers {"folder:f1": ["hank"]}'
+        action: engine.build
+        name: rebac
+        modulePaths: [authz/app.rego, authz/rebac.rego]
+        dataPaths: [authz/data.json]
+        data:
+          relations:
+            doc:d1:
+              parent: ['folder:f1']
+            folder:f1:
+              parent: []
+          viewers:
+            folder:f1: [hank]
+        captureAs: rebac
+        asserts:
+          - var: rebac.ok
+            isTrue: true
+      - when: data.app.authz.allow is evaluated for "hank view doc:d1", "hank view doc:d2" and "ivan view doc:d1"
+        action: engine.eval
+        engine: rebac
+        query: data.app.authz.allow
+        input:
+          user: ${row.user}
+          action: view
+          resource:
+            type: doc
+            id: ${row.id}
+            tenant: t1
+        captureAs: allow
+        table:
+          - user: hank
+            id: doc:d1
+          - user: hank
+            id: doc:d2
+          - user: ivan
+            id: doc:d1
+      - then: the results are true, false and false
+        action: core.noop
+        asserts:
+          - var: allow.0.error
+            isNull: true
+          - var: allow.0.value
+            isTrue: true
+          - var: allow.1.error
+            isNull: true
+          - var: allow.1.value
+            isFalse: true
+          - var: allow.2.error
+            isNull: true
+          - var: allow.2.value
+            isFalse: true
+      - and: until PG-07 registers graph.reachable the engine build fails with OPA's undefined-function rego_type_error
+        action: compile.check
+        modulePaths: [authz/app.rego, authz/rebac.rego]
+        capabilities: v1.23.0
+        captureAs: upstreamCheck
+        asserts:
+          - var: upstreamCheck.ok
+            isTrue: true
+          - var: upstreamCheck.requiredBuiltins
+            contains: graph.reachable
+  - name: auth-004-resource-ownership-validation
+    description: 'AUTH-004 Resource ownership validation. OpaNet scenario(s): PAR-INT-09.'
+    tags: [AUTH-004, p0, PAR-INT-09, in-process, gate, new, cover]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/authz copied into it as authz
+        action: fixture.copy
+        from: testdata/integration/authz
+        to: authz
+      - and: an engine built from testdata/integration/authz/app.rego and data.json with default options
+        action: engine.build
+        modulePaths: [authz/app.rego]
+        dataPaths: [authz/data.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: users alice (tenant t1, department eng, clearance 3, role editor), bob (t1, eng, 1, reader), carol (t1, reader
+          and billing), dave (t2, group finance), erin (t1, editor, blocked)
+        action: fs.read
+        path: authz/data.json
+        captureAs: appData
+        asserts:
+          - var: appData.json.users.alice.tenant
+            equals: t1
+          - var: appData.json.users.alice.department
+            equals: eng
+          - var: appData.json.users.alice.clearance
+            equals: 3
+          - var: appData.json.user_roles.alice
+            contains: editor
+          - var: appData.json.users.bob.tenant
+            equals: t1
+          - var: appData.json.users.bob.department
+            equals: eng
+          - var: appData.json.users.bob.clearance
+            equals: 1
+          - var: appData.json.user_roles.bob
+            contains: reader
+          - var: appData.json.users.carol.tenant
+            equals: t1
+          - var: appData.json.user_roles.carol
+            contains: reader
+          - var: appData.json.user_roles.carol
+            contains: billing
+          - var: appData.json.users.dave.tenant
+            equals: t2
+          - var: appData.json.groups.finance
+            contains: dave
+          - var: appData.json.group_roles.finance
+            contains: billing
+          - var: appData.json.users.erin.tenant
+            equals: t1
+          - var: appData.json.user_roles.erin
+            contains: editor
+          - var: appData.json.blocked
+            contains: erin
+    steps:
+      - when: data.app.authz.allow is evaluated for "bob update" a doc with owner "bob" and a doc with owner "alice"
+        action: engine.eval
+        query: data.app.authz.allow
+        input:
+          user: bob
+          action: update
+          resource:
+            type: docs
+            id: ${row.id}
+            owner: ${row.owner}
+            tenant: t1
+        captureAs: allow
+        table:
+          - id: d-bob
+            owner: bob
+          - id: d-alice
+            owner: alice
+      - then: the results are true and false
+        action: core.noop
+        asserts:
+          - var: allow.0.error
+            isNull: true
+          - var: allow.0.value
+            isTrue: true
+          - var: allow.1.error
+            isNull: true
+          - var: allow.1.value
+            isFalse: true
+  - name: auth-005-user-group-membership
+    description: 'AUTH-005 User-group membership. OpaNet scenario(s): PAR-INT-09.'
+    tags: [AUTH-005, p0, PAR-INT-09, in-process, gate, new, cover]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/authz copied into it as authz
+        action: fixture.copy
+        from: testdata/integration/authz
+        to: authz
+      - and: an engine built from testdata/integration/authz/app.rego and data.json with default options
+        action: engine.build
+        modulePaths: [authz/app.rego]
+        dataPaths: [authz/data.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: users alice (tenant t1, department eng, clearance 3, role editor), bob (t1, eng, 1, reader), carol (t1, reader
+          and billing), dave (t2, group finance), erin (t1, editor, blocked)
+        action: fs.read
+        path: authz/data.json
+        captureAs: appData
+        asserts:
+          - var: appData.json.users.alice.tenant
+            equals: t1
+          - var: appData.json.users.alice.department
+            equals: eng
+          - var: appData.json.users.alice.clearance
+            equals: 3
+          - var: appData.json.user_roles.alice
+            contains: editor
+          - var: appData.json.users.bob.tenant
+            equals: t1
+          - var: appData.json.users.bob.department
+            equals: eng
+          - var: appData.json.users.bob.clearance
+            equals: 1
+          - var: appData.json.user_roles.bob
+            contains: reader
+          - var: appData.json.users.carol.tenant
+            equals: t1
+          - var: appData.json.user_roles.carol
+            contains: reader
+          - var: appData.json.user_roles.carol
+            contains: billing
+          - var: appData.json.users.dave.tenant
+            equals: t2
+          - var: appData.json.groups.finance
+            contains: dave
+          - var: appData.json.group_roles.finance
+            contains: billing
+          - var: appData.json.users.erin.tenant
+            equals: t1
+          - var: appData.json.user_roles.erin
+            contains: editor
+          - var: appData.json.blocked
+            contains: erin
+    steps:
+      - when: data.app.authz.allow is evaluated for "dave read invoices" and "dave read docs"
+        action: engine.eval
+        query: data.app.authz.allow
+        input:
+          user: ${row.user}
+          action: ${row.action}
+          resource:
+            type: ${row.type}
+            tenant: ${row.tenant}
+        captureAs: allow
+        table:
+          - user: dave
+            action: read
+            type: invoices
+            tenant: t2
+          - user: dave
+            action: read
+            type: docs
+            tenant: t2
+      - then: the results are true (finance group grants billing) and false
+        action: core.noop
+        asserts:
+          - var: allow.0.error
+            isNull: true
+          - var: allow.0.value
+            isTrue: true
+          - var: allow.1.error
+            isNull: true
+          - var: allow.1.value
+            isFalse: true
+  - name: auth-006-role-inheritance
+    description: >-
+      AUTH-006 Role inheritance. OpaNet scenario(s): PAR-INT-10. Role inheritance uses authz/rebac.rego (graph.reachable);
+      frank and gina are added to users and user_roles.
+    tags: [AUTH-006, p0, PAR-INT-10, in-process, gate, new, defer]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/authz copied into it as authz
+        action: fixture.copy
+        from: testdata/integration/authz
+        to: authz
+      - and: an engine built from testdata/integration/authz/app.rego and data.json with default options
+        action: engine.build
+        modulePaths: [authz/app.rego]
+        dataPaths: [authz/data.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: users alice (tenant t1, department eng, clearance 3, role editor), bob (t1, eng, 1, reader), carol (t1, reader
+          and billing), dave (t2, group finance), erin (t1, editor, blocked)
+        action: fs.read
+        path: authz/data.json
+        captureAs: appData
+        asserts:
+          - var: appData.json.users.alice.tenant
+            equals: t1
+          - var: appData.json.users.alice.department
+            equals: eng
+          - var: appData.json.users.alice.clearance
+            equals: 3
+          - var: appData.json.user_roles.alice
+            contains: editor
+          - var: appData.json.users.bob.tenant
+            equals: t1
+          - var: appData.json.users.bob.department
+            equals: eng
+          - var: appData.json.users.bob.clearance
+            equals: 1
+          - var: appData.json.user_roles.bob
+            contains: reader
+          - var: appData.json.users.carol.tenant
+            equals: t1
+          - var: appData.json.user_roles.carol
+            contains: reader
+          - var: appData.json.user_roles.carol
+            contains: billing
+          - var: appData.json.users.dave.tenant
+            equals: t2
+          - var: appData.json.groups.finance
+            contains: dave
+          - var: appData.json.group_roles.finance
+            contains: billing
+          - var: appData.json.users.erin.tenant
+            equals: t1
+          - var: appData.json.user_roles.erin
+            contains: editor
+          - var: appData.json.blocked
+            contains: erin
+    steps:
+      - given: 'role_parents {"admin": ["editor"], "editor": ["reader"], "reader": []}, frank with role admin, and gina with
+          role "a" in the cycle {"a": ["b"], "b": ["a"]}'
+        action: engine.build
+        name: roles
+        modulePaths: [authz/app.rego, authz/rebac.rego]
+        dataPaths: [authz/data.json]
+        data:
+          role_parents:
+            admin: [editor]
+            editor: [reader]
+            reader: []
+            a: [b]
+            b: [a]
+          user_roles:
+            frank: [admin]
+            gina: [a]
+          users:
+            frank:
+              tenant: t1
+            gina:
+              tenant: t1
+        captureAs: roles
+        asserts:
+          - var: roles.ok
+            isTrue: true
+      - when: data.app.authz.allow is evaluated for "frank read docs", "frank write docs" and "gina read docs"
+        action: engine.eval
+        engine: roles
+        query: data.app.authz.allow
+        input:
+          user: ${row.user}
+          action: ${row.action}
+          resource:
+            type: ${row.type}
+            tenant: ${row.tenant}
+        timeoutMs: 10000
+        captureAs: allow
+        table:
+          - user: frank
+            action: read
+            type: docs
+            tenant: t1
+          - user: frank
+            action: write
+            type: docs
+            tenant: t1
+          - user: gina
+            action: read
+            type: docs
+            tenant: t1
+      - then: the results are true, true and false, and the cyclic evaluation terminates
+        action: core.noop
+        asserts:
+          - var: allow.0.error
+            isNull: true
+          - var: allow.0.value
+            isTrue: true
+          - var: allow.1.error
+            isNull: true
+          - var: allow.1.value
+            isTrue: true
+          - var: allow.2.error
+            isNull: true
+          - var: allow.2.value
+            isFalse: true
+          - var: allow.2.defined
+            isTrue: true
+  - name: auth-007-multiple-assigned-roles
+    description: 'AUTH-007 Multiple assigned roles. OpaNet scenario(s): PAR-INT-09.'
+    tags: [AUTH-007, p0, PAR-INT-09, in-process, gate, new, cover]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/authz copied into it as authz
+        action: fixture.copy
+        from: testdata/integration/authz
+        to: authz
+      - and: an engine built from testdata/integration/authz/app.rego and data.json with default options
+        action: engine.build
+        modulePaths: [authz/app.rego]
+        dataPaths: [authz/data.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: users alice (tenant t1, department eng, clearance 3, role editor), bob (t1, eng, 1, reader), carol (t1, reader
+          and billing), dave (t2, group finance), erin (t1, editor, blocked)
+        action: fs.read
+        path: authz/data.json
+        captureAs: appData
+        asserts:
+          - var: appData.json.users.alice.tenant
+            equals: t1
+          - var: appData.json.users.alice.department
+            equals: eng
+          - var: appData.json.users.alice.clearance
+            equals: 3
+          - var: appData.json.user_roles.alice
+            contains: editor
+          - var: appData.json.users.bob.tenant
+            equals: t1
+          - var: appData.json.users.bob.department
+            equals: eng
+          - var: appData.json.users.bob.clearance
+            equals: 1
+          - var: appData.json.user_roles.bob
+            contains: reader
+          - var: appData.json.users.carol.tenant
+            equals: t1
+          - var: appData.json.user_roles.carol
+            contains: reader
+          - var: appData.json.user_roles.carol
+            contains: billing
+          - var: appData.json.users.dave.tenant
+            equals: t2
+          - var: appData.json.groups.finance
+            contains: dave
+          - var: appData.json.group_roles.finance
+            contains: billing
+          - var: appData.json.users.erin.tenant
+            equals: t1
+          - var: appData.json.user_roles.erin
+            contains: editor
+          - var: appData.json.blocked
+            contains: erin
+    steps:
+      - when: data.app.authz.allow is evaluated for "carol read invoices", "carol read docs" and "carol write docs"
+        action: engine.eval
+        query: data.app.authz.allow
+        input:
+          user: ${row.user}
+          action: ${row.action}
+          resource:
+            type: ${row.type}
+            tenant: ${row.tenant}
+        captureAs: allow
+        table:
+          - user: carol
+            action: read
+            type: invoices
+            tenant: t1
+          - user: carol
+            action: read
+            type: docs
+            tenant: t1
+          - user: carol
+            action: write
+            type: docs
+            tenant: t1
+      - then: the results are true, true and false
+        action: core.noop
+        asserts:
+          - var: allow.0.error
+            isNull: true
+          - var: allow.0.value
+            isTrue: true
+          - var: allow.1.error
+            isNull: true
+          - var: allow.1.value
+            isTrue: true
+          - var: allow.2.error
+            isNull: true
+          - var: allow.2.value
+            isFalse: true
+  - name: auth-008-explicit-deny-precedence
+    description: 'AUTH-008 Explicit deny precedence. OpaNet scenario(s): PAR-INT-11.'
+    tags: [AUTH-008, p0, PAR-INT-11, in-process, gate, new, defer]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/authz copied into it as authz
+        action: fixture.copy
+        from: testdata/integration/authz
+        to: authz
+      - and: an engine built from testdata/integration/authz/app.rego and data.json with default options
+        action: engine.build
+        modulePaths: [authz/app.rego]
+        dataPaths: [authz/data.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: users alice (tenant t1, department eng, clearance 3, role editor), bob (t1, eng, 1, reader), carol (t1, reader
+          and billing), dave (t2, group finance), erin (t1, editor, blocked)
+        action: fs.read
+        path: authz/data.json
+        captureAs: appData
+        asserts:
+          - var: appData.json.users.alice.tenant
+            equals: t1
+          - var: appData.json.users.alice.department
+            equals: eng
+          - var: appData.json.users.alice.clearance
+            equals: 3
+          - var: appData.json.user_roles.alice
+            contains: editor
+          - var: appData.json.users.bob.tenant
+            equals: t1
+          - var: appData.json.users.bob.department
+            equals: eng
+          - var: appData.json.users.bob.clearance
+            equals: 1
+          - var: appData.json.user_roles.bob
+            contains: reader
+          - var: appData.json.users.carol.tenant
+            equals: t1
+          - var: appData.json.user_roles.carol
+            contains: reader
+          - var: appData.json.user_roles.carol
+            contains: billing
+          - var: appData.json.users.dave.tenant
+            equals: t2
+          - var: appData.json.groups.finance
+            contains: dave
+          - var: appData.json.group_roles.finance
+            contains: billing
+          - var: appData.json.users.erin.tenant
+            equals: t1
+          - var: appData.json.user_roles.erin
+            contains: editor
+          - var: appData.json.blocked
+            contains: erin
+    steps:
+      - when: data.app.authz.decision is evaluated for "erin write docs"
+        action: engine.eval
+        query: data.app.authz.decision
+        input:
+          user: erin
+          action: write
+          resource:
+            type: docs
+            tenant: t1
+        captureAs: decision
+      - then: 'the result is {"allow": false, "reasons": ["user \"erin\" is blocked"]} although erin''s editor role grants
+          docs:write'
+        action: core.noop
+        asserts:
+          - var: decision.error
+            isNull: true
+          - var: decision.value.allow
+            isFalse: true
+          - var: decision.value.reasons
+            count: 1
+          - var: decision.value.reasons
+            contains: user "erin" is blocked
+          - var: appData.json.user_roles.erin
+            contains: editor
+          - var: appData.json.role_permissions.editor
+            contains: docs:write
+  - name: auth-009-default-deny-policy
+    description: 'AUTH-009 Default-deny policy. OpaNet scenario(s): PAR-INT-11.'
+    tags: [AUTH-009, p0, PAR-INT-11, in-process, gate, new, defer]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/authz copied into it as authz
+        action: fixture.copy
+        from: testdata/integration/authz
+        to: authz
+      - and: an engine built from testdata/integration/authz/app.rego and data.json with default options
+        action: engine.build
+        modulePaths: [authz/app.rego]
+        dataPaths: [authz/data.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: users alice (tenant t1, department eng, clearance 3, role editor), bob (t1, eng, 1, reader), carol (t1, reader
+          and billing), dave (t2, group finance), erin (t1, editor, blocked)
+        action: fs.read
+        path: authz/data.json
+        captureAs: appData
+        asserts:
+          - var: appData.json.users.alice.tenant
+            equals: t1
+          - var: appData.json.users.alice.department
+            equals: eng
+          - var: appData.json.users.alice.clearance
+            equals: 3
+          - var: appData.json.user_roles.alice
+            contains: editor
+          - var: appData.json.users.bob.tenant
+            equals: t1
+          - var: appData.json.users.bob.department
+            equals: eng
+          - var: appData.json.users.bob.clearance
+            equals: 1
+          - var: appData.json.user_roles.bob
+            contains: reader
+          - var: appData.json.users.carol.tenant
+            equals: t1
+          - var: appData.json.user_roles.carol
+            contains: reader
+          - var: appData.json.user_roles.carol
+            contains: billing
+          - var: appData.json.users.dave.tenant
+            equals: t2
+          - var: appData.json.groups.finance
+            contains: dave
+          - var: appData.json.group_roles.finance
+            contains: billing
+          - var: appData.json.users.erin.tenant
+            equals: t1
+          - var: appData.json.user_roles.erin
+            contains: editor
+          - var: appData.json.blocked
+            contains: erin
+    steps:
+      - when: data.app.authz.decision is evaluated for "alice delete docs", which no rule grants
+        action: engine.eval
+        query: data.app.authz.decision
+        input:
+          user: alice
+          action: delete
+          resource:
+            type: docs
+            tenant: t1
+        captureAs: decision
+      - then: 'the result is {"allow": false, "reasons": []}'
+        action: core.noop
+        asserts:
+          - var: decision.error
+            isNull: true
+          - var: decision.value.allow
+            isFalse: true
+          - var: decision.value.reasons
+            count: 0
+      - and: the result set has exactly one result
+        action: core.noop
+        asserts:
+          - var: decision.resultCount
+            equals: 1
+  - name: auth-010-missing-user-identity
+    description: 'AUTH-010 Missing user identity. OpaNet scenario(s): PAR-INT-11.'
+    tags: [AUTH-010, p0, PAR-INT-11, in-process, gate, new, defer]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/authz copied into it as authz
+        action: fixture.copy
+        from: testdata/integration/authz
+        to: authz
+      - and: an engine built from testdata/integration/authz/app.rego and data.json with default options
+        action: engine.build
+        modulePaths: [authz/app.rego]
+        dataPaths: [authz/data.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: users alice (tenant t1, department eng, clearance 3, role editor), bob (t1, eng, 1, reader), carol (t1, reader
+          and billing), dave (t2, group finance), erin (t1, editor, blocked)
+        action: fs.read
+        path: authz/data.json
+        captureAs: appData
+        asserts:
+          - var: appData.json.users.alice.tenant
+            equals: t1
+          - var: appData.json.users.alice.department
+            equals: eng
+          - var: appData.json.users.alice.clearance
+            equals: 3
+          - var: appData.json.user_roles.alice
+            contains: editor
+          - var: appData.json.users.bob.tenant
+            equals: t1
+          - var: appData.json.users.bob.department
+            equals: eng
+          - var: appData.json.users.bob.clearance
+            equals: 1
+          - var: appData.json.user_roles.bob
+            contains: reader
+          - var: appData.json.users.carol.tenant
+            equals: t1
+          - var: appData.json.user_roles.carol
+            contains: reader
+          - var: appData.json.user_roles.carol
+            contains: billing
+          - var: appData.json.users.dave.tenant
+            equals: t2
+          - var: appData.json.groups.finance
+            contains: dave
+          - var: appData.json.group_roles.finance
+            contains: billing
+          - var: appData.json.users.erin.tenant
+            equals: t1
+          - var: appData.json.user_roles.erin
+            contains: editor
+          - var: appData.json.blocked
+            contains: erin
+    steps:
+      - when: data.app.authz.decision is evaluated with an input that has no "user" key
+        action: engine.eval
+        query: data.app.authz.decision
+        input:
+          action: read
+          resource:
+            type: docs
+            tenant: t1
+        captureAs: decision
+      - then: 'the result is {"allow": false, "reasons": ["missing identity"]} and no exception is thrown'
+        action: core.noop
+        asserts:
+          - var: decision.error
+            isNull: true
+          - var: decision.value.allow
+            isFalse: true
+          - var: decision.value.reasons
+            count: 1
+          - var: decision.value.reasons
+            contains: missing identity
+          - var: decision.defined
+            isTrue: true
+  - name: auth-011-unknown-user-identity
+    description: 'AUTH-011 Unknown user identity. OpaNet scenario(s): PAR-INT-11, PAR-ENG-05.'
+    tags: [AUTH-011, p0, PAR-INT-11, PAR-ENG-05, in-process, gate, new, cover]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/authz copied into it as authz
+        action: fixture.copy
+        from: testdata/integration/authz
+        to: authz
+      - and: an engine built from testdata/integration/authz/app.rego and data.json with default options
+        action: engine.build
+        modulePaths: [authz/app.rego]
+        dataPaths: [authz/data.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: users alice (tenant t1, department eng, clearance 3, role editor), bob (t1, eng, 1, reader), carol (t1, reader
+          and billing), dave (t2, group finance), erin (t1, editor, blocked)
+        action: fs.read
+        path: authz/data.json
+        captureAs: appData
+        asserts:
+          - var: appData.json.users.alice.tenant
+            equals: t1
+          - var: appData.json.users.alice.department
+            equals: eng
+          - var: appData.json.users.alice.clearance
+            equals: 3
+          - var: appData.json.user_roles.alice
+            contains: editor
+          - var: appData.json.users.bob.tenant
+            equals: t1
+          - var: appData.json.users.bob.department
+            equals: eng
+          - var: appData.json.users.bob.clearance
+            equals: 1
+          - var: appData.json.user_roles.bob
+            contains: reader
+          - var: appData.json.users.carol.tenant
+            equals: t1
+          - var: appData.json.user_roles.carol
+            contains: reader
+          - var: appData.json.user_roles.carol
+            contains: billing
+          - var: appData.json.users.dave.tenant
+            equals: t2
+          - var: appData.json.groups.finance
+            contains: dave
+          - var: appData.json.group_roles.finance
+            contains: billing
+          - var: appData.json.users.erin.tenant
+            equals: t1
+          - var: appData.json.user_roles.erin
+            contains: editor
+          - var: appData.json.blocked
+            contains: erin
+    steps:
+      - when: data.app.authz.decision is evaluated for "mallory read docs"
+        action: engine.eval
+        query: data.app.authz.decision
+        input:
+          user: mallory
+          action: read
+          resource:
+            type: docs
+            tenant: t1
+        captureAs: decision
+      - then: 'the result is {"allow": false, "reasons": ["unknown user \"mallory\""]}'
+        action: core.noop
+        asserts:
+          - var: decision.error
+            isNull: true
+          - var: decision.value.allow
+            isFalse: true
+          - var: decision.value.reasons
+            count: 1
+          - var: decision.value.reasons
+            contains: unknown user "mallory"
+  - name: auth-012-tenant-isolation
+    description: 'AUTH-012 Tenant isolation. OpaNet scenario(s): PAR-INT-12.'
+    tags: [AUTH-012, p0, PAR-INT-12, in-process, gate, new, defer]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/authz copied into it as authz
+        action: fixture.copy
+        from: testdata/integration/authz
+        to: authz
+      - and: an engine built from testdata/integration/authz/app.rego and data.json with default options
+        action: engine.build
+        modulePaths: [authz/app.rego]
+        dataPaths: [authz/data.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: users alice (tenant t1, department eng, clearance 3, role editor), bob (t1, eng, 1, reader), carol (t1, reader
+          and billing), dave (t2, group finance), erin (t1, editor, blocked)
+        action: fs.read
+        path: authz/data.json
+        captureAs: appData
+        asserts:
+          - var: appData.json.users.alice.tenant
+            equals: t1
+          - var: appData.json.users.alice.department
+            equals: eng
+          - var: appData.json.users.alice.clearance
+            equals: 3
+          - var: appData.json.user_roles.alice
+            contains: editor
+          - var: appData.json.users.bob.tenant
+            equals: t1
+          - var: appData.json.users.bob.department
+            equals: eng
+          - var: appData.json.users.bob.clearance
+            equals: 1
+          - var: appData.json.user_roles.bob
+            contains: reader
+          - var: appData.json.users.carol.tenant
+            equals: t1
+          - var: appData.json.user_roles.carol
+            contains: reader
+          - var: appData.json.user_roles.carol
+            contains: billing
+          - var: appData.json.users.dave.tenant
+            equals: t2
+          - var: appData.json.groups.finance
+            contains: dave
+          - var: appData.json.group_roles.finance
+            contains: billing
+          - var: appData.json.users.erin.tenant
+            equals: t1
+          - var: appData.json.user_roles.erin
+            contains: editor
+          - var: appData.json.blocked
+            contains: erin
+    steps:
+      - when: data.app.authz.decision is evaluated for "alice read docs" with resource.tenant "t1"
+        action: engine.eval
+        query: data.app.authz.decision
+        input:
+          user: alice
+          action: read
+          resource:
+            type: docs
+            tenant: t1
+        captureAs: sameTenant
+      - and: and with resource.tenant "t2"
+        action: engine.eval
+        query: data.app.authz.decision
+        input:
+          user: alice
+          action: read
+          resource:
+            type: docs
+            tenant: t2
+        captureAs: otherTenant
+      - then: the first is allowed
+        action: core.noop
+        asserts:
+          - var: sameTenant.error
+            isNull: true
+          - var: sameTenant.value.allow
+            isTrue: true
+      - and: 'the second is {"allow": false, "reasons": ["cross-tenant access"]}'
+        action: core.noop
+        asserts:
+          - var: otherTenant.error
+            isNull: true
+          - var: otherTenant.value.allow
+            isFalse: true
+          - var: otherTenant.value.reasons
+            count: 1
+          - var: otherTenant.value.reasons
+            contains: cross-tenant access
+  - name: auth-013-api-route-authorization
+    description: 'AUTH-013 API route authorization. OpaNet scenario(s): PAR-ENG-05.'
+    tags: [AUTH-013, p0, PAR-ENG-05, in-process, gate, planned, cover]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/authz copied into it as authz
+        action: fixture.copy
+        from: testdata/integration/authz
+        to: authz
+      - and: an engine built from testdata/integration/authz/app.rego and data.json with default options
+        action: engine.build
+        modulePaths: [authz/app.rego]
+        dataPaths: [authz/data.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: users alice (tenant t1, department eng, clearance 3, role editor), bob (t1, eng, 1, reader), carol (t1, reader
+          and billing), dave (t2, group finance), erin (t1, editor, blocked)
+        action: fs.read
+        path: authz/data.json
+        captureAs: appData
+        asserts:
+          - var: appData.json.users.alice.tenant
+            equals: t1
+          - var: appData.json.users.alice.department
+            equals: eng
+          - var: appData.json.users.alice.clearance
+            equals: 3
+          - var: appData.json.user_roles.alice
+            contains: editor
+          - var: appData.json.users.bob.tenant
+            equals: t1
+          - var: appData.json.users.bob.department
+            equals: eng
+          - var: appData.json.users.bob.clearance
+            equals: 1
+          - var: appData.json.user_roles.bob
+            contains: reader
+          - var: appData.json.users.carol.tenant
+            equals: t1
+          - var: appData.json.user_roles.carol
+            contains: reader
+          - var: appData.json.user_roles.carol
+            contains: billing
+          - var: appData.json.users.dave.tenant
+            equals: t2
+          - var: appData.json.groups.finance
+            contains: dave
+          - var: appData.json.group_roles.finance
+            contains: billing
+          - var: appData.json.users.erin.tenant
+            equals: t1
+          - var: appData.json.user_roles.erin
+            contains: editor
+          - var: appData.json.blocked
+            contains: erin
+    steps:
+      - given: the C# port of upstream's v1/test/authz workload with 1,000 tokens and 10, 100 and 1,000 paths
+        action: core.set
+        value: [forbid-path, allow-10-paths, allow-100-paths, allow-1000-paths]
+        captureAs: profiles
+      - when: the "forbid path" and "allow" profiles are evaluated through a shared PreparedQuery
+        action: conformance.run
+        source: authz
+        cases: ${capture.profiles}
+        captureAs: run
+      - then: '"forbid path" returns false and every "allow" profile returns true'
+        action: core.noop
+        asserts:
+          - var: run.caseCount
+            equals: 4
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.pass
+            equals: ${capture.run.caseCount}
+          - var: run.failures
+            count: 0
+  - name: auth-014-http-method-authorization
+    description: 'AUTH-014 HTTP method authorization. OpaNet scenario(s): PAR-ENG-05.'
+    tags: [AUTH-014, p0, PAR-ENG-05, in-process, gate, planned, cover]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/authz copied into it as authz
+        action: fixture.copy
+        from: testdata/integration/authz
+        to: authz
+      - and: an engine built from testdata/integration/authz/app.rego and data.json with default options
+        action: engine.build
+        modulePaths: [authz/app.rego]
+        dataPaths: [authz/data.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: users alice (tenant t1, department eng, clearance 3, role editor), bob (t1, eng, 1, reader), carol (t1, reader
+          and billing), dave (t2, group finance), erin (t1, editor, blocked)
+        action: fs.read
+        path: authz/data.json
+        captureAs: appData
+        asserts:
+          - var: appData.json.users.alice.tenant
+            equals: t1
+          - var: appData.json.users.alice.department
+            equals: eng
+          - var: appData.json.users.alice.clearance
+            equals: 3
+          - var: appData.json.user_roles.alice
+            contains: editor
+          - var: appData.json.users.bob.tenant
+            equals: t1
+          - var: appData.json.users.bob.department
+            equals: eng
+          - var: appData.json.users.bob.clearance
+            equals: 1
+          - var: appData.json.user_roles.bob
+            contains: reader
+          - var: appData.json.users.carol.tenant
+            equals: t1
+          - var: appData.json.user_roles.carol
+            contains: reader
+          - var: appData.json.user_roles.carol
+            contains: billing
+          - var: appData.json.users.dave.tenant
+            equals: t2
+          - var: appData.json.groups.finance
+            contains: dave
+          - var: appData.json.group_roles.finance
+            contains: billing
+          - var: appData.json.users.erin.tenant
+            equals: t1
+          - var: appData.json.user_roles.erin
+            contains: editor
+          - var: appData.json.blocked
+            contains: erin
+    steps:
+      - given: the C# port of upstream's v1/test/authz workload
+        action: core.set
+        value: [forbid-method, allow-10-paths]
+        captureAs: profiles
+      - when: the "forbid method" profile is evaluated through a shared PreparedQuery
+        action: conformance.run
+        source: authz
+        cases: ${capture.profiles}
+        captureAs: run
+      - then: it returns false while the same path with the allowed method returns true
+        action: core.noop
+        asserts:
+          - var: run.caseCount
+            equals: 2
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.pass
+            equals: ${capture.run.caseCount}
+          - var: run.failures
+            count: 0
+  - name: auth-015-resource-level-authorization
+    description: 'AUTH-015 Resource-level authorization. OpaNet scenario(s): PAR-INT-13.'
+    tags: [AUTH-015, p0, PAR-INT-13, in-process, gate, new, defer]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/authz copied into it as authz
+        action: fixture.copy
+        from: testdata/integration/authz
+        to: authz
+      - and: an engine built from testdata/integration/authz/app.rego and data.json with default options
+        action: engine.build
+        modulePaths: [authz/app.rego]
+        dataPaths: [authz/data.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: users alice (tenant t1, department eng, clearance 3, role editor), bob (t1, eng, 1, reader), carol (t1, reader
+          and billing), dave (t2, group finance), erin (t1, editor, blocked)
+        action: fs.read
+        path: authz/data.json
+        captureAs: appData
+        asserts:
+          - var: appData.json.users.alice.tenant
+            equals: t1
+          - var: appData.json.users.alice.department
+            equals: eng
+          - var: appData.json.users.alice.clearance
+            equals: 3
+          - var: appData.json.user_roles.alice
+            contains: editor
+          - var: appData.json.users.bob.tenant
+            equals: t1
+          - var: appData.json.users.bob.department
+            equals: eng
+          - var: appData.json.users.bob.clearance
+            equals: 1
+          - var: appData.json.user_roles.bob
+            contains: reader
+          - var: appData.json.users.carol.tenant
+            equals: t1
+          - var: appData.json.user_roles.carol
+            contains: reader
+          - var: appData.json.user_roles.carol
+            contains: billing
+          - var: appData.json.users.dave.tenant
+            equals: t2
+          - var: appData.json.groups.finance
+            contains: dave
+          - var: appData.json.group_roles.finance
+            contains: billing
+          - var: appData.json.users.erin.tenant
+            equals: t1
+          - var: appData.json.user_roles.erin
+            contains: editor
+          - var: appData.json.blocked
+            contains: erin
+    steps:
+      - given: 'acl {"d1": ["alice", "bob"], "d2": ["alice"]}'
+        action: engine.build
+        name: acl
+        modulePaths: [authz/app.rego]
+        dataPaths: [authz/data.json]
+        data:
+          acl:
+            d1: [alice, bob]
+            d2: [alice]
+        captureAs: aclEngine
+        asserts:
+          - var: aclEngine.ok
+            isTrue: true
+      - when: data.app.authz.allow is evaluated for "bob read doc d1" and "bob read doc d2"
+        action: engine.eval
+        engine: acl
+        query: data.app.authz.allow
+        input:
+          user: bob
+          action: read
+          resource:
+            type: docs
+            id: ${row.id}
+            tenant: t1
+        captureAs: allow
+        table:
+          - id: d1
+          - id: d2
+      - then: the results are true and false
+        action: core.noop
+        asserts:
+          - var: allow.0.error
+            isNull: true
+          - var: allow.0.value
+            isTrue: true
+          - var: allow.1.error
+            isNull: true
+          - var: allow.1.value
+            isFalse: true
+  - name: auth-016-field-level-authorization
+    description: 'AUTH-016 Field-level authorization. OpaNet scenario(s): PAR-INT-13.'
+    tags: [AUTH-016, p0, PAR-INT-13, in-process, gate, new, defer]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/authz copied into it as authz
+        action: fixture.copy
+        from: testdata/integration/authz
+        to: authz
+      - and: an engine built from testdata/integration/authz/app.rego and data.json with default options
+        action: engine.build
+        modulePaths: [authz/app.rego]
+        dataPaths: [authz/data.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: users alice (tenant t1, department eng, clearance 3, role editor), bob (t1, eng, 1, reader), carol (t1, reader
+          and billing), dave (t2, group finance), erin (t1, editor, blocked)
+        action: fs.read
+        path: authz/data.json
+        captureAs: appData
+        asserts:
+          - var: appData.json.users.alice.tenant
+            equals: t1
+          - var: appData.json.users.alice.department
+            equals: eng
+          - var: appData.json.users.alice.clearance
+            equals: 3
+          - var: appData.json.user_roles.alice
+            contains: editor
+          - var: appData.json.users.bob.tenant
+            equals: t1
+          - var: appData.json.users.bob.department
+            equals: eng
+          - var: appData.json.users.bob.clearance
+            equals: 1
+          - var: appData.json.user_roles.bob
+            contains: reader
+          - var: appData.json.users.carol.tenant
+            equals: t1
+          - var: appData.json.user_roles.carol
+            contains: reader
+          - var: appData.json.user_roles.carol
+            contains: billing
+          - var: appData.json.users.dave.tenant
+            equals: t2
+          - var: appData.json.groups.finance
+            contains: dave
+          - var: appData.json.group_roles.finance
+            contains: billing
+          - var: appData.json.users.erin.tenant
+            equals: t1
+          - var: appData.json.user_roles.erin
+            contains: editor
+          - var: appData.json.blocked
+            contains: erin
+    steps:
+      - given: 'records.e1 {"name": "Eve", "title": "Engineer", "salary": 100000} and hana with role hr'
+        action: engine.build
+        name: records
+        modulePaths: [authz/app.rego]
+        dataPaths: [authz/data.json]
+        data:
+          records:
+            e1:
+              name: Eve
+              title: Engineer
+              salary: 100000
+          user_roles:
+            hana: [hr]
+          users:
+            hana:
+              tenant: t1
+        captureAs: recordsEngine
+        asserts:
+          - var: recordsEngine.ok
+            isTrue: true
+      - when: data.app.authz.visible_record is evaluated for bob and for hana on record e1
+        action: engine.eval
+        engine: records
+        query: data.app.authz.visible_record
+        input:
+          user: bob
+          action: read
+          resource:
+            type: records
+            tenant: t1
+            id: e1
+        captureAs: bobView
+      - and: and for hana
+        action: engine.eval
+        engine: records
+        query: data.app.authz.visible_record
+        input:
+          user: hana
+          action: read
+          resource:
+            type: records
+            tenant: t1
+            id: e1
+        captureAs: hanaView
+      - then: 'bob gets {"name": "Eve", "title": "Engineer"}'
+        action: core.noop
+        asserts:
+          - var: bobView.error
+            isNull: true
+          - var: bobView.value.name
+            equals: Eve
+          - var: bobView.value.title
+            equals: Engineer
+          - var: bobView.value.salary
+            isNull: true
+      - and: 'hana gets the full record including "salary": 100000'
+        action: core.noop
+        asserts:
+          - var: hanaView.error
+            isNull: true
+          - var: hanaView.value.name
+            equals: Eve
+          - var: hanaView.value.title
+            equals: Engineer
+          - var: hanaView.value.salary
+            equals: 100000
+  - name: auth-017-time-based-authorization
+    description: >-
+      AUTH-017 Time-based authorization. OpaNet scenario(s): PAR-INT-14, PAR-BI-07. The business-hours rule lives in authz/time.rego
+      so the default engine builds without the time builtins.
+    tags: [AUTH-017, p0, PAR-INT-14, PAR-BI-07, in-process, gate, new, cover]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/authz copied into it as authz
+        action: fixture.copy
+        from: testdata/integration/authz
+        to: authz
+      - and: an engine built from testdata/integration/authz/app.rego and data.json with default options
+        action: engine.build
+        modulePaths: [authz/app.rego]
+        dataPaths: [authz/data.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: users alice (tenant t1, department eng, clearance 3, role editor), bob (t1, eng, 1, reader), carol (t1, reader
+          and billing), dave (t2, group finance), erin (t1, editor, blocked)
+        action: fs.read
+        path: authz/data.json
+        captureAs: appData
+        asserts:
+          - var: appData.json.users.alice.tenant
+            equals: t1
+          - var: appData.json.users.alice.department
+            equals: eng
+          - var: appData.json.users.alice.clearance
+            equals: 3
+          - var: appData.json.user_roles.alice
+            contains: editor
+          - var: appData.json.users.bob.tenant
+            equals: t1
+          - var: appData.json.users.bob.department
+            equals: eng
+          - var: appData.json.users.bob.clearance
+            equals: 1
+          - var: appData.json.user_roles.bob
+            contains: reader
+          - var: appData.json.users.carol.tenant
+            equals: t1
+          - var: appData.json.user_roles.carol
+            contains: reader
+          - var: appData.json.user_roles.carol
+            contains: billing
+          - var: appData.json.users.dave.tenant
+            equals: t2
+          - var: appData.json.groups.finance
+            contains: dave
+          - var: appData.json.group_roles.finance
+            contains: billing
+          - var: appData.json.users.erin.tenant
+            equals: t1
+          - var: appData.json.user_roles.erin
+            contains: editor
+          - var: appData.json.blocked
+            contains: erin
+    steps:
+      - given: a rule allowing docs:write Monday to Friday 09:00-17:00 UTC
+        action: engine.build
+        name: hours
+        modulePaths: [authz/app.rego, authz/time.rego]
+        dataPaths: [authz/data.json]
+        captureAs: hours
+        asserts:
+          - var: hours.ok
+            isTrue: true
+      - when: '"alice write docs" is evaluated with EvalOptions.Now 2026-03-09T10:00:00Z'
+        action: engine.eval
+        engine: hours
+        query: data.app.authz.allow
+        input:
+          user: alice
+          action: write
+          resource:
+            type: docs
+            tenant: t1
+        now: '2026-03-09T10:00:00Z'
+        captureAs: monday
+      - and: with 2026-03-08T10:00:00Z
+        action: engine.eval
+        engine: hours
+        query: data.app.authz.allow
+        input:
+          user: alice
+          action: write
+          resource:
+            type: docs
+            tenant: t1
+        now: '2026-03-08T10:00:00Z'
+        captureAs: sunday
+      - and: and with 2026-03-09T17:00:00Z
+        action: engine.eval
+        engine: hours
+        query: data.app.authz.allow
+        input:
+          user: alice
+          action: write
+          resource:
+            type: docs
+            tenant: t1
+        now: '2026-03-09T17:00:00Z'
+        captureAs: endOfWindow
+      - then: the results are true, false (Sunday) and false (end of window)
+        action: core.noop
+        asserts:
+          - var: monday.error
+            isNull: true
+          - var: monday.value
+            isTrue: true
+          - var: sunday.error
+            isNull: true
+          - var: sunday.value
+            isFalse: true
+          - var: endOfWindow.error
+            isNull: true
+          - var: endOfWindow.value
+            isFalse: true
+      - and: until PG-08 registers the time builtins the engine build fails with OPA's undefined-function rego_type_error
+        action: compile.check
+        modulePaths: [authz/app.rego, authz/time.rego]
+        capabilities: v1.23.0
+        captureAs: upstreamCheck
+        asserts:
+          - var: upstreamCheck.ok
+            isTrue: true
+          - var: upstreamCheck.requiredBuiltins
+            contains: time.weekday
+          - var: upstreamCheck.requiredBuiltins
+            contains: time.clock
+  - name: auth-018-location-based-authorization
+    description: 'AUTH-018 Location-based authorization. OpaNet scenario(s): PAR-INT-15.'
+    tags: [AUTH-018, p0, PAR-INT-15, in-process, gate, new, defer]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/authz copied into it as authz
+        action: fixture.copy
+        from: testdata/integration/authz
+        to: authz
+      - and: an engine built from testdata/integration/authz/app.rego and data.json with default options
+        action: engine.build
+        modulePaths: [authz/app.rego]
+        dataPaths: [authz/data.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: users alice (tenant t1, department eng, clearance 3, role editor), bob (t1, eng, 1, reader), carol (t1, reader
+          and billing), dave (t2, group finance), erin (t1, editor, blocked)
+        action: fs.read
+        path: authz/data.json
+        captureAs: appData
+        asserts:
+          - var: appData.json.users.alice.tenant
+            equals: t1
+          - var: appData.json.users.alice.department
+            equals: eng
+          - var: appData.json.users.alice.clearance
+            equals: 3
+          - var: appData.json.user_roles.alice
+            contains: editor
+          - var: appData.json.users.bob.tenant
+            equals: t1
+          - var: appData.json.users.bob.department
+            equals: eng
+          - var: appData.json.users.bob.clearance
+            equals: 1
+          - var: appData.json.user_roles.bob
+            contains: reader
+          - var: appData.json.users.carol.tenant
+            equals: t1
+          - var: appData.json.user_roles.carol
+            contains: reader
+          - var: appData.json.user_roles.carol
+            contains: billing
+          - var: appData.json.users.dave.tenant
+            equals: t2
+          - var: appData.json.groups.finance
+            contains: dave
+          - var: appData.json.group_roles.finance
+            contains: billing
+          - var: appData.json.users.erin.tenant
+            equals: t1
+          - var: appData.json.user_roles.erin
+            contains: editor
+          - var: appData.json.blocked
+            contains: erin
+    steps:
+      - given: allowed_countries ["NL", "DE"]
+        action: engine.build
+        name: geo
+        modulePaths: [authz/app.rego]
+        dataPaths: [authz/data.json]
+        data:
+          allowed_countries: [NL, DE]
+        captureAs: geo
+        asserts:
+          - var: geo.ok
+            isTrue: true
+      - when: data.app.authz.decision is evaluated for "alice export docs" with context.country "NL"
+        action: engine.eval
+        engine: geo
+        query: data.app.authz.decision
+        input:
+          user: alice
+          action: export
+          resource:
+            type: docs
+            tenant: t1
+          context:
+            country: NL
+        captureAs: nl
+      - and: with context.country "US"
+        action: engine.eval
+        engine: geo
+        query: data.app.authz.decision
+        input:
+          user: alice
+          action: export
+          resource:
+            type: docs
+            tenant: t1
+          context:
+            country: US
+        captureAs: us
+      - and: and with context.country missing
+        action: engine.eval
+        engine: geo
+        query: data.app.authz.decision
+        input:
+          user: alice
+          action: export
+          resource:
+            type: docs
+            tenant: t1
+          context: {}
+        captureAs: missing
+      - then: the first is allowed, the second is denied with reason "country \"US\" not allowed", and the third is denied
+          with reason "missing country"
+        action: core.noop
+        asserts:
+          - var: nl.error
+            isNull: true
+          - var: nl.value.allow
+            isTrue: true
+          - var: us.error
+            isNull: true
+          - var: us.value.allow
+            isFalse: true
+          - var: us.value.reasons
+            contains: country "US" not allowed
+          - var: missing.error
+            isNull: true
+          - var: missing.value.allow
+            isFalse: true
+          - var: missing.value.reasons
+            contains: missing country
+  - name: auth-019-ip-cidr-based-authorization
+    description: 'AUTH-019 IP/CIDR-based authorization. OpaNet scenario(s): PAR-INT-16, PAR-BI-10.'
+    tags: [AUTH-019, p0, PAR-INT-16, PAR-BI-10, in-process, gate, new, cover]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/authz copied into it as authz
+        action: fixture.copy
+        from: testdata/integration/authz
+        to: authz
+      - and: an engine built from testdata/integration/authz/app.rego and data.json with default options
+        action: engine.build
+        modulePaths: [authz/app.rego]
+        dataPaths: [authz/data.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: users alice (tenant t1, department eng, clearance 3, role editor), bob (t1, eng, 1, reader), carol (t1, reader
+          and billing), dave (t2, group finance), erin (t1, editor, blocked)
+        action: fs.read
+        path: authz/data.json
+        captureAs: appData
+        asserts:
+          - var: appData.json.users.alice.tenant
+            equals: t1
+          - var: appData.json.users.alice.department
+            equals: eng
+          - var: appData.json.users.alice.clearance
+            equals: 3
+          - var: appData.json.user_roles.alice
+            contains: editor
+          - var: appData.json.users.bob.tenant
+            equals: t1
+          - var: appData.json.users.bob.department
+            equals: eng
+          - var: appData.json.users.bob.clearance
+            equals: 1
+          - var: appData.json.user_roles.bob
+            contains: reader
+          - var: appData.json.users.carol.tenant
+            equals: t1
+          - var: appData.json.user_roles.carol
+            contains: reader
+          - var: appData.json.user_roles.carol
+            contains: billing
+          - var: appData.json.users.dave.tenant
+            equals: t2
+          - var: appData.json.groups.finance
+            contains: dave
+          - var: appData.json.group_roles.finance
+            contains: billing
+          - var: appData.json.users.erin.tenant
+            equals: t1
+          - var: appData.json.user_roles.erin
+            contains: editor
+          - var: appData.json.blocked
+            contains: erin
+    steps:
+      - given: AddNetBuiltins() and trusted_cidrs ["10.0.0.0/8", "2001:db8::/32"]
+        action: engine.build
+        name: net
+        modulePaths: [authz/app.rego, authz/network.rego]
+        dataPaths: [authz/data.json]
+        data:
+          trusted_cidrs: [10.0.0.0/8, '2001:db8::/32']
+        builtinPackages: [net]
+        captureAs: netEngine
+        asserts:
+          - var: netEngine.ok
+            isTrue: true
+      - when: '"alice admin docs" is evaluated with context.source_ip "10.1.2.3", "192.0.2.10", "2001:db8::1" and "not-an-ip"'
+        action: engine.eval
+        engine: net
+        query: data.app.authz.allow
+        input:
+          user: alice
+          action: admin
+          resource:
+            type: docs
+            tenant: t1
+          context:
+            source_ip: ${row.ip}
+        captureAs: allow
+        table:
+          - ip: 10.1.2.3
+          - ip: 192.0.2.10
+          - ip: 2001:db8::1
+          - ip: not-an-ip
+      - then: the results are true, false, true and false
+        action: core.noop
+        asserts:
+          - var: allow.0.error
+            isNull: true
+          - var: allow.0.value
+            isTrue: true
+          - var: allow.1.error
+            isNull: true
+          - var: allow.1.value
+            isFalse: true
+          - var: allow.2.error
+            isNull: true
+          - var: allow.2.value
+            isTrue: true
+          - var: allow.3.error
+            isNull: true
+          - var: allow.3.value
+            isFalse: true
+      - and: with EvalOptions.StrictBuiltinErrors true the "not-an-ip" evaluation throws eval_builtin_error naming net.cidr_contains
+        action: engine.eval
+        engine: net
+        query: data.app.authz.allow
+        input:
+          user: alice
+          action: admin
+          resource:
+            type: docs
+            tenant: t1
+          context:
+            source_ip: not-an-ip
+        strictBuiltinErrors: true
+        captureAs: strict
+        asserts:
+          - var: strict.error.code
+            equals: eval_builtin_error
+          - var: strict.error.message
+            contains: net.cidr_contains
+  - name: auth-020-device-compliance-authorization
+    description: 'AUTH-020 Device compliance authorization. OpaNet scenario(s): PAR-INT-15.'
+    tags: [AUTH-020, p0, PAR-INT-15, in-process, gate, new, defer]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/authz copied into it as authz
+        action: fixture.copy
+        from: testdata/integration/authz
+        to: authz
+      - and: an engine built from testdata/integration/authz/app.rego and data.json with default options
+        action: engine.build
+        modulePaths: [authz/app.rego]
+        dataPaths: [authz/data.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: users alice (tenant t1, department eng, clearance 3, role editor), bob (t1, eng, 1, reader), carol (t1, reader
+          and billing), dave (t2, group finance), erin (t1, editor, blocked)
+        action: fs.read
+        path: authz/data.json
+        captureAs: appData
+        asserts:
+          - var: appData.json.users.alice.tenant
+            equals: t1
+          - var: appData.json.users.alice.department
+            equals: eng
+          - var: appData.json.users.alice.clearance
+            equals: 3
+          - var: appData.json.user_roles.alice
+            contains: editor
+          - var: appData.json.users.bob.tenant
+            equals: t1
+          - var: appData.json.users.bob.department
+            equals: eng
+          - var: appData.json.users.bob.clearance
+            equals: 1
+          - var: appData.json.user_roles.bob
+            contains: reader
+          - var: appData.json.users.carol.tenant
+            equals: t1
+          - var: appData.json.user_roles.carol
+            contains: reader
+          - var: appData.json.user_roles.carol
+            contains: billing
+          - var: appData.json.users.dave.tenant
+            equals: t2
+          - var: appData.json.groups.finance
+            contains: dave
+          - var: appData.json.group_roles.finance
+            contains: billing
+          - var: appData.json.users.erin.tenant
+            equals: t1
+          - var: appData.json.user_roles.erin
+            contains: editor
+          - var: appData.json.blocked
+            contains: erin
+    steps:
+      - given: min_patch_level "2026-01"
+        action: engine.build
+        name: device
+        modulePaths: [authz/app.rego]
+        dataPaths: [authz/data.json]
+        data:
+          min_patch_level: 2026-01
+        captureAs: deviceEngine
+        asserts:
+          - var: deviceEngine.ok
+            isTrue: true
+      - when: '"alice read docs" is evaluated with device {"managed": true, "disk_encrypted": true, "os_patch_level": "2026-02"}'
+        action: engine.eval
+        engine: device
+        query: data.app.authz.decision
+        input:
+          user: alice
+          action: read
+          resource:
+            type: docs
+            tenant: t1
+          context:
+            device:
+              managed: true
+              disk_encrypted: true
+              os_patch_level: 2026-02
+        captureAs: compliant
+      - and: then with disk_encrypted false
+        action: engine.eval
+        engine: device
+        query: data.app.authz.decision
+        input:
+          user: alice
+          action: read
+          resource:
+            type: docs
+            tenant: t1
+          context:
+            device:
+              managed: true
+              disk_encrypted: false
+              os_patch_level: 2026-02
+        captureAs: unencrypted
+      - and: then with os_patch_level "2025-11"
+        action: engine.eval
+        engine: device
+        query: data.app.authz.decision
+        input:
+          user: alice
+          action: read
+          resource:
+            type: docs
+            tenant: t1
+          context:
+            device:
+              managed: true
+              disk_encrypted: true
+              os_patch_level: 2025-11
+        captureAs: unpatched
+      - then: the first is allowed and the other two are denied with reason "device not compliant"
+        action: core.noop
+        asserts:
+          - var: compliant.error
+            isNull: true
+          - var: compliant.value.allow
+            isTrue: true
+          - var: unencrypted.error
+            isNull: true
+          - var: unencrypted.value.allow
+            isFalse: true
+          - var: unencrypted.value.reasons
+            contains: device not compliant
+          - var: unpatched.error
+            isNull: true
+          - var: unpatched.value.allow
+            isFalse: true
+          - var: unpatched.value.reasons
+            contains: device not compliant
+  - name: auth-021-jwt-claims-authorization
+    description: >-
+      AUTH-021 JWT claims authorization. OpaNet scenario(s): PAR-INT-17, PAR-BI-09. Tokens are signed at test time by a helper
+      engine with io.jwt.encode_sign; no token or key is committed.
+    tags: [AUTH-021, p0, PAR-INT-17, PAR-BI-09, in-process, gate, new, cover]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/authz copied into it as authz
+        action: fixture.copy
+        from: testdata/integration/authz
+        to: authz
+      - and: an engine built from testdata/integration/authz/app.rego and data.json with default options
+        action: engine.build
+        modulePaths: [authz/app.rego]
+        dataPaths: [authz/data.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: users alice (tenant t1, department eng, clearance 3, role editor), bob (t1, eng, 1, reader), carol (t1, reader
+          and billing), dave (t2, group finance), erin (t1, editor, blocked)
+        action: fs.read
+        path: authz/data.json
+        captureAs: appData
+        asserts:
+          - var: appData.json.users.alice.tenant
+            equals: t1
+          - var: appData.json.users.alice.department
+            equals: eng
+          - var: appData.json.users.alice.clearance
+            equals: 3
+          - var: appData.json.user_roles.alice
+            contains: editor
+          - var: appData.json.users.bob.tenant
+            equals: t1
+          - var: appData.json.users.bob.department
+            equals: eng
+          - var: appData.json.users.bob.clearance
+            equals: 1
+          - var: appData.json.user_roles.bob
+            contains: reader
+          - var: appData.json.users.carol.tenant
+            equals: t1
+          - var: appData.json.user_roles.carol
+            contains: reader
+          - var: appData.json.user_roles.carol
+            contains: billing
+          - var: appData.json.users.dave.tenant
+            equals: t2
+          - var: appData.json.groups.finance
+            contains: dave
+          - var: appData.json.group_roles.finance
+            contains: billing
+          - var: appData.json.users.erin.tenant
+            equals: t1
+          - var: appData.json.user_roles.erin
+            contains: editor
+          - var: appData.json.blocked
+            contains: erin
+    steps:
+      - given: AddCryptoBuiltins(), EvalOptions.Now 2026-03-09T10:00:00Z and HS256 tokens built at test time with a generated
+          key stored in data.jwt.secret
+        action: fixture.keys
+        kind: hmac
+        keyId: issuer
+        captureAs: key
+      - and: a second generated key that the policy does not trust
+        action: fixture.keys
+        kind: hmac
+        keyId: other
+        captureAs: otherKey
+      - and: a signer engine that builds the valid, expired, tampered, wrong-issuer and other-key tokens with io.jwt.encode_sign
+        action: engine.build
+        name: signer
+        modules:
+          tokens.rego: "package tokens\n\nnow := 1773050400\n\nheader := {\"typ\": \"JWT\", \"alg\": \"HS256\"}\n\nclaims(iss,\
+            \ exp) := {\"sub\": \"alice\", \"roles\": [\"editor\"], \"iss\": iss, \"exp\": exp}\n\nsign(payload, secret) :=\
+            \ io.jwt.encode_sign(header, payload, {\"kty\": \"oct\", \"k\": base64url.encode_no_pad(secret)})\n\n# Change\
+            \ the first signature character, which always changes the first signature byte.\ntamper(token) := concat(\".\"\
+            , [parts[0], parts[1], concat(\"\", [first, substring(parts[2], 1, -1)])]) if {\n\tparts := split(token, \".\"\
+            )\n\tfirst := object.get({\"A\": \"B\"}, substring(parts[2], 0, 1), \"A\")\n}\n\nvalid := sign(claims(\"https://issuer.example.test\"\
+            , now + 300), data.secret)\n\ntokens := {\n\t\"valid\": valid,\n\t\"expired\": sign(claims(\"https://issuer.example.test\"\
+            , now - 1), data.secret),\n\t\"tampered\": tamper(valid),\n\t\"wrongIssuer\": sign(claims(\"https://evil.example.test\"\
+            , now + 300), data.secret),\n\t\"otherKey\": sign(claims(\"https://issuer.example.test\", now + 300), data.otherSecret),\n\
+            }\n"
+        data:
+          secret: ${capture.key.secret}
+          otherSecret: ${capture.otherKey.secret}
+        builtinPackages: [crypto]
+        captureAs: signer
+        asserts:
+          - var: signer.ok
+            isTrue: true
+      - and: the tokens, issued at EvalOptions.Now
+        action: engine.eval
+        engine: signer
+        query: data.tokens.tokens
+        noInput: true
+        now: '2026-03-09T10:00:00Z'
+        captureAs: tokens
+        asserts:
+          - var: tokens.error
+            isNull: true
+          - var: tokens.value.valid
+            startsWith: ey
+      - and: the authorization engine with AddCryptoBuiltins() and the key in data.jwt.secret
+        action: engine.build
+        name: jwt
+        modulePaths: [authz/app.rego, authz/jwt.rego]
+        dataPaths: [authz/data.json]
+        data:
+          jwt:
+            secret: ${capture.key.secret}
+        builtinPackages: [crypto]
+        captureAs: jwtEngine
+        asserts:
+          - var: jwtEngine.ok
+            isTrue: true
+      - when: '"write docs" is evaluated with a valid editor token for alice'
+        action: engine.eval
+        engine: jwt
+        query: data.app.authz.allow
+        input:
+          action: write
+          resource:
+            type: docs
+            tenant: t1
+          token: ${capture.tokens.value.valid}
+        now: '2026-03-09T10:00:00Z'
+        captureAs: valid
+      - and: an expired token
+        action: engine.eval
+        engine: jwt
+        query: data.app.authz.allow
+        input:
+          action: write
+          resource:
+            type: docs
+            tenant: t1
+          token: ${capture.tokens.value.expired}
+        now: '2026-03-09T10:00:00Z'
+        captureAs: expired
+      - and: a token with one changed signature byte
+        action: engine.eval
+        engine: jwt
+        query: data.app.authz.allow
+        input:
+          action: write
+          resource:
+            type: docs
+            tenant: t1
+          token: ${capture.tokens.value.tampered}
+        now: '2026-03-09T10:00:00Z'
+        captureAs: tampered
+      - and: a token from issuer "https://evil.example.test"
+        action: engine.eval
+        engine: jwt
+        query: data.app.authz.allow
+        input:
+          action: write
+          resource:
+            type: docs
+            tenant: t1
+          token: ${capture.tokens.value.wrongIssuer}
+        now: '2026-03-09T10:00:00Z'
+        captureAs: wrongIssuer
+      - and: and a token signed with another key
+        action: engine.eval
+        engine: jwt
+        query: data.app.authz.allow
+        input:
+          action: write
+          resource:
+            type: docs
+            tenant: t1
+          token: ${capture.tokens.value.otherKey}
+        now: '2026-03-09T10:00:00Z'
+        captureAs: otherKeyResult
+      - then: the valid token gives true and the four others give false without an exception
+        action: core.noop
+        asserts:
+          - var: valid.error
+            isNull: true
+          - var: valid.value
+            isTrue: true
+          - var: expired.error
+            isNull: true
+          - var: expired.value
+            isFalse: true
+          - var: tampered.error
+            isNull: true
+          - var: tampered.value
+            isFalse: true
+          - var: wrongIssuer.error
+            isNull: true
+          - var: wrongIssuer.value
+            isFalse: true
+          - var: otherKeyResult.error
+            isNull: true
+          - var: otherKeyResult.value
+            isFalse: true
+      - and: the expired token's decision reasons are ["invalid token"]
+        action: engine.eval
+        engine: jwt
+        query: data.app.authz.decision
+        input:
+          action: write
+          resource:
+            type: docs
+            tenant: t1
+          token: ${capture.tokens.value.expired}
+        now: '2026-03-09T10:00:00Z'
+        captureAs: expiredDecision
+        asserts:
+          - var: expiredDecision.error
+            isNull: true
+          - var: expiredDecision.value.allow
+            isFalse: true
+          - var: expiredDecision.value.reasons
+            count: 1
+          - var: expiredDecision.value.reasons.0
+            equals: invalid token
+  - name: auth-022-service-to-service-authorization
+    description: 'AUTH-022 Service-to-service authorization. OpaNet scenario(s): PAR-INT-15.'
+    tags: [AUTH-022, p0, PAR-INT-15, in-process, gate, new, defer]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/authz copied into it as authz
+        action: fixture.copy
+        from: testdata/integration/authz
+        to: authz
+      - and: an engine built from testdata/integration/authz/app.rego and data.json with default options
+        action: engine.build
+        modulePaths: [authz/app.rego]
+        dataPaths: [authz/data.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: users alice (tenant t1, department eng, clearance 3, role editor), bob (t1, eng, 1, reader), carol (t1, reader
+          and billing), dave (t2, group finance), erin (t1, editor, blocked)
+        action: fs.read
+        path: authz/data.json
+        captureAs: appData
+        asserts:
+          - var: appData.json.users.alice.tenant
+            equals: t1
+          - var: appData.json.users.alice.department
+            equals: eng
+          - var: appData.json.users.alice.clearance
+            equals: 3
+          - var: appData.json.user_roles.alice
+            contains: editor
+          - var: appData.json.users.bob.tenant
+            equals: t1
+          - var: appData.json.users.bob.department
+            equals: eng
+          - var: appData.json.users.bob.clearance
+            equals: 1
+          - var: appData.json.user_roles.bob
+            contains: reader
+          - var: appData.json.users.carol.tenant
+            equals: t1
+          - var: appData.json.user_roles.carol
+            contains: reader
+          - var: appData.json.user_roles.carol
+            contains: billing
+          - var: appData.json.users.dave.tenant
+            equals: t2
+          - var: appData.json.groups.finance
+            contains: dave
+          - var: appData.json.group_roles.finance
+            contains: billing
+          - var: appData.json.users.erin.tenant
+            equals: t1
+          - var: appData.json.user_roles.erin
+            contains: editor
+          - var: appData.json.blocked
+            contains: erin
+    steps:
+      - given: 'services.payments.callers {"spiffe://example.test/ns/prod/sa/orders": ["POST /charge"]}'
+        action: engine.build
+        name: mesh
+        modulePaths: [authz/app.rego]
+        dataPaths: [authz/data.json]
+        data:
+          services:
+            payments:
+              callers:
+                spiffe://example.test/ns/prod/sa/orders: [POST /charge]
+        captureAs: mesh
+        asserts:
+          - var: mesh.ok
+            isTrue: true
+      - when: data.app.authz.service_allow is evaluated for that SPIFFE id calling "POST /charge", the dev-namespace id calling
+          "POST /charge", and the prod id calling "DELETE /charge"
+        action: engine.eval
+        engine: mesh
+        query: data.app.authz.service_allow
+        input:
+          source: ${row.source}
+          service: payments
+          method: ${row.method}
+          path: /charge
+        captureAs: allow
+        table:
+          - source: spiffe://example.test/ns/prod/sa/orders
+            method: POST
+          - source: spiffe://example.test/ns/dev/sa/orders
+            method: POST
+          - source: spiffe://example.test/ns/prod/sa/orders
+            method: DELETE
+      - then: the results are true, false and false
+        action: core.noop
+        asserts:
+          - var: allow.0.error
+            isNull: true
+          - var: allow.0.value
+            isTrue: true
+          - var: allow.1.error
+            isNull: true
+          - var: allow.1.value
+            isFalse: true
+          - var: allow.2.error
+            isNull: true
+          - var: allow.2.value
+            isFalse: true
+  - name: auth-023-temporary-access-permissions
+    description: >-
+      AUTH-023 Temporary access permissions. OpaNet scenario(s): PAR-INT-14. The grant rule lives in authz/time.rego (time.parse_rfc3339_ns)
+      beside the business-hours rule.
+    tags: [AUTH-023, p0, PAR-INT-14, in-process, gate, new, defer]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/authz copied into it as authz
+        action: fixture.copy
+        from: testdata/integration/authz
+        to: authz
+      - and: an engine built from testdata/integration/authz/app.rego and data.json with default options
+        action: engine.build
+        modulePaths: [authz/app.rego]
+        dataPaths: [authz/data.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: users alice (tenant t1, department eng, clearance 3, role editor), bob (t1, eng, 1, reader), carol (t1, reader
+          and billing), dave (t2, group finance), erin (t1, editor, blocked)
+        action: fs.read
+        path: authz/data.json
+        captureAs: appData
+        asserts:
+          - var: appData.json.users.alice.tenant
+            equals: t1
+          - var: appData.json.users.alice.department
+            equals: eng
+          - var: appData.json.users.alice.clearance
+            equals: 3
+          - var: appData.json.user_roles.alice
+            contains: editor
+          - var: appData.json.users.bob.tenant
+            equals: t1
+          - var: appData.json.users.bob.department
+            equals: eng
+          - var: appData.json.users.bob.clearance
+            equals: 1
+          - var: appData.json.user_roles.bob
+            contains: reader
+          - var: appData.json.users.carol.tenant
+            equals: t1
+          - var: appData.json.user_roles.carol
+            contains: reader
+          - var: appData.json.user_roles.carol
+            contains: billing
+          - var: appData.json.users.dave.tenant
+            equals: t2
+          - var: appData.json.groups.finance
+            contains: dave
+          - var: appData.json.group_roles.finance
+            contains: billing
+          - var: appData.json.users.erin.tenant
+            equals: t1
+          - var: appData.json.user_roles.erin
+            contains: editor
+          - var: appData.json.blocked
+            contains: erin
+    steps:
+      - given: 'grants [{"user": "gina", "resource": "d9", "not_before": "2026-03-09T09:00:00Z", "expires": "2026-03-09T12:00:00Z"}]'
+        action: engine.build
+        name: grants
+        modulePaths: [authz/app.rego, authz/time.rego]
+        dataPaths: [authz/data.json]
+        data:
+          grants:
+            - user: gina
+              resource: d9
+              not_before: '2026-03-09T09:00:00Z'
+              expires: '2026-03-09T12:00:00Z'
+          users:
+            gina:
+              tenant: t1
+        captureAs: grantsEngine
+        asserts:
+          - var: grantsEngine.ok
+            isTrue: true
+      - when: '"gina read doc d9" is evaluated with EvalOptions.Now 2026-03-09T08:59:59Z'
+        action: engine.eval
+        engine: grants
+        query: data.app.authz.allow
+        input:
+          user: gina
+          action: read
+          resource:
+            type: docs
+            tenant: t1
+            id: d9
+        now: '2026-03-09T08:59:59Z'
+        captureAs: early
+      - and: and with 2026-03-09T10:00:00Z
+        action: engine.eval
+        engine: grants
+        query: data.app.authz.allow
+        input:
+          user: gina
+          action: read
+          resource:
+            type: docs
+            tenant: t1
+            id: d9
+        now: '2026-03-09T10:00:00Z'
+        captureAs: during
+      - then: the results are false (not yet valid) and true
+        action: core.noop
+        asserts:
+          - var: early.error
+            isNull: true
+          - var: early.value
+            isFalse: true
+          - var: during.error
+            isNull: true
+          - var: during.value
+            isTrue: true
+  - name: auth-024-access-expiration
+    description: 'AUTH-024 Access expiration. OpaNet scenario(s): PAR-INT-14.'
+    tags: [AUTH-024, p0, PAR-INT-14, in-process, gate, new, defer]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/authz copied into it as authz
+        action: fixture.copy
+        from: testdata/integration/authz
+        to: authz
+      - and: an engine built from testdata/integration/authz/app.rego and data.json with default options
+        action: engine.build
+        modulePaths: [authz/app.rego]
+        dataPaths: [authz/data.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: users alice (tenant t1, department eng, clearance 3, role editor), bob (t1, eng, 1, reader), carol (t1, reader
+          and billing), dave (t2, group finance), erin (t1, editor, blocked)
+        action: fs.read
+        path: authz/data.json
+        captureAs: appData
+        asserts:
+          - var: appData.json.users.alice.tenant
+            equals: t1
+          - var: appData.json.users.alice.department
+            equals: eng
+          - var: appData.json.users.alice.clearance
+            equals: 3
+          - var: appData.json.user_roles.alice
+            contains: editor
+          - var: appData.json.users.bob.tenant
+            equals: t1
+          - var: appData.json.users.bob.department
+            equals: eng
+          - var: appData.json.users.bob.clearance
+            equals: 1
+          - var: appData.json.user_roles.bob
+            contains: reader
+          - var: appData.json.users.carol.tenant
+            equals: t1
+          - var: appData.json.user_roles.carol
+            contains: reader
+          - var: appData.json.user_roles.carol
+            contains: billing
+          - var: appData.json.users.dave.tenant
+            equals: t2
+          - var: appData.json.groups.finance
+            contains: dave
+          - var: appData.json.group_roles.finance
+            contains: billing
+          - var: appData.json.users.erin.tenant
+            equals: t1
+          - var: appData.json.user_roles.erin
+            contains: editor
+          - var: appData.json.blocked
+            contains: erin
+    steps:
+      - given: the AUTH-023 grant
+        action: engine.build
+        name: grants
+        modulePaths: [authz/app.rego, authz/time.rego]
+        dataPaths: [authz/data.json]
+        data:
+          grants:
+            - user: gina
+              resource: d9
+              not_before: '2026-03-09T09:00:00Z'
+              expires: '2026-03-09T12:00:00Z'
+          users:
+            gina:
+              tenant: t1
+        captureAs: grantsEngine
+        asserts:
+          - var: grantsEngine.ok
+            isTrue: true
+      - when: '"gina read doc d9" is evaluated with EvalOptions.Now 2026-03-09T12:00:00Z'
+        action: engine.eval
+        engine: grants
+        query: data.app.authz.allow
+        input:
+          user: gina
+          action: read
+          resource:
+            type: docs
+            tenant: t1
+            id: d9
+        now: '2026-03-09T12:00:00Z'
+        captureAs: atExpiry
+      - then: the result is false because "expires" is exclusive
+        action: core.noop
+        asserts:
+          - var: atExpiry.error
+            isNull: true
+          - var: atExpiry.defined
+            isTrue: true
+          - var: atExpiry.value
+            isFalse: true
+      - and: evaluating twice with the same Now returns the same result
+        action: engine.eval
+        engine: grants
+        query: data.app.authz.allow
+        input:
+          user: gina
+          action: read
+          resource:
+            type: docs
+            tenant: t1
+            id: d9
+        now: '2026-03-09T12:00:00Z'
+        captureAs: again
+        asserts:
+          - var: again.error
+            isNull: true
+          - var: again.value
+            equals: ${capture.atExpiry.value}
+  - name: auth-025-user-permission-revocation
+    description: >-
+      AUTH-025 User permission revocation. OpaNet scenario(s): PAR-INT-18. Engine B is built from app.rego and the common-setup
+      data document written inline with alice's roles emptied, because data.json cannot be overlaid on one leaf.
+    tags: [AUTH-025, p0, PAR-INT-18, in-process, gate, new, defer]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/authz copied into it as authz
+        action: fixture.copy
+        from: testdata/integration/authz
+        to: authz
+      - and: an engine built from testdata/integration/authz/app.rego and data.json with default options
+        action: engine.build
+        modulePaths: [authz/app.rego]
+        dataPaths: [authz/data.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: users alice (tenant t1, department eng, clearance 3, role editor), bob (t1, eng, 1, reader), carol (t1, reader
+          and billing), dave (t2, group finance), erin (t1, editor, blocked)
+        action: fs.read
+        path: authz/data.json
+        captureAs: appData
+        asserts:
+          - var: appData.json.users.alice.tenant
+            equals: t1
+          - var: appData.json.users.alice.department
+            equals: eng
+          - var: appData.json.users.alice.clearance
+            equals: 3
+          - var: appData.json.user_roles.alice
+            contains: editor
+          - var: appData.json.users.bob.tenant
+            equals: t1
+          - var: appData.json.users.bob.department
+            equals: eng
+          - var: appData.json.users.bob.clearance
+            equals: 1
+          - var: appData.json.user_roles.bob
+            contains: reader
+          - var: appData.json.users.carol.tenant
+            equals: t1
+          - var: appData.json.user_roles.carol
+            contains: reader
+          - var: appData.json.user_roles.carol
+            contains: billing
+          - var: appData.json.users.dave.tenant
+            equals: t2
+          - var: appData.json.groups.finance
+            contains: dave
+          - var: appData.json.group_roles.finance
+            contains: billing
+          - var: appData.json.users.erin.tenant
+            equals: t1
+          - var: appData.json.user_roles.erin
+            contains: editor
+          - var: appData.json.blocked
+            contains: erin
+    steps:
+      - given: engine A and its prepared query for data.app.authz.allow
+        action: engine.build
+        name: A
+        modulePaths: [authz/app.rego]
+        dataPaths: [authz/data.json]
+        captureAs: engineA
+        asserts:
+          - var: engineA.ok
+            isTrue: true
+      - and: A allows "alice write docs" before the revocation
+        action: engine.eval
+        engine: A
+        query: data.app.authz.allow
+        input:
+          user: alice
+          action: write
+          resource:
+            type: docs
+            tenant: t1
+        captureAs: aBefore
+        asserts:
+          - var: aBefore.value
+            isTrue: true
+      - when: engine B is built with user_roles.alice set to []
+        action: engine.build
+        name: B
+        modulePaths: [authz/app.rego]
+        data:
+          users:
+            alice:
+              tenant: t1
+              department: eng
+              clearance: 3
+            bob:
+              tenant: t1
+              department: eng
+              clearance: 1
+            carol:
+              tenant: t1
+            dave:
+              tenant: t2
+            erin:
+              tenant: t1
+          user_roles:
+            alice: []
+            bob: [reader]
+            carol: [reader, billing]
+            erin: [editor]
+          groups:
+            finance: [dave]
+          group_roles:
+            finance: [billing]
+          role_permissions:
+            reader: ['docs:read']
+            editor: ['docs:read', 'docs:write']
+            billing: ['invoices:read']
+          blocked: [erin]
+        captureAs: engineB
+        asserts:
+          - var: engineB.ok
+            isTrue: true
+      - and: both evaluate "alice write docs"
+        action: engine.eval
+        engine: B
+        query: data.app.authz.allow
+        input:
+          user: alice
+          action: write
+          resource:
+            type: docs
+            tenant: t1
+        captureAs: bResult
+      - and: A evaluates the same request
+        action: engine.eval
+        engine: A
+        query: data.app.authz.allow
+        input:
+          user: alice
+          action: write
+          resource:
+            type: docs
+            tenant: t1
+        captureAs: aAfter
+      - then: B returns false and A's prepared query still returns true
+        action: core.noop
+        asserts:
+          - var: bResult.error
+            isNull: true
+          - var: bResult.value
+            isFalse: true
+          - var: aAfter.error
+            isNull: true
+          - var: aAfter.value
+            isTrue: true
+      - and: 100 evaluations of a query prepared on B never return true for alice
+        action: engine.evalMany
+        engine: B
+        query: data.app.authz.allow
+        inputs:
+          - user: alice
+            action: write
+            resource:
+              type: docs
+              tenant: t1
+        expect: [false]
+        iterations: 100
+        parallelism: 1
+        captureAs: many
+        asserts:
+          - var: many.total
+            equals: 100
+          - var: many.ok
+            equals: 100
+          - var: many.errors
+            equals: 0
+          - var: many.mismatches
+            equals: 0
+  - name: auth-026-data-filtering-for-authorized-rows
+    description: 'AUTH-026 Data filtering for authorized rows. OpaNet scenario(s): PAR-CMP-01, PAR-CMP-02.'
+    tags: [AUTH-026, p0, PAR-CMP-01, PAR-CMP-02, container, ci-only, planned, scope-gated, out]
+    steps:
+      - given: OpaNet.Server and PostgreSQL, MySQL and SQL Server containers seeded with upstream's fixture tables
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CMP-01, PAR-CMP-02 (excluded area D6/PD-3, PD-4 or
+          NG-8; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: POST /v1/compile/filters/include is sent with Accept for each SQL dialect and for UCAST
+        action: core.noop
+      - then: each generated filter returns exactly the expected rows on its database, and identifiers are quoted
+        action: core.noop
+  - name: auth-027-prevent-cross-tenant-data-access
+    description: 'AUTH-027 Prevent cross-tenant data access. OpaNet scenario(s): PAR-INT-12.'
+    tags: [AUTH-027, p0, PAR-INT-12, in-process, gate, new, defer]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/authz copied into it as authz
+        action: fixture.copy
+        from: testdata/integration/authz
+        to: authz
+      - and: an engine built from testdata/integration/authz/app.rego and data.json with default options
+        action: engine.build
+        modulePaths: [authz/app.rego]
+        dataPaths: [authz/data.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: users alice (tenant t1, department eng, clearance 3, role editor), bob (t1, eng, 1, reader), carol (t1, reader
+          and billing), dave (t2, group finance), erin (t1, editor, blocked)
+        action: fs.read
+        path: authz/data.json
+        captureAs: appData
+        asserts:
+          - var: appData.json.users.alice.tenant
+            equals: t1
+          - var: appData.json.users.alice.department
+            equals: eng
+          - var: appData.json.users.alice.clearance
+            equals: 3
+          - var: appData.json.user_roles.alice
+            contains: editor
+          - var: appData.json.users.bob.tenant
+            equals: t1
+          - var: appData.json.users.bob.department
+            equals: eng
+          - var: appData.json.users.bob.clearance
+            equals: 1
+          - var: appData.json.user_roles.bob
+            contains: reader
+          - var: appData.json.users.carol.tenant
+            equals: t1
+          - var: appData.json.user_roles.carol
+            contains: reader
+          - var: appData.json.user_roles.carol
+            contains: billing
+          - var: appData.json.users.dave.tenant
+            equals: t2
+          - var: appData.json.groups.finance
+            contains: dave
+          - var: appData.json.group_roles.finance
+            contains: billing
+          - var: appData.json.users.erin.tenant
+            equals: t1
+          - var: appData.json.user_roles.erin
+            contains: editor
+          - var: appData.json.blocked
+            contains: erin
+    steps:
+      - given: rows r1 and r2 in tenant t1 and r3 and r4 in tenant t2
+        action: engine.build
+        name: rows
+        modulePaths: [authz/app.rego]
+        dataPaths: [authz/data.json]
+        data:
+          rows:
+            - id: r1
+              tenant: t1
+            - id: r2
+              tenant: t1
+            - id: r3
+              tenant: t2
+            - id: r4
+              tenant: t2
+        captureAs: rowsEngine
+        asserts:
+          - var: rowsEngine.ok
+            isTrue: true
+      - when: data.app.authz.visible_rows is evaluated for alice
+        action: engine.eval
+        engine: rows
+        query: data.app.authz.visible_rows
+        input:
+          user: alice
+        captureAs: alice
+      - and: for dave
+        action: engine.eval
+        engine: rows
+        query: data.app.authz.visible_rows
+        input:
+          user: dave
+        captureAs: dave
+      - and: for mallory
+        action: engine.eval
+        engine: rows
+        query: data.app.authz.visible_rows
+        input:
+          user: mallory
+        captureAs: mallory
+      - and: and for alice with a spoofed input.tenant "t2"
+        action: engine.eval
+        engine: rows
+        query: data.app.authz.visible_rows
+        input:
+          user: alice
+          tenant: t2
+        captureAs: spoofed
+      - then: the results are ["r1", "r2"], ["r3", "r4"], [] and ["r1", "r2"]
+        action: core.noop
+        asserts:
+          - var: alice.error
+            isNull: true
+          - var: alice.value
+            count: 2
+          - var: alice.value
+            contains: r1
+          - var: alice.value
+            contains: r2
+          - var: dave.error
+            isNull: true
+          - var: dave.value
+            count: 2
+          - var: dave.value
+            contains: r3
+          - var: dave.value
+            contains: r4
+          - var: mallory.error
+            isNull: true
+          - var: mallory.value
+            count: 0
+          - var: spoofed.error
+            isNull: true
+          - var: spoofed.value
+            count: 2
+          - var: spoofed.value
+            contains: r1
+          - var: spoofed.value
+            contains: r2
+  - name: auth-028-external-entitlement-lookup
+    description: 'AUTH-028 External entitlement lookup. OpaNet scenario(s): PAR-INT-19, PAR-BI-11.'
+    tags: [AUTH-028, p0, PAR-INT-19, PAR-BI-11, in-process, gate, new, cover]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/authz copied into it as authz
+        action: fixture.copy
+        from: testdata/integration/authz
+        to: authz
+      - and: an engine built from testdata/integration/authz/app.rego and data.json with default options
+        action: engine.build
+        modulePaths: [authz/app.rego]
+        dataPaths: [authz/data.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: users alice (tenant t1, department eng, clearance 3, role editor), bob (t1, eng, 1, reader), carol (t1, reader
+          and billing), dave (t2, group finance), erin (t1, editor, blocked)
+        action: fs.read
+        path: authz/data.json
+        captureAs: appData
+        asserts:
+          - var: appData.json.users.alice.tenant
+            equals: t1
+          - var: appData.json.users.alice.department
+            equals: eng
+          - var: appData.json.users.alice.clearance
+            equals: 3
+          - var: appData.json.user_roles.alice
+            contains: editor
+          - var: appData.json.users.bob.tenant
+            equals: t1
+          - var: appData.json.users.bob.department
+            equals: eng
+          - var: appData.json.users.bob.clearance
+            equals: 1
+          - var: appData.json.user_roles.bob
+            contains: reader
+          - var: appData.json.users.carol.tenant
+            equals: t1
+          - var: appData.json.user_roles.carol
+            contains: reader
+          - var: appData.json.user_roles.carol
+            contains: billing
+          - var: appData.json.users.dave.tenant
+            equals: t2
+          - var: appData.json.groups.finance
+            contains: dave
+          - var: appData.json.group_roles.finance
+            contains: billing
+          - var: appData.json.users.erin.tenant
+            equals: t1
+          - var: appData.json.user_roles.erin
+            contains: editor
+          - var: appData.json.blocked
+            contains: erin
+    steps:
+      - given: 'AddNetBuiltins with a stub HttpMessageHandler answering alice with 200 {"entitlements": ["reports:export"]},
+          bob with 404, and throwing for carol'
+        action: httpstub.start
+        name: entitlements
+        routes:
+          - method: GET
+            path: /v1/users/alice
+            status: 200
+            json:
+              entitlements: ['reports:export']
+          - method: GET
+            path: /v1/users/bob
+            status: 404
+          - method: GET
+            path: /v1/users/carol
+            fault: reset
+      - and: an engine whose http.send goes through that stub
+        action: engine.build
+        name: entitlements
+        modulePaths: [authz/app.rego, authz/entitlements.rego]
+        dataPaths: [authz/data.json]
+        builtinPackages: [net]
+        services:
+          http: entitlements
+        captureAs: entEngine
+        asserts:
+          - var: entEngine.ok
+            isTrue: true
+      - when: '"export reports" is evaluated for alice, bob and carol'
+        action: engine.eval
+        engine: entitlements
+        query: data.app.authz.allow
+        input:
+          user: ${row.user}
+          action: export
+          resource:
+            type: reports
+            tenant: t1
+        captureAs: allow
+        table:
+          - user: alice
+          - user: bob
+          - user: carol
+      - then: the results are true, false and false without an exception
+        action: core.noop
+        asserts:
+          - var: allow.0.error
+            isNull: true
+          - var: allow.0.value
+            isTrue: true
+          - var: allow.1.error
+            isNull: true
+          - var: allow.1.value
+            isFalse: true
+          - var: allow.2.error
+            isNull: true
+          - var: allow.2.value
+            isFalse: true
+      - and: the stub recorded exactly 3 GET requests, one per user URL
+        action: httpstub.requests
+        name: entitlements
+        captureAs: seen
+        asserts:
+          - var: seen.count
+            equals: 3
+          - var: seen.requests.0.method
+            equals: GET
+          - var: seen.requests.0.path
+            equals: /v1/users/alice
+          - var: seen.requests.1.method
+            equals: GET
+          - var: seen.requests.1.path
+            equals: /v1/users/bob
+          - var: seen.requests.2.method
+            equals: GET
+          - var: seen.requests.2.path
+            equals: /v1/users/carol
+  - name: auth-029-api-gateway-integration
+    description: 'AUTH-029 API gateway integration. OpaNet scenario(s): PAR-INT-20, PAR-SRV-01.'
+    tags: [AUTH-029, p0, PAR-INT-20, PAR-SRV-01, process, ci-only, scope-gated, out]
+    steps:
+      - given: OpaNet.Server, a loopback backend that counts hits, and a loopback YARP gateway that asks POST /v1/data/httpapi/authz/allow
+          before forwarding
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-INT-20, PAR-SRV-01 (excluded area D6/PD-3, PD-4 or
+          NG-8; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: alice requests /finance/salary/alice, bob requests /finance/salary/alice, and alice requests again after the
+          server stops
+        action: core.noop
+      - then: the responses are 200 with the backend body, 403, and 503
+        action: core.noop
+      - and: the backend hit count is 1
+        action: core.noop
+  - name: auth-032-terraform-configuration-validation
+    description: 'AUTH-032 Terraform configuration validation. OpaNet scenario(s): PAR-INT-21.'
+    tags: [AUTH-032, p0, PAR-INT-21, local-fs, gate, new, defer]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/authz copied into it as authz
+        action: fixture.copy
+        from: testdata/integration/authz
+        to: authz
+      - and: an engine built from testdata/integration/authz/app.rego and data.json with default options
+        action: engine.build
+        modulePaths: [authz/app.rego]
+        dataPaths: [authz/data.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: users alice (tenant t1, department eng, clearance 3, role editor), bob (t1, eng, 1, reader), carol (t1, reader
+          and billing), dave (t2, group finance), erin (t1, editor, blocked)
+        action: fs.read
+        path: authz/data.json
+        captureAs: appData
+        asserts:
+          - var: appData.json.users.alice.tenant
+            equals: t1
+          - var: appData.json.users.alice.department
+            equals: eng
+          - var: appData.json.users.alice.clearance
+            equals: 3
+          - var: appData.json.user_roles.alice
+            contains: editor
+          - var: appData.json.users.bob.tenant
+            equals: t1
+          - var: appData.json.users.bob.department
+            equals: eng
+          - var: appData.json.users.bob.clearance
+            equals: 1
+          - var: appData.json.user_roles.bob
+            contains: reader
+          - var: appData.json.users.carol.tenant
+            equals: t1
+          - var: appData.json.user_roles.carol
+            contains: reader
+          - var: appData.json.user_roles.carol
+            contains: billing
+          - var: appData.json.users.dave.tenant
+            equals: t2
+          - var: appData.json.groups.finance
+            contains: dave
+          - var: appData.json.group_roles.finance
+            contains: billing
+          - var: appData.json.users.erin.tenant
+            equals: t1
+          - var: appData.json.user_roles.erin
+            contains: editor
+          - var: appData.json.blocked
+            contains: erin
+    steps:
+      - given: a terraform show -json plan creating aws_s3_bucket.logs with acl "public-read" and aws_s3_bucket.data with
+          acl "private"
+        action: fixture.writeFiles
+        dir: inputs
+        files:
+          plan.json:
+            format_version: '1.2'
+            terraform_version: 1.9.0
+            resource_changes:
+              - address: aws_s3_bucket.logs
+                mode: managed
+                type: aws_s3_bucket
+                name: logs
+                change:
+                  actions: [create]
+                  before: null
+                  after:
+                    bucket: example-logs
+                    acl: public-read
+              - address: aws_s3_bucket.data
+                mode: managed
+                type: aws_s3_bucket
+                name: data
+                change:
+                  actions: [create]
+                  before: null
+                  after:
+                    bucket: example-data
+                    acl: private
+      - and: the terraform policy from testdata/integration/terraform
+        action: fixture.copy
+        from: testdata/integration/terraform
+        to: terraform
+      - and: an engine built from it
+        action: engine.build
+        name: terraform
+        modulePaths: [terraform]
+        captureAs: tfEngine
+        asserts:
+          - var: tfEngine.ok
+            isTrue: true
+      - when: data.terraform.deny is evaluated with the plan as input
+        action: engine.eval
+        engine: terraform
+        query: data.terraform.deny
+        inputPath: inputs/plan.json
+        captureAs: deny
+      - then: the result is exactly {"aws_s3_bucket.logs must not be public"}
+        action: core.noop
+        asserts:
+          - var: deny.error
+            isNull: true
+          - var: deny.value
+            count: 1
+          - var: deny.value
+            contains: aws_s3_bucket.logs must not be public
+  - name: auth-033-ci-cd-deployment-policy-validation
+    description: 'AUTH-033 CI/CD deployment policy validation. OpaNet scenario(s): PAR-INT-21, E2E-P5-07.'
+    tags: [AUTH-033, p0, PAR-INT-21, E2E-P5-07, local-fs, gate, new, defer]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/authz copied into it as authz
+        action: fixture.copy
+        from: testdata/integration/authz
+        to: authz
+      - and: an engine built from testdata/integration/authz/app.rego and data.json with default options
+        action: engine.build
+        modulePaths: [authz/app.rego]
+        dataPaths: [authz/data.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: users alice (tenant t1, department eng, clearance 3, role editor), bob (t1, eng, 1, reader), carol (t1, reader
+          and billing), dave (t2, group finance), erin (t1, editor, blocked)
+        action: fs.read
+        path: authz/data.json
+        captureAs: appData
+        asserts:
+          - var: appData.json.users.alice.tenant
+            equals: t1
+          - var: appData.json.users.alice.department
+            equals: eng
+          - var: appData.json.users.alice.clearance
+            equals: 3
+          - var: appData.json.user_roles.alice
+            contains: editor
+          - var: appData.json.users.bob.tenant
+            equals: t1
+          - var: appData.json.users.bob.department
+            equals: eng
+          - var: appData.json.users.bob.clearance
+            equals: 1
+          - var: appData.json.user_roles.bob
+            contains: reader
+          - var: appData.json.users.carol.tenant
+            equals: t1
+          - var: appData.json.user_roles.carol
+            contains: reader
+          - var: appData.json.user_roles.carol
+            contains: billing
+          - var: appData.json.users.dave.tenant
+            equals: t2
+          - var: appData.json.groups.finance
+            contains: dave
+          - var: appData.json.group_roles.finance
+            contains: billing
+          - var: appData.json.users.erin.tenant
+            equals: t1
+          - var: appData.json.user_roles.erin
+            contains: editor
+          - var: appData.json.blocked
+            contains: erin
+    steps:
+      - given: 'deploy.json {"environment": "prod", "approvals": []} and a copy with approvals ["lead"] in TempDirFixture'
+        action: fixture.writeFiles
+        dir: deploys
+        files:
+          deploy.json:
+            environment: prod
+            approvals: []
+          deploy-approved.json:
+            environment: prod
+            approvals: [lead]
+      - and: the cicd policy from testdata/integration/cicd copied as cicd/
+        action: fixture.copy
+        from: testdata/integration/cicd
+        to: cicd
+      - when: '"opanet eval --fail-defined -d cicd/ -i <deploy file> ''data.cicd.deny[_]''" runs for each'
+        action: cli.run
+        args: [eval, --fail-defined, -d, cicd/, -i, deploys/deploy.json, 'data.cicd.deny[_]']
+        captureAs: unapproved
+      - and: for the approved copy
+        action: cli.run
+        args: [eval, --fail-defined, -d, cicd/, -i, deploys/deploy-approved.json, 'data.cicd.deny[_]']
+        captureAs: approved
+      - then: the unapproved deploy exits 1 and stdout contains "deployment to prod requires 1 approval"
+        action: core.noop
+        asserts:
+          - var: unapproved.exitCode
+            equals: 1
+          - var: unapproved.stdout
+            contains: deployment to prod requires 1 approval
+      - and: the approved deploy exits 0 with output {}
+        action: core.noop
+        asserts:
+          - var: approved.exitCode
+            equals: 0
+          - var: approved.stdout
+            matches: ^\s*\{\}\s*$
+  - name: auth-034-cloud-resource-compliance-validation
+    description: 'AUTH-034 Cloud resource compliance validation. OpaNet scenario(s): PAR-INT-21.'
+    tags: [AUTH-034, p0, PAR-INT-21, local-fs, gate, new, defer]
+    setup:
+      - given: a TempDirFixture workspace for this case
+        action: fixture.workspace
+      - and: testdata/integration/authz copied into it as authz
+        action: fixture.copy
+        from: testdata/integration/authz
+        to: authz
+      - and: an engine built from testdata/integration/authz/app.rego and data.json with default options
+        action: engine.build
+        modulePaths: [authz/app.rego]
+        dataPaths: [authz/data.json]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+          - var: engine.errorCount
+            equals: 0
+      - and: users alice (tenant t1, department eng, clearance 3, role editor), bob (t1, eng, 1, reader), carol (t1, reader
+          and billing), dave (t2, group finance), erin (t1, editor, blocked)
+        action: fs.read
+        path: authz/data.json
+        captureAs: appData
+        asserts:
+          - var: appData.json.users.alice.tenant
+            equals: t1
+          - var: appData.json.users.alice.department
+            equals: eng
+          - var: appData.json.users.alice.clearance
+            equals: 3
+          - var: appData.json.user_roles.alice
+            contains: editor
+          - var: appData.json.users.bob.tenant
+            equals: t1
+          - var: appData.json.users.bob.department
+            equals: eng
+          - var: appData.json.users.bob.clearance
+            equals: 1
+          - var: appData.json.user_roles.bob
+            contains: reader
+          - var: appData.json.users.carol.tenant
+            equals: t1
+          - var: appData.json.user_roles.carol
+            contains: reader
+          - var: appData.json.user_roles.carol
+            contains: billing
+          - var: appData.json.users.dave.tenant
+            equals: t2
+          - var: appData.json.groups.finance
+            contains: dave
+          - var: appData.json.group_roles.finance
+            contains: billing
+          - var: appData.json.users.erin.tenant
+            equals: t1
+          - var: appData.json.user_roles.erin
+            contains: editor
+          - var: appData.json.blocked
+            contains: erin
+    steps:
+      - given: resources.json with storage account st1 (supportsHttpsTrafficOnly false, minimumTlsVersion "TLS1_0") and a
+          compliant st2
+        action: fixture.writeFiles
+        dir: inputs
+        files:
+          resources.json:
+            resources:
+              - type: Microsoft.Storage/storageAccounts
+                name: st1
+                properties:
+                  supportsHttpsTrafficOnly: false
+                  minimumTlsVersion: TLS1_0
+              - type: Microsoft.Storage/storageAccounts
+                name: st2
+                properties:
+                  supportsHttpsTrafficOnly: true
+                  minimumTlsVersion: TLS1_2
+      - and: the cloud policy from testdata/integration/cloud
+        action: fixture.copy
+        from: testdata/integration/cloud
+        to: cloud
+      - and: an engine built from it
+        action: engine.build
+        name: cloud
+        modulePaths: [cloud]
+        captureAs: cloudEngine
+        asserts:
+          - var: cloudEngine.ok
+            isTrue: true
+      - when: data.cloud.deny is evaluated with the resources as input
+        action: engine.eval
+        engine: cloud
+        query: data.cloud.deny
+        inputPath: inputs/resources.json
+        captureAs: deny
+      - then: the result is exactly {"storage account \"st1\" must require HTTPS", "storage account \"st1\" must use TLS1_2"}
+        action: core.noop
+        asserts:
+          - var: deny.error
+            isNull: true
+          - var: deny.value
+            count: 2
+          - var: deny.value
+            contains: storage account "st1" must require HTTPS
+          - var: deny.value
+            contains: storage account "st1" must use TLS1_2
+  - name: auth-035-authorization-decision-audit-trail
+    description: 'AUTH-035 Authorization decision audit trail. OpaNet scenario(s): PAR-OBS-06, PAR-OBS-07.'
+    tags: [AUTH-035, p0, PAR-OBS-06, PAR-OBS-07, process, ci-only, planned, scope-gated, out]
+    steps:
+      - given: OpaNet.Server with console decision logs, labels.env "test", and a remote log service with mask and drop policies
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-OBS-06, PAR-OBS-07 (excluded area D6/PD-3, PD-4 or
+          NG-8; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: decisions are requested
+        action: core.noop
+      - then: each decision is logged once with decision_id (also in the response), path, input, result and timestamp, with
+          masked fields removed and dropped paths absent
+        action: core.noop

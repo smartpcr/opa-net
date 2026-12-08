@@ -1,0 +1,1122 @@
+# Generated from docs/test-scenarios/opanet/25-compatibility.feature and the authored steps;
+# edit this suite directly from now on (the feature file is the specification it came from).
+suite: compatibility
+description: >-
+  OpaNet acceptance cases for OPA test catalog TS-25 (Compatibility), generated from docs/test-scenarios/opanet/25-compatibility.feature:
+  one case per catalog id. Tags give the catalog id, priority, OpaNet scenario ids, tier, gating, coverage status and the
+  coverage-vote recommendation (cover, defer, merge, out; docs/parity/upstream-e2e-scenarios.md section 3). Not applicable
+  to OpaNet, so not listed as cases: CPT-006 (it is not built with Go; the .NET SDK is pinned by global.json (C-21) and every
+  assembly targets net10.0 only (E2E-P1-01)); CPT-007 (Rego v0 and the v0/v1 compatibility mode are excluded (C-2, D6); a
+  v0 request fails with opanet_invalid_rego_version (E2E-P4-04, E2E-P5-07, PAR-CLI-21)).
+defaults:
+  timeoutSec: 600
+tests:
+  - name: cpt-001-linux-amd64
+    description: >-
+      CPT-001 Linux AMD64. OpaNet scenario(s): E2E-P9-01, E2E-P4-16, E2E-P9-10, PAR-CLI-17. The full dotnet test run is the
+      CI leg itself; inside it the case checks the workflow leg, the conformance counts, test hygiene and the offline tool
+      install.
+    tags: [CPT-001, p0, E2E-P9-01, E2E-P4-16, E2E-P9-10, PAR-CLI-17, in-process, gate, existing, cover]
+    steps:
+      - given: the build.yml leg on ubuntu-latest (x64), Debug and Release, with no docker, no opa on PATH and no network
+          after restore
+        action: repo.check
+        check: workflowGuard
+        args:
+          workflow: build.yml
+          os: ubuntu-latest
+          configurations: [Debug, Release]
+          docker: false
+          opaOnPath: false
+          networkAfterRestore: false
+        captureAs: leg
+        asserts:
+          - var: leg.ok
+            isTrue: true
+      - when: dotnet test OpaNet.sln -c Release runs
+        action: conformance.run
+        all: true
+        captureAs: conf
+      - then: it exits 0 and no test is skipped for a missing dependency
+        action: repo.check
+        check: testHygiene
+        args:
+          rule: no-skip-for-missing-dependency
+        captureAs: hygiene
+        asserts:
+          - var: hygiene.ok
+            isTrue: true
+          - var: hygiene.findingCount
+            equals: 0
+      - and: the log contains the final conformance.pass_count, excluded_count and unsupported_count with zero failures (E2E-P4-16)
+        action: core.noop
+        asserts:
+          - var: conf.fail
+            equals: 0
+          - var: conf.pass
+            gt: 0
+          - var: conf.excluded
+            isNotNull: true
+          - var: conf.unsupported
+            isNotNull: true
+      - and: on the Release leg the opanet tool installs offline
+        action: tool.install
+        captureAs: tool
+        asserts:
+          - var: tool.exitCode
+            equals: 0
+      - and: and "opanet eval \"1 + 1\" --format json" returns 2 (E2E-P9-10, ci-only)
+        action: tool.run
+        args: [eval, 1 + 1, --format, json]
+        toolPath: ${capture.tool.toolPath}
+        captureAs: eval
+        asserts:
+          - var: eval.json.result.0.expressions.0.value
+            equals: 2
+    cleanup:
+      - action: tool.uninstall
+        toolPath: ${capture.tool.toolPath}
+  - name: cpt-002-linux-arm64
+    description: >-
+      CPT-002 Linux ARM64. OpaNet scenario(s): PAR-COMPAT-01. The x64 leg's counts are not readable from another leg (proposal
+      ci.legCounts, 25.proposals.md); the case checks this leg's excluded count against the committed exclusions.json every
+      leg shares, zero unsupported and a non-zero pass count.
+    tags: [CPT-002, p0, PAR-COMPAT-01, in-process, ci-only, new, defer]
+    examples:
+      - leg: ubuntu-24.04-arm
+        arch: Arm64
+    setup:
+      - action: fixture.workspace
+      - action: fixture.copy
+        from: testdata/opa-1.23.0/exclusions.json
+        to: exclusions.json
+    steps:
+      - given: the CI-only job platform-matrix leg <leg> using the SDK pinned by global.json
+        action: repo.check
+        check: workflowGuard
+        args:
+          workflow: build.yml
+          job: platform-matrix
+          leg: ${row.leg}
+          sdk: global.json
+        captureAs: leg
+        asserts:
+          - var: leg.ok
+            isTrue: true
+      - when: dotnet test OpaNet.sln -c Release runs
+        action: conformance.run
+        all: true
+        captureAs: conf
+      - and: the packed opanet tool is installed offline
+        action: tool.install
+        captureAs: tool
+        asserts:
+          - var: tool.exitCode
+            equals: 0
+      - then: the leg exits 0 and logs OSArchitecture <arch>
+        action: tool.run
+        args: [version]
+        toolPath: ${capture.tool.toolPath}
+        captureAs: version
+        asserts:
+          - var: version.exitCode
+            equals: 0
+          - var: version.stdout
+            contains: ${row.arch}
+          - var: conf.fail
+            equals: 0
+      - and: its conformance pass, excluded and unsupported counts equal those of the ubuntu-latest x64 leg for the same commit
+        action: fs.read
+        path: exclusions.json
+        captureAs: exclusions
+        asserts:
+          - var: exclusions.json
+            count: ${capture.conf.excluded}
+          - var: conf.unsupported
+            equals: 0
+          - var: conf.pass
+            gt: 0
+      - and: opanet eval "1 + 1" --format json returns 2
+        action: tool.run
+        args: [eval, 1 + 1, --format, json]
+        toolPath: ${capture.tool.toolPath}
+        captureAs: eval
+        asserts:
+          - var: eval.json.result.0.expressions.0.value
+            equals: 2
+    cleanup:
+      - action: tool.uninstall
+        toolPath: ${capture.tool.toolPath}
+  - name: cpt-003-windows-amd64
+    description: 'CPT-003 Windows AMD64. OpaNet scenario(s): E2E-P9-01, E2E-P1-01, E2E-P4-16.'
+    tags: [CPT-003, p0, E2E-P9-01, E2E-P1-01, E2E-P4-16, in-process, gate, existing, cover]
+    steps:
+      - given: the build.yml leg on windows-latest (x64), Debug and Release
+        action: repo.check
+        check: workflowGuard
+        args:
+          workflow: build.yml
+          os: windows-latest
+          configurations: [Debug, Release]
+        captureAs: leg
+        asserts:
+          - var: leg.ok
+            isTrue: true
+      - when: dotnet test OpaNet.sln runs
+        action: conformance.run
+        all: true
+        captureAs: conf
+      - then: it exits 0 with zero conformance failures
+        action: core.noop
+        asserts:
+          - var: conf.fail
+            equals: 0
+          - var: conf.pass
+            gt: 0
+      - and: every OpaNet engine assembly reports TargetFrameworkAttribute .NETCoreApp,Version=v10.0 and no net462 output
+          folder exists (E2E-P1-01)
+        action: repo.check
+        check: packages
+        args:
+          targetFrameworkAttribute: .NETCoreApp,Version=v10.0
+          forbiddenOutput: net462
+        captureAs: tfm
+        asserts:
+          - var: tfm.ok
+            isTrue: true
+          - var: tfm.findingCount
+            equals: 0
+  - name: cpt-004-macos-amd64
+    description: >-
+      CPT-004 macOS AMD64. OpaNet scenario(s): PAR-COMPAT-01. The x64 leg's counts are not readable from another leg (proposal
+      ci.legCounts, 25.proposals.md); the case checks this leg's excluded count against the committed exclusions.json every
+      leg shares, zero unsupported and a non-zero pass count.
+    tags: [CPT-004, p1, PAR-COMPAT-01, in-process, ci-only, new, defer]
+    examples:
+      - leg: Intel macOS image
+        arch: X64
+    setup:
+      - action: fixture.workspace
+      - action: fixture.copy
+        from: testdata/opa-1.23.0/exclusions.json
+        to: exclusions.json
+    steps:
+      - given: the CI-only job platform-matrix leg <leg> using the SDK pinned by global.json
+        action: repo.check
+        check: workflowGuard
+        args:
+          workflow: build.yml
+          job: platform-matrix
+          leg: ${row.leg}
+          sdk: global.json
+        captureAs: leg
+        asserts:
+          - var: leg.ok
+            isTrue: true
+      - when: dotnet test OpaNet.sln -c Release runs
+        action: conformance.run
+        all: true
+        captureAs: conf
+      - and: the packed opanet tool is installed offline
+        action: tool.install
+        captureAs: tool
+        asserts:
+          - var: tool.exitCode
+            equals: 0
+      - then: the leg exits 0 and logs OSArchitecture <arch>
+        action: tool.run
+        args: [version]
+        toolPath: ${capture.tool.toolPath}
+        captureAs: version
+        asserts:
+          - var: version.exitCode
+            equals: 0
+          - var: version.stdout
+            contains: ${row.arch}
+          - var: conf.fail
+            equals: 0
+      - and: its conformance pass, excluded and unsupported counts equal those of the ubuntu-latest x64 leg for the same commit
+        action: fs.read
+        path: exclusions.json
+        captureAs: exclusions
+        asserts:
+          - var: exclusions.json
+            count: ${capture.conf.excluded}
+          - var: conf.unsupported
+            equals: 0
+          - var: conf.pass
+            gt: 0
+    cleanup:
+      - action: tool.uninstall
+        toolPath: ${capture.tool.toolPath}
+  - name: cpt-005-macos-arm64
+    description: >-
+      CPT-005 macOS ARM64. OpaNet scenario(s): PAR-COMPAT-01. The x64 leg's counts are not readable from another leg (proposal
+      ci.legCounts, 25.proposals.md); the case checks this leg's excluded count against the committed exclusions.json every
+      leg shares, zero unsupported and a non-zero pass count.
+    tags: [CPT-005, p1, PAR-COMPAT-01, in-process, ci-only, new, defer]
+    examples:
+      - leg: macos-latest
+        arch: Arm64
+    setup:
+      - action: fixture.workspace
+      - action: fixture.copy
+        from: testdata/opa-1.23.0/exclusions.json
+        to: exclusions.json
+    steps:
+      - given: the CI-only job platform-matrix leg <leg> using the SDK pinned by global.json
+        action: repo.check
+        check: workflowGuard
+        args:
+          workflow: build.yml
+          job: platform-matrix
+          leg: ${row.leg}
+          sdk: global.json
+        captureAs: leg
+        asserts:
+          - var: leg.ok
+            isTrue: true
+      - when: dotnet test OpaNet.sln -c Release runs
+        action: conformance.run
+        all: true
+        captureAs: conf
+      - and: the packed opanet tool is installed offline
+        action: tool.install
+        captureAs: tool
+        asserts:
+          - var: tool.exitCode
+            equals: 0
+      - then: the leg exits 0 and logs OSArchitecture <arch>
+        action: tool.run
+        args: [version]
+        toolPath: ${capture.tool.toolPath}
+        captureAs: version
+        asserts:
+          - var: version.exitCode
+            equals: 0
+          - var: version.stdout
+            contains: ${row.arch}
+          - var: conf.fail
+            equals: 0
+      - and: its conformance pass, excluded and unsupported counts equal those of the ubuntu-latest x64 leg for the same commit
+        action: fs.read
+        path: exclusions.json
+        captureAs: exclusions
+        asserts:
+          - var: exclusions.json
+            count: ${capture.conf.excluded}
+          - var: conf.unsupported
+            equals: 0
+          - var: conf.pass
+            gt: 0
+    cleanup:
+      - action: tool.uninstall
+        toolPath: ${capture.tool.toolPath}
+  - name: cpt-008-rego-v1-policies
+    description: >-
+      CPT-008 Rego v1 policies. OpaNet scenario(s): E2E-P4-06, E2E-P5-08, E2E-P5-01, E2E-P4-16, PAR-CLI-21, PAR-ENG-01.
+    tags: [CPT-008, p0, E2E-P4-06, E2E-P5-08, E2E-P5-01, E2E-P4-16, PAR-CLI-21, PAR-ENG-01, in-process, gate, existing, cover]
+    examples:
+      - baseline: 1
+        input: '{"user":{}}'
+        result: undefined
+        defined: false
+      - baseline: 2
+        input: '{"user":{}}'
+        result: 'true'
+        defined: true
+      - baseline: 1
+        input: '{"user":{"roles":[]}}'
+        result: 'true'
+        defined: true
+    setup:
+      - action: fixture.workspace
+      - action: fixture.writeFiles
+        files:
+          policy/negation.rego: 'package neg
+
+
+            deny if not count(input.user.roles) > 0
+
+            '
+          cli-input.json:
+            user: {}
+    steps:
+      - given: negation.rego and input <input>
+        action: fixture.writeFiles
+        files:
+          input.json: ${row.input}
+      - when: data.neg.deny is evaluated through RegoEngineBuilder.WithRegoVersion(<baseline>)
+        action: engine.build
+        modules:
+          negation.rego: 'package neg
+
+
+            deny if not count(input.user.roles) > 0
+
+            '
+        regoVersion: ${row.baseline}
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+      - and: data.neg.deny is evaluated
+        action: engine.eval
+        query: data.neg.deny
+        inputPath: input.json
+        captureAs: deny
+      - then: the result is <result>
+        action: core.noop
+        asserts:
+          - var: deny.defined
+            equals: ${row.defined}
+      - and: opanet eval -d policy/ -i input.json data.neg.deny with --rego-version 1 gives an undefined result for {"user":{}}
+          (E2E-P5-08)
+        action: cli.run
+        args: [eval, -d, policy/, -i, cli-input.json, data.neg.deny, --format, json, --rego-version, '1']
+        captureAs: cli
+        asserts:
+          - var: cli.exitCode
+            equals: 0
+          - var: cli.json.result
+            isNull: true
+  - name: cpt-009-mixed-version-policy-modules
+    description: >-
+      CPT-009 Mixed-version policy modules. OpaNet scenario(s): E2E-P3-07, E2E-P5-01, PAR-CLI-21. The effective version is
+      observed through behaviour: the module holds r if not count(input.user.roles) > 0, which is true for {"user":{}} at
+      V2 and undefined at V1.
+    tags: [CPT-009, p1, E2E-P3-07, E2E-P5-01, PAR-CLI-21, in-process, gate, existing, cover]
+    examples:
+      - manifest: '{"rego_version":1,"file_rego_versions":{"v2/*.rego":2}}'
+        path: v2/a.rego
+        import: has none
+        version: V2 (file glob wins)
+        source: 'package m
+
+
+          r if not count(input.user.roles) > 0
+
+          '
+        v2: true
+      - manifest: '{"rego_version":1,"file_rego_versions":{"v2/*.rego":2}}'
+        path: b.rego
+        import: has none
+        version: V1 (manifest)
+        source: 'package m
+
+
+          r if not count(input.user.roles) > 0
+
+          '
+        v2: false
+      - manifest: '{"rego_version":1}'
+        path: e.rego
+        import: contains import rego.v2
+        version: V2 (in-module import upgrades)
+        source: 'package m
+
+
+          import rego.v2
+
+
+          r if not count(input.user.roles) > 0
+
+          '
+        v2: true
+      - manifest: '{}'
+        path: d.rego
+        import: has none
+        version: V2 (engine default, D1)
+        source: 'package m
+
+
+          r if not count(input.user.roles) > 0
+
+          '
+        v2: true
+    setup:
+      - action: fixture.workspace
+    steps:
+      - given: an in-memory bundle with manifest <manifest> and module <path> whose text <import>
+        action: bundle.write
+        output: b.tar.gz
+        format: targz
+        rawEntries:
+          - name: .manifest
+            content: ${row.manifest}
+            type: file
+          - name: ${row.path}
+            content: ${row.source}
+            type: file
+      - when: the bundle is read
+        action: bundle.read
+        path: b.tar.gz
+        captureAs: bundle
+        asserts:
+          - var: bundle.ok
+            isTrue: true
+          - var: bundle.modules
+            contains: ${row.path}
+      - then: the module's EffectiveVersion is <version>
+        action: engine.build
+        bundles: [b.tar.gz]
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+      - and: the module's EffectiveVersion is <version> (observed)
+        action: engine.eval
+        query: data.m.r
+        input:
+          user: {}
+        captureAs: probe
+        asserts:
+          - var: probe.defined
+            equals: ${row.v2}
+  - name: cpt-010-previous-version-policy-bundles
+    description: >-
+      CPT-010 Previous-version policy bundles. OpaNet scenario(s): PAR-COMPAT-02, E2E-P5-01, E2E-P5-02, PAR-BND-05. The two
+      opa-built bundles are committed fixtures built by opa build 1.23.0 (PAR-COMPAT-02); the v0 bundles are written by the
+      test. Each row's args are split on spaces. The golden comparison runs only when stdout is JSON.
+    tags: [CPT-010, p0, PAR-COMPAT-02, E2E-P5-01, E2E-P5-02, PAR-BND-05, local-fs, golden, gate, new, cover]
+    examples:
+      - bundle: opa-built-same.tar.gz (opa build 1.23.0)
+        flags: none
+        args: eval -b opa-built-same.tar.gz -i input.json data.x.allow --format json
+        exit: 0
+        golden: eval-b-opa-built-same.json
+        stdout: '"result"'
+        err1: ''
+        err2: ''
+        outcome: stdout equals the opa eval -b golden byte for byte, exit 0
+      - bundle: opa-built-same.tar.gz (opa build 1.23.0)
+        flags: --rego-version 1
+        args: eval -b opa-built-same.tar.gz -i input.json data.x.allow --format json --rego-version 1
+        exit: 0
+        golden: eval-b-opa-built-same-v1.json
+        stdout: '"result"'
+        err1: ''
+        err2: ''
+        outcome: stdout equals the opa eval -b golden byte for byte, exit 0
+      - bundle: opa-built-not.tar.gz (opa build 1.23.0)
+        flags: --rego-version 1
+        args: eval -b opa-built-not.tar.gz -i input.json data.x.allow --format json --rego-version 1
+        exit: 0
+        golden: eval-b-opa-built-not-v1.json
+        stdout: '"result"'
+        err1: ''
+        err2: ''
+        outcome: stdout equals the opa eval -b golden byte for byte, exit 0
+      - bundle: manifest rego_version 0
+        flags: none
+        args: eval -b v0-manifest.tar.gz -i input.json data.x.allow --format json
+        exit: 2
+        golden: none
+        stdout: ^\s*$
+        err1: opanet_invalid_rego_version
+        err2: .manifest
+        outcome: exit 2, stderr names opanet_invalid_rego_version and the manifest, stdout empty
+      - bundle: 'file_rego_versions old/*.rego: 0'
+        flags: none
+        args: eval -b v0-file.tar.gz -i input.json data.x.allow --format json
+        exit: 2
+        golden: none
+        stdout: ^\s*$
+        err1: opanet_invalid_rego_version
+        err2: old/a.rego
+        outcome: exit 2, stderr names opanet_invalid_rego_version and old/a.rego, stdout empty
+    setup:
+      - action: fixture.workspace
+      - action: fixture.copy
+        from: testdata/opa-1.23.0/bundles/opa-built-same.tar.gz
+        to: opa-built-same.tar.gz
+      - action: fixture.copy
+        from: testdata/opa-1.23.0/bundles/opa-built-not.tar.gz
+        to: opa-built-not.tar.gz
+      - action: fixture.copy
+        from: testdata/opa-1.23.0/bundles/input.json
+        to: input.json
+      - action: bundle.write
+        output: v0-manifest.tar.gz
+        manifest:
+          rego_version: 0
+        files:
+          x/x.rego: 'package x
+
+
+            allow { input.user == "ann" }
+
+            '
+      - action: bundle.write
+        output: v0-file.tar.gz
+        manifest:
+          rego_version: 1
+          file_rego_versions:
+            old/*.rego: 0
+        files:
+          old/a.rego: 'package x
+
+
+            allow { input.user == "ann" }
+
+            '
+    steps:
+      - given: the bundle <bundle> copied into a TempDirFixture
+        action: fs.list
+        path: .
+        recursive: false
+        captureAs: workspace
+        asserts:
+          - var: workspace.entries
+            isNotNull: true
+      - when: opanet eval -b <bundle> -i input.json data.x.allow --format json <flags> runs
+        action: cli.run
+        args: ${split(row.args, " ")}
+        captureAs: run
+      - then: <outcome>
+        action: core.noop
+        asserts:
+          - var: run.exitCode
+            equals: ${row.exit}
+          - var: run.stdout
+            matches: ${row.stdout}
+          - var: run.stderr
+            contains: ${row.err1}
+          - var: run.stderr
+            contains: ${row.err2}
+      - and: <outcome> (golden)
+        action: golden.compare
+        kind: eval
+        name: ${row.golden}
+        actual: ${capture.run.stdout}
+        captureAs: golden
+        ifCapture: run.json
+        asserts:
+          - var: golden.match
+            isTrue: true
+  - name: cpt-011-rest-api-backward-compatibility
+    description: 'CPT-011 REST API backward compatibility. OpaNet scenario(s): PAR-SRV-01, PAR-SRV-03.'
+    tags: [CPT-011, p0, PAR-SRV-01, PAR-SRV-03, process, ci-only, planned, scope-gated, out]
+    steps:
+      - given: opanet run --server on 127.0.0.1:0 with a policy and data (only after PD-3 lifts the server)
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-SRV-01, PAR-SRV-03 (excluded area D6/PD-3, PD-4 or
+          NG-8; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: GET and POST /v1/data, POST /v0/data and POST / are sent
+        action: core.noop
+      - then: each response status and body equals upstream's for the same request, including the legacy v0 data API and the
+          default decision
+        action: core.noop
+  - name: cpt-012-go-sdk-backward-compatibility
+    description: >-
+      CPT-012 Go SDK backward compatibility. OpaNet scenario(s): PAR-EMB-13, PAR-EMB-01. The removed, changed and added member
+      cases are simulated by the apiBaseline check against a copy of the snapshots; nothing in the repository is edited.
+    tags: [CPT-012, p0, PAR-EMB-13, PAR-EMB-01, in-process, gate, new, cover]
+    setup:
+      - action: fixture.workspace
+    steps:
+      - given: committed public-API snapshots api/<AssemblyName>.txt for every packable OpaNet library, each recording the
+          version.json major it was taken at
+        action: fixture.copy
+        from: api
+        to: api
+        captureAs: snapshots
+        asserts:
+          - var: snapshots.files.0
+            endsWith: .txt
+      - when: PublicApiTests renders the public and protected surface of each built assembly
+        action: repo.check
+        check: apiBaseline
+        captureAs: unchanged
+      - then: an unchanged surface equals its snapshot
+        action: core.noop
+        asserts:
+          - var: unchanged.ok
+            isTrue: true
+          - var: unchanged.findingCount
+            equals: 0
+      - and: a removed or changed member fails the test with its full signature unless the major version was raised
+        action: repo.check
+        check: apiBaseline
+        args:
+          snapshots: ${capture.snapshots.path}
+          simulate: removeMember
+        captureAs: removed
+        asserts:
+          - var: removed.ok
+            isFalse: true
+          - var: removed.findings.0.signature
+            isNotNull: true
+      - and: a removed or changed member passes once the major version was raised
+        action: repo.check
+        check: apiBaseline
+        args:
+          snapshots: ${capture.snapshots.path}
+          simulate: removeMember
+          raiseMajor: true
+        captureAs: majorRaised
+        asserts:
+          - var: majorRaised.ok
+            isTrue: true
+      - and: an added member fails until the snapshot is updated in the same change
+        action: repo.check
+        check: apiBaseline
+        args:
+          snapshots: ${capture.snapshots.path}
+          simulate: addMember
+        captureAs: added
+        asserts:
+          - var: added.ok
+            isFalse: true
+          - var: added.findingCount
+            gte: 1
+      - and: the E2E-P4-01 embedding sample compiles against the snapshot's members only
+        action: repo.check
+        check: apiBaseline
+        args:
+          sample: E2E-P4-01
+        captureAs: sample
+        asserts:
+          - var: sample.ok
+            isTrue: true
+  - name: cpt-013-wasm-abi-compatibility
+    description: 'CPT-013 Wasm ABI compatibility. OpaNet scenario(s): PAR-CMP-12, PAR-CMP-05.'
+    tags: [CPT-013, p0, PAR-CMP-12, PAR-CMP-05, process, ci-only, scope-gated, out]
+    steps:
+      - given: PD-3 has lifted Wasm and opanet build -t wasm -e x/allow has built the authz fixture
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CMP-12, PAR-CMP-05 (excluded area D6/PD-3, PD-4 or
+          NG-8; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: a pinned upstream OPA Wasm SDK host loads policy.wasm and reads opa_wasm_abi_version and opa_wasm_abi_minor_version
+        action: core.noop
+      - then: the pair equals an entry of wasm_abi_versions in the vendored 1.23.0 capabilities.json
+        action: core.noop
+      - and: the host's decisions for the three fixture inputs equal opanet eval's
+        action: core.noop
+  - name: cpt-014-built-in-capability-compatibility
+    description: >-
+      CPT-014 Built-in capability compatibility. OpaNet scenario(s): PAR-COMPAT-03, E2E-P1-05, E2E-P3-02, E2E-P4-03, E2E-P5-07,
+      PAR-BI-01, PAR-BND-07, PAR-CLI-13. v1.0.0.json is the vendored upstream capabilities/v1.0.0.json (PAR-COMPAT-03). The
+      golden is compared with stdout, or with stderr for the usage error.
+    tags: [CPT-014, p1, PAR-COMPAT-03, E2E-P1-05, E2E-P3-02, E2E-P4-03, E2E-P5-07, PAR-BI-01, PAR-BND-07, PAR-CLI-13, golden,
+      gate, new, cover]
+    examples:
+      - module: 'package p
+
+
+          p := $"hi {input.name}"
+
+          '
+        caps: caps/v1.0.0.json
+        exit: 1
+        golden: check-caps-v1.0.0-template.json
+        builderOk: false
+        outcome: exit 1; errors equal the opa check --capabilities v1.0.0 golden
+      - module: 'package p
+
+
+          p := $"hi {input.name}"
+
+          '
+        caps: v1.0.0
+        exit: 1
+        golden: check-caps-v1.0.0-template.json
+        builderOk: false
+        outcome: exit 1; errors equal the same golden
+      - module: 'package p
+
+
+          import rego.v2
+
+
+          p if true
+
+          '
+        caps: v1.0.0
+        exit: 1
+        golden: check-caps-v1.0.0-rego-v2.json
+        builderOk: false
+        outcome: exit 1; errors equal the golden; the builder throws the same codes
+      - module: 'package p
+
+
+          p := count([1])
+
+          '
+        caps: v1.0.0
+        exit: 0
+        golden: check-caps-v1.0.0-count.json
+        builderOk: true
+        outcome: exit 0
+      - module: 'package p
+
+
+          p := count([1])
+
+          '
+        caps: v9.9.9
+        exit: 2
+        golden: check-caps-v9.9.9.txt
+        builderOk: true
+        outcome: exit 2 with the golden's usage error
+    setup:
+      - action: fixture.workspace
+      - action: fixture.copy
+        from: testdata/opa-1.23.0/capabilities/v1.0.0.json
+        to: caps/v1.0.0.json
+    steps:
+      - given: the vendored upstream capabilities/v1.0.0.json and the module <module>
+        action: fixture.writeFiles
+        files:
+          policy/p.rego: ${row.module}
+      - when: opanet check --capabilities <caps> --format json runs
+        action: cli.run
+        args: [check, --capabilities, '${row.caps}', --format, json, policy/]
+        captureAs: check
+      - and: the module is compiled with WithCapabilities(Capabilities.Load(v1.0.0.json))
+        action: engine.build
+        modulePaths: [policy/]
+        capabilities: caps/v1.0.0.json
+        captureAs: engine
+      - then: <outcome>
+        action: core.noop
+        asserts:
+          - var: check.exitCode
+            equals: ${row.exit}
+          - var: engine.ok
+            equals: ${row.builderOk}
+      - and: <outcome> (golden)
+        action: golden.compare
+        kind: check
+        name: ${row.golden}
+        actual: '${row.exit == 2 ? capture.check.stderr : capture.check.stdout}'
+        captureAs: golden
+        normalize: [paths]
+        asserts:
+          - var: golden.match
+            isTrue: true
+  - name: cpt-015-configuration-compatibility-across-upgrades
+    description: >-
+      CPT-015 Configuration compatibility across upgrades. OpaNet scenario(s): PAR-CP-24, PAR-CP-09.
+    tags: [CPT-015, p0, PAR-CP-24, PAR-CP-09, process, ci-only, scope-gated, out]
+    examples:
+      - config: 'legacy singular bundle: section'
+        log: the log contains upstream's deprecation warning for bundle
+      - config: services written as a list
+        log: no warning is logged
+      - config: services written as a map
+        log: no warning is logged
+    steps:
+      - given: PD-3 has lifted the server and control plane, and the config file <config>
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-24, PAR-CP-09 (excluded area D6/PD-3, PD-4 or
+          NG-8; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: opanet run --server --addr 127.0.0.1:0 -c <config> starts and /v1/config is read
+        action: core.noop
+      - then: the server starts and the redacted /v1/config body equals the normalised opa run golden
+        action: core.noop
+      - and: <log>
+        action: core.noop
+  - name: cpt-016-json-and-yaml-interoperability
+    description: >-
+      CPT-016 JSON and YAML interoperability. OpaNet scenario(s): PAR-CLI-27, E2E-P5-04, E2E-P1-13, PAR-BI-02, PAR-CLI-11.
+      The data files are written as text so the 20-digit integer reaches the loader unrounded.
+    tags: [CPT-016, p0, PAR-CLI-27, E2E-P5-04, E2E-P1-13, PAR-BI-02, PAR-CLI-11, local-fs, golden, gate, new, cover]
+    setup:
+      - action: fixture.workspace
+      - action: fixture.writeFiles
+        files:
+          policy/x.rego: 'package x
+
+
+            users := data.users
+
+
+            user := input.user
+
+            '
+          bad.yaml: 'on: [yes
+
+            '
+      - action: engine.build
+        name: yaml
+    steps:
+      - given: 'a TempDirFixture with json/users/data.json and yaml/users/data.yaml holding the same document, including the
+          key on: yes and the integer 12345678901234567890, and input.json and input.yaml holding the same object'
+        action: fixture.writeFiles
+        files:
+          json/users/data.json: '{"on": "yes", "big": 12345678901234567890, "names": ["ann"]}
+
+            '
+          yaml/users/data.yaml: "on: yes\nbig: 12345678901234567890\nnames:\n  - ann\n"
+          input.json: '{"user": "ann"}
+
+            '
+          input.yaml: 'user: ann
+
+            '
+      - when: opanet eval -d policy/ -d json/ -i input.json data.x --format json runs
+        action: cli.run
+        args: [eval, -d, policy/, -d, json/, -i, input.json, data.x, --format, json]
+        captureAs: fromJson
+      - and: then the same command with -d yaml/ -i input.yaml
+        action: cli.run
+        args: [eval, -d, policy/, -d, yaml/, -i, input.yaml, data.x, --format, json]
+        captureAs: fromYaml
+      - then: both outputs are byte-identical
+        action: core.noop
+        asserts:
+          - var: fromJson.exitCode
+            equals: 0
+          - var: fromYaml.exitCode
+            equals: 0
+          - var: fromYaml.stdout
+            equals: ${capture.fromJson.stdout}
+      - and: and equal the opa eval golden
+        action: golden.compare
+        kind: cli
+        name: eval-json-yaml-interop.json
+        actual: ${capture.fromJson.stdout}
+        captureAs: golden
+        asserts:
+          - var: golden.match
+            isTrue: true
+      - and: with "on" a key, "yes" a string and the integer exact
+        action: core.noop
+        asserts:
+          - var: fromJson.json.result.0.expressions.0.value.users.on
+            equals: 'yes'
+          - var: fromJson.stdout
+            contains: '12345678901234567890'
+      - and: opanet eval -d bad.yaml exits 1 with the golden's error text and empty stdout
+        action: cli.run
+        args: [eval, -d, bad.yaml, data]
+        captureAs: bad
+        asserts:
+          - var: bad.exitCode
+            equals: 1
+          - var: bad.stdout
+            matches: ^\s*$
+      - and: opanet eval -d bad.yaml exits 1 with the golden's error text (golden)
+        action: golden.compare
+        kind: error
+        name: eval-bad-yaml-interop.txt
+        actual: ${capture.bad.stderr}
+        captureAs: goldenBad
+        normalize: [paths]
+        asserts:
+          - var: goldenBad.match
+            isTrue: true
+      - and: 'yaml.unmarshal("on: yes") returns {"on": "yes"} once PG-04 lands (PAR-BI-02)'
+        action: engine.eval
+        engine: yaml
+        query: 'yaml.unmarshal("on: yes")'
+        captureAs: unmarshal
+        asserts:
+          - var: unmarshal.value.on
+            equals: 'yes'
+  - name: cpt-017-cross-platform-path-handling
+    description: >-
+      CPT-017 Cross-platform path handling. OpaNet scenario(s): PAR-COMPAT-04, E2E-P5-05, E2E-P7-12, PAR-CLI-17, PAR-CLI-16.
+      The archive digest is compared with the committed value as a golden. The Windows-only "policy\" argument run is not
+      expressed: the suite has no platform condition (proposal in 25.proposals.md).
+    tags: [CPT-017, p1, PAR-COMPAT-04, E2E-P5-05, E2E-P7-12, PAR-CLI-17, PAR-CLI-16, local-fs, gate, new, cover]
+    setup:
+      - action: fixture.workspace
+      - action: fixture.writeFiles
+        files:
+          broken/sub/bad.rego: 'package sub
+
+
+            p if {
+
+            '
+    steps:
+      - given: 'on both gate legs (ubuntu-latest, windows-latest) a TempDirFixture with policy/sub/a.rego, data/x/data.json
+          and a manifest with file_rego_versions {"sub/*.rego": 1}'
+        action: fixture.writeFiles
+        files:
+          policy/.manifest:
+            file_rego_versions:
+              sub/*.rego: 1
+          policy/sub/a.rego: 'package sub
+
+
+            r if not count(input.user.roles) > 0
+
+            '
+          data/x/data.json:
+            k: v
+      - when: opanet build -b policy -o b.tar.gz runs
+        action: cli.run
+        args: [build, -b, policy, -o, b.tar.gz]
+        captureAs: build
+        asserts:
+          - var: build.exitCode
+            equals: 0
+      - and: opanet eval -b b.tar.gz -d data data.x runs
+        action: cli.run
+        args: [eval, -b, b.tar.gz, -d, data, data.x, --format, json]
+        captureAs: eval
+      - then: the archive entries are /.manifest, /sub/a.rego and /data.json with forward slashes
+        action: fs.list
+        path: b.tar.gz
+        captureAs: archive
+        asserts:
+          - var: archive.entries
+            contains: /.manifest
+          - var: archive.entries
+            contains: /sub/a.rego
+          - var: archive.entries
+            contains: /data.json
+          - var: archive.count
+            equals: 3
+      - and: and the archive SHA-256 equals the committed value on both legs
+        action: fs.read
+        path: b.tar.gz
+        captureAs: digest
+      - and: and the archive SHA-256 equals the committed value on both legs (golden)
+        action: golden.compare
+        kind: build
+        name: b.tar.gz.sha256
+        actual: ${capture.digest.sha256}
+        captureAs: goldenDigest
+        asserts:
+          - var: goldenDigest.match
+            isTrue: true
+      - and: data/x/data.json mounts at data.x
+        action: core.noop
+        asserts:
+          - var: eval.exitCode
+            equals: 0
+          - var: eval.json.result.0.expressions.0.value.k
+            equals: v
+      - and: and sub/a.rego has EffectiveVersion V1 on both legs
+        action: cli.run
+        args: [eval, -b, b.tar.gz, -I, data.sub.r, --format, json]
+        captureAs: v1
+        stdin: '{"user":{}}'
+        asserts:
+          - var: v1.exitCode
+            equals: 0
+          - var: v1.json.result
+            isNull: true
+      - and: opanet check error locations use the separator opa uses on that OS
+        action: cli.run
+        args: [check, broken/]
+        captureAs: check
+        asserts:
+          - var: check.exitCode
+            equals: 1
+      - and: (per-OS golden variants)
+        action: golden.compare
+        kind: check
+        name: check-path-separator.txt
+        actual: ${capture.check.stdout}
+        captureAs: goldenCheck
+        asserts:
+          - var: goldenCheck.match
+            isTrue: true
+  - name: cpt-018-utf-8-and-unicode-interoperability
+    description: >-
+      CPT-018 UTF-8 and Unicode interoperability. OpaNet scenario(s): E2E-P1-13, E2E-P2-09, E2E-P4-14, E2E-P4-18, E2E-P2-10.
+    tags: [CPT-018, p1, E2E-P1-13, E2E-P2-09, E2E-P4-14, E2E-P4-18, E2E-P2-10, in-process, gate, existing, cover]
+    setup:
+      - action: fixture.workspace
+      - action: fixture.copy
+        from: testdata/opa-1.23.0/differential/strings.rego
+        to: strings.rego
+      - action: engine.build
+        name: empty
+    steps:
+      - given: the JSON string "😀a"
+        action: core.set
+        value: 😀a
+        captureAs: s
+      - and: and the differential policy strings.rego
+        action: fs.read
+        path: strings.rego
+        captureAs: policy
+        asserts:
+          - var: policy.exists
+            isTrue: true
+      - when: CodePointLength
+        action: engine.eval
+        engine: empty
+        query: count("${capture.s}")
+        captureAs: length
+      - and: and Substring(1,1) are applied
+        action: engine.eval
+        engine: empty
+        query: substring("${capture.s}", 1, 1)
+        captureAs: sub
+      - and: strings.rego is evaluated and serialised
+        action: cli.run
+        args: [eval, --format, json, -d, strings.rego, data.diff.strings]
+        captureAs: strings
+        asserts:
+          - var: strings.exitCode
+            equals: 0
+      - then: the length is 2 and the substring is "a" (E2E-P1-13)
+        action: core.noop
+        asserts:
+          - var: length.value
+            equals: 2
+          - var: sub.value
+            equals: a
+      - and: substring("😀abc", 1, 2) is "ab"
+        action: engine.eval
+        engine: empty
+        query: substring("😀abc", 1, 2)
+        captureAs: sub2
+        asserts:
+          - var: sub2.value
+            equals: ab
+      - and: and count("😀a") is 2 (E2E-P4-14)
+        action: engine.eval
+        engine: empty
+        query: count("😀a")
+        captureAs: count
+        asserts:
+          - var: count.value
+            equals: 2
+      - and: the strings.rego output equals the opa eval golden byte for byte
+        action: golden.compare
+        kind: eval
+        name: strings.json
+        actual: ${capture.strings.stdout}
+        captureAs: golden
+        asserts:
+          - var: golden.match
+            isTrue: true
+      - and: and the LSP position after "é"
+        action: host.start
+        mode: testServer
+        captureAs: host
+        asserts:
+          - var: host.started
+            isTrue: true
+      - and: maps to code-point column 12 (E2E-P2-09)
+        action: host.lsp
+        method: textDocument/didOpen
+        notification: true
+        params:
+          textDocument:
+            uri: file:///u.rego
+            languageId: rego
+            version: 1
+            text: 'package u
+
+
+              x := "é" + )
+
+              '
+        waitForNotification: textDocument/publishDiagnostics
+        captureAs: diagnostics
+        asserts:
+          - var: diagnostics.notifications.0.params.diagnostics.0.range.start.line
+            equals: 2
+          - var: diagnostics.notifications.0.params.diagnostics.0.range.start.character
+            equals: 11
+    cleanup:
+      - action: host.stop

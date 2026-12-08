@@ -94,6 +94,7 @@ The script refuses to run unless `opa version` is exactly 1.23.0. Review the dif
 - **Web**: `web/designer/` - Designer SPA, compiled into the host's `wwwroot`
 - **Tests**: `tests/` - MSTest projects, `OpaNet.Conformance` (vendored OPA 1.23.0 corpus), `OpaNet.Benchmarks` (BenchmarkDotNet console)
 - **Test data**: `testdata/opa-1.23.0/` - Vendored corpus, capabilities, goldens, `exclusions.json`
+- **Acceptance suites**: `tests/bdd/` - YAML suites for the Suite Authoring extension (`schema/actions.catalog.yaml`, `suites/*.yml`), and the C# action binding skeleton (`bindings/dotnet/OpaNet.Acceptance`, `OpaNet.Acceptance.Cli` = `suiterun`); every handler throws `NotImplementedException` until implemented (`tests/bdd/README.md`)
 - **Scripts**: `scripts/` - `regen-goldens.ps1`, `vendor-opa.ps1`, `verify-packages.ps1` (Pester tests in `scripts/tests/`)
 - **Docs**: `docs/design.md`, `docs/implementation.md`, story documents under `docs/stories/`
 - **Configuration Files**:

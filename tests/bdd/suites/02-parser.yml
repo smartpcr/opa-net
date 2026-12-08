@@ -1,0 +1,920 @@
+# Generated from docs/test-scenarios/opanet/02-parser.feature and the authored steps;
+# edit this suite directly from now on (the feature file is the specification it came from).
+suite: parser
+description: >-
+  OpaNet acceptance cases for OPA test catalog TS-02 (Parser), generated from docs/test-scenarios/opanet/02-parser.feature:
+  one case per catalog id. Tags give the catalog id, priority, OpaNet scenario ids, tier, gating, coverage status and the
+  coverage-vote recommendation (cover, defer, merge, out; docs/parity/upstream-e2e-scenarios.md section 3). Not applicable
+  to OpaNet, so not listed as cases: PAR-013 (Rego v0 is excluded (C-2, D6); a v0 request fails with opanet_invalid_rego_version
+  (E2E-P4-04, E2E-P5-07) and v0-only syntax is rejected at V1 and V2 (PAR-LANG-11)).
+defaults:
+  timeoutSec: 600
+tests:
+  - name: par-001-parse-valid-rego-modules
+    description: >-
+      PAR-001 Parse valid Rego modules. OpaNet scenario(s): PAR-001, E2E-P2-01, E2E-P2-10, E2E-P5-09. The corpus gate parses
+      every module; byte round trip and AST JSON are proven on a sampled module (proposal syntax.corpus sweeps all).
+    tags: [PAR-001, p0, E2E-P2-01, E2E-P2-10, E2E-P5-09, golden, gate, existing, cover]
+    setup:
+      - action: fixture.workspace
+      - action: fixture.copy
+        from: testdata/opa-1.23.0/cli
+        to: cli
+    steps:
+      - given: every module of the embedded 1.23.0 corpus, parsed at V2 if it imports rego.v2 and at V1 otherwise
+        action: conformance.run
+        all: true
+        captureAs: corpus
+        asserts:
+          - var: corpus.fileCount
+            gt: 0
+          - var: corpus.fail
+            equals: 0
+      - when: each syntax tree is printed back and each lowered module is written with AstJsonWriter
+        action: syntax.parse
+        source: "package test\n\nf := 1 # a rule\n\np := y if {\n\ty = count([1, 2, 3]) with count as f\n}\n"
+        regoVersion: 1
+        jsonInclude: [comments]
+        captureAs: mod
+      - then: the printed bytes equal the input bytes for every module
+        action: core.noop
+        asserts:
+          - var: mod.ok
+            isTrue: true
+          - var: mod.roundTripEqual
+            isTrue: true
+      - and: the AST JSON equals the committed opa parse --format json golden, with a mismatch report naming the module and
+          the first differing JSON path
+        action: golden.compare
+        kind: parse
+        name: withkeyword/test-with-function-mocks-issue-5299/3/0.json
+        actual: ${capture.mod.ast}
+        captureAs: ast
+        asserts:
+          - var: ast.match
+            isTrue: true
+          - var: ast.diff
+            isNull: true
+      - and: opanet parse --format json authz.rego
+        action: cli.run
+        args: [parse, --format, json, policy/authz.rego]
+        cwd: cli
+        captureAs: cli
+        asserts:
+          - var: cli.exitCode
+            equals: 0
+      - and: equals goldens/cli/parse-authz.json
+        action: golden.compare
+        kind: cli
+        name: parse-authz.json
+        actual: ${capture.cli.stdout}
+        captureAs: gold
+        asserts:
+          - var: gold.match
+            isTrue: true
+  - name: par-002-reject-invalid-syntax
+    description: >-
+      PAR-002 Reject invalid syntax. OpaNet scenario(s): PAR-002, E2E-P2-02, E2E-P2-14, E2E-P2-06, PAR-CLI-07.
+    tags: [PAR-002, p0, E2E-P2-02, E2E-P2-14, E2E-P2-06, PAR-CLI-07, in-process, gate, existing, cover]
+    examples:
+      - source: 'package p
+
+          allow if {'
+        row: 2
+      - source: 'package p
+
+          allow if input.a =='
+        row: 2
+      - source: 'package p
+
+          allow if input.a or'
+        row: 2
+      - source: package
+        row: 1
+      - source: 'package p
+
+          x := [1, 2'
+        row: 2
+    steps:
+      - given: the source <source>
+        action: core.set
+        value: ${row.source}
+        captureAs: src
+      - when: it is parsed at V2
+        action: syntax.parse
+        source: ${capture.src}
+        regoVersion: 2
+        captureAs: parsed
+      - then: no exception escapes the parser and the tree contains an ErrorNode
+        action: core.noop
+        asserts:
+          - var: parsed.threw
+            isFalse: true
+          - var: parsed.ok
+            isFalse: true
+      - and: a rego_parse_error diagnostic is reported at row <row>
+        action: core.noop
+        asserts:
+          - var: parsed.errors.0.code
+            equals: rego_parse_error
+          - var: parsed.errors.0.location.row
+            equals: ${row.row}
+      - and: printing the tree reproduces the source exactly
+        action: core.noop
+        asserts:
+          - var: parsed.roundTripEqual
+            isTrue: true
+  - name: par-003-parse-empty-policy
+    description: 'PAR-003 Parse empty policy. OpaNet scenario(s): PAR-003, PAR-LANG-10.'
+    tags: [PAR-003, p1, PAR-LANG-10, golden, gate, new, cover]
+    examples:
+      - file: empty.rego
+        golden: parse-errors/empty.json
+        parses: false
+        exitCode: 1
+      - file: comments.rego
+        golden: parse-errors/comments.json
+        parses: false
+        exitCode: 1
+      - file: package-only.rego
+        golden: parse-errors/package-only.json
+        parses: true
+        exitCode: 0
+    setup:
+      - action: fixture.workspace
+      - action: fixture.copy
+        from: testdata/opa-1.23.0/cli/parse-errors
+        to: parse-errors
+    steps:
+      - given: the fixture <file> under testdata/opa-1.23.0/cli/parse-errors/ and its opa parse --format json golden
+        action: fs.read
+        path: parse-errors/${row.file}
+        captureAs: src
+        asserts:
+          - var: src.exists
+            isTrue: true
+      - when: it is parsed by OpaNet.Syntax at V1
+        action: syntax.parse
+        path: parse-errors/${row.file}
+        regoVersion: 1
+        captureAs: v1
+      - and: at V2
+        action: syntax.parse
+        path: parse-errors/${row.file}
+        regoVersion: 2
+        captureAs: v2
+      - and: by opanet parse --format json
+        action: cli.run
+        args: [parse, --format, json, 'parse-errors/${row.file}']
+        captureAs: cli
+      - then: the outcome is <outcome>
+        action: core.noop
+        asserts:
+          - var: v1.ok
+            equals: ${row.parses}
+          - var: v2.ok
+            equals: ${row.parses}
+          - var: v1.threw
+            isFalse: true
+          - var: v2.threw
+            isFalse: true
+          - var: cli.exitCode
+            equals: ${row.exitCode}
+      - and: the output equals the golden
+        action: golden.compare
+        kind: cli
+        name: ${row.golden}
+        actual: ${capture.cli.stdout}
+        captureAs: gold
+        asserts:
+          - var: gold.match
+            isTrue: true
+  - name: par-004-parse-comments-and-whitespace
+    description: >-
+      PAR-004 Parse comments and whitespace. OpaNet scenario(s): PAR-004, E2E-P2-01, E2E-P2-10, E2E-P2-11, PAR-CLI-07. Sampled
+      on a tab-indented module with a line comment and blank lines, and a space-indented module (proposal syntax.corpus sweeps
+      all).
+    tags: [PAR-004, p1, E2E-P2-01, E2E-P2-10, E2E-P2-11, PAR-CLI-07, golden, gate, existing, cover]
+    steps:
+      - given: every corpus module, including line comments, blank lines and tab and space indentation
+        action: core.set
+        value:
+          tabs: "package test\n\nf := 1 # a rule\n\np := y if {\n\ty = count([1, 2, 3]) with count as f\n}\n"
+          spaces: "package foo\nimport data.foo.as as my_if\n\np if {\n  my_if.bar == 42\n  data.foo.as.bar == 42\n}\n"
+        captureAs: src
+      - when: it is parsed, printed back, written as AST JSON
+        action: syntax.parse
+        source: ${capture.src.tabs}
+        regoVersion: 1
+        jsonInclude: [comments]
+        captureAs: tabs
+      - and: the space-indented module is parsed and printed back the same way
+        action: syntax.parse
+        source: ${capture.src.spaces}
+        regoVersion: 1
+        jsonInclude: [comments]
+        captureAs: spaces
+      - and: formatted
+        action: syntax.format
+        source: ${capture.src.tabs}
+        regoVersion: 1
+        captureAs: fmt
+      - then: the printed bytes equal the input, so comments and whitespace survive as trivia
+        action: core.noop
+        asserts:
+          - var: tabs.roundTripEqual
+            isTrue: true
+          - var: spaces.roundTripEqual
+            isTrue: true
+      - and: the comments in the AST JSON equal the opa parse golden
+        action: golden.compare
+        kind: parse
+        name: withkeyword/test-with-function-mocks-issue-5299/3/0.json
+        actual: ${capture.tabs.ast}
+        captureAs: astTabs
+        asserts:
+          - var: astTabs.match
+            isTrue: true
+      - and: Formatter.Format output equals the opa fmt golden byte for byte
+        action: golden.compare
+        kind: fmt
+        name: withkeyword/test-with-function-mocks-issue-5299/3/0.rego
+        actual: ${capture.fmt.formatted}
+        captureAs: fmtGold
+        asserts:
+          - var: fmtGold.match
+            isTrue: true
+          - var: fmt.idempotent
+            isTrue: true
+  - name: par-005-parse-multiline-expressions
+    description: >-
+      PAR-005 Parse multiline expressions. OpaNet scenario(s): PAR-005, E2E-P2-01, E2E-P2-10. The committed parse goldens
+      carry no term locations, so the location clause needs goldens regenerated with --json-include locations (proposal).
+    tags: [PAR-005, p0, E2E-P2-01, E2E-P2-10, golden, gate, existing, cover]
+    steps:
+      - given: corpus modules with array, object and comprehension literals spanning several lines
+        action: core.set
+        value:
+          literals: "package test\n\np := [\n\tjson.unmarshal(\"\\\"\\\\ud800\\\"\"),\n\tjson.unmarshal(\"\\\"a\\\\ud800b\\\
+            \"\"),\n\tjson.unmarshal(\"\\\"\\\\ude00\\\"\"),\n\tjson.unmarshal(\"\\\"\\\\ud83d\\\\ude00\\\"\"),\n]\n"
+          template: 'package test
+
+
+            # no multi-value sets and maps, as order can''t be guaranteed
+
+            p := $`{[]},
+
+            {[42, 13.37, true, "foo", null]},
+
+            {set()},
+
+            {{42}},
+
+            {{}},
+
+            {{"a": "b"}}`
+
+            '
+        captureAs: src
+      - and: the multi-line template strings of "stringinterpolation/test-string_interpolation_multi-line"
+        action: conformance.run
+        categories: [stringinterpolation]
+        captureAs: run
+        asserts:
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.excluded
+            equals: 0
+      - when: they are parsed and lowered
+        action: syntax.parse
+        source: ${capture.src.literals}
+        regoVersion: 1
+        jsonInclude: [comments]
+        captureAs: lit
+      - and: the multi-line template string module is parsed and lowered
+        action: syntax.parse
+        source: ${capture.src.template}
+        regoVersion: 1
+        jsonInclude: [comments]
+        captureAs: tpl
+      - then: each AST JSON, including term locations, equals the opa parse golden
+        action: golden.compare
+        kind: parse
+        name: jsonbuiltins/test-jsonbuiltins-lone-surrogates/0/0.json
+        actual: ${capture.lit.ast}
+        captureAs: litGold
+        asserts:
+          - var: litGold.match
+            isTrue: true
+          - var: lit.roundTripEqual
+            isTrue: true
+      - and: the template module AST JSON equals its opa parse golden
+        action: golden.compare
+        kind: parse
+        name: stringinterpolation/test-string_interpolation_multi-line/4/0.json
+        actual: ${capture.tpl.ast}
+        captureAs: tplGold
+        asserts:
+          - var: tplGold.match
+            isTrue: true
+          - var: tpl.roundTripEqual
+            isTrue: true
+  - name: par-006-parse-escaped-characters
+    description: >-
+      PAR-006 Parse escaped characters. OpaNet scenario(s): PAR-006, E2E-P2-10, E2E-P2-09, E2E-P1-13. No corpus module contains
+      the template string with tab and newline escapes, so it is parsed inline without a golden.
+    tags: [PAR-006, p1, E2E-P2-10, E2E-P2-09, E2E-P1-13, golden, gate, existing, cover]
+    setup:
+      - action: engine.build
+        name: json
+        captureAs: eng
+        asserts:
+          - var: eng.ok
+            isTrue: true
+    steps:
+      - given: corpus module text containing $"\t\n\"" (stringinterpolation)
+        action: core.set
+        value:
+          template: 'package p
+
+
+            s := $"\t\n\""
+
+            '
+          surrogate: "package test\n\np := [\n\tjson.unmarshal(\"\\\"\\\\ud800\\\"\"),\n\tjson.unmarshal(\"\\\"a\\\\ud800b\\\
+            \"\"),\n\tjson.unmarshal(\"\\\"\\\\ude00\\\"\"),\n\tjson.unmarshal(\"\\\"\\\\ud83d\\\\ude00\\\"\"),\n]\n"
+        captureAs: src
+      - and: json.unmarshal("\"\\ud800\"") (jsonbuiltins)
+        action: syntax.parse
+        source: ${capture.src.surrogate}
+        regoVersion: 1
+        jsonInclude: [comments]
+        captureAs: sur
+      - when: it is parsed and written as AST JSON
+        action: syntax.parse
+        source: ${capture.src.template}
+        regoVersion: 2
+        captureAs: tpl
+        asserts:
+          - var: tpl.ok
+            isTrue: true
+          - var: tpl.roundTripEqual
+            isTrue: true
+      - then: the decoded string values equal the opa parse golden
+        action: golden.compare
+        kind: parse
+        name: jsonbuiltins/test-jsonbuiltins-lone-surrogates/0/0.json
+        actual: ${capture.sur.ast}
+        captureAs: gold
+        asserts:
+          - var: gold.match
+            isTrue: true
+      - and: the JSON input string "\ud83d\ude00a" has code-point length 2 (E2E-P1-13)
+        action: engine.eval
+        engine: json
+        query: count(input.s)
+        input:
+          s: 😀a
+        captureAs: len
+        asserts:
+          - var: len.value
+            equals: 2
+  - name: par-007-parse-unicode-strings
+    description: >-
+      PAR-007 Parse Unicode strings. OpaNet scenario(s): PAR-007, E2E-P2-10, E2E-P2-09, E2E-P1-13. The LSP check opens package
+      p with the line on row 1, so y is reported at line 1, character 11.
+    tags: [PAR-007, p1, E2E-P2-10, E2E-P2-09, E2E-P1-13, golden, gate, existing, cover]
+    setup:
+      - action: host.start
+        mode: testServer
+    steps:
+      - given: corpus modules with literals such as "åäö", "日本語" and "😀"
+        action: core.set
+        value:
+          runes: 'package test
+
+
+            p := [count("😀"), count("😀a"), count("日本語"), count("héllo")]
+
+            '
+          aao: "package generated\n\np := x if {\n\tcount(\"åäö\", x)\n}\n"
+        captureAs: src
+      - and: the line x := "\u00e9" + y
+        action: core.set
+        value: 'package p
+
+          x := "é" + y
+
+          '
+        captureAs: line
+      - when: they are parsed
+        action: syntax.parse
+        source: ${capture.src.runes}
+        regoVersion: 1
+        jsonInclude: [comments]
+        captureAs: runes
+      - and: the åäö module is parsed
+        action: syntax.parse
+        source: ${capture.src.aao}
+        regoVersion: 1
+        jsonInclude: [comments]
+        captureAs: aao
+      - then: the AST JSON equals the opa parse golden
+        action: golden.compare
+        kind: parse
+        name: aggregates/test-aggregates-count-runes/0/0.json
+        actual: ${capture.runes.ast}
+        captureAs: g1
+        asserts:
+          - var: g1.match
+            isTrue: true
+      - and: the åäö module AST JSON equals its golden
+        action: golden.compare
+        kind: parse
+        name: aggregates/test-aggregates-0027/1/0.json
+        actual: ${capture.aao.ast}
+        captureAs: g2
+        asserts:
+          - var: g2.match
+            isTrue: true
+      - and: the LSP position of y (line 0, character 11) converts to code-point column 12 and back (E2E-P2-09)
+        action: host.lsp
+        method: textDocument/didOpen
+        notification: true
+        waitForNotification: textDocument/publishDiagnostics
+        params:
+          textDocument:
+            uri: file:///w/p.rego
+            languageId: rego
+            version: 1
+            text: ${capture.line}
+        captureAs: lsp
+        asserts:
+          - var: lsp.notifications.0.params.diagnostics.0.range.start.line
+            equals: 1
+          - var: lsp.notifications.0.params.diagnostics.0.range.start.character
+            equals: 11
+    cleanup:
+      - action: host.stop
+  - name: par-008-parse-raw-strings
+    description: >-
+      PAR-008 Parse raw strings. OpaNet scenario(s): PAR-008, E2E-P2-01, E2E-P2-10. Sampled on graphql/test-graphql-is-valid
+      case 3 (multi-line and empty raw strings).
+    tags: [PAR-008, p1, E2E-P2-01, E2E-P2-10, golden, gate, existing, cover]
+    steps:
+      - given: corpus modules that use backtick raw strings in "logic_operators", "jsonbuiltins", "graphql" and "jwtverifyrsa"
+        action: core.set
+        value: "package test\n\nschema := `\n  type DeprecatedType {\n    deprecatedField: String @deprecated\n    newField(deprecatedArg:\
+          \ Int): Boolean\n  }\n  enum DeprecatedEnum {\n    ALPHA @deprecated\n  }\n`\n\nquery := ``\n\np if {\n\tgraphql.is_valid(query,\
+          \ schema)\n}\n"
+        captureAs: src
+      - when: they are parsed and written as AST JSON
+        action: syntax.parse
+        source: ${capture.src}
+        regoVersion: 1
+        jsonInclude: [comments]
+        captureAs: raw
+      - then: each module round-trips byte for byte
+        action: core.noop
+        asserts:
+          - var: raw.ok
+            isTrue: true
+          - var: raw.roundTripEqual
+            isTrue: true
+      - and: its raw-string values, unescaped, equal the opa parse golden
+        action: golden.compare
+        kind: parse
+        name: graphql/test-graphql-is-valid/3/0.json
+        actual: ${capture.raw.ast}
+        captureAs: gold
+        asserts:
+          - var: gold.match
+            isTrue: true
+  - name: par-009-parse-reserved-keywords
+    description: >-
+      PAR-009 Parse reserved keywords. OpaNet scenario(s): PAR-009, PAR-LANG-11, E2E-P2-06, E2E-P2-10.
+    tags: [PAR-009, p0, PAR-LANG-11, E2E-P2-06, E2E-P2-10, golden, gate, new, cover]
+    examples:
+      - rule: every := 1
+        baseline: 1
+        golden: parse-reserved-every-v1.json
+        parses: false
+        exitCode: 1
+        kind: fails
+      - rule: every := 1
+        baseline: 2
+        golden: parse-reserved-every-v2.json
+        parses: false
+        exitCode: 1
+        kind: fails
+      - rule: in := 1
+        baseline: 1
+        golden: parse-reserved-in-v1.json
+        parses: false
+        exitCode: 1
+        kind: fails
+      - rule: or := 1
+        baseline: 2
+        golden: parse-reserved-or-v2.json
+        parses: false
+        exitCode: 1
+        kind: fails
+      - rule: p if { data.foo.every == 1 }
+        baseline: 1
+        golden: parse-reserved-ref-v1.json
+        parses: true
+        exitCode: 0
+        kind: parses
+    setup:
+      - action: fixture.workspace
+      - action: fixture.writeFiles
+        files:
+          p.rego: 'package p
+
+
+            ${row.rule}
+
+            '
+      - action: engine.build
+        name: flags
+        captureAs: flagsEngine
+        asserts:
+          - var: flagsEngine.ok
+            isTrue: true
+      - action: engine.eval
+        engine: flags
+        query: '{"${row.kind}": true}'
+        captureAs: expect
+    steps:
+      - given: the module "package p" followed by <rule>
+        action: fs.read
+        path: p.rego
+        captureAs: src
+        asserts:
+          - var: src.content
+            contains: ${row.rule}
+      - when: it is parsed with RegoEngineBuilder.WithRegoVersion(<baseline>)
+        action: engine.build
+        modulePaths: [p.rego]
+        regoVersion: ${row.baseline}
+        captureAs: build
+      - and: with opanet parse --format json
+        action: cli.run
+        args: [parse, --format, json, --rego-version, '${row.baseline}', p.rego]
+        captureAs: cli
+      - then: <outcome>
+        action: core.noop
+        asserts:
+          - var: build.ok
+            equals: ${row.parses}
+          - var: cli.exitCode
+            equals: ${row.exitCode}
+      - and: the error has the golden's code
+        action: core.noop
+        ifCapture: expect.value.fails
+        asserts:
+          - var: build.errors.0.code
+            equals: rego_parse_error
+      - and: the golden's message, row and column (or AST JSON when it parses)
+        action: golden.compare
+        kind: cli
+        name: ${row.golden}
+        actual: ${capture.cli.stdout}
+        captureAs: gold
+        asserts:
+          - var: gold.match
+            isTrue: true
+  - name: par-010-parse-deeply-nested-expressions
+    description: 'PAR-010 Parse deeply nested expressions. OpaNet scenario(s): PAR-010, E2E-P2-08.'
+    tags: [PAR-010, p1, E2E-P2-08, in-process, gate, existing, cover]
+    steps:
+      - given: an expression wrapped in 1,001 levels of parentheses
+        action: core.set
+        value: 'package p
+
+
+          x := (((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((((1)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+
+          '
+        captureAs: src
+      - when: it is parsed
+        action: syntax.parse
+        source: ${capture.src}
+        regoVersion: 2
+        captureAs: parsed
+      - then: a parse diagnostic is returned
+        action: core.noop
+        asserts:
+          - var: parsed.ok
+            isFalse: true
+          - var: parsed.errors.0.code
+            equals: rego_parse_error
+      - and: the test process is still alive, with no StackOverflowException
+        action: core.noop
+        asserts:
+          - var: parsed.threw
+            isFalse: true
+  - name: par-011-report-accurate-error-location
+    description: >-
+      PAR-011 Report accurate error location. OpaNet scenario(s): PAR-011, PAR-LANG-10, E2E-P2-02, E2E-P2-09, PAR-CLI-07.
+    tags: [PAR-011, p1, PAR-LANG-10, E2E-P2-02, E2E-P2-09, PAR-CLI-07, golden, gate, new, cover]
+    examples:
+      - file: broken.rego
+        golden: parse-errors/broken.json
+      - file: unterminated.rego
+        golden: parse-errors/unterminated.json
+    setup:
+      - action: fixture.workspace
+      - action: fixture.copy
+        from: testdata/opa-1.23.0/cli/parse-errors
+        to: parse-errors
+      - action: host.start
+        mode: testServer
+    steps:
+      - given: the fixture <file> and its opa parse --format json golden
+        action: fs.read
+        path: parse-errors/${row.file}
+        captureAs: src
+        asserts:
+          - var: src.exists
+            isTrue: true
+      - when: it is parsed by OpaNet.Syntax
+        action: syntax.parse
+        path: parse-errors/${row.file}
+        regoVersion: 2
+        captureAs: parsed
+      - and: by opanet parse --format json
+        action: cli.run
+        args: [parse, --format, json, 'parse-errors/${row.file}']
+        captureAs: cli
+      - and: opened in the language server
+        action: host.lsp
+        method: textDocument/didOpen
+        notification: true
+        waitForNotification: textDocument/publishDiagnostics
+        params:
+          textDocument:
+            uri: file:///w/${row.file}
+            languageId: rego
+            version: 1
+            text: ${capture.src.content}
+        captureAs: lsp
+      - then: every error's code, message, row and column equal the golden and opanet parse exits 1
+        action: golden.compare
+        kind: cli
+        name: ${row.golden}
+        actual: ${capture.cli.stdout}
+        captureAs: gold
+        asserts:
+          - var: gold.match
+            isTrue: true
+          - var: cli.exitCode
+            equals: 1
+          - var: parsed.errors.0.code
+            equals: rego_parse_error
+      - and: the OpaNet.Syntax errors equal the same golden
+        action: golden.compare
+        kind: error
+        name: ${row.golden}
+        actual: ${capture.parsed.errors}
+        normalize: [paths]
+        captureAs: errGold
+        asserts:
+          - var: errGold.match
+            isTrue: true
+      - and: the LSP diagnostic is on the golden row at the UTF-16 character mapped from the golden's code-point column
+        action: golden.compare
+        kind: lsp
+        name: ${row.golden}
+        actual: ${capture.lsp.notifications.0.params.diagnostics}
+        captureAs: lspGold
+        asserts:
+          - var: lspGold.match
+            isTrue: true
+    cleanup:
+      - action: host.stop
+  - name: par-012-reject-malformed-metadata-annotations
+    description: 'PAR-012 Reject malformed metadata annotations. OpaNet scenario(s): PAR-012, PAR-LANG-10.'
+    tags: [PAR-012, p1, PAR-LANG-10, golden, gate, new, cover]
+    examples:
+      - annotation: 'invalid YAML: title: [unclosed'
+        file: metadata-invalid-yaml.rego
+        golden: parse-errors/metadata-invalid-yaml.json
+      - annotation: 'scope: nowhere'
+        file: metadata-scope-nowhere.rego
+        golden: parse-errors/metadata-scope-nowhere.json
+      - annotation: 'scope: rule, placed above the package line'
+        file: metadata-rule-above-package.rego
+        golden: parse-errors/metadata-rule-above-package.json
+    setup:
+      - action: fixture.workspace
+      - action: fixture.copy
+        from: testdata/opa-1.23.0/cli/parse-errors
+        to: parse-errors
+    steps:
+      - given: a module whose "# METADATA" block is <annotation>, and its opa parse --format json golden
+        action: fs.read
+        path: parse-errors/${row.file}
+        captureAs: src
+        asserts:
+          - var: src.content
+            contains: '# METADATA'
+      - when: it is parsed at V2
+        action: syntax.parse
+        path: parse-errors/${row.file}
+        regoVersion: 2
+        captureAs: parsed
+      - then: a rego_parse_error is reported whose message, row and column equal the golden
+        action: golden.compare
+        kind: error
+        name: ${row.golden}
+        actual: ${capture.parsed.errors}
+        normalize: [paths]
+        captureAs: gold
+        asserts:
+          - var: parsed.errors.0.code
+            equals: rego_parse_error
+          - var: gold.match
+            isTrue: true
+      - and: printing the tree still reproduces the source byte for byte
+        action: core.noop
+        asserts:
+          - var: parsed.roundTripEqual
+            isTrue: true
+  - name: par-014-parse-rego-v1-syntax
+    description: >-
+      PAR-014 Parse Rego v1 syntax. OpaNet scenario(s): PAR-014, PAR-LANG-11, E2E-P2-01, E2E-P2-06, E2E-P4-06.
+    tags: [PAR-014, p0, PAR-LANG-11, E2E-P2-01, E2E-P2-06, E2E-P4-06, golden, gate, new, cover]
+    examples:
+      - rule: p { true }
+        golden: parse-v1-bare-body.json
+        parses: false
+        kind: fails
+      - rule: deny[msg] { msg := "x" }
+        golden: parse-v1-partial-set.json
+        parses: false
+        kind: fails
+      - rule: q[k] = v { k := "a"; v := 1 }
+        golden: parse-v1-partial-object.json
+        parses: false
+        kind: fails
+      - rule: p contains x if { some x in [1] }
+        golden: parse-v1-contains.json
+        parses: true
+        kind: parses
+    setup:
+      - action: fixture.workspace
+      - action: fixture.writeFiles
+        files:
+          p.rego: 'package p
+
+
+            ${row.rule}
+
+            '
+      - action: engine.build
+        name: flags
+        captureAs: flagsEngine
+        asserts:
+          - var: flagsEngine.ok
+            isTrue: true
+      - action: engine.eval
+        engine: flags
+        query: '{"${row.kind}": true}'
+        captureAs: expect
+    steps:
+      - given: the module "package p" followed by <rule>
+        action: fs.read
+        path: p.rego
+        captureAs: src
+        asserts:
+          - var: src.content
+            contains: ${row.rule}
+      - when: it is parsed and compiled at V1
+        action: engine.build
+        name: v1
+        modulePaths: [p.rego]
+        regoVersion: 1
+        captureAs: v1
+      - and: at V2
+        action: engine.build
+        name: v2
+        modulePaths: [p.rego]
+        regoVersion: 2
+        captureAs: v2
+      - and: by opanet parse --format json
+        action: cli.run
+        args: [parse, --format, json, p.rego]
+        captureAs: cli
+      - then: <outcome>
+        action: core.noop
+        asserts:
+          - var: v1.ok
+            equals: ${row.parses}
+          - var: v2.ok
+            equals: ${row.parses}
+      - and: the error is rego_parse_error at both baselines
+        action: core.noop
+        ifCapture: expect.value.fails
+        asserts:
+          - var: v1.errors.0.code
+            equals: rego_parse_error
+          - var: v2.errors.0.code
+            equals: rego_parse_error
+      - and: the golden's message, row and column (or AST JSON when it parses)
+        action: golden.compare
+        kind: cli
+        name: ${row.golden}
+        actual: ${capture.cli.stdout}
+        captureAs: gold
+        asserts:
+          - var: gold.match
+            isTrue: true
+  - name: par-015-parse-extremely-large-policy-files
+    description: 'PAR-015 Parse extremely large policy files. OpaNet scenario(s): PAR-015, PAR-PERF-01.'
+    tags: [PAR-015, p2, PAR-PERF-01, in-process, gate, new, defer]
+    timeoutSec: 900
+    examples:
+      - content: 20,000 rules r_<n> if input.x == <n>
+        element: rule r_<n> if input.x == <n>
+        size: 20000
+        rules: 20000
+        query: data.p.r_19999
+        expected: true
+      - content: one rule whose value is a 1 MiB string
+        element: string code point
+        size: 1048576
+        rules: 1
+        query: count(data.p.s)
+        expected: 1048576
+      - content: one rule whose value is a 100,000-number array
+        element: array number
+        size: 100000
+        rules: 1
+        query: count(data.p.a)
+        expected: 100000
+    setup:
+      - action: fixture.workspace
+      - action: fixture.generate
+        kind: module
+        seed: 1
+        count: ${row.size}
+        shape:
+          package: p
+          element: ${row.element}
+        path: big.rego
+        captureAs: gen
+    steps:
+      - given: a module generated in memory from seed 1 containing <content>
+        action: fs.read
+        path: ${capture.gen.path}
+        captureAs: src
+        asserts:
+          - var: src.exists
+            isTrue: true
+          - var: src.bytes
+            gt: 0
+      - when: it is parsed at V2
+        action: syntax.parse
+        path: ${capture.gen.path}
+        regoVersion: 2
+        captureAs: parsed
+      - and: lowered and compiled with RegoEngineBuilder.Build()
+        action: engine.build
+        modulePaths: ['${capture.gen.path}']
+        regoVersion: 2
+        captureAs: build
+      - then: there are zero diagnostics and <check>
+        action: engine.eval
+        query: ${row.query}
+        input:
+          x: 19999
+        captureAs: ev
+        asserts:
+          - var: parsed.errors
+            count: 0
+          - var: build.errorCount
+            equals: 0
+          - var: parsed.ast.rules
+            count: ${row.rules}
+          - var: ev.value
+            equals: ${row.expected}
+      - and: printing the tree reproduces the generated text byte for byte
+        action: core.noop
+        asserts:
+          - var: parsed.roundTripEqual
+            isTrue: true
+      - and: the ParseLargeModule benchmark smoke test returns the same count, with no timing threshold (NG-8)
+        action: bench.run
+        filter: '*ParseLargeModule*'
+        job: dry
+        captureAs: bench
+        asserts:
+          - var: bench.benchmarks
+            count: 1
+          - var: bench.decisionsCorrect
+            isTrue: true

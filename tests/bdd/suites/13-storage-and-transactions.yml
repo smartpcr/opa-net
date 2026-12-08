@@ -1,0 +1,685 @@
+# Generated from docs/test-scenarios/opanet/13-storage-and-transactions.feature and the authored steps;
+# edit this suite directly from now on (the feature file is the specification it came from).
+suite: storage-and-transactions
+description: >-
+  OpaNet acceptance cases for OPA test catalog TS-13 (Storage and transactions), generated from docs/test-scenarios/opanet/13-storage-and-transactions.feature:
+  one case per catalog id. Tags give the catalog id, priority, OpaNet scenario ids, tier, gating, coverage status and the
+  coverage-vote recommendation (cover, defer, merge, out; docs/parity/upstream-e2e-scenarios.md section 3).
+defaults:
+  timeoutSec: 600
+tests:
+  - name: sto-001-in-memory-storage-initialization
+    description: >-
+      STO-001 In-memory storage initialization. OpaNet scenario(s): E2E-P1-14. Driven through the engine facade, whose data
+      is an InMemoryStore snapshot: a build with data is a committed root, an evaluation is a read transaction and rebuilding
+      under the same name commits a new root. Direct store transactions need the proposed store.transact action (13.proposals.md).
+    tags: [STO-001, p0, E2E-P1-14, in-process, gate, existing, cover]
+    steps:
+      - given: 'a new InMemoryStore initialized with {"a": 1, "b": 1}'
+        action: engine.build
+        name: store
+        data:
+          a: 1
+          b: 1
+        captureAs: init
+        asserts:
+          - var: init.ok
+            isTrue: true
+      - when: a read transaction reads /a and /b
+        action: engine.eval
+        engine: store
+        query: '[data.a, data.b]'
+        captureAs: read1
+      - then: it reads 1 and 1
+        action: core.noop
+        asserts:
+          - var: read1.value.0
+            equals: 1
+          - var: read1.value.1
+            equals: 1
+      - and: after a write transaction commits /a = 2
+        action: engine.build
+        name: store
+        data:
+          a: 2
+          b: 1
+        captureAs: commit
+        asserts:
+          - var: commit.ok
+            isTrue: true
+      - and: a new read transaction reads 2
+        action: engine.eval
+        engine: store
+        query: data.a
+        captureAs: read2
+        asserts:
+          - var: read2.value
+            equals: 2
+  - name: sto-002-disk-backed-storage-initialization
+    description: 'STO-002 Disk-backed storage initialization. OpaNet scenario(s): PAR-STO-01.'
+    tags: [STO-002, p0, PAR-STO-01, process, ci-only, planned, scope-gated, out]
+    steps:
+      - given: OpaNet.Server started with storage.disk.directory=<temp>/store, auto_create=true and partitions /users/*
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-STO-01 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: data is written under /users and read back
+        action: core.noop
+      - then: the store directory exists and the reads return the written values
+        action: core.noop
+  - name: sto-003-read-transaction
+    description: >-
+      STO-003 Read transaction. OpaNet scenario(s): E2E-P1-14. Proxy through the engine facade: the open read transaction
+      is a snapshot engine kept under its own name while the store commits a new root (store.transact proposal, 13.proposals.md).
+    tags: [STO-003, p0, E2E-P1-14, in-process, gate, existing, cover]
+    steps:
+      - given: an open read transaction on InMemoryStore that has read /a = 1
+        action: engine.build
+        name: snapshot
+        data:
+          a: 1
+        captureAs: snapshot
+        asserts:
+          - var: snapshot.ok
+            isTrue: true
+      - and: the transaction has read /a = 1
+        action: engine.eval
+        engine: snapshot
+        query: data.a
+        captureAs: firstRead
+        asserts:
+          - var: firstRead.value
+            equals: 1
+      - when: a write transaction commits /a = 2
+        action: engine.build
+        name: store
+        data:
+          a: 2
+        captureAs: commit
+        asserts:
+          - var: commit.ok
+            isTrue: true
+      - then: the open read transaction still reads 1
+        action: engine.eval
+        engine: snapshot
+        query: data.a
+        captureAs: again
+        asserts:
+          - var: again.value
+            equals: 1
+  - name: sto-004-write-transaction
+    description: >-
+      STO-004 Write transaction. OpaNet scenario(s): E2E-P1-14. Proxy through the engine facade (store.transact proposal,
+      13.proposals.md).
+    tags: [STO-004, p0, E2E-P1-14, in-process, gate, existing, cover]
+    steps:
+      - given: an InMemoryStore with /a = 1
+        action: engine.build
+        name: store
+        data:
+          a: 1
+        captureAs: init
+        asserts:
+          - var: init.ok
+            isTrue: true
+      - when: a write transaction writes /a = 2 and commits
+        action: engine.build
+        name: store
+        data:
+          a: 2
+        captureAs: commit
+        asserts:
+          - var: commit.ok
+            isTrue: true
+      - then: a new read transaction reads 2
+        action: engine.eval
+        engine: store
+        query: data.a
+        captureAs: read
+        asserts:
+          - var: read.value
+            equals: 2
+  - name: sto-005-commit-transaction
+    description: >-
+      STO-005 Commit transaction. OpaNet scenario(s): E2E-P1-14. Proxy through the engine facade: commit is the swap from
+      the old root to the new one, checked under concurrent reads for atomicity (store.transact proposal, 13.proposals.md).
+    tags: [STO-005, p0, E2E-P1-14, in-process, gate, existing, cover]
+    steps:
+      - given: a write transaction that has written /a = 2 on a store holding /a = 1
+        action: engine.build
+        name: store
+        data:
+          a: 1
+        captureAs: init
+        asserts:
+          - var: init.ok
+            isTrue: true
+      - and: the written but unpublished root holds /a = 2
+        action: engine.build
+        name: pending
+        data:
+          a: 2
+        captureAs: pending
+        asserts:
+          - var: pending.ok
+            isTrue: true
+      - when: Commit is called
+        action: engine.evalMany
+        engine: store
+        query: data.a
+        swapTo: pending
+        expect: [1, 2]
+        parallelism: 8
+        iterations: 2000
+        captureAs: commit
+      - then: the write is published atomically
+        action: core.noop
+        asserts:
+          - var: commit.errors
+            equals: 0
+          - var: commit.mismatches
+            equals: 0
+          - var: commit.mixedVersions
+            equals: 0
+      - and: a new read transaction reads 2
+        action: engine.eval
+        engine: pending
+        query: data.a
+        captureAs: read
+        asserts:
+          - var: read.value
+            equals: 2
+  - name: sto-006-abort-transaction
+    description: >-
+      STO-006 Abort transaction. OpaNet scenario(s): PAR-STO-03. Proxy through the engine facade: an aborted write is a rebuild
+      that fails before it commits, and the released lock shows as the next rebuild succeeding at once (store.transact proposal,
+      13.proposals.md).
+    tags: [STO-006, p0, PAR-STO-03, in-process, gate, new, cover]
+    steps:
+      - given: 'an InMemoryStore initialized with {"a": 1, "b": 1}'
+        action: engine.build
+        name: store
+        data:
+          a: 1
+          b: 1
+        captureAs: init
+        asserts:
+          - var: init.ok
+            isTrue: true
+      - when: a write transaction writes /a = 2 and /b = 2 and is disposed without Commit
+        action: engine.build
+        name: store
+        data:
+          a: 2
+          b: 2
+        modules:
+          abort.rego: 'package abort
+
+
+            x if {
+
+            '
+        captureAs: aborted
+        asserts:
+          - var: aborted.ok
+            isFalse: true
+      - then: a new read transaction reads a = 1 and b = 1
+        action: engine.eval
+        engine: store
+        query: '[data.a, data.b]'
+        captureAs: read
+        asserts:
+          - var: read.value.0
+            equals: 1
+          - var: read.value.1
+            equals: 1
+      - and: BeginWrite(TimeSpan.Zero) succeeds at once because the aborted writer released the lock
+        action: engine.build
+        name: store
+        data:
+          a: 3
+          b: 3
+        captureAs: next
+        asserts:
+          - var: next.ok
+            isTrue: true
+  - name: sto-007-atomic-multi-document-update
+    description: >-
+      STO-007 Atomic multi-document update. OpaNet scenario(s): PAR-STO-03. Proxy through the engine facade's swap under concurrent
+      reads (store.transact proposal, 13.proposals.md).
+    tags: [STO-007, p0, PAR-STO-03, in-process, gate, new, cover]
+    steps:
+      - given: 'an InMemoryStore initialized with {"a": 1, "b": 1} and 8 reader threads reading /a and /b in one transaction,
+          10,000 times each'
+        action: engine.build
+        name: store
+        data:
+          a: 1
+          b: 1
+        captureAs: init
+        asserts:
+          - var: init.ok
+            isTrue: true
+      - and: the write transaction's root holds /a = 2 and /b = 2
+        action: engine.build
+        name: written
+        data:
+          a: 2
+          b: 2
+        captureAs: written
+        asserts:
+          - var: written.ok
+            isTrue: true
+      - when: a write transaction writes /a = 2 and /b = 2 and commits during the reads
+        action: engine.evalMany
+        engine: store
+        query: '[data.a, data.b]'
+        swapTo: written
+        expect:
+          - [1, 1]
+          - [2, 2]
+        parallelism: 8
+        iterations: 80000
+        captureAs: reads
+      - then: every reader observation is (1, 1) or (2, 2), never mixed
+        action: core.noop
+        asserts:
+          - var: reads.total
+            equals: 80000
+          - var: reads.errors
+            equals: 0
+          - var: reads.mismatches
+            equals: 0
+          - var: reads.mixedVersions
+            equals: 0
+      - and: a read after the commit sees (2, 2)
+        action: engine.eval
+        engine: written
+        query: '[data.a, data.b]'
+        captureAs: after
+        asserts:
+          - var: after.value.0
+            equals: 2
+          - var: after.value.1
+            equals: 2
+  - name: sto-008-concurrent-readers
+    description: >-
+      STO-008 Concurrent readers. OpaNet scenario(s): PAR-STO-04. Proxy through the engine facade: 32 concurrent readers run
+      while the next root is prepared and swapped in; monotonic per-reader values are not yet captured (store.transact proposal,
+      13.proposals.md).
+    tags: [STO-008, p0, PAR-STO-04, in-process, gate, new, defer]
+    steps:
+      - given: 'an InMemoryStore with {"counter": 0} and one write transaction held open by the test'
+        action: engine.build
+        name: store
+        data:
+          counter: 0
+        captureAs: init
+        asserts:
+          - var: init.ok
+            isTrue: true
+      - and: the held write transaction's root holds counter 1
+        action: engine.build
+        name: held
+        data:
+          counter: 1
+        captureAs: held
+        asserts:
+          - var: held.ok
+            isTrue: true
+      - when: 32 reader tasks each open a read transaction and read /counter
+        action: engine.evalMany
+        engine: store
+        query: data.counter
+        expect: [0]
+        parallelism: 32
+        iterations: 32
+        captureAs: readers
+      - then: all 32 reads complete before the test commits the write transaction
+        action: core.noop
+        asserts:
+          - var: readers.total
+            equals: 32
+          - var: readers.ok
+            equals: 32
+          - var: readers.mismatches
+            equals: 0
+      - and: every value a reader sees is never lower than its previous one
+        action: engine.evalMany
+        engine: store
+        query: data.counter
+        swapTo: held
+        expect: [0, 1]
+        parallelism: 32
+        iterations: 3200
+        captureAs: monotonic
+        asserts:
+          - var: monotonic.errors
+            equals: 0
+          - var: monotonic.mismatches
+            equals: 0
+          - var: monotonic.mixedVersions
+            equals: 0
+  - name: sto-009-concurrent-writers
+    description: 'STO-009 Concurrent writers. OpaNet scenario(s): PAR-STO-04.'
+    tags: [STO-009, p0, PAR-STO-04, in-process, gate, new, defer]
+    steps:
+      - given: an InMemoryStore with {"counter" 0}
+        action: store.create
+        data:
+          counter: 0
+      - when: 32 writer tasks each increment /counter 100 times through BeginWriteAsync, read, Write and Commit
+        action: store.contend
+        path: /counter
+        writers: 32
+        incrementsPerWriter: 100
+        captureAs: run
+      - then: the final /counter is 3200 and no task throws
+        action: core.noop
+        asserts:
+          - var: run.final
+            equals: 3200
+          - var: run.exceptions
+            equals: 0
+      - and: never more than one write transaction was open at a time
+        action: core.noop
+        asserts:
+          - var: run.maxOpenWriters
+            equals: 1
+  - name: sto-010-reader-writer-isolation
+    description: >-
+      STO-010 Reader/writer isolation. OpaNet scenario(s): E2E-P1-14. Proxy through the engine facade (store.transact proposal,
+      13.proposals.md).
+    tags: [STO-010, p0, E2E-P1-14, in-process, gate, existing, cover]
+    steps:
+      - given: an open read transaction on InMemoryStore that has read /a = 1
+        action: engine.build
+        name: snapshot
+        data:
+          a: 1
+        captureAs: snapshot
+        asserts:
+          - var: snapshot.ok
+            isTrue: true
+      - and: the transaction has read /a = 1
+        action: engine.eval
+        engine: snapshot
+        query: data.a
+        captureAs: firstRead
+        asserts:
+          - var: firstRead.value
+            equals: 1
+      - when: a write transaction commits /a = 2
+        action: engine.build
+        name: store
+        data:
+          a: 2
+        captureAs: commit
+        asserts:
+          - var: commit.ok
+            isTrue: true
+      - then: the open read transaction still reads 1
+        action: engine.eval
+        engine: snapshot
+        query: data.a
+        captureAs: old
+        asserts:
+          - var: old.value
+            equals: 1
+      - and: a new read transaction reads 2
+        action: engine.eval
+        engine: store
+        query: data.a
+        captureAs: fresh
+        asserts:
+          - var: fresh.value
+            equals: 2
+  - name: sto-011-transaction-cancellation
+    description: 'STO-011 Transaction cancellation. OpaNet scenario(s): PAR-STO-05.'
+    tags: [STO-011, p0, PAR-STO-05, in-process, gate, new, cover]
+    steps:
+      - given: an InMemoryStore
+        action: store.create
+        data:
+          x: 1
+      - and: its write lock is held by an open write transaction W
+        action: store.transact
+        op: beginWrite
+        transaction: W
+        captureAs: w
+        asserts:
+          - var: w.started
+            isTrue: true
+      - when: another caller calls BeginWrite(TimeSpan.Zero)
+        action: store.transact
+        op: beginWrite
+        transaction: zero
+        timeoutMs: 0
+        captureAs: zero
+      - and: then BeginWriteAsync with a token that is cancelled
+        action: store.transact
+        op: beginWriteAsync
+        transaction: cancelled
+        cancelAfterMs: 0
+        captureAs: cancelled
+      - then: the first throws TimeoutException naming the store write lock
+        action: core.noop
+        asserts:
+          - var: zero.error.type
+            equals: TimeoutException
+          - var: zero.error.message
+            matches: write lock
+      - and: the second faults with OperationCanceledException without starting a transaction
+        action: core.noop
+        asserts:
+          - var: cancelled.error.type
+            matches: ^(OperationCanceledException|TaskCanceledException)$
+          - var: cancelled.started
+            isFalse: true
+      - and: after W commits
+        action: store.transact
+        op: commit
+        transaction: W
+        captureAs: committed
+        asserts:
+          - var: committed.ok
+            isTrue: true
+      - and: exactly one new write transaction can begin
+        action: store.transact
+        op: beginWrite
+        transaction: next
+        timeoutMs: 0
+        captureAs: next
+        asserts:
+          - var: next.started
+            isTrue: true
+      - and: a second one cannot while the first is open
+        action: store.transact
+        op: beginWrite
+        transaction: blocked
+        timeoutMs: 0
+        captureAs: blocked
+        asserts:
+          - var: blocked.error.type
+            equals: TimeoutException
+    cleanup:
+      - action: store.transact
+        op: dispose
+        transaction: next
+  - name: sto-012-storage-change-triggers
+    description: 'STO-012 Storage change triggers. OpaNet scenario(s): PAR-STO-06.'
+    tags: [STO-012, p1, PAR-STO-06, in-process, gate, scope-gated, out]
+    steps:
+      - given: 'the writable OpaNet.Server store (PG-25) with {"a": 1, "b": 1} and a registered trigger callback'
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-STO-06 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: one transaction writes /a = 2 and /b = 2 and commits, and another writes /a = 3 and aborts
+        action: core.noop
+      - then: the callback ran once, after the commit, with an event listing /a and /b
+        action: core.noop
+      - and: no event was raised for the aborted transaction
+        action: core.noop
+  - name: sto-013-policy-and-data-consistency
+    description: 'STO-013 Policy and data consistency. OpaNet scenario(s): PAR-STO-07.'
+    tags: [STO-013, p0, PAR-STO-07, loopback-http, process, ci-only, scope-gated, out]
+    steps:
+      - given: OpaNet.Server serving bundle revision r1 whose policy and data both name "r1"
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-STO-07 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: revision r2 (policy and data both "r2") activates while 8 workers request data.x.rev
+        action: core.noop
+      - then: 'every decision is {"policy": "r1", "data": "r1"} or {"policy": "r2", "data": "r2"}, never a mix'
+        action: core.noop
+  - name: sto-014-large-data-storage
+    description: >-
+      STO-014 Large data storage. OpaNet scenario(s): PAR-STO-08. Proxy through the engine facade; structural sharing (the
+      same /users/u1 instance in both snapshots) is not observable through any catalog action yet (store.transact proposal,
+      13.proposals.md).
+    tags: [STO-014, p1, PAR-STO-08, in-process, gate, new, defer]
+    steps:
+      - given: an InMemoryStore with 200,000 users under /users and an open read transaction R1
+        action: fixture.workspace
+      - and: the seeded generator writes 200,000 users keyed u0 to u199999 to users.json
+        action: fixture.generate
+        kind: json
+        seed: 42
+        count: 200000
+        shape:
+          root: users
+          keyed: u<i>
+          item:
+            name: user <i>
+        path: users.json
+        captureAs: gen
+        asserts:
+          - var: gen.bytes
+            gt: 0
+      - and: R1 is a snapshot over that data
+        action: engine.build
+        name: R1
+        dataPaths: [users.json]
+        captureAs: r1
+        asserts:
+          - var: r1.ok
+            isTrue: true
+      - when: a write transaction sets /users/u42/role = "admin" and commits
+        action: fs.mutate
+        path: users.json
+        op: replace
+        find: '"u42": {"name": "user 42"}'
+        content: '"u42": {"name": "user 42", "role": "admin"}'
+      - and: read transaction R2 opens
+        action: engine.build
+        name: R2
+        dataPaths: [users.json]
+        captureAs: r2
+        asserts:
+          - var: r2.ok
+            isTrue: true
+      - then: R1 sees no role for u42
+        action: engine.eval
+        engine: R1
+        query: data.users.u42.role
+        captureAs: roleR1
+        asserts:
+          - var: roleR1.defined
+            isFalse: true
+      - and: R2 sees "admin"
+        action: engine.eval
+        engine: R2
+        query: data.users.u42.role
+        captureAs: roleR2
+        asserts:
+          - var: roleR2.value
+            equals: admin
+      - and: /users/u1 is the same object instance in R1 and R2 (unchanged data is shared, not copied)
+        action: engine.eval
+        engine: R2
+        query: data.users.u1
+        captureAs: u1
+        asserts:
+          - var: u1.value.name
+            equals: user 1
+  - name: sto-015-disk-space-exhaustion
+    description: 'STO-015 Disk space exhaustion. OpaNet scenario(s): PAR-STO-09.'
+    tags: [STO-015, p0, PAR-STO-09, container, ci-only, scope-gated, out]
+    steps:
+      - given: OpaNet.Server in a container with its disk store on a 1 MiB tmpfs
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-STO-09 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the test PUTs 64 KiB documents until a write fails
+        action: core.noop
+      - then: the failing PUT returns 500 with upstream's storage error
+        action: core.noop
+      - and: every earlier committed document still reads back unchanged and no partial document is visible
+        action: core.noop
+  - name: sto-016-storage-permission-denied
+    description: 'STO-016 Storage permission denied. OpaNet scenario(s): PAR-STO-09.'
+    tags: [STO-016, p0, PAR-STO-09, container, ci-only, scope-gated, out]
+    steps:
+      - given: a disk store directory owned by root with mode 0500 and OpaNet.Server running as a non-root user
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-STO-09 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the server starts
+        action: core.noop
+      - then: it exits with a non-zero code before listening
+        action: core.noop
+      - and: its log names the directory and "permission denied"
+        action: core.noop
+  - name: sto-017-recover-disk-backed-data-after-restart
+    description: 'STO-017 Recover disk-backed data after restart. OpaNet scenario(s): PAR-STO-01.'
+    tags: [STO-017, p0, PAR-STO-01, process, ci-only, planned, scope-gated, out]
+    steps:
+      - given: OpaNet.Server with a disk store holding data written under /users
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-STO-01 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the server is stopped and restarted on the same directory
+        action: core.noop
+      - then: every document reads back unchanged
+        action: core.noop
+  - name: sto-018-detect-corrupted-persistent-storage
+    description: 'STO-018 Detect corrupted persistent storage. OpaNet scenario(s): PAR-STO-10.'
+    tags: [STO-018, p0, PAR-STO-10, process, ci-only, scope-gated, out]
+    steps:
+      - given: a copy of a disk store directory with one value file truncated
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-STO-10 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: OpaNet.Server starts on it
+        action: core.noop
+      - then: startup fails with a corruption error naming the directory, and the server never serves an empty store
+        action: core.noop
+  - name: sto-019-storage-schema-compatibility
+    description: 'STO-019 Storage schema compatibility. OpaNet scenario(s): PAR-STO-10.'
+    tags: [STO-019, p1, PAR-STO-10, process, ci-only, scope-gated, out]
+    steps:
+      - given: a disk store directory whose format-version marker names an unsupported version, and another whose partition
+          list changed
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-STO-10 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: OpaNet.Server starts on each
+        action: core.noop
+      - then: the first fails with upstream's unsupported-version error
+        action: core.noop
+      - and: the second migrates the partitions and all 100 documents read back unchanged
+        action: core.noop
+  - name: sto-020-disk-backed-storage-performance
+    description: 'STO-020 Disk-backed storage performance. OpaNet scenario(s): PAR-PERF-04.'
+    tags: [STO-020, p1, PAR-PERF-04, process, off-gate, scope-gated, out]
+    steps:
+      - given: BenchmarkDotNet benchmarks for the disk store and InMemoryStore over the same 10,000 documents
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-PERF-04 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: they are run manually in Release
+        action: core.noop
+      - then: read, write and commit times are reported as an artifact without any threshold
+        action: core.noop
+      - and: each benchmark's smoke test on the gate checks the read-back value
+        action: core.noop

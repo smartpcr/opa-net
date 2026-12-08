@@ -1,0 +1,1173 @@
+# Generated from docs/test-scenarios/opanet/14-go-sdk.feature and the authored steps;
+# edit this suite directly from now on (the feature file is the specification it came from).
+suite: go-sdk
+description: >-
+  OpaNet acceptance cases for OPA test catalog TS-14 (Go SDK (mapped to the OpaNet .NET embedding facade)), generated from
+  docs/test-scenarios/opanet/14-go-sdk.feature: one case per catalog id. Tags give the catalog id, priority, OpaNet scenario
+  ids, tier, gating, coverage status and the coverage-vote recommendation (cover, defer, merge, out; docs/parity/upstream-e2e-scenarios.md
+  section 3).
+defaults:
+  timeoutSec: 600
+tests:
+  - name: sdk-001-initialize-embedded-opa-instance
+    description: 'SDK-001 Initialize embedded OPA instance. OpaNet scenario(s): E2E-P4-01.'
+    tags: [SDK-001, p0, E2E-P4-01, in-process, gate, existing, cover]
+    steps:
+      - given: a RegoEngineBuilder with default options (Rego v2, Capabilities.Supported)
+        action: core.set
+        value: 'package authz
+
+
+          import rego.v2
+
+
+          allow if input.user.admin or not (input.user.suspended or input.user.locked)
+
+          '
+        captureAs: authz
+      - when: '"authz.rego" is added and Build() is called'
+        action: engine.build
+        modules:
+          authz.rego: ${capture.authz}
+        captureAs: built
+        asserts:
+          - var: built.ok
+            isTrue: true
+          - var: built.errorCount
+            equals: 0
+      - then: a RegoEngine is returned whose DefaultRegoVersion is V2
+        action: engine.inspect
+        what: options
+        captureAs: options
+        asserts:
+          - var: options.defaultRegoVersion
+            equals: V2
+      - and: Prepare("data.authz.allow") followed by EvaluateAsync({"user":{"admin":true}}) gives ResultSet.Allowed = true
+        action: engine.eval
+        query: data.authz.allow
+        input:
+          user:
+            admin: true
+        captureAs: decision
+        asserts:
+          - var: decision.value
+            isTrue: true
+  - name: sdk-002-load-policy-programmatically
+    description: 'SDK-002 Load policy programmatically. OpaNet scenario(s): E2E-P4-01.'
+    tags: [SDK-002, p0, E2E-P4-01, in-process, gate, existing, cover]
+    steps:
+      - given: a RegoEngineBuilder
+        action: core.set
+        value: 'package authz
+
+
+          import rego.v2
+
+
+          allow if input.user.admin or not (input.user.suspended or input.user.locked)
+
+          '
+        captureAs: authz
+      - when: AddModule("authz.rego", text) is called and the engine is built
+        action: engine.build
+        modules:
+          authz.rego: ${capture.authz}
+        captureAs: built
+        asserts:
+          - var: built.ok
+            isTrue: true
+      - then: '"data.authz.allow" with {"user":{"locked":true}} is undefined'
+        action: engine.eval
+        query: data.authz.allow
+        input:
+          user:
+            locked: true
+        captureAs: locked
+        asserts:
+          - var: locked.defined
+            isFalse: true
+      - and: with {} is true
+        action: engine.eval
+        query: data.authz.allow
+        input: {}
+        captureAs: empty
+        asserts:
+          - var: empty.value
+            isTrue: true
+  - name: sdk-003-load-data-programmatically
+    description: >-
+      SDK-003 Load data programmatically. OpaNet scenario(s): E2E-P4-07, PAR-EMB-08. The three AddData calls go through engine.build
+      options.addData (an ordered list of { value, path }) because engine.build data mounts only at the root (08/14 proposals:
+      engine.build dataMounts).
+    tags: [SDK-003, p0, E2E-P4-07, PAR-EMB-08, in-process, gate, new, cover]
+    steps:
+      - given: 'AddData({"a": {"x": 1}}), AddData({"y": 2}, "a") and AddData({"z": 3}, "b/c"), each JsonDocument disposed
+          after the call'
+        action: core.set
+        value:
+          - value:
+              a:
+                x: 1
+          - value:
+              y: 2
+            path: a
+          - value:
+              z: 3
+            path: b/c
+        captureAs: mounts
+      - and: the module "package q" with "r := [data.a.x, data.a.y, data.b.c.z]"
+        action: core.set
+        value: 'package q
+
+
+          r := [data.a.x, data.a.y, data.b.c.z]
+
+          '
+        captureAs: module
+      - when: the engine is built and "data.q.r" is evaluated
+        action: engine.build
+        modules:
+          q.rego: ${capture.module}
+        options:
+          addData: ${capture.mounts}
+        captureAs: built
+        asserts:
+          - var: built.ok
+            isTrue: true
+      - and: data.q.r is evaluated
+        action: engine.eval
+        query: data.q.r
+        captureAs: r
+      - then: the result is [1, 2, 3]
+        action: core.noop
+        asserts:
+          - var: r.value
+            count: 3
+          - var: r.value.0
+            equals: 1
+          - var: r.value.1
+            equals: 2
+          - var: r.value.2
+            equals: 3
+      - and: AddData([1]) throws ArgumentException "Data mounted at the root of data must be a JSON object."
+        action: engine.build
+        name: rootArray
+        options:
+          addData:
+            - value: [1]
+        captureAs: rootArray
+        asserts:
+          - var: rootArray.ok
+            isFalse: true
+          - var: rootArray.errors.0.message
+            equals: Data mounted at the root of data must be a JSON object.
+      - and: 'AddData({"x": 2}, "a") after AddData({"a": {"x": 1}}) throws ArgumentException "Data conflict: data.a.x is already
+          defined."'
+        action: engine.build
+        name: conflict
+        options:
+          addData:
+            - value:
+                a:
+                  x: 1
+            - value:
+                x: 2
+              path: a
+        captureAs: conflict
+        asserts:
+          - var: conflict.ok
+            isFalse: true
+          - var: conflict.errors.0.message
+            equals: 'Data conflict: data.a.x is already defined.'
+  - name: sdk-004-evaluate-policy-through-rego-package
+    description: 'SDK-004 Evaluate policy through rego package. OpaNet scenario(s): E2E-P4-01.'
+    tags: [SDK-004, p0, E2E-P4-01, in-process, gate, existing, cover]
+    steps:
+      - given: an engine built from "authz.rego"
+        action: engine.build
+        modules:
+          authz.rego: 'package authz
+
+
+            import rego.v2
+
+
+            allow if input.user.admin or not (input.user.suspended or input.user.locked)
+
+            '
+        captureAs: built
+        asserts:
+          - var: built.ok
+            isTrue: true
+      - when: '"data.authz.allow" is prepared and evaluated with {"user":{"admin":false,"suspended":true}}'
+        action: engine.eval
+        query: data.authz.allow
+        input:
+          user:
+            admin: false
+            suspended: true
+        captureAs: decision
+      - then: ResultSet.Allowed is false and ResultSet.IsUndefined is true
+        action: core.noop
+        asserts:
+          - var: decision.defined
+            isFalse: true
+          - var: decision.resultCount
+            equals: 0
+  - name: sdk-005-evaluate-decision-through-sdk
+    description: 'SDK-005 Evaluate decision through SDK. OpaNet scenario(s): PAR-EMB-02.'
+    tags: [SDK-005, p0, PAR-EMB-02, in-process, gate, planned, scope-gated, out]
+    steps:
+      - given: an OpaNet SDK object configured with a bundle on disk and console decision logging
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-EMB-02 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: Decision(path, input) is called with a custom decision-id factory
+        action: core.noop
+      - then: the result, decision id, provenance and metrics match upstream's shape
+        action: core.noop
+      - and: one decision-log event with the same id is emitted
+        action: core.noop
+  - name: sdk-006-prepare-query
+    description: 'SDK-006 Prepare query. OpaNet scenario(s): E2E-P4-01, E2E-P4-02.'
+    tags: [SDK-006, p0, E2E-P4-01, E2E-P4-02, in-process, gate, existing, cover]
+    steps:
+      - given: an engine built from "authz.rego"
+        action: engine.build
+        modules:
+          authz.rego: 'package authz
+
+
+            import rego.v2
+
+
+            allow if input.user.admin or not (input.user.suspended or input.user.locked)
+
+            '
+        captureAs: built
+        asserts:
+          - var: built.ok
+            isTrue: true
+      - when: RegoEngine.Prepare("data.authz.allow") is called
+        action: engine.eval
+        query: data.authz.allow
+        input:
+          user:
+            admin: true
+        captureAs: prepared
+      - then: a PreparedQuery is returned whose Query is "data.authz.allow"
+        action: core.noop
+        asserts:
+          - var: prepared.error
+            isNull: true
+          - var: prepared.query
+            equals: data.authz.allow
+      - and: a builder holding "p if { x > 1 }" throws RegoCompileException with code "rego_unsafe_var_error" on Build()
+        action: engine.build
+        name: unsafe
+        modules:
+          p.rego: 'package p
+
+
+            p if { x > 1 }
+
+            '
+        captureAs: unsafe
+        asserts:
+          - var: unsafe.ok
+            isFalse: true
+          - var: unsafe.errors.0.code
+            equals: rego_unsafe_var_error
+  - name: sdk-007-reuse-prepared-query-with-different-inputs
+    description: >-
+      SDK-007 Reuse prepared query with different inputs. OpaNet scenario(s): E2E-P4-05. An expected value of null in engine.evalMany
+      expect stands for an undefined result.
+    tags: [SDK-007, p0, E2E-P4-05, in-process, gate, existing, cover]
+    steps:
+      - given: one PreparedQuery for "data.authz.allow"
+        action: engine.build
+        modules:
+          authz.rego: 'package authz
+
+
+            import rego.v2
+
+
+            allow if input.user.admin or not (input.user.suspended or input.user.locked)
+
+            '
+        captureAs: built
+        asserts:
+          - var: built.ok
+            isTrue: true
+      - when: it is evaluated with {"user":{"admin":true}} and with {"user":{"suspended":true}} in alternation
+        action: engine.evalMany
+        query: data.authz.allow
+        inputs:
+          - user:
+              admin: true
+          - user:
+              suspended: true
+        expect:
+          - true
+          - null
+        parallelism: 1
+        iterations: 100
+        captureAs: run
+      - then: every admin call returns Allowed = true and every suspended call is undefined
+        action: core.noop
+        asserts:
+          - var: run.total
+            equals: 100
+          - var: run.mismatches
+            equals: 0
+          - var: run.errors
+            equals: 0
+  - name: sdk-008-execute-prepared-query-concurrently
+    description: >-
+      SDK-008 Execute prepared query concurrently. OpaNet scenario(s): E2E-P4-05. An expected value of null in engine.evalMany
+      expect stands for an undefined result.
+    tags: [SDK-008, p0, E2E-P4-05, in-process, gate, existing, cover]
+    steps:
+      - given: one PreparedQuery for "data.authz.allow"
+        action: engine.build
+        modules:
+          authz.rego: 'package authz
+
+
+            import rego.v2
+
+
+            allow if input.user.admin or not (input.user.suspended or input.user.locked)
+
+            '
+        captureAs: built
+        asserts:
+          - var: built.ok
+            isTrue: true
+      - when: 64 EvaluateAsync calls run in parallel with alternating admin and suspended inputs
+        action: engine.evalMany
+        query: data.authz.allow
+        inputs:
+          - user:
+              admin: true
+          - user:
+              suspended: true
+        expect:
+          - true
+          - null
+        parallelism: 64
+        iterations: 64
+        captureAs: run
+      - then: every admin call returns true, every suspended call is undefined, and no call throws
+        action: core.noop
+        asserts:
+          - var: run.total
+            equals: 64
+          - var: run.ok
+            equals: 64
+          - var: run.mismatches
+            equals: 0
+          - var: run.errors
+            equals: 0
+  - name: sdk-009-cancel-evaluation-using-go-context
+    description: 'SDK-009 Cancel evaluation using Go context. OpaNet scenario(s): E2E-P4-11, PAR-EMB-04.'
+    tags: [SDK-009, p0, E2E-P4-11, PAR-EMB-04, in-process, gate, new, cover]
+    steps:
+      - given: the test-only builtin "test.block()" that waits on BuiltinContext.CancellationToken, declared through a custom
+          capabilities file
+        action: fixture.workspace
+      - and: the custom capabilities file declares test.block()
+        action: fixture.writeFiles
+        files:
+          caps.json:
+            builtins:
+              - name: test.block
+                decl:
+                  type: function
+                  args: []
+                  result:
+                    type: boolean
+        captureAs: caps
+      - and: an engine with test.block() registered and a listener on OpaNet.Rego
+        action: engine.build
+        modules:
+          b.rego: 'package b
+
+
+            r := test.block()
+
+            '
+        capabilities: ${capture.caps.paths.0}
+        customBuiltins:
+          - name: test.block
+            decl:
+              type: function
+              args: []
+              result:
+                type: boolean
+            behavior: block
+        captureAs: built
+        asserts:
+          - var: built.ok
+            isTrue: true
+      - and: a MeterListener on OpaNet.Rego
+        action: telemetry.listen
+        name: tel
+        sources: [OpaNet.Rego]
+      - when: EvaluateAsync runs with an already-cancelled CancellationToken
+        action: engine.eval
+        query: data.b.r
+        cancelAfterMs: 0
+        captureAs: preCancelled
+      - and: again with a token cancelled once the builtin is entered
+        action: engine.eval
+        query: data.b.r
+        cancelWhenBuiltinEntered: test.block
+        captureAs: midCancelled
+      - then: both tasks fault with RegoEvalException code "eval_cancel_error" and Task.IsCanceled is false
+        action: core.noop
+        asserts:
+          - var: preCancelled.error.code
+            equals: eval_cancel_error
+          - var: midCancelled.error.code
+            equals: eval_cancel_error
+      - and: no OperationCanceledException reaches the caller
+        action: core.noop
+        asserts:
+          - var: preCancelled.error.type
+            equals: RegoEvalException
+          - var: midCancelled.error.type
+            equals: RegoEvalException
+      - and: '"opanet.eval.duration" records two measurements tagged outcome=cancelled'
+        action: telemetry.collect
+        name: tel
+        instrument: opanet.eval.duration
+        captureAs: meter
+        asserts:
+          - var: meter.measurementCount
+            equals: 2
+          - var: meter.measurements.0.tags.outcome
+            equals: cancelled
+          - var: meter.measurements.1.tags.outcome
+            equals: cancelled
+  - name: sdk-010-configure-evaluation-timeout
+    description: 'SDK-010 Configure evaluation timeout. OpaNet scenario(s): E2E-P4-11.'
+    tags: [SDK-010, p0, E2E-P4-11, in-process, gate, existing, cover]
+    steps:
+      - given: the test-only builtin "test.block()" and EvalOptions.Timeout = 100 ms driven by a fake TimeProvider
+        action: engine.build
+        modules:
+          b.rego: 'package b
+
+
+            r := test.block()
+
+            '
+        customBuiltins:
+          - name: test.block
+            decl:
+              type: function
+              args: []
+              result:
+                type: boolean
+            behavior: block
+        services:
+          clock: ['2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.100Z']
+        captureAs: built
+        asserts:
+          - var: built.ok
+            isTrue: true
+      - and: a MeterListener on OpaNet.Rego
+        action: telemetry.listen
+        name: tel
+        sources: [OpaNet.Rego]
+      - when: evaluation enters the builtin and the fake time advances 100 ms
+        action: engine.eval
+        query: data.b.r
+        timeoutMs: 100
+        captureAs: timedOut
+      - then: RegoEvalException with code "eval_cancel_error" is thrown
+        action: core.noop
+        asserts:
+          - var: timedOut.error.code
+            equals: eval_cancel_error
+      - and: '"opanet.eval.duration" records one measurement tagged outcome=cancelled'
+        action: telemetry.collect
+        name: tel
+        instrument: opanet.eval.duration
+        captureAs: meter
+        asserts:
+          - var: meter.measurementCount
+            equals: 1
+          - var: meter.measurements.0.tags.outcome
+            equals: cancelled
+  - name: sdk-011-register-custom-built-in-function
+    description: 'SDK-011 Register custom built-in function. OpaNet scenario(s): E2E-P4-08, PAR-LANG-06.'
+    tags: [SDK-011, p1, E2E-P4-08, PAR-LANG-06, in-process, gate, planned, cover]
+    steps:
+      - given: a builder that declares "acme.lookup(string) => string" with an implementation, without a capabilities file
+        action: engine.build
+        modules:
+          acme.rego: 'package acme_use
+
+
+            r := acme.lookup("k")
+
+            '
+        customBuiltins:
+          - name: acme.lookup
+            decl:
+              type: function
+              args:
+                - type: string
+              result:
+                type: string
+            behavior: return
+            returns: value-for-k
+        captureAs: built
+        asserts:
+          - var: built.ok
+            isTrue: true
+      - when: a module calling acme.lookup("k") is evaluated
+        action: engine.eval
+        query: data.acme_use.r
+        captureAs: lookup
+      - then: the implementation's value is returned
+        action: core.noop
+        asserts:
+          - var: lookup.value
+            equals: value-for-k
+      - and: the argument is type-checked
+        action: engine.build
+        name: badArg
+        modules:
+          acme.rego: 'package acme_use
+
+
+            r := acme.lookup(1)
+
+            '
+        customBuiltins:
+          - name: acme.lookup
+            decl:
+              type: function
+              args:
+                - type: string
+              result:
+                type: string
+            behavior: return
+            returns: value-for-k
+        captureAs: badArg
+        asserts:
+          - var: badArg.ok
+            isFalse: true
+          - var: badArg.errors.0.code
+            equals: rego_type_error
+      - and: 'a module calling "http.send" while "http.send" is listed as unsafe fails with "unsafe built-in function calls
+          in expression: http.send"'
+        action: engine.build
+        name: unsafe
+        builtinPackages: [net]
+        unsafeBuiltins: [http.send]
+        modules:
+          h.rego: 'package h
+
+
+            r := http.send({"method": "get", "url": "http://127.0.0.1:1/"})
+
+            '
+        captureAs: unsafe
+        asserts:
+          - var: unsafe.ok
+            isFalse: true
+          - var: unsafe.errors.0.message
+            contains: 'unsafe built-in function calls in expression: http.send'
+  - name: sdk-012-supply-custom-storage-implementation
+    description: 'SDK-012 Supply custom storage implementation. OpaNet scenario(s): PAR-STO-11.'
+    tags: [SDK-012, p1, PAR-STO-11, in-process, gate, scope-gated, out]
+    steps:
+      - given: 'a builder configured with a caller-supplied store (PG-31 seam) serving "/users/alice" = {"role": "admin"}
+          and recording transactions'
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-STO-11 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: '"data.users.alice.role" is evaluated 3 times and a missing path once'
+        action: core.noop
+      - then: the results are "admin" three times and undefined once
+        action: core.noop
+      - and: every transaction opened is closed and no write transaction is opened
+        action: core.noop
+  - name: sdk-013-supply-custom-plugin
+    description: 'SDK-013 Supply custom plugin. OpaNet scenario(s): PAR-EXT-02.'
+    tags: [SDK-013, p1, PAR-EXT-02, in-process, gate, scope-gated, out]
+    steps:
+      - given: the PG-28 plugin manager with a registered factory "test_plugin" requiring a "greeting"
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-EXT-02 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: 'the manager starts with {"greeting": "hi"}, is reconfigured with {"greeting": "bye"} and is stopped'
+        action: core.noop
+      - then: the plugin records Start, Reconfigure(bye) and Stop in that order
+        action: core.noop
+      - and: starting with {} fails with the factory's validation error and creates no plugin
+        action: core.noop
+  - name: sdk-014-reconfigure-embedded-instance
+    description: 'SDK-014 Reconfigure embedded instance. OpaNet scenario(s): PAR-EMB-02, PAR-EMB-10.'
+    tags: [SDK-014, p0, PAR-EMB-02, PAR-EMB-10, in-process, gate, new, merge]
+    steps:
+      - given: 'engine A built with data {"cfg": {"mode": "a"}} and its prepared query "data.cfg.mode"'
+        action: engine.build
+        name: A
+        data:
+          cfg:
+            mode: a
+        captureAs: a
+        asserts:
+          - var: a.ok
+            isTrue: true
+      - when: 'engine A2 is built from A''s inputs with data {"cfg": {"mode": "a2"}}'
+        action: engine.build
+        name: A2
+        data:
+          cfg:
+            mode: a2
+        captureAs: a2
+        asserts:
+          - var: a2.ok
+            isTrue: true
+      - then: A's prepared query still returns "a"
+        action: engine.eval
+        engine: A
+        query: data.cfg.mode
+        captureAs: modeA
+        asserts:
+          - var: modeA.value
+            equals: a
+      - and: A2's prepared query returns "a2"
+        action: engine.eval
+        engine: A2
+        query: data.cfg.mode
+        captureAs: modeA2
+        asserts:
+          - var: modeA2.value
+            equals: a2
+  - name: sdk-015-initialize-multiple-isolated-instances
+    description: >-
+      SDK-015 Initialize multiple isolated instances. OpaNet scenario(s): PAR-EMB-10. An expected value of null in engine.evalMany
+      expect stands for an undefined result.
+    tags: [SDK-015, p0, PAR-EMB-10, in-process, gate, new, merge]
+    steps:
+      - given: engine A (default v2, "negation.rego", data mode "a")
+        action: engine.build
+        name: A
+        modules:
+          negation.rego: 'package neg
+
+
+            deny if not count(input.user.roles) > 0
+
+            '
+        data:
+          cfg:
+            mode: a
+        captureAs: a
+        asserts:
+          - var: a.ok
+            isTrue: true
+      - and: engine B (WithRegoVersion(V1), the same module, data mode "b", test builtin "t.count()")
+        action: engine.build
+        name: B
+        regoVersion: 1
+        modules:
+          negation.rego: 'package neg
+
+
+            deny if not count(input.user.roles) > 0
+
+            '
+        data:
+          cfg:
+            mode: b
+        customBuiltins:
+          - name: t.count
+            decl:
+              type: function
+              args: []
+              result:
+                type: number
+            behavior: return
+        captureAs: b
+        asserts:
+          - var: b.ok
+            isTrue: true
+      - when: 'both are evaluated alternately on 4 threads with "data.neg.deny" and input {"user": {}}'
+        action: engine.evalMany
+        engine: A
+        query: data.neg.deny
+        inputs:
+          - user: {}
+        expect: [true]
+        parallelism: 4
+        iterations: 400
+        captureAs: denyA
+      - and: engine B runs the same deny query on 4 threads
+        action: engine.evalMany
+        engine: B
+        query: data.neg.deny
+        inputs:
+          - user: {}
+        expect:
+          - null
+        parallelism: 4
+        iterations: 400
+        captureAs: denyB
+      - and: with "data.cfg.mode" on engine A
+        action: engine.evalMany
+        engine: A
+        query: data.cfg.mode
+        expect: [a]
+        parallelism: 4
+        iterations: 400
+        captureAs: modeA
+      - and: with "data.cfg.mode" on engine B
+        action: engine.evalMany
+        engine: B
+        query: data.cfg.mode
+        expect: [b]
+        parallelism: 4
+        iterations: 400
+        captureAs: modeB
+      - then: A returns true and "a", and B returns undefined and "b", on every call
+        action: core.noop
+        asserts:
+          - var: denyA.mismatches
+            equals: 0
+          - var: denyA.errors
+            equals: 0
+          - var: denyB.mismatches
+            equals: 0
+          - var: denyB.errors
+            equals: 0
+          - var: modeA.mismatches
+            equals: 0
+          - var: modeB.mismatches
+            equals: 0
+      - and: a module calling "t.count()" fails to build with A's configuration with "rego_type_error"
+        action: engine.build
+        name: countA
+        modules:
+          c.rego: 'package c
+
+
+            n := t.count()
+
+            '
+        captureAs: countA
+        asserts:
+          - var: countA.ok
+            isFalse: true
+          - var: countA.errors.0.code
+            equals: rego_type_error
+      - and: builds with B's
+        action: engine.build
+        name: countB
+        regoVersion: 1
+        modules:
+          c.rego: 'package c
+
+
+            n := t.count()
+
+            '
+        customBuiltins:
+          - name: t.count
+            decl:
+              type: function
+              args: []
+              result:
+                type: number
+            behavior: return
+        captureAs: countB
+        asserts:
+          - var: countB.ok
+            isTrue: true
+  - name: sdk-016-shut-down-embedded-instance
+    description: 'SDK-016 Shut down embedded instance. OpaNet scenario(s): PAR-EMB-11.'
+    tags: [SDK-016, p0, PAR-EMB-11, in-process, gate, new, cover]
+    steps:
+      - given: an engine and prepared query created in a non-inlined helper that runs 100 evaluations and returns only weak
+          references
+        action: engine.build
+        name: helper
+        modules:
+          authz.rego: 'package authz
+
+
+            import rego.v2
+
+
+            allow if input.user.admin or not (input.user.suspended or input.user.locked)
+
+            '
+        captureAs: built
+        asserts:
+          - var: built.ok
+            isTrue: true
+      - and: the helper runs 100 evaluations
+        action: engine.eval
+        engine: helper
+        query: data.authz.allow
+        input:
+          user:
+            admin: true
+        repeat: 100
+        captureAs: runs
+        asserts:
+          - var: runs.value
+            isTrue: true
+      - when: the helper returns and the test forces a full garbage collection
+        action: engine.dispose
+        engine: helper
+        collect: true
+        captureAs: gone
+      - then: both weak references report IsAlive = false
+        action: core.noop
+        asserts:
+          - var: gone.unreachable
+            isTrue: true
+      - and: RegoEngine and PreparedQuery implement neither IDisposable nor IAsyncDisposable
+        action: repo.check
+        check: apiBaseline
+        args:
+          types: [OpaNet.Rego.RegoEngine, OpaNet.Rego.PreparedQuery]
+          mustNotImplement: [System.IDisposable, System.IAsyncDisposable]
+        captureAs: api
+        asserts:
+          - var: api.ok
+            isTrue: true
+          - var: api.findingCount
+            equals: 0
+  - name: sdk-017-verify-goroutine-cleanup
+    description: 'SDK-017 Verify goroutine cleanup. OpaNet scenario(s): PAR-EMB-11.'
+    tags: [SDK-017, p1, PAR-EMB-11, in-process, gate, new, cover]
+    steps:
+      - given: an ActivityListener on "OpaNet.Rego"
+        action: telemetry.listen
+        name: tel
+        sources: [OpaNet.Rego]
+      - and: an engine for the 100 evaluations
+        action: engine.build
+        modules:
+          authz.rego: 'package authz
+
+
+            import rego.v2
+
+
+            allow if input.user.admin or not (input.user.suspended or input.user.locked)
+
+            '
+        captureAs: built
+        asserts:
+          - var: built.ok
+            isTrue: true
+      - and: 100 completed evaluations, some with Trace = Full and Metrics = true
+        action: engine.eval
+        query: data.authz.allow
+        input:
+          user:
+            admin: true
+        trace: full
+        metrics: true
+        repeat: 50
+        captureAs: traced
+      - and: the rest without trace or metrics
+        action: engine.eval
+        query: data.authz.allow
+        input:
+          user:
+            admin: true
+        repeat: 50
+        captureAs: plain
+      - when: all evaluation tasks have been awaited
+        action: telemetry.collect
+        name: tel
+        span: rego.eval
+        captureAs: evalSpans
+      - then: every task is RanToCompletion
+        action: core.noop
+        asserts:
+          - var: traced.error
+            isNull: true
+          - var: traced.value
+            isTrue: true
+          - var: plain.error
+            isNull: true
+          - var: plain.value
+            isTrue: true
+      - and: every "rego.compile" and "rego.eval" activity that started has stopped
+        action: engine.dispose
+        collect: true
+        captureAs: left
+        asserts:
+          - var: left.liveActivities
+            equals: 0
+          - var: evalSpans.spanCount
+            equals: 100
+  - name: sdk-018-verify-resource-cleanup-after-initialization-failure
+    description: >-
+      SDK-018 Verify resource cleanup after initialization failure. OpaNet scenario(s): PAR-REL-04.
+    tags: [SDK-018, p1, PAR-REL-04, local-fs, gate, new, cover]
+    steps:
+      - given: a TempDirFixture with "corrupt.tar.gz" holding the ASCII bytes "not a gzip" and a bundle directory "bad/" with
+          an unparsable "p.rego"
+        action: fixture.workspace
+      - and: the two broken inputs are written
+        action: fixture.writeFiles
+        files:
+          corrupt.tar.gz: not a gzip
+          bad/p.rego: 'package p
+
+
+            allow if {
+
+            '
+      - when: TarGzBundleSource(File.OpenRead("corrupt.tar.gz")) is called
+        action: bundle.read
+        path: corrupt.tar.gz
+        captureAs: corrupt
+      - and: BundleReader.Read(DirectoryBundleSource("bad/")) is called
+        action: bundle.read
+        path: bad
+        captureAs: bad
+      - then: they throw "opanet_invalid_bundle" and "rego_parse_error"
+        action: core.noop
+        asserts:
+          - var: corrupt.ok
+            isFalse: true
+          - var: corrupt.error.code
+            equals: opanet_invalid_bundle
+          - var: bad.ok
+            isFalse: true
+          - var: bad.error.code
+            equals: rego_parse_error
+      - and: File.Delete("corrupt.tar.gz") then succeeds on Windows and Linux
+        action: fs.mutate
+        path: corrupt.tar.gz
+        op: delete
+        captureAs: delFile
+        asserts:
+          - var: delFile.ok
+            isTrue: true
+      - and: Directory.Delete("bad/", true) then succeeds
+        action: fs.mutate
+        path: bad
+        op: delete
+        captureAs: delDir
+        asserts:
+          - var: delDir.ok
+            isTrue: true
+      - and: a failed Build() records one "opanet.compile.duration" measurement tagged outcome=error
+        action: telemetry.listen
+        name: tel
+        sources: [OpaNet.Rego]
+      - and: a build of the unparsable module fails
+        action: engine.build
+        modules:
+          p.rego: 'package p
+
+
+            allow if {
+
+            '
+        captureAs: failed
+        asserts:
+          - var: failed.ok
+            isFalse: true
+      - and: the compile duration is recorded with outcome=error
+        action: telemetry.collect
+        name: tel
+        instrument: opanet.compile.duration
+        captureAs: meter
+        asserts:
+          - var: meter.measurementCount
+            equals: 1
+          - var: meter.measurements.0.tags.outcome
+            equals: error
+  - name: sdk-019-propagate-metrics-and-tracing
+    description: >-
+      SDK-019 Propagate metrics and tracing. OpaNet scenario(s): E2E-P4-19, E2E-P7-15, E2E-P7-08.
+    tags: [SDK-019, p1, E2E-P4-19, E2E-P7-15, E2E-P7-08, in-process, designer-host, gate, existing, cover]
+    steps:
+      - given: an ActivityListener and a MeterListener subscribed to "OpaNet.Rego"
+        action: telemetry.listen
+        name: tel
+        sources: [OpaNet.Rego]
+      - when: one engine is built
+        action: engine.build
+        modules:
+          authz.rego: 'package authz
+
+
+            import rego.v2
+
+
+            allow if input.user.admin or not (input.user.suspended or input.user.locked)
+
+            '
+        captureAs: built
+        asserts:
+          - var: built.ok
+            isTrue: true
+      - and: one query evaluated successfully
+        action: engine.eval
+        query: data.authz.allow
+        input:
+          user:
+            admin: true
+        captureAs: decision
+        asserts:
+          - var: decision.value
+            isTrue: true
+      - then: activities "rego.compile" and "rego.eval" are observed
+        action: telemetry.collect
+        name: tel
+        span: rego.compile
+        captureAs: compileSpans
+        asserts:
+          - var: compileSpans.spanCount
+            equals: 1
+      - and: the rego.eval activity is observed
+        action: telemetry.collect
+        name: tel
+        span: rego.eval
+        captureAs: evalSpans
+        asserts:
+          - var: evalSpans.spanCount
+            equals: 1
+      - and: '"opanet.compile.duration" (outcome=ok, rego_version=2) records one measurement'
+        action: telemetry.collect
+        name: tel
+        instrument: opanet.compile.duration
+        captureAs: compileMeter
+        asserts:
+          - var: compileMeter.measurementCount
+            equals: 1
+          - var: compileMeter.measurements.0.tags.outcome
+            equals: ok
+          - var: compileMeter.measurements.0.tags.rego_version
+            equals: 2
+      - and: '"opanet.eval.duration" (outcome=ok) records one measurement'
+        action: telemetry.collect
+        name: tel
+        instrument: opanet.eval.duration
+        captureAs: evalMeter
+        asserts:
+          - var: evalMeter.measurementCount
+            equals: 1
+          - var: evalMeter.measurements.0.tags.outcome
+            equals: ok
+      - and: the designer host propagates the caller's trace context
+        action: host.start
+        mode: testServer
+        captureAs: host
+        asserts:
+          - var: host.started
+            isTrue: true
+      - and: a listener for the host's activities
+        action: telemetry.listen
+        name: hostTel
+        sources: [OpaNet.Rego]
+      - and: returns "metrics" in the /api/v1/eval response
+        action: host.request
+        method: POST
+        path: /api/v1/eval
+        headers:
+          traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+        json:
+          modules:
+            - path: authz.rego
+              text: 'package authz
+
+
+                import rego.v2
+
+
+                allow if input.user.admin or not (input.user.suspended or input.user.locked)
+
+                '
+          query: data.authz.allow
+          input:
+            user:
+              admin: true
+        captureAs: hostEval
+        asserts:
+          - var: hostEval.status
+            equals: 200
+          - var: hostEval.json.metrics
+            isNotNull: true
+      - and: the host's rego.eval activity carries the caller's trace id
+        action: telemetry.collect
+        name: hostTel
+        span: rego.eval
+        captureAs: hostSpans
+        asserts:
+          - var: hostSpans.spanCount
+            equals: 1
+          - var: hostSpans.spans.0.traceId
+            equals: 4bf92f3577b34da6a3ce929d0e0e4736
+    cleanup:
+      - action: host.stop
+  - name: sdk-020-handle-evaluation-errors-programmatically
+    description: >-
+      SDK-020 Handle evaluation errors programmatically. OpaNet scenario(s): E2E-P4-02, E2E-P4-10.
+    tags: [SDK-020, p0, E2E-P4-02, E2E-P4-10, in-process, gate, existing, cover]
+    steps:
+      - given: the module "p := 1 if true" and "p := 2 if true" in package x
+        action: engine.build
+        modules:
+          x.rego: 'package x
+
+
+            p := 1 if true
+
+
+            p := 2 if true
+
+            '
+        captureAs: built
+        asserts:
+          - var: built.ok
+            isTrue: true
+      - when: '"data.x.p" is evaluated'
+        action: engine.eval
+        query: data.x.p
+        captureAs: conflict
+      - then: RegoEvalException with code "eval_conflict_error" is thrown with upstream's message
+        action: core.noop
+        asserts:
+          - var: conflict.error.code
+            equals: eval_conflict_error
+          - var: conflict.error.message
+            contains: complete rules must not produce multiple outputs
+      - and: a module "p if { x > 1 }" throws RegoCompileException whose Errors[0] has code "rego_unsafe_var_error", message
+          "var x is unsafe" and row 2
+        action: engine.build
+        name: unsafe
+        modules:
+          x.rego: 'package x
+
+            p if { x > 1 }
+
+            '
+        captureAs: unsafe
+        asserts:
+          - var: unsafe.ok
+            isFalse: true
+          - var: unsafe.errors.0.code
+            equals: rego_unsafe_var_error
+          - var: unsafe.errors.0.message
+            equals: var x is unsafe
+          - var: unsafe.errors.0.location.row
+            equals: 2

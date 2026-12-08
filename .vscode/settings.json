@@ -1,3 +1,26 @@
 {
-  "sarif-viewer.connectToGithubCodeScanning": "off"
+  "sarif-viewer.connectToGithubCodeScanning": "off",
+
+  // Suite Authoring extension (bdd-suite): OpaNet's YAML acceptance suites (tests/bdd/README.md).
+  // The catalog is not in <root>/test/e2e/schema, so bddSuite.root makes tests/bdd the folder suiterun
+  // runs in and the base of the binding's tool and build paths; the extension passes suiterun
+  // --schema-root <the catalog's folder> itself.
+  "bddSuite.root": "tests/bdd",
+  "bddSuite.catalogPath": "tests/bdd/schema/actions.catalog.yaml",
+  "bddSuite.suiteGlobs": ["tests/bdd/suites/**/*.yml"],
+  "bddSuite.lintTool": "csharp",
+  "bddSuite.targetBinding": "csharp",
+  // No bddSuite.schemaGenerator: the extension's default runs the Build-Schema.ps1 it carries on this
+  // catalog, and the catalog imports the core it carries (bdd-suite:core).
+  "bddSuite.bindings": {
+    "csharp": {
+      // Where the registrations are is the catalog's bindingSources (schema/actions.catalog.yaml); Declare
+      // action and Implement in C# add a stub beside them. Every handler is a stub that throws
+      // NotImplementedException until its action is implemented.
+      "tool": ["bindings/dotnet/OpaNet.Acceptance.Cli/bin/Debug/net10.0/suiterun.exe"],
+      "build": { "command": "dotnet build bindings/dotnet/OpaNet.Acceptance.Cli/OpaNet.Acceptance.Cli.csproj", "cwd": "." },
+      "stubFile": "bindings/dotnet/OpaNet.Acceptance/OpaNetActions.Engine.cs"
+    }
+  },
+  "files.associations": { "**/tests/bdd/suites/**/*.yml": "bdd-suite" }
 }

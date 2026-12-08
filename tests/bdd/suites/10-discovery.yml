@@ -1,0 +1,230 @@
+# Generated from docs/test-scenarios/opanet/10-discovery.feature and the authored steps;
+# edit this suite directly from now on (the feature file is the specification it came from).
+suite: discovery
+description: >-
+  OpaNet acceptance cases for OPA test catalog TS-10 (Discovery), generated from docs/test-scenarios/opanet/10-discovery.feature:
+  one case per catalog id. Tags give the catalog id, priority, OpaNet scenario ids, tier, gating, coverage status and the
+  coverage-vote recommendation (cover, defer, merge, out; docs/parity/upstream-e2e-scenarios.md section 3).
+defaults:
+  timeoutSec: 600
+tests:
+  - name: dsc-001-download-discovery-configuration
+    description: 'DSC-001 Download discovery configuration. OpaNet scenario(s): PAR-CP-06.'
+    tags: [DSC-001, p0, PAR-CP-06, process, ci-only, planned, out]
+    steps:
+      - given: a loopback service serving a discovery bundle whose decision enables bundle "main" and console decision logs
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-06 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: OpaNet.Server starts with only the discovery configuration
+        action: core.noop
+      - then: the service records a GET of the discovery bundle
+        action: core.noop
+      - and: bundle "main" activates and decisions from it are decision-logged
+        action: core.noop
+  - name: dsc-002-discover-static-configuration
+    description: 'DSC-002 Discover static configuration. OpaNet scenario(s): PAR-CP-12.'
+    tags: [DSC-002, p0, PAR-CP-12, process, ci-only, scope-gated, out]
+    steps:
+      - given: 'a discovery bundle with no Rego and data.json {"config": {"bundles": {"main": {"service": "s", "resource":
+          "/main.tar.gz"}}}}'
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-12 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - and: the bootstrap discovery block sets decision "config"
+        action: core.noop
+      - when: OpaNet.Server starts
+        action: core.noop
+      - then: 'GET /health?bundles becomes 200 within 60 s and POST /v1/data/x/allow returns {"result": true}'
+        action: core.noop
+      - and: GET /v1/config shows bundles.main merged with the bootstrap services and discovery blocks
+        action: core.noop
+  - name: dsc-003-generate-dynamic-configuration-using-rego
+    description: 'DSC-003 Generate dynamic configuration using Rego. OpaNet scenario(s): PAR-CP-06.'
+    tags: [DSC-003, p0, PAR-CP-06, process, ci-only, planned, out]
+    steps:
+      - given: a discovery bundle whose Rego decision computes a config enabling bundle "main" and console decision logs
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-06 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: OpaNet.Server starts with only the discovery configuration
+        action: core.noop
+      - then: 'the computed config is in effect: "main" activates and decisions are logged'
+        action: core.noop
+  - name: dsc-004-discover-bundle-services
+    description: 'DSC-004 Discover bundle services. OpaNet scenario(s): PAR-CP-06.'
+    tags: [DSC-004, p0, PAR-CP-06, process, ci-only, planned, out]
+    steps:
+      - given: a discovery decision that names bundle "main" on service "s"
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-06 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: OpaNet.Server starts
+        action: core.noop
+      - then: the bundle service receives the download of "main" and decisions match the bundle
+        action: core.noop
+  - name: dsc-005-discover-decision-log-services
+    description: 'DSC-005 Discover decision-log services. OpaNet scenario(s): PAR-CP-06, PAR-CP-13.'
+    tags: [DSC-005, p1, PAR-CP-06, PAR-CP-13, process, ci-only, scope-gated, out]
+    steps:
+      - given: a discovery decision returning decision_logs.service "s" with min/max delay 1/2 s
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-06, PAR-CP-13 (excluded area D6/PD-3, PD-4 or
+          NG-8; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: OpaNet.Server starts and makes 3 decisions
+        action: core.noop
+      - then: the loopback service receives decision-log uploads containing exactly those 3 decision ids within 60 s
+        action: core.noop
+  - name: dsc-006-discover-status-services
+    description: 'DSC-006 Discover status services. OpaNet scenario(s): PAR-CP-13.'
+    tags: [DSC-006, p1, PAR-CP-13, process, ci-only, scope-gated, out]
+    steps:
+      - given: a discovery decision returning status.service "s"
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-13 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: OpaNet.Server starts
+        action: core.noop
+      - then: the loopback service receives a status report whose discovery.name is the discovery bundle's name
+        action: core.noop
+      - and: whose plugins list "decision_logs" and "status" in state "OK"
+        action: core.noop
+  - name: dsc-007-update-discovery-configuration-dynamically
+    description: 'DSC-007 Update discovery configuration dynamically. OpaNet scenario(s): PAR-CP-06.'
+    tags: [DSC-007, p0, PAR-CP-06, process, ci-only, planned, out]
+    steps:
+      - given: OpaNet.Server running with discovery revision r1 applied
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-06 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the discovery service publishes r2 with a changed configuration
+        action: core.noop
+      - then: r2's configuration applies without a restart
+        action: core.noop
+  - name: dsc-008-reject-invalid-configuration
+    description: 'DSC-008 Reject invalid configuration. OpaNet scenario(s): PAR-CP-14.'
+    tags: [DSC-008, p0, PAR-CP-14, process, ci-only, scope-gated, out]
+    steps:
+      - given: OpaNet.Server running with discovery revision r1 applied
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-14 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the discovery service publishes r2 whose bundle names the unknown service "missing"
+        action: core.noop
+      - then: the server logs upstream's error naming "missing"
+        action: core.noop
+      - and: 'GET /v1/config is unchanged and POST /v1/data/x/allow still returns {"result": true}'
+        action: core.noop
+  - name: dsc-009-discovery-service-unavailable
+    description: 'DSC-009 Discovery service unavailable. OpaNet scenario(s): PAR-CP-15.'
+    tags: [DSC-009, p0, PAR-CP-15, process, ci-only, scope-gated, out]
+    steps:
+      - given: a discovery service that answers 503
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-15 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: OpaNet.Server starts and the service has seen 3 discovery requests
+        action: core.noop
+      - then: the process is still running, GET /health?plugins returns 500 and each failed attempt is logged with status
+          503
+        action: core.noop
+      - and: POST /v1/data/x/allow returns a body with no "result"
+        action: core.noop
+  - name: dsc-010-recover-from-discovery-failure
+    description: 'DSC-010 Recover from discovery failure. OpaNet scenario(s): PAR-CP-15.'
+    tags: [DSC-010, p1, PAR-CP-15, process, ci-only, scope-gated, out]
+    steps:
+      - given: OpaNet.Server whose discovery service has been answering 503
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-15 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the service starts serving the discovery bundle
+        action: core.noop
+      - then: 'without a restart "main" activates, GET /health?plugins returns 200 and the decision is {"result": true}'
+        action: core.noop
+  - name: dsc-011-validate-discovery-bundle-signature
+    description: 'DSC-011 Validate discovery bundle signature. OpaNet scenario(s): PAR-CP-05, PAR-CP-16.'
+    tags: [DSC-011, p0, PAR-CP-05, PAR-CP-16, process, ci-only, scope-gated, out]
+    examples:
+      - revision: r2 with data.json changed after signing
+        outcome: rejected with the digest-mismatch error
+        config: r1's
+      - revision: r3 signed with another key
+        outcome: rejected with the signature-verification error
+        config: r1's
+    steps:
+      - given: discovery.signing.keyid "k1" with an RSA public key generated at test time, and revision r1 signed with it
+          and applied
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-05, PAR-CP-16 (excluded area D6/PD-3, PD-4 or
+          NG-8; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: the discovery service serves <revision>
+        action: core.noop
+      - then: the revision is <outcome>
+        action: core.noop
+      - and: GET /v1/config equals <config>
+        action: core.noop
+  - name: dsc-012-preserve-bootstrap-configuration-constraints
+    description: 'DSC-012 Preserve bootstrap configuration constraints. OpaNet scenario(s): PAR-CP-17.'
+    tags: [DSC-012, p0, PAR-CP-17, process, ci-only, scope-gated, out]
+    examples:
+      - revision: 'r1 with labels {region: eu}'
+        outcome: rejected with upstream's error
+      - revision: r2 containing a "discovery" key
+        outcome: rejected with upstream's error
+      - revision: 'r3 with labels {team: a}'
+        outcome: 'applied; labels gain team: a'
+    steps:
+      - given: 'OpaNet.Server with bootstrap labels {region: us}'
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-17 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the discovery service serves <revision>
+        action: core.noop
+      - then: the revision is <outcome>
+        action: core.noop
+      - and: labels.region in GET /v1/config is "us"
+        action: core.noop
+  - name: dsc-013-environment-specific-configuration
+    description: 'DSC-013 Environment-specific configuration. OpaNet scenario(s): PAR-CP-18.'
+    tags: [DSC-013, p1, PAR-CP-18, process, ci-only, scope-gated, out]
+    steps:
+      - given: a discovery bundle whose config enables decision_logs.console only when opa.runtime().config.labels.env is
+          "prod"
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-18 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: two servers start with labels env "prod" and env "dev"
+        action: core.noop
+      - then: only the "prod" server writes decision-log entries and has decision_logs in GET /v1/config
+        action: core.noop
+  - name: dsc-014-region-specific-policy-selection
+    description: 'DSC-014 Region-specific policy selection. OpaNet scenario(s): PAR-CP-18.'
+    tags: [DSC-014, p1, PAR-CP-18, process, ci-only, scope-gated, out]
+    steps:
+      - given: the same discovery bundle returning bundle resource "/bundles/<region>.tar.gz", with bundles "us" (allow :=
+          true) and "eu" (allow := false)
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-18 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: servers with labels region "us" and region "eu" each serve POST /v1/data/x/allow
+        action: core.noop
+      - then: the service log shows /bundles/us.tar.gz and /bundles/eu.tar.gz fetched by the matching server
+        action: core.noop
+      - and: the decisions are true and false respectively
+        action: core.noop
+  - name: dsc-015-restore-persisted-discovery-bundle
+    description: 'DSC-015 Restore persisted discovery bundle. OpaNet scenario(s): PAR-CP-04, PAR-CP-19.'
+    tags: [DSC-015, p1, PAR-CP-04, PAR-CP-19, process, ci-only, scope-gated, out]
+    steps:
+      - given: OpaNet.Server with discovery.persist true and a persistence_directory in the temp directory, and "main" activated
+          by discovery
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-04, PAR-CP-19 (excluded area D6/PD-3, PD-4 or
+          NG-8; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: the server stops, the discovery service stops and the server starts again
+        action: core.noop
+      - then: GET /v1/config shows bundles.main before any discovery download succeeds
+        action: core.noop
+      - and: a persisted discovery bundle exists under persistence_directory and the failed download is logged
+        action: core.noop

@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    suiterun for this repository: the C# suite runtime plus OpaNet's extension. The Suite Authoring
+    extension runs it to lint (with the binding check), list and dry-run the suites in tests/bdd/suites.
+    A real run fails every step that reaches an OpaNet action, because every handler is still a stub.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFrameworks>net10.0</TargetFrameworks>
+    <RootNamespace>OpaNet.Acceptance.Cli</RootNamespace>
+    <AssemblyName>suiterun</AssemblyName>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Smartpcr.BddSuite" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\OpaNet.Acceptance\OpaNet.Acceptance.csproj" />
+  </ItemGroup>
+
+</Project>

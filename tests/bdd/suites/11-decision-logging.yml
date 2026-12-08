@@ -1,0 +1,302 @@
+# Generated from docs/test-scenarios/opanet/11-decision-logging.feature and the authored steps;
+# edit this suite directly from now on (the feature file is the specification it came from).
+suite: decision-logging
+description: >-
+  OpaNet acceptance cases for OPA test catalog TS-11 (Decision logging), generated from docs/test-scenarios/opanet/11-decision-logging.feature:
+  one case per catalog id. Tags give the catalog id, priority, OpaNet scenario ids, tier, gating, coverage status and the
+  coverage-vote recommendation (cover, defer, merge, out; docs/parity/upstream-e2e-scenarios.md section 3).
+defaults:
+  timeoutSec: 600
+tests:
+  - name: log-001-log-successful-policy-decision
+    description: 'LOG-001 Log successful policy decision. OpaNet scenario(s): PAR-OBS-06, PAR-OBS-08.'
+    tags: [LOG-001, p0, PAR-OBS-06, PAR-OBS-08, process, ci-only, planned, out]
+    steps:
+      - given: OpaNet.Server with decision_logs.console = true, labels.env = "test" and --log-level error
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-OBS-06, PAR-OBS-08 (excluded area D6/PD-3, PD-4 or
+          NG-8; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: 'the client POSTs {"input": {"user": "alice"}} to /v1/data/x/allow'
+        action: core.noop
+      - then: the log has one entry of type "openpolicyagent.org/decision_logs" with path "x/allow", result true and the response's
+          decision_id
+        action: core.noop
+      - and: the entry is written even at log level "error"
+        action: core.noop
+  - name: log-002-log-denied-policy-decision
+    description: 'LOG-002 Log denied policy decision. OpaNet scenario(s): PAR-OBS-08.'
+    tags: [LOG-002, p0, PAR-OBS-08, process, ci-only, planned, out]
+    steps:
+      - given: OpaNet.Server with the file_logger plugin writing "decisions.log"
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-OBS-08 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the client makes one decision that returns true and one that returns false
+        action: core.noop
+      - then: '"decisions.log" has exactly 2 lines, one per decision, and the second has result false'
+        action: core.noop
+  - name: log-003-log-undefined-decision
+    description: 'LOG-003 Log undefined decision. OpaNet scenario(s): PAR-OBS-13.'
+    tags: [LOG-003, p0, PAR-OBS-13, process, ci-only, scope-gated, out]
+    steps:
+      - given: OpaNet.Server with decision_logs.console = true
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-OBS-13 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: 'the client POSTs {"input": {"user": "bob"}} to /v1/data/x/allow'
+        action: core.noop
+      - then: the response is 200 with no "result"
+        action: core.noop
+      - and: the log entry has path "x/allow", the input, the response's decision_id and no "result" key
+        action: core.noop
+  - name: log-004-log-evaluation-error
+    description: 'LOG-004 Log evaluation error. OpaNet scenario(s): PAR-OBS-13.'
+    tags: [LOG-004, p1, PAR-OBS-13, process, ci-only, scope-gated, out]
+    steps:
+      - given: OpaNet.Server with decision_logs.console = true and rules p := 1 if input.c and p := 2 if input.c
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-OBS-13 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: 'the client POSTs {"input": {"c": true}} to /v1/data/x/p'
+        action: core.noop
+      - then: the response is 500 with upstream's error body naming eval_conflict_error
+        action: core.noop
+      - and: the log entry has an "error" object with code "eval_conflict_error" and no "result" key
+        action: core.noop
+  - name: log-005-generate-unique-decision-id
+    description: 'LOG-005 Generate unique decision ID. OpaNet scenario(s): PAR-OBS-06, PAR-OBS-14.'
+    tags: [LOG-005, p0, PAR-OBS-06, PAR-OBS-14, process, ci-only, scope-gated, out]
+    steps:
+      - given: OpaNet.Server with decision_logs.console = true
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-OBS-06, PAR-OBS-14 (excluded area D6/PD-3, PD-4 or
+          NG-8; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: 4 tasks send 250 decisions each
+        action: core.noop
+      - then: the log holds exactly 1,000 events with distinct RFC 4122 version-4 decision ids
+        action: core.noop
+      - and: the logged ids equal the decision_id values of the 1,000 responses
+        action: core.noop
+  - name: log-006-include-input-and-output-data
+    description: 'LOG-006 Include input and output data. OpaNet scenario(s): PAR-OBS-06.'
+    tags: [LOG-006, p1, PAR-OBS-06, process, ci-only, planned, out]
+    steps:
+      - given: OpaNet.Server with decision_logs.console = true
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-OBS-06 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: 'the client POSTs {"input": {"user": "alice"}} to /v1/data/x/allow'
+        action: core.noop
+      - then: 'the log entry''s "input" is {"user": "alice"} and its "result" is true'
+        action: core.noop
+  - name: log-007-include-policy-bundle-revision
+    description: 'LOG-007 Include policy bundle revision. OpaNet scenario(s): PAR-OBS-15.'
+    tags: [LOG-007, p0, PAR-OBS-15, process, ci-only, scope-gated, out]
+    steps:
+      - given: OpaNet.Server with bundle "main" revision r1 (allow := true) from a loopback bundle service and console decision
+          logs
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-OBS-15 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: one decision is made, the service publishes r2 (allow := false), and one decision is made after r2 activates
+        action: core.noop
+      - then: 'the first event has bundles {"main": {"revision": "r1"}} and the last has bundles {"main": {"revision": "r2"}}'
+        action: core.noop
+  - name: log-008-include-instance-labels
+    description: 'LOG-008 Include instance labels. OpaNet scenario(s): PAR-OBS-06.'
+    tags: [LOG-008, p1, PAR-OBS-06, process, ci-only, planned, out]
+    steps:
+      - given: OpaNet.Server with decision_logs.console = true and --set labels.env=test
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-OBS-06 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: one decision is made
+        action: core.noop
+      - then: the log entry's "labels" contains env "test" and the instance "id" and "version"
+        action: core.noop
+  - name: log-009-upload-decision-logs-to-remote-service
+    description: 'LOG-009 Upload decision logs to remote service. OpaNet scenario(s): PAR-OBS-07.'
+    tags: [LOG-009, p0, PAR-OBS-07, process, ci-only, planned, out]
+    steps:
+      - given: a loopback log service and OpaNet.Server with decision_logs.service pointing at it
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-OBS-07 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the client makes 10 decisions, 2 of them on a dropped path, and one compile request
+        action: core.noop
+      - then: the service receives 8 decision events plus the compile event
+        action: core.noop
+  - name: log-010-batch-log-events
+    description: 'LOG-010 Batch log events. OpaNet scenario(s): PAR-OBS-07.'
+    tags: [LOG-010, p1, PAR-OBS-07, process, ci-only, planned, out]
+    steps:
+      - given: a loopback log service and OpaNet.Server with a short periodic reporting delay
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-OBS-07 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the client makes 10 decisions
+        action: core.noop
+      - then: the service receives the events as JSON arrays holding more than one event per upload
+        action: core.noop
+  - name: log-011-compress-log-batches
+    description: 'LOG-011 Compress log batches. OpaNet scenario(s): PAR-OBS-07.'
+    tags: [LOG-011, p1, PAR-OBS-07, process, ci-only, planned, out]
+    steps:
+      - given: a loopback log service and OpaNet.Server with decision_logs.service pointing at it
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-OBS-07 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: uploads arrive
+        action: core.noop
+      - then: 'every upload has "Content-Encoding: gzip" and decompresses to a JSON array of events'
+        action: core.noop
+  - name: log-012-handle-failed-log-delivery
+    description: 'LOG-012 Handle failed log delivery. OpaNet scenario(s): PAR-REL-01.'
+    tags: [LOG-012, p0, PAR-REL-01, process, ci-only, scope-gated, out]
+    steps:
+      - given: a loopback log service that answers 500 to the first 2 uploads and 204 afterwards
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-REL-01 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the client makes 5 decisions
+        action: core.noop
+      - then: all 5 decisions return 200 while uploads fail
+        action: core.noop
+      - and: the server log has upstream's upload-failure line with status 500
+        action: core.noop
+  - name: log-013-retry-log-delivery
+    description: 'LOG-013 Retry log delivery. OpaNet scenario(s): PAR-REL-01.'
+    tags: [LOG-013, p1, PAR-REL-01, process, ci-only, scope-gated, out]
+    steps:
+      - given: the same failing-then-recovering log service
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-REL-01 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the server retries
+        action: core.noop
+      - then: the accepted uploads contain exactly the 5 decision ids, each once, and the rejected uploads held the same events
+        action: core.noop
+  - name: log-014-enforce-maximum-buffer-size
+    description: 'LOG-014 Enforce maximum buffer size. OpaNet scenario(s): PAR-OBS-16.'
+    tags: [LOG-014, p0, PAR-OBS-16, process, ci-only, scope-gated, out]
+    steps:
+      - given: OpaNet.Server with reporting.buffer_type "event" and buffer_size_limit_events 3, and a log service answering
+          500
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-OBS-16 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the client makes 10 decisions and the service is then switched to 204
+        action: core.noop
+      - then: the service receives exactly the events of decisions 8, 9 and 10
+        action: core.noop
+  - name: log-015-report-dropped-events
+    description: 'LOG-015 Report dropped events. OpaNet scenario(s): PAR-OBS-16.'
+    tags: [LOG-015, p1, PAR-OBS-16, process, ci-only, scope-gated, out]
+    steps:
+      - given: the LOG-014 setup with status.service pointing at a loopback status service
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-OBS-16 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the 7 oldest events have been dropped
+        action: core.noop
+      - then: the next status report's metrics give decision_logs_dropped_buffer_size_limit_exceeded the value 7
+        action: core.noop
+  - name: log-016-mask-sensitive-input-fields
+    description: 'LOG-016 Mask sensitive input fields. OpaNet scenario(s): PAR-OBS-07.'
+    tags: [LOG-016, p0, PAR-OBS-07, process, ci-only, planned, out]
+    steps:
+      - given: a system.log.mask policy that removes /input/password and upserts /input/ssn
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-OBS-07 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: decisions with both fields in the input are uploaded
+        action: core.noop
+      - then: the uploaded events have no input.password, a replaced input.ssn, and list them under "erased" and "masked"
+        action: core.noop
+  - name: log-017-mask-sensitive-output-fields
+    description: 'LOG-017 Mask sensitive output fields. OpaNet scenario(s): PAR-OBS-07, PAR-OBS-17.'
+    tags: [LOG-017, p0, PAR-OBS-07, PAR-OBS-17, process, ci-only, scope-gated, out]
+    steps:
+      - given: 'data.x.r = {"secret": "s", "user": {"ssn": "123", "name": "a"}} and a system.log.mask policy removing /result/secret
+          and upserting /result/user/ssn to "***"'
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-OBS-07, PAR-OBS-17 (excluded area D6/PD-3, PD-4 or
+          NG-8; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: the client POSTs /v1/data/x/r
+        action: core.noop
+      - then: the response's result is unmasked
+        action: core.noop
+      - and: 'the log entry''s result is {"user": {"ssn": "***", "name": "a"}} with erased ["/result/secret"] and masked ["/result/user/ssn"]'
+        action: core.noop
+  - name: log-018-drop-events-using-filtering-policy
+    description: 'LOG-018 Drop events using filtering policy. OpaNet scenario(s): PAR-OBS-07.'
+    tags: [LOG-018, p0, PAR-OBS-07, process, ci-only, planned, out]
+    steps:
+      - given: a system.log.drop policy that drops decisions on one path
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-OBS-07 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the client makes 10 decisions, 2 on the dropped path
+        action: core.noop
+      - then: the log service receives exactly 8 decision events and none for the dropped path
+        action: core.noop
+  - name: log-019-console-decision-logging
+    description: 'LOG-019 Console decision logging. OpaNet scenario(s): PAR-OBS-06.'
+    tags: [LOG-019, p1, PAR-OBS-06, process, ci-only, planned, out]
+    steps:
+      - given: OpaNet.Server with --set decision_logs.console=true
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-OBS-06 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: one decision is made
+        action: core.noop
+      - then: stdout has one JSON entry with labels, decision_id, path, input, result and timestamp
+        action: core.noop
+  - name: log-020-custom-decision-log-plugin
+    description: 'LOG-020 Custom decision-log plugin. OpaNet scenario(s): PAR-EXT-01.'
+    tags: [LOG-020, p1, PAR-EXT-01, in-process, gate, scope-gated, out]
+    steps:
+      - given: OpaNet.Server hosted through WebApplicationFactory with a DI-registered IDecisionLogSink "test_sink" and decision_logs.plugin
+          = "test_sink"
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-EXT-01 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - and: a system.log.drop policy dropping input.user == "drop"
+        action: core.noop
+      - when: 3 decisions are made, one with input.user "drop"
+        action: core.noop
+      - then: the sink receives exactly 2 events with decision_id, path, input, result and timestamp, and nothing is written
+          to console or remote
+        action: core.noop
+      - and: a host configured with decision_logs.plugin = "unknown" fails to start with upstream's configuration error naming
+          "unknown"
+        action: core.noop
+  - name: log-021-oversized-decision-event
+    description: 'LOG-021 Oversized decision event. OpaNet scenario(s): PAR-OBS-18.'
+    tags: [LOG-021, p1, PAR-OBS-18, process, ci-only, scope-gated, out]
+    steps:
+      - given: OpaNet.Server with decision_logs.reporting.upload_size_limit_bytes 4096 and a loopback log service
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-OBS-18 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: one decision has a 64 KiB input and 3 decisions have small inputs
+        action: core.noop
+      - then: no upload body exceeds 4,096 bytes and the 3 small events are delivered
+        action: core.noop
+      - and: 'the oversized event is not delivered whole: an error naming its size and the limit is logged and upstream''s
+          drop counter increases by 1'
+        action: core.noop
+  - name: log-022-high-volume-decision-logging
+    description: 'LOG-022 High-volume decision logging. OpaNet scenario(s): PAR-PERF-03.'
+    tags: [LOG-022, p1, PAR-PERF-03, process, ci-only, scope-gated, out]
+    steps:
+      - given: a loopback log service accepting every upload and default buffer settings
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-PERF-03 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: 8 tasks send 50,000 decisions in total
+        action: core.noop
+      - then: every decision returns 200 and the service receives exactly 50,000 distinct decision ids
+        action: core.noop
+      - and: throughput and peak working set are recorded as a CI artifact without a threshold
+        action: core.noop

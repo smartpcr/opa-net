@@ -1,0 +1,619 @@
+# Generated from docs/test-scenarios/opanet/29-extensibility-and-plugins.feature and the authored steps;
+# edit this suite directly from now on (the feature file is the specification it came from).
+suite: extensibility-and-plugins
+description: >-
+  OpaNet acceptance cases for OPA test catalog TS-29 (Extensibility and plugins), generated from docs/test-scenarios/opanet/29-extensibility-and-plugins.feature:
+  one case per catalog id. Tags give the catalog id, priority, OpaNet scenario ids, tier, gating, coverage status and the
+  coverage-vote recommendation (cover, defer, merge, out; docs/parity/upstream-e2e-scenarios.md section 3).
+defaults:
+  timeoutSec: 600
+tests:
+  - name: plg-001-register-custom-plugin
+    description: 'PLG-001 Register custom plugin. OpaNet scenario(s): PAR-EXT-03.'
+    tags: [PLG-001, p0, PAR-EXT-03, in-process, gate, scope-gated, out]
+    steps:
+      - given: 'an in-process OpaNet.Server host with factory "recorder" registered and config plugins: {recorder: {x: 1}}'
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-EXT-03 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the host starts
+        action: core.noop
+      - then: 'the recorder logs Validate(recorder) followed by New(recorder) with config {"x": 1}'
+        action: core.noop
+  - name: plg-002-validate-plugin-configuration
+    description: 'PLG-002 Validate plugin configuration. OpaNet scenario(s): PAR-EXT-04.'
+    tags: [PLG-002, p0, PAR-EXT-04, in-process, gate, scope-gated, out]
+    steps:
+      - given: 'the PLG-001 host with config recorder: {x: "bad"}'
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-EXT-04 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the host starts
+        action: core.noop
+      - then: startup fails with an error naming plugin "recorder" and field "x"
+        action: core.noop
+      - and: no New or Start call is recorded
+        action: core.noop
+  - name: plg-003-initialize-plugin
+    description: 'PLG-003 Initialize plugin. OpaNet scenario(s): PAR-EXT-03.'
+    tags: [PLG-003, p0, PAR-EXT-03, in-process, gate, scope-gated, out]
+    steps:
+      - given: the PLG-001 host with factories "recorder" and "recorder2"
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-EXT-03 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the host starts
+        action: core.noop
+      - then: New(recorder) and New(recorder2) are recorded after both Validate calls and before any Start call
+        action: core.noop
+  - name: plg-004-start-plugin
+    description: 'PLG-004 Start plugin. OpaNet scenario(s): PAR-EXT-03.'
+    tags: [PLG-004, p0, PAR-EXT-03, in-process, gate, scope-gated, out]
+    steps:
+      - given: the PLG-001 host
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-EXT-03 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the host starts and one decision is requested
+        action: core.noop
+      - then: Start(recorder) is recorded once
+        action: core.noop
+      - and: the decision is served only after Start returned
+        action: core.noop
+  - name: plg-005-stop-plugin
+    description: 'PLG-005 Stop plugin. OpaNet scenario(s): PAR-EXT-03.'
+    tags: [PLG-005, p0, PAR-EXT-03, in-process, gate, scope-gated, out]
+    steps:
+      - given: the started PLG-001 host
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-EXT-03 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the host is disposed
+        action: core.noop
+      - then: Stop(recorder) is recorded once, followed by Dispose(recorder) once
+        action: core.noop
+  - name: plg-006-reconfigure-plugin
+    description: 'PLG-006 Reconfigure plugin. OpaNet scenario(s): PAR-CP-06.'
+    tags: [PLG-006, p0, PAR-CP-06, loopback-http, ci-only, planned, scope-gated, out]
+    steps:
+      - given: a loopback service serving a discovery bundle whose decision enables a bundle and console decision logs
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-06 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: OpaNet.Server starts with only the discovery config, then the discovery bundle changes
+        action: core.noop
+      - then: the configured bundle activates and decisions are logged, and the new config applies without restart
+        action: core.noop
+  - name: plg-007-handle-plugin-initialization-failure
+    description: 'PLG-007 Handle plugin initialization failure. OpaNet scenario(s): PAR-EXT-04.'
+    tags: [PLG-007, p0, PAR-EXT-04, in-process, gate, scope-gated, out]
+    steps:
+      - given: the PLG-001 host with recorder2 depending on recorder, and recorder2.Start throwing InvalidOperationException("boom")
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-EXT-04 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the host starts
+        action: core.noop
+      - then: startup fails with an error containing "recorder2" and "boom"
+        action: core.noop
+      - and: Stop(recorder) and one Dispose per created plugin are recorded
+        action: core.noop
+  - name: plg-008-handle-plugin-runtime-failure
+    description: 'PLG-008 Handle plugin runtime failure. OpaNet scenario(s): PAR-EXT-04.'
+    tags: [PLG-008, p0, PAR-EXT-04, in-process, gate, scope-gated, out]
+    steps:
+      - given: the started PLG-001 host where recorder2 then reports status ERROR with message "lost connection"
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-EXT-04 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: a decision, GET /health?plugins and GET /health are requested
+        action: core.noop
+      - then: the decision is served, /health?plugins is 500 naming recorder2, and /health is 200
+        action: core.noop
+      - and: recorder stays in state OK
+        action: core.noop
+  - name: plg-009-report-plugin-state
+    description: 'PLG-009 Report plugin state. OpaNet scenario(s): PAR-OBS-10, PAR-SRV-06.'
+    tags: [PLG-009, p1, PAR-OBS-10, PAR-SRV-06, loopback-http, ci-only, planned, scope-gated, out]
+    steps:
+      - given: OpaNet.Server with a loopback status service, status.console true, and a bundle
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-OBS-10, PAR-SRV-06 (excluded area D6/PD-3, PD-4 or
+          NG-8; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: the bundle activates and a decision is made
+        action: core.noop
+      - then: the status report lists every plugin state in upstream's shape, GET /v1/status returns it, and /health?plugins
+          follows the plugin states
+        action: core.noop
+  - name: plg-010-plugin-lifecycle-dependency-ordering
+    description: 'PLG-010 Plugin lifecycle dependency ordering. OpaNet scenario(s): PAR-EXT-03.'
+    tags: [PLG-010, p1, PAR-EXT-03, in-process, gate, scope-gated, out]
+    steps:
+      - given: factories "recorder" and "recorder2", where recorder2 declares a dependency on recorder
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-EXT-03 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the host starts and is then disposed
+        action: core.noop
+      - then: the calls are Start(recorder), Start(recorder2), Stop(recorder2), Stop(recorder) in that order
+        action: core.noop
+  - name: plg-011-custom-decision-logging
+    description: 'PLG-011 Custom decision logging. OpaNet scenario(s): PAR-EXT-05.'
+    tags: [PLG-011, p1, PAR-EXT-05, in-process, gate, scope-gated, out]
+    steps:
+      - given: an in-process OpaNet.Server host with a custom decision-logger plugin set as decision_logs.plugin
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-EXT-05 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: 3 decisions are requested on POST /v1/data/x/allow
+        action: core.noop
+      - then: the logger receives exactly 3 events whose decision_id equals the one in each response, with path "x/allow",
+          input and result
+        action: core.noop
+      - and: a logger that throws on one event does not fail that request
+        action: core.noop
+  - name: plg-012-custom-status-reporting
+    description: 'PLG-012 Custom status reporting. OpaNet scenario(s): PAR-EXT-05.'
+    tags: [PLG-012, p1, PAR-EXT-05, in-process, gate, scope-gated, out]
+    steps:
+      - given: the PLG-011 host with a status listener registered and bundle "b" at revision "r1"
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-EXT-05 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the bundle activates
+        action: core.noop
+      - then: the listener receives a report naming bundle "b" at revision "r1" and every plugin in state OK
+        action: core.noop
+  - name: plg-013-custom-authentication-plugin
+    description: 'PLG-013 Custom authentication plugin. OpaNet scenario(s): PAR-EXT-06.'
+    tags: [PLG-013, p0, PAR-EXT-06, loopback-http, gate, scope-gated, out]
+    steps:
+      - given: 'a loopback bundle service requiring header "X-Test-Auth: token-1" and OpaNet.Server using credentials.plugin
+          "testauth" that adds it'
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-EXT-06 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the bundle is downloaded, then the plugin is reconfigured to send "token-2"
+        action: core.noop
+      - then: the first download activates the bundle; the next poll gets 401, the old revision stays active and status reports
+          code 401
+        action: core.noop
+      - and: client logs contain neither token
+        action: core.noop
+  - name: plg-014-custom-storage-provider
+    description: 'PLG-014 Custom storage provider. OpaNet scenario(s): PAR-EXT-07.'
+    tags: [PLG-014, p1, PAR-EXT-07, in-process, gate, scope-gated, out]
+    steps:
+      - given: 'an in-process OpaNet.Server host with a recording custom store holding {"users": {"ann": {"role": "admin"}}}'
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-EXT-07 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: 'GET /v1/data/users/ann, PUT /v1/data/users/bob {"role": "dev"}, and a PUT that the store rejects in commit
+          are sent'
+        action: core.noop
+      - then: 'the read returns {"result": {"role": "admin"}}, the first write is committed and visible, and the rejected
+          write leaves the data unchanged with an abort recorded'
+        action: core.noop
+  - name: plg-015-custom-built-in-function
+    description: >-
+      PLG-015 Custom built-in function. OpaNet scenario(s): PAR-EXT-08, PAR-LANG-06. caps.json is the output of opanet capabilities
+      --current (the supported profile) with the acme.lookup declaration inserted. customBuiltins registers implementations
+      only; capabilities declare them.
+    tags: [PLG-015, p1, PAR-EXT-08, PAR-LANG-06, in-process, gate, new, cover]
+    setup:
+      - action: fixture.workspace
+      - action: cli.run
+        args: [capabilities, --current]
+        captureAs: profile
+    steps:
+      - given: a test package AddAcmeBuiltins() that adds acme.lookup returning "v" for "k"
+        action: core.set
+        value:
+          - name: acme.lookup
+            decl:
+              type: function
+              args:
+                - type: string
+              result:
+                type: string
+            behavior: return
+            returns:
+              k: v
+        captureAs: acme
+      - and: a capabilities file of the supported profile
+        action: fixture.writeFiles
+        files:
+          caps.json: ${capture.profile.stdout}
+      - and: plus the acme.lookup(string) => string declaration
+        action: fs.mutate
+        path: caps.json
+        op: replace
+        find: '"builtins": ['
+        content: '"builtins": [{"name": "acme.lookup", "decl": {"type": "function", "args": [{"type": "string"}], "result":
+          {"type": "string"}}}, '
+      - when: an engine is built with ConfigureBuiltins(b => b.AddAcmeBuiltins()) and WithCapabilities(Capabilities.Load(file))
+        action: engine.build
+        name: acme
+        customBuiltins: ${capture.acme}
+        capabilities: caps.json
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+      - and: acme.lookup("k") is evaluated
+        action: engine.eval
+        engine: acme
+        query: acme.lookup("k")
+        captureAs: lookup
+      - then: the result is "v"
+        action: core.noop
+        asserts:
+          - var: lookup.value
+            equals: v
+      - and: 'acme.lookup(1) fails to compile with rego_type_error naming acme.lookup with have: (number) and want: (string)'
+        action: engine.build
+        name: badArg
+        customBuiltins: ${capture.acme}
+        capabilities: caps.json
+        modules:
+          p.rego: 'package p
+
+
+            x := acme.lookup(1)
+
+            '
+        captureAs: badArg
+        asserts:
+          - var: badArg.ok
+            isFalse: true
+          - var: badArg.errors.0.code
+            equals: rego_type_error
+          - var: badArg.errors.0.message
+            contains: acme.lookup
+          - var: badArg.errors.0.message
+            contains: 'have: (number)'
+          - var: badArg.errors.0.message
+            contains: 'want: (string)'
+      - and: with the default profile acme.lookup is an undefined-function rego_type_error
+        action: engine.build
+        name: defaultProfile
+        customBuiltins: ${capture.acme}
+        modules:
+          q.rego: 'package q
+
+
+            x := acme.lookup("k")
+
+            '
+        captureAs: defaultProfile
+        asserts:
+          - var: defaultProfile.ok
+            isFalse: true
+          - var: defaultProfile.errors.0.code
+            equals: rego_type_error
+          - var: defaultProfile.errors.0.message
+            contains: undefined function acme.lookup
+      - and: with the capabilities file but no implementation Build() throws RegoConfigurationException opanet_missing_builtins
+          listing acme.lookup
+        action: engine.build
+        name: noImpl
+        capabilities: caps.json
+        captureAs: noImpl
+        asserts:
+          - var: noImpl.ok
+            isFalse: true
+          - var: noImpl.errors.0.code
+            equals: opanet_missing_builtins
+          - var: noImpl.errors.0.message
+            contains: acme.lookup
+      - and: an implementation throwing BuiltinException("lookup failed")
+        action: engine.build
+        name: throwing
+        customBuiltins:
+          - name: acme.lookup
+            decl:
+              type: function
+              args:
+                - type: string
+              result:
+                type: string
+            behavior: throw
+            message: lookup failed
+        capabilities: caps.json
+        captureAs: throwing
+        asserts:
+          - var: throwing.ok
+            isTrue: true
+      - and: makes the call undefined
+        action: engine.eval
+        engine: throwing
+        query: acme.lookup("k")
+        captureAs: lax
+        asserts:
+          - var: lax.defined
+            isFalse: true
+          - var: lax.error
+            isNull: true
+      - and: 'or eval_builtin_error "acme.lookup: lookup failed" with StrictBuiltinErrors true'
+        action: engine.eval
+        engine: throwing
+        query: acme.lookup("k")
+        strictBuiltinErrors: true
+        captureAs: strict
+        asserts:
+          - var: strict.error.code
+            equals: eval_builtin_error
+          - var: strict.error.message
+            contains: 'acme.lookup: lookup failed'
+  - name: plg-016-custom-built-in-concurrency
+    description: >-
+      PLG-016 Custom built-in concurrency. OpaNet scenario(s): PAR-EXT-09, E2E-P4-05. caps.json declares acme.echo on top
+      of the supported profile. cancelRatio 1/64 with seed 42 cancels exactly one evaluation; the distinct-QueryCache count
+      is read from the open evalMany result (proposal engine.evalMany builtinContexts, 29.proposals.md).
+    tags: [PLG-016, p0, PAR-EXT-09, E2E-P4-05, in-process, gate, new, defer]
+    setup:
+      - action: fixture.workspace
+      - action: cli.run
+        args: [capabilities, --current]
+        captureAs: profile
+      - action: fixture.writeFiles
+        files:
+          caps.json: ${capture.profile.stdout}
+      - action: fs.mutate
+        path: caps.json
+        op: replace
+        find: '"builtins": ['
+        content: '"builtins": [{"name": "acme.echo", "decl": {"type": "function", "args": [{"type": "any"}], "result": {"type":
+          "any"}}}, '
+    steps:
+      - given: one PreparedQuery for "x := acme.echo(input.n)" where acme.echo returns its argument and records its BuiltinContext
+        action: engine.build
+        name: echo
+        capabilities: caps.json
+        customBuiltins:
+          - name: acme.echo
+            decl:
+              type: function
+              args:
+                - type: any
+              result:
+                type: any
+            behavior: return
+            returns: argument
+            recordContext: true
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+      - when: 64 EvaluateAsync calls run in parallel with n from 0 to 63, one with an already-cancelled CancellationToken
+        action: engine.evalMany
+        engine: echo
+        query: x := acme.echo(input.n)
+        inputs:
+          - n: 0
+          - n: 1
+          - n: 2
+          - n: 3
+          - n: 4
+          - n: 5
+          - n: 6
+          - n: 7
+          - n: 8
+          - n: 9
+          - n: 10
+          - n: 11
+          - n: 12
+          - n: 13
+          - n: 14
+          - n: 15
+          - n: 16
+          - n: 17
+          - n: 18
+          - n: 19
+          - n: 20
+          - n: 21
+          - n: 22
+          - n: 23
+          - n: 24
+          - n: 25
+          - n: 26
+          - n: 27
+          - n: 28
+          - n: 29
+          - n: 30
+          - n: 31
+          - n: 32
+          - n: 33
+          - n: 34
+          - n: 35
+          - n: 36
+          - n: 37
+          - n: 38
+          - n: 39
+          - n: 40
+          - n: 41
+          - n: 42
+          - n: 43
+          - n: 44
+          - n: 45
+          - n: 46
+          - n: 47
+          - n: 48
+          - n: 49
+          - n: 50
+          - n: 51
+          - n: 52
+          - n: 53
+          - n: 54
+          - n: 55
+          - n: 56
+          - n: 57
+          - n: 58
+          - n: 59
+          - n: 60
+          - n: 61
+          - n: 62
+          - n: 63
+        expect:
+          - 0
+          - 1
+          - 2
+          - 3
+          - 4
+          - 5
+          - 6
+          - 7
+          - 8
+          - 9
+          - 10
+          - 11
+          - 12
+          - 13
+          - 14
+          - 15
+          - 16
+          - 17
+          - 18
+          - 19
+          - 20
+          - 21
+          - 22
+          - 23
+          - 24
+          - 25
+          - 26
+          - 27
+          - 28
+          - 29
+          - 30
+          - 31
+          - 32
+          - 33
+          - 34
+          - 35
+          - 36
+          - 37
+          - 38
+          - 39
+          - 40
+          - 41
+          - 42
+          - 43
+          - 44
+          - 45
+          - 46
+          - 47
+          - 48
+          - 49
+          - 50
+          - 51
+          - 52
+          - 53
+          - 54
+          - 55
+          - 56
+          - 57
+          - 58
+          - 59
+          - 60
+          - 61
+          - 62
+          - 63
+        parallelism: 64
+        iterations: 64
+        cancelRatio: 0.015625
+        seed: 42
+        captureAs: run
+      - then: each of the 63 uncancelled calls returns x equal to its own n and the cancelled call throws eval_cancel_error
+        action: core.noop
+        asserts:
+          - var: run.total
+            equals: 64
+          - var: run.ok
+            equals: 63
+          - var: run.mismatches
+            equals: 0
+          - var: run.cancelled
+            equals: 1
+          - var: run.errorCodes.eval_cancel_error
+            equals: 1
+      - and: no two evaluations observed the same BuiltinContext.QueryCache instance
+        action: core.noop
+        asserts:
+          - var: run.builtinContexts.distinctQueryCaches
+            equals: ${capture.run.builtinContexts.observed}
+  - name: plg-017-custom-built-in-cancellation
+    description: >-
+      PLG-017 Custom built-in cancellation. OpaNet scenario(s): E2E-P4-11. caps.json declares the test-only builtin test.block
+      on top of the supported profile.
+    tags: [PLG-017, p0, E2E-P4-11, in-process, gate, existing, cover]
+    setup:
+      - action: fixture.workspace
+      - action: cli.run
+        args: [capabilities, --current]
+        captureAs: profile
+      - action: fixture.writeFiles
+        files:
+          caps.json: ${capture.profile.stdout}
+      - action: fs.mutate
+        path: caps.json
+        op: replace
+        find: '"builtins": ['
+        content: '"builtins": [{"name": "test.block", "decl": {"type": "function", "args": [], "result": {"type": "boolean"}}}, '
+      - action: telemetry.listen
+        sources: [OpaNet.Rego]
+    steps:
+      - given: a test-only builtin that waits on BuiltinContext.CancellationToken
+        action: core.set
+        value:
+          - name: test.block
+            decl:
+              type: function
+              args: []
+              result:
+                type: boolean
+            behavior: block
+        captureAs: blocker
+      - and: and EvalOptions.Timeout 100 ms driven by a fake TimeProvider
+        action: engine.build
+        name: blocking
+        customBuiltins: ${capture.blocker}
+        capabilities: caps.json
+        services:
+          clock: ['2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.100Z']
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+      - when: evaluation enters the builtin and the fake time advances 100 ms
+        action: engine.eval
+        engine: blocking
+        query: test.block()
+        timeoutMs: 100
+        captureAs: eval
+      - then: RegoEvalException with code eval_cancel_error is thrown
+        action: core.noop
+        asserts:
+          - var: eval.error.code
+            equals: eval_cancel_error
+      - and: opanet.eval.duration records one measurement tagged outcome=cancelled
+        action: telemetry.collect
+        instrument: opanet.eval.duration
+        captureAs: metrics
+        asserts:
+          - var: metrics.measurementCount
+            equals: 1
+          - var: metrics.measurements.0.tags.outcome
+            equals: cancelled
+  - name: plg-018-plugin-resource-cleanup
+    description: 'PLG-018 Plugin resource cleanup. OpaNet scenario(s): PAR-EXT-03.'
+    tags: [PLG-018, p1, PAR-EXT-03, in-process, gate, scope-gated, out]
+    steps:
+      - given: the started PLG-001 host with recorder and recorder2
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-EXT-03 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the host is disposed
+        action: core.noop
+      - then: each plugin's Dispose is recorded exactly once and both plugins report 0 active timers and 0 open handles
+        action: core.noop

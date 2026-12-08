@@ -1,0 +1,474 @@
+# Generated from docs/test-scenarios/opanet/21-high-availability.feature and the authored steps;
+# edit this suite directly from now on (the feature file is the specification it came from).
+suite: high-availability
+description: >-
+  OpaNet acceptance cases for OPA test catalog TS-21 (High availability), generated from docs/test-scenarios/opanet/21-high-availability.feature:
+  one case per catalog id. Tags give the catalog id, priority, OpaNet scenario ids, tier, gating, coverage status and the
+  coverage-vote recommendation (cover, defer, merge, out; docs/parity/upstream-e2e-scenarios.md section 3). Not applicable
+  to OpaNet, so not listed as cases: HA-013 (zones are infrastructure, no lab or cloud environment exists, and replicas share
+  no state, so a zone loss is the loss of several replicas (HA-003, scope-gated)); HA-015 (OPA and OpaNet instances never
+  communicate with each other, so a partition between them has no effect; partition from the control plane is HA-014).
+defaults:
+  timeoutSec: 600
+tests:
+  - name: ha-001-deploy-multiple-opa-replicas
+    description: 'HA-001 Deploy multiple OPA replicas. OpaNet scenario(s): PAR-SRV-23.'
+    tags: [HA-001, p0, PAR-SRV-23, process, ci-only, scope-gated, out]
+    steps:
+      - given: three OpaNet.Server processes on 127.0.0.1:0 with the same config, fed bundle "b" revision "r1" by one loopback
+          bundle service
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-SRV-23 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: each replica's /health?bundles is polled
+        action: core.noop
+      - then: all three return 200 within 60 seconds
+        action: core.noop
+      - and: each answers POST /v1/data/x/allow with the expected decision true
+        action: core.noop
+  - name: ha-002-distribute-traffic-across-replicas
+    description: 'HA-002 Distribute traffic across replicas. OpaNet scenario(s): PAR-SRV-23.'
+    tags: [HA-002, p0, PAR-SRV-23, process, ci-only, scope-gated, out]
+    steps:
+      - given: the three replicas of HA-001 behind a round-robin proxy in the test that health-checks every 500 ms
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-SRV-23 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the load driver sends 50 POST /v1/data/x/allow per second for 10 seconds
+        action: core.noop
+      - then: each replica serves at least 20% of the requests
+        action: core.noop
+      - and: every response carries the decision true
+        action: core.noop
+  - name: ha-003-terminate-one-replica
+    description: 'HA-003 Terminate one replica. OpaNet scenario(s): PAR-SRV-23.'
+    tags: [HA-003, p0, PAR-SRV-23, process, ci-only, scope-gated, out]
+    steps:
+      - given: the load of HA-002 running
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-SRV-23 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: replica 2's process tree is killed
+        action: core.noop
+      - then: failed requests are connection errors to replica 2 only and stop within 1 second
+        action: core.noop
+      - and: no response carries a wrong decision
+        action: core.noop
+  - name: ha-004-recover-terminated-replica
+    description: 'HA-004 Recover terminated replica. OpaNet scenario(s): PAR-SRV-23.'
+    tags: [HA-004, p0, PAR-SRV-23, process, ci-only, scope-gated, out]
+    steps:
+      - given: replica 2 was killed under load
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-SRV-23 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: replica 2 is started again with the same config
+        action: core.noop
+      - then: the proxy routes to it only after its /health?bundles is 200
+        action: core.noop
+      - and: it then answers true
+        action: core.noop
+  - name: ha-005-scale-replicas-horizontally
+    description: 'HA-005 Scale replicas horizontally. OpaNet scenario(s): PAR-SRV-23.'
+    tags: [HA-005, p1, PAR-SRV-23, process, ci-only, scope-gated, out]
+    steps:
+      - given: the load of HA-002 running on three replicas
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-SRV-23 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: replicas 4 and 5 are started with the same config
+        action: core.noop
+      - then: each receives traffic only after /health?bundles is 200 and answers true
+        action: core.noop
+      - and: no request fails during the scale-out
+        action: core.noop
+  - name: ha-006-remove-replicas-while-traffic-is-active
+    description: 'HA-006 Remove replicas while traffic is active. OpaNet scenario(s): PAR-SRV-23.'
+    tags: [HA-006, p1, PAR-SRV-23, process, ci-only, scope-gated, out]
+    steps:
+      - given: five replicas under load, each started with "--shutdown-wait-period 2"
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-SRV-23 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: replicas 4 and 5 are sent the platform interrupt
+        action: core.noop
+      - then: no request fails while they leave
+        action: core.noop
+      - and: both processes exit within 4 seconds
+        action: core.noop
+  - name: ha-007-distribute-identical-bundles-to-replicas
+    description: >-
+      HA-007 Distribute identical bundles to replicas. OpaNet scenario(s): PAR-BND-13, E2E-P5-02, E2E-P5-05. The two archives
+      are compared byte for byte through fs.read (proposal fs.read sha256); each engine's loaded revision is read from the
+      archive manifest and the engine's own bundle facts.
+    tags: [HA-007, p0, PAR-BND-13, E2E-P5-02, E2E-P5-05, in-process, local-fs, gate, new, cover]
+    steps:
+      - given: '"b.tar.gz" built by "opanet build -b bundle/ -o b.tar.gz" from the benchmark policy set with revision "r1"'
+        action: fixture.workspace
+      - and: the benchmark policy set in bundle/
+        action: fixture.generate
+        kind: policySet
+        seed: 42
+        shape:
+          source: benchmark
+        path: bundle
+        captureAs: policies
+      - and: its manifest with revision r1
+        action: fixture.writeFiles
+        files:
+          bundle/.manifest:
+            revision: r1
+      - and: the first build
+        action: cli.run
+        args: [build, -b, '${capture.policies.path}', -o, b.tar.gz]
+        captureAs: first
+        asserts:
+          - var: first.exitCode
+            equals: 0
+      - when: '"opanet build" runs again on the same directory'
+        action: cli.run
+        args: [build, -b, '${capture.policies.path}', -o, b2.tar.gz]
+        captureAs: second
+        asserts:
+          - var: second.exitCode
+            equals: 0
+      - then: both archives have the same SHA-256
+        action: fs.read
+        path: b.tar.gz
+        captureAs: a
+      - and: the second archive's bytes
+        action: fs.read
+        path: b2.tar.gz
+        captureAs: b
+        asserts:
+          - var: b.bytes
+            equals: ${capture.a.bytes}
+          - var: b.content
+            equals: ${capture.a.content}
+      - and: three engines built independently from the archive all load revision "r1"
+        action: engine.build
+        name: ${row.name}
+        bundles: [b.tar.gz]
+        table:
+          - name: e1
+          - name: e2
+          - name: e3
+        captureAs: engines
+        asserts:
+          - var: engines
+            count: 3
+          - var: engines.0.ok
+            isTrue: true
+          - var: engines.1.ok
+            isTrue: true
+          - var: engines.2.ok
+            isTrue: true
+      - and: the archive they loaded carries revision r1
+        action: bundle.read
+        path: b.tar.gz
+        captureAs: manifest
+        asserts:
+          - var: manifest.ok
+            isTrue: true
+          - var: manifest.manifest.revision
+            equals: r1
+  - name: ha-008-measure-policy-revision-convergence
+    description: 'HA-008 Measure policy revision convergence. OpaNet scenario(s): PAR-CP-23.'
+    tags: [HA-008, p0, PAR-CP-23, process, ci-only, scope-gated, out]
+    steps:
+      - given: three servers polling one loopback bundle service with min_delay_seconds 1 and max_delay_seconds 3, all on
+          "r1"
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-23 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the service publishes "r2" and each replica's POST /v1/data/x?provenance is polled every 250 ms
+        action: core.noop
+      - then: each replica reports provenance.bundles.b.revision "r2" within 4 seconds
+        action: core.noop
+      - and: each replica's convergence time is written to "convergence.json"
+        action: core.noop
+  - name: ha-009-detect-inconsistent-policy-revisions
+    description: 'HA-009 Detect inconsistent policy revisions. OpaNet scenario(s): PAR-CP-23.'
+    tags: [HA-009, p0, PAR-CP-23, process, ci-only, scope-gated, out]
+    steps:
+      - given: replica 3 polls a second bundle service frozen at "r1" while replicas 1 and 2 converge on "r2"
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-23 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the fleet check compares the provenance revision of every replica
+        action: core.noop
+      - then: replica 3 is flagged as the only straggler
+        action: core.noop
+      - and: its console status report shows revision "r1"
+        action: core.noop
+  - name: ha-010-compare-decisions-across-replicas
+    description: >-
+      HA-010 Compare decisions across replicas. OpaNet scenario(s): PAR-BND-13, E2E-P4-05. Byte identity is checked through
+      the canonical-JSON digest each evalMany run reports over its inputs in input order (proposal engine.evalMany resultsDigest).
+    tags: [HA-010, p0, PAR-BND-13, E2E-P4-05, in-process, gate, new, cover]
+    steps:
+      - given: three engines built independently from the same "b.tar.gz" and 200 inputs generated from seed 42
+        action: fixture.workspace
+      - and: the bundle b.tar.gz
+        action: fixture.generate
+        kind: bundle
+        seed: 42
+        path: b.tar.gz
+        captureAs: bundle
+      - and: the three engines
+        action: engine.build
+        name: ${row.name}
+        bundles: ['${capture.bundle.path}']
+        table:
+          - name: e1
+          - name: e2
+          - name: e3
+        captureAs: engines
+        asserts:
+          - var: engines.0.ok
+            isTrue: true
+          - var: engines.1.ok
+            isTrue: true
+          - var: engines.2.ok
+            isTrue: true
+      - and: 200 inputs from seed 42
+        action: fixture.generate
+        kind: input
+        seed: 42
+        count: 200
+        captureAs: inputs
+      - and: the same inputs in reverse order
+        action: fixture.generate
+        kind: input
+        seed: 42
+        count: 200
+        shape:
+          reverse: true
+        captureAs: reversed
+      - when: engine 1 evaluates "data" sequentially, engine 2 from 16 parallel tasks and engine 3 in reverse input order
+        action: engine.evalMany
+        engine: e1
+        query: data
+        inputs: ${capture.inputs.value}
+        parallelism: 1
+        iterations: 200
+        captureAs: seq
+      - and: engine 2 from 16 parallel tasks
+        action: engine.evalMany
+        engine: e2
+        query: data
+        inputs: ${capture.inputs.value}
+        parallelism: 16
+        iterations: 200
+        captureAs: par
+      - and: engine 3 in reverse input order
+        action: engine.evalMany
+        engine: e3
+        query: data
+        inputs: ${capture.reversed.value}
+        parallelism: 1
+        iterations: 200
+        captureAs: rev
+      - then: for every input the canonical JSON result is byte-identical across the three engines
+        action: core.noop
+        asserts:
+          - var: seq.errors
+            equals: 0
+          - var: par.errors
+            equals: 0
+          - var: rev.errors
+            equals: 0
+          - var: par.resultsDigest
+            equals: ${capture.seq.resultsDigest}
+          - var: rev.resultsDigest
+            equals: ${capture.seq.resultsDigest}
+  - name: ha-011-rolling-upgrade-under-load
+    description: 'HA-011 Rolling upgrade under load. OpaNet scenario(s): PAR-EMB-12.'
+    tags: [HA-011, p0, PAR-EMB-12, in-process, gate, new, cover]
+    steps:
+      - given: 'engine E1 whose data.p.decision is {"rev": "r1", "allow": true} for {"level": 1}, and engine E2 where it is
+          {"rev": "r2", "allow": false}'
+        action: engine.build
+        name: E1
+        modules:
+          p.rego: 'package p
+
+
+            decision := {"rev": "r1", "allow": input.level == 1} if test.slow()
+
+            '
+        customBuiltins:
+          - name: test.slow
+            decl:
+              args: []
+              result: boolean
+            behavior: sleepMs
+            sleepMs: 2
+        captureAs: e1
+        asserts:
+          - var: e1.ok
+            isTrue: true
+      - and: engine E2
+        action: engine.build
+        name: E2
+        modules:
+          p.rego: 'package p
+
+
+            decision := {"rev": "r2", "allow": input.level > 1} if test.slow()
+
+            '
+        customBuiltins:
+          - name: test.slow
+            decl:
+              args: []
+              result: boolean
+            behavior: sleepMs
+            sleepMs: 2
+        captureAs: e2
+        asserts:
+          - var: e2.ok
+            isTrue: true
+      - and: 16 tasks evaluating data.p.decision continuously through a holder swapped with Volatile.Write
+        action: core.set
+        value:
+          - level: 1
+        captureAs: inputs
+      - when: the holder is swapped from E1 to E2
+        action: engine.evalMany
+        engine: E1
+        swapTo: E2
+        query: data.p.decision
+        inputs: ${capture.inputs}
+        expect:
+          - rev: r1
+            allow: true
+          - rev: r2
+            allow: false
+        parallelism: 16
+        iterations: 4000
+        captureAs: upgrade
+      - then: every result is exactly the r1 or the r2 decision, never a mix and never an error
+        action: core.noop
+        asserts:
+          - var: upgrade.mixedVersions
+            equals: 0
+          - var: upgrade.errors
+            equals: 0
+      - and: every evaluation started after the swap returned has revision "r2"
+        action: core.noop
+        asserts:
+          - var: upgrade.mismatches
+            equals: 0
+      - and: evaluations in flight on E1 during the swap complete with the r1 decision
+        action: core.noop
+        asserts:
+          - var: upgrade.total
+            equals: 4000
+          - var: upgrade.ok
+            equals: 4000
+  - name: ha-012-rollback-under-load
+    description: 'HA-012 Rollback under load. OpaNet scenario(s): PAR-EMB-12.'
+    tags: [HA-012, p0, PAR-EMB-12, in-process, gate, new, cover]
+    steps:
+      - given: the load of HA-011 running on E2 after the upgrade
+        action: engine.build
+        name: E2
+        modules:
+          p.rego: 'package p
+
+
+            decision := {"rev": "r2", "allow": input.level > 1} if test.slow()
+
+            '
+        customBuiltins:
+          - name: test.slow
+            decl:
+              args: []
+              result: boolean
+            behavior: sleepMs
+            sleepMs: 2
+        captureAs: e2
+        asserts:
+          - var: e2.ok
+            isTrue: true
+      - and: engine E1 to roll back to
+        action: engine.build
+        name: E1
+        modules:
+          p.rego: 'package p
+
+
+            decision := {"rev": "r1", "allow": input.level == 1} if test.slow()
+
+            '
+        customBuiltins:
+          - name: test.slow
+            decl:
+              args: []
+              result: boolean
+            behavior: sleepMs
+            sleepMs: 2
+        captureAs: e1
+        asserts:
+          - var: e1.ok
+            isTrue: true
+      - when: the holder is swapped back from E2 to E1
+        action: engine.evalMany
+        engine: E2
+        swapTo: E1
+        query: data.p.decision
+        inputs:
+          - level: 1
+        expect:
+          - rev: r2
+            allow: false
+          - rev: r1
+            allow: true
+        parallelism: 16
+        iterations: 4000
+        captureAs: rollback
+      - then: every evaluation started after the swap returned has revision "r1" and allow true
+        action: core.noop
+        asserts:
+          - var: rollback.mismatches
+            equals: 0
+          - var: rollback.mixedVersions
+            equals: 0
+      - and: no evaluation fails during the rollback
+        action: core.noop
+        asserts:
+          - var: rollback.errors
+            equals: 0
+          - var: rollback.ok
+            equals: 4000
+  - name: ha-014-management-plane-outage
+    description: 'HA-014 Management-plane outage. OpaNet scenario(s): PAR-CP-23, PAR-CP-04.'
+    tags: [HA-014, p0, PAR-CP-23, PAR-CP-04, process, ci-only, scope-gated, out]
+    steps:
+      - given: three servers polling loopback bundle services, all active
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-23, PAR-CP-04 (excluded area D6/PD-3, PD-4 or
+          NG-8; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: both bundle services are stopped for 60 seconds
+        action: core.noop
+      - then: every replica keeps answering with its last revision and /health stays 200
+        action: core.noop
+      - and: after the services return all replicas report "r2" within 4 seconds
+        action: core.noop
+  - name: ha-016-restore-service-after-complete-deployment-outage
+    description: >-
+      HA-016 Restore service after complete deployment outage. OpaNet scenario(s): PAR-SRV-23, PAR-CP-04.
+    tags: [HA-016, p0, PAR-SRV-23, PAR-CP-04, process, ci-only, scope-gated, out]
+    steps:
+      - given: every replica of HA-001 was killed
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-SRV-23, PAR-CP-04 (excluded area D6/PD-3, PD-4 or
+          NG-8; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: 'all replicas are restarted with the bundle service up, and again with the bundle service down and "persist:
+          true"'
+        action: core.noop
+      - then: every replica serves "r1" decisions after each restart
+        action: core.noop
+      - and: with persistence they do so while the bundle service is down
+        action: core.noop

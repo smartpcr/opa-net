@@ -1,0 +1,2091 @@
+# Generated from docs/test-scenarios/opanet/09-bundle-management.feature and the authored steps;
+# edit this suite directly from now on (the feature file is the specification it came from).
+suite: bundle-management
+description: >-
+  OpaNet acceptance cases for OPA test catalog TS-09 (Bundle management), generated from docs/test-scenarios/opanet/09-bundle-management.feature:
+  one case per catalog id. Tags give the catalog id, priority, OpaNet scenario ids, tier, gating, coverage status and the
+  coverage-vote recommendation (cover, defer, merge, out; docs/parity/upstream-e2e-scenarios.md section 3).
+defaults:
+  timeoutSec: 600
+tests:
+  - name: bnd-001-load-local-bundle
+    description: 'BND-001 Load local bundle. OpaNet scenario(s): E2E-P5-05, E2E-P5-12.'
+    tags: [BND-001, p0, E2E-P5-05, E2E-P5-12, local-fs, gate, existing, cover]
+    steps:
+      - given: a TempDirFixture with bundle directory "policy/" and the same bundle written as "bundle.tar.gz"
+        action: fixture.workspace
+      - and: the bundle directory policy/ holds authz.rego
+        action: bundle.write
+        output: policy
+        format: directory
+        files:
+          authz.rego: 'package authz
+
+
+            import rego.v2
+
+
+            allow if input.user.admin or not (input.user.suspended or input.user.locked)
+
+            '
+        captureAs: dir
+        asserts:
+          - var: dir.entries
+            contains: authz.rego
+      - and: the same bundle is written as bundle.tar.gz
+        action: bundle.write
+        output: bundle.tar.gz
+        format: targz
+        source: policy
+        captureAs: tgz
+        asserts:
+          - var: tgz.entries
+            contains: authz.rego
+      - and: input.json holds the admin user
+        action: fixture.writeFiles
+        files:
+          input.json:
+            user:
+              admin: true
+      - when: each is loaded with DirectoryBundleSource and TarGzBundleSource
+        action: engine.build
+        name: fromDir
+        bundles: [policy]
+        captureAs: fromDir
+        asserts:
+          - var: fromDir.ok
+            isTrue: true
+      - and: the archive is loaded through TarGzBundleSource
+        action: engine.build
+        name: fromTgz
+        bundles: [bundle.tar.gz]
+        captureAs: fromTgz
+        asserts:
+          - var: fromTgz.ok
+            isTrue: true
+      - and: '"data.authz.allow" is evaluated with {"user":{"admin":true}} on the directory engine'
+        action: engine.eval
+        engine: fromDir
+        query: data.authz.allow
+        input:
+          user:
+            admin: true
+        captureAs: dirResult
+      - and: on the archive engine
+        action: engine.eval
+        engine: fromTgz
+        query: data.authz.allow
+        input:
+          user:
+            admin: true
+        captureAs: tgzResult
+      - then: both return true
+        action: core.noop
+        asserts:
+          - var: dirResult.value
+            isTrue: true
+          - var: tgzResult.value
+            isTrue: true
+      - and: '"opanet eval -b bundle.tar.gz -i input.json data.authz.allow --format json" prints the same output'
+        action: cli.run
+        args: [eval, -b, bundle.tar.gz, -i, input.json, data.authz.allow, --format, json]
+        captureAs: cliBundle
+        asserts:
+          - var: cliBundle.exitCode
+            equals: 0
+          - var: cliBundle.json.result.0.expressions.0.value
+            isTrue: true
+      - and: as "opanet eval -d policy/"
+        action: cli.run
+        args: [eval, -d, policy/, -i, input.json, data.authz.allow, --format, json]
+        captureAs: cliData
+        asserts:
+          - var: cliData.exitCode
+            equals: 0
+          - var: cliData.stdout
+            equals: ${capture.cliBundle.stdout}
+  - name: bnd-002-download-remote-bundle
+    description: 'BND-002 Download remote bundle. OpaNet scenario(s): PAR-CP-01.'
+    tags: [BND-002, p0, PAR-CP-01, loopback-http, process, ci-only, planned, scope-gated, out]
+    steps:
+      - given: a bundle built by "opanet build" served by a loopback bundle service on 127.0.0.1:0
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-01 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - and: '"opanet run --server" configured with services.s.url and bundles.b.resource'
+        action: core.noop
+      - when: the test polls /health?bundles and then requests decisions
+        action: core.noop
+      - then: /health?bundles becomes 200 and decisions match the bundle
+        action: core.noop
+      - and: the JSON log has exactly one "Bundle loaded and activated successfully" entry
+        action: core.noop
+  - name: bnd-003-load-policy-only-bundle
+    description: 'BND-003 Load policy-only bundle. OpaNet scenario(s): E2E-P5-12.'
+    tags: [BND-003, p0, E2E-P5-12, local-fs, gate, existing, cover]
+    steps:
+      - given: a TempDirFixture with "policy/authz.rego" and no data file
+        action: fixture.workspace
+      - and: policy/authz.rego and input.json are written
+        action: fixture.writeFiles
+        files:
+          policy/authz.rego: 'package authz
+
+
+            import rego.v2
+
+
+            allow if input.user.admin or not (input.user.suspended or input.user.locked)
+
+            '
+          input.json:
+            user:
+              admin: true
+      - when: '"opanet build -b policy/ -o bundle.tar.gz" runs'
+        action: cli.run
+        args: [build, -b, policy/, -o, bundle.tar.gz]
+        captureAs: build
+        asserts:
+          - var: build.exitCode
+            equals: 0
+      - and: then "opanet eval -b bundle.tar.gz -i input.json data.authz.allow --format json"
+        action: cli.run
+        args: [eval, -b, bundle.tar.gz, -i, input.json, data.authz.allow, --format, json]
+        captureAs: evalBundle
+        asserts:
+          - var: evalBundle.exitCode
+            equals: 0
+      - then: the archive's .manifest has rego_version 2
+        action: bundle.read
+        path: bundle.tar.gz
+        captureAs: read
+        asserts:
+          - var: read.ok
+            isTrue: true
+          - var: read.manifest.rego_version
+            equals: 2
+      - and: the eval output equals that of "opanet eval -d policy/ -i input.json data.authz.allow --format json"
+        action: cli.run
+        args: [eval, -d, policy/, -i, input.json, data.authz.allow, --format, json]
+        captureAs: evalDir
+        asserts:
+          - var: evalDir.exitCode
+            equals: 0
+          - var: evalDir.stdout
+            equals: ${capture.evalBundle.stdout}
+  - name: bnd-004-load-data-only-bundle
+    description: 'BND-004 Load data-only bundle. OpaNet scenario(s): E2E-P5-04.'
+    tags: [BND-004, p0, E2E-P5-04, in-process, gate, existing, cover]
+    steps:
+      - given: 'an in-memory bundle with only "authz/data.yaml" containing "admins: [alice]"'
+        action: fixture.workspace
+      - and: the bundle archive holds only authz/data.yaml
+        action: bundle.write
+        output: data-only.tar.gz
+        files:
+          authz/data.yaml: 'admins: [alice]
+
+            '
+        captureAs: bundle
+        asserts:
+          - var: bundle.entries
+            count: 1
+      - when: the bundle is added with AddBundle
+        action: engine.build
+        bundles: [data-only.tar.gz]
+        captureAs: built
+        asserts:
+          - var: built.ok
+            isTrue: true
+      - and: '"data.authz.admins" is evaluated'
+        action: engine.eval
+        query: data.authz.admins
+        captureAs: admins
+      - then: the result is ["alice"]
+        action: core.noop
+        asserts:
+          - var: admins.value
+            count: 1
+          - var: admins.value.0
+            equals: alice
+  - name: bnd-005-load-combined-policy-and-data-bundle
+    description: 'BND-005 Load combined policy and data bundle. OpaNet scenario(s): E2E-P5-02, E2E-P5-05.'
+    tags: [BND-005, p0, E2E-P5-02, E2E-P5-05, in-process, gate, existing, cover]
+    steps:
+      - given: a bundle with "authz.rego", data.json {"admins":["alice"]} at "/authz" and manifest {"revision":"r1","roots":["authz"],"rego_version":2}
+        action: fixture.workspace
+      - when: it is written with BundleWriter to a MemoryStream
+        action: bundle.write
+        output: first.tar.gz
+        files:
+          authz.rego: 'package authz
+
+
+            import rego.v2
+
+
+            allow if input.user.admin or not (input.user.suspended or input.user.locked)
+
+            '
+          authz/data.json:
+            admins: [alice]
+        manifest:
+          revision: r1
+          roots: [authz]
+          rego_version: 2
+        captureAs: first
+        asserts:
+          - var: first.entries
+            contains: authz.rego
+      - and: read back through TarGzBundleSource
+        action: bundle.read
+        path: first.tar.gz
+        captureAs: read
+      - then: modules, data and manifest equal the originals
+        action: core.noop
+        asserts:
+          - var: read.ok
+            isTrue: true
+          - var: read.modules
+            count: 1
+          - var: read.modules.0
+            endsWith: authz.rego
+          - var: read.data.authz.admins.0
+            equals: alice
+          - var: read.manifest.revision
+            equals: r1
+          - var: read.manifest.roots.0
+            equals: authz
+          - var: read.manifest.rego_version
+            equals: 2
+      - and: writing the same bundle twice produces byte-identical archives
+        action: bundle.write
+        output: second.tar.gz
+        files:
+          authz.rego: 'package authz
+
+
+            import rego.v2
+
+
+            allow if input.user.admin or not (input.user.suspended or input.user.locked)
+
+            '
+          authz/data.json:
+            admins: [alice]
+        manifest:
+          revision: r1
+          roots: [authz]
+          rego_version: 2
+        captureAs: second
+        asserts:
+          - var: second.entries
+            count: 3
+      - and: the first archive's bytes are read
+        action: fs.read
+        path: first.tar.gz
+        captureAs: firstBytes
+      - and: the second archive's bytes equal them
+        action: fs.read
+        path: second.tar.gz
+        captureAs: secondBytes
+        asserts:
+          - var: secondBytes.bytes
+            equals: ${capture.firstBytes.bytes}
+          - var: secondBytes.content
+            equals: ${capture.firstBytes.content}
+  - name: bnd-006-load-multiple-independent-bundles
+    description: 'BND-006 Load multiple independent bundles. OpaNet scenario(s): PAR-BND-06, PAR-BND-08.'
+    tags: [BND-006, p0, PAR-BND-06, PAR-BND-08, in-process, local-fs, gate, new, cover]
+    steps:
+      - given: 'bundle "a/" with roots ["a"], "package a", "allow if data.a.x == 1" and data {"x": 1}'
+        action: fixture.workspace
+      - and: bundle a/ is written
+        action: bundle.write
+        output: a
+        format: directory
+        files:
+          a/a.rego: 'package a
+
+
+            allow if data.a.x == 1
+
+            '
+          a/data.json:
+            x: 1
+        manifest:
+          roots: [a]
+        captureAs: bundleA
+        asserts:
+          - var: bundleA.entries
+            contains: .manifest
+      - and: 'bundle "b/" with roots ["b"], "package b", "allow if data.b.y == 2" and data {"y": 2}'
+        action: bundle.write
+        output: b
+        format: directory
+        files:
+          b/b.rego: 'package b
+
+
+            allow if data.b.y == 2
+
+            '
+          b/data.json:
+            y: 2
+        manifest:
+          roots: [b]
+        captureAs: bundleB
+        asserts:
+          - var: bundleB.entries
+            contains: .manifest
+      - when: '"opanet eval -b a/ -b b/ ''[data.a.allow, data.b.allow]'' --format json" runs'
+        action: cli.run
+        args: [eval, -b, a/, -b, b/, '[data.a.allow, data.b.allow]', --format, json]
+        captureAs: cli
+      - and: a builder evaluates the same query after AddBundle(a) and AddBundle(b)
+        action: engine.build
+        bundles: [a, b]
+        captureAs: built
+        asserts:
+          - var: built.ok
+            isTrue: true
+      - and: the query runs on that engine
+        action: engine.eval
+        query: '[data.a.allow, data.b.allow]'
+        captureAs: engineResult
+      - then: both results are [true, true] and the CLI exits 0
+        action: core.noop
+        asserts:
+          - var: cli.exitCode
+            equals: 0
+          - var: cli.json.result.0.expressions.0.value.0
+            isTrue: true
+          - var: cli.json.result.0.expressions.0.value.1
+            isTrue: true
+          - var: engineResult.value.0
+            isTrue: true
+          - var: engineResult.value.1
+            isTrue: true
+  - name: bnd-007-validate-bundle-manifest
+    description: 'BND-007 Validate bundle manifest. OpaNet scenario(s): E2E-P5-01, PAR-BND-09.'
+    tags: [BND-007, p0, E2E-P5-01, PAR-BND-09, in-process, gate, new, cover]
+    steps:
+      - given: a manifest {"revision":"r1","roots":["x"],"rego_version":1,"metadata":{"k":"v"}}
+        action: fixture.workspace
+      - and: a bundle carries that manifest
+        action: bundle.write
+        output: good.tar.gz
+        files:
+          x/data.json: {}
+        manifest:
+          revision: r1
+          roots: [x]
+          rego_version: 1
+          metadata:
+            k: v
+        captureAs: good
+        asserts:
+          - var: good.entries
+            contains: .manifest
+      - when: it is read with BundleReader.Read
+        action: bundle.read
+        path: good.tar.gz
+        captureAs: read
+      - then: Revision is "r1", Roots is ["x"], RegoVersion is V1 and Metadata is {"k":"v"}
+        action: core.noop
+        asserts:
+          - var: read.ok
+            isTrue: true
+          - var: read.manifest.revision
+            equals: r1
+          - var: read.manifest.roots
+            count: 1
+          - var: read.manifest.roots.0
+            equals: x
+          - var: read.manifest.rego_version
+            equals: 1
+          - var: read.manifest.metadata.k
+            equals: v
+      - and: 'the manifests [1], {"rego_version": 3} and {"revision":"a","revision":"b"} are written as raw archive entries'
+        action: bundle.write
+        output: bad-${row.n}.tar.gz
+        rawEntries:
+          - name: .manifest
+            content: ${row.manifest}
+        table:
+          - n: 1
+            manifest: '[1]'
+          - n: 2
+            manifest: '{"rego_version": 3}'
+          - n: 3
+            manifest: '{"revision":"a","revision":"b"}'
+        captureAs: bad
+      - and: each is read
+        action: bundle.read
+        path: bad-${row.n}.tar.gz
+        table:
+          - n: 1
+          - n: 2
+          - n: 3
+        captureAs: badReads
+      - and: they fail with "opanet_invalid_bundle"
+        action: core.noop
+        asserts:
+          - var: bad
+            count: 3
+          - var: badReads.0.ok
+            isFalse: true
+          - var: badReads.0.error.code
+            equals: opanet_invalid_bundle
+          - var: badReads.1.ok
+            isFalse: true
+          - var: badReads.1.error.code
+            equals: opanet_invalid_bundle
+          - var: badReads.2.ok
+            isFalse: true
+          - var: badReads.2.error.code
+            equals: opanet_invalid_bundle
+      - and: their messages contain ".manifest must be a JSON object", "rego_version 3 is not supported; use 1 or 2" and ".manifest
+          is invalid"
+        action: core.noop
+        asserts:
+          - var: badReads.0.error.message
+            contains: .manifest must be a JSON object
+          - var: badReads.1.error.message
+            contains: rego_version 3 is not supported; use 1 or 2
+          - var: badReads.2.error.message
+            contains: .manifest is invalid
+  - name: bnd-008-validate-bundle-roots
+    description: 'BND-008 Validate bundle roots. OpaNet scenario(s): E2E-P5-03.'
+    tags: [BND-008, p0, E2E-P5-03, in-process, gate, existing, cover]
+    steps:
+      - given: a manifest with roots ["authz"] and a data.json placed at "/other"
+        action: fixture.workspace
+      - and: the bundle is written with data outside its roots
+        action: bundle.write
+        output: outside.tar.gz
+        files:
+          other/data.json:
+            a: 1
+        manifest:
+          roots: [authz]
+        captureAs: written
+        asserts:
+          - var: written.entries
+            contains: other/data.json
+      - when: the bundle is read
+        action: bundle.read
+        path: outside.tar.gz
+        captureAs: read
+      - then: reading fails with an error naming "/other" and the declared roots
+        action: core.noop
+        asserts:
+          - var: read.ok
+            isFalse: true
+          - var: read.error.message
+            contains: /other
+          - var: read.error.message
+            contains: authz
+  - name: bnd-009-reject-overlapping-bundle-roots
+    description: 'BND-009 Reject overlapping bundle roots. OpaNet scenario(s): PAR-BND-08.'
+    tags: [BND-009, p0, PAR-BND-08, in-process, local-fs, gate, new, cover]
+    steps:
+      - given: bundle "a/" with roots ["a"]
+        action: fixture.workspace
+      - and: bundle a/ is written
+        action: bundle.write
+        output: a
+        format: directory
+        files:
+          a/data.json:
+            v: 1
+        manifest:
+          roots: [a]
+        captureAs: bundleA
+        asserts:
+          - var: bundleA.entries
+            contains: .manifest
+      - and: bundle "c/" with roots ["a/sub"]
+        action: bundle.write
+        output: c
+        format: directory
+        files:
+          a/sub/data.json:
+            w: 1
+        manifest:
+          roots: [a/sub]
+        captureAs: bundleC
+        asserts:
+          - var: bundleC.entries
+            contains: .manifest
+      - when: '"opanet eval -b a/ -b c/ ''data.a''" runs'
+        action: cli.run
+        args: [eval, -b, a/, -b, c/, data.a]
+        captureAs: cliEval
+      - and: '"opanet build -b a/ -b c/ -o out.tar.gz" runs'
+        action: cli.run
+        args: [build, -b, a/, -b, c/, -o, out.tar.gz]
+        captureAs: cliBuild
+      - and: AddBundle(a).AddBundle(c).Build() runs
+        action: engine.build
+        bundles: [a, c]
+        captureAs: built
+      - then: each fails with "opanet_invalid_bundle" whose message contains "overlapped roots", "'a'" and "'a/sub'"
+        action: core.noop
+        asserts:
+          - var: built.ok
+            isFalse: true
+          - var: built.errors.0.code
+            equals: opanet_invalid_bundle
+          - var: built.errors.0.message
+            contains: overlapped roots
+          - var: built.errors.0.message
+            contains: '''a'''
+          - var: built.errors.0.message
+            contains: '''a/sub'''
+          - var: cliEval.stderr
+            contains: opanet_invalid_bundle
+          - var: cliEval.stderr
+            contains: overlapped roots
+          - var: cliBuild.stderr
+            contains: opanet_invalid_bundle
+          - var: cliBuild.stderr
+            contains: overlapped roots
+      - and: the CLI runs exit 1, print no result and write no "out.tar.gz"
+        action: fs.read
+        path: out.tar.gz
+        captureAs: out
+        asserts:
+          - var: cliEval.exitCode
+            equals: 1
+          - var: cliBuild.exitCode
+            equals: 1
+          - var: cliEval.stdout
+            notContains: result
+          - var: out.exists
+            isFalse: true
+      - and: 'a single manifest {"roots": ["a", "a/b"]} is rejected with "manifest has overlapped roots: ''a'' and ''a/b''"'
+        action: bundle.write
+        output: single.tar.gz
+        files:
+          a/data.json:
+            v: 1
+        manifest:
+          roots: [a, a/b]
+        captureAs: single
+        asserts:
+          - var: single.entries
+            contains: .manifest
+      - and: reading it fails with that message
+        action: bundle.read
+        path: single.tar.gz
+        captureAs: singleRead
+        asserts:
+          - var: singleRead.ok
+            isFalse: true
+          - var: singleRead.error.message
+            contains: 'manifest has overlapped roots: ''a'' and ''a/b'''
+  - name: bnd-010-validate-bundle-revision
+    description: >-
+      BND-010 Validate bundle revision. OpaNet scenario(s): E2E-P5-02, PAR-CP-02, PAR-OBS-10, PAR-BND-06. Scope-gated (D6,
+      PG-25, PG-29): OpaNet.Server does not exist yet, so server.start fails with "not implemented". The stub serves the archive
+      through a route bodyFile key (08/09 proposals: httpstub route bodyFile).
+    tags: [BND-010, p0, E2E-P5-02, PAR-CP-02, PAR-OBS-10, PAR-BND-06, loopback-http, process, ci-only, planned, scope-gated,
+      cover]
+    steps:
+      - given: '"opanet run --server" polling a loopback bundle service with status.console=true, active revision "r1"'
+        action: fixture.workspace
+      - and: bundle revision r1 is built
+        action: bundle.write
+        output: r1.tar.gz
+        files:
+          x/x.rego: 'package x
+
+
+            allow := true
+
+            '
+        manifest:
+          revision: r1
+          roots: [x]
+        captureAs: r1
+      - and: revision r2 is built
+        action: bundle.write
+        output: r2.tar.gz
+        files:
+          x/x.rego: 'package x
+
+
+            allow := true
+
+            '
+        manifest:
+          revision: r2
+          roots: [x]
+        captureAs: r2
+      - and: the loopback bundle service serves r1
+        action: httpstub.start
+        name: bundles
+        routes:
+          - method: GET
+            path: /bundles/main.tar.gz
+            status: 200
+            headers:
+              Content-Type: application/gzip
+            bodyFile: ${capture.r1.path}
+        captureAs: svc
+      - and: the server polls it every second with console status
+        action: server.start
+        args: [run, --server, --addr, '127.0.0.1:0', --log-format, json]
+        config:
+          services:
+            bundles:
+              url: ${capture.svc.url}
+          bundles:
+            main:
+              service: bundles
+              resource: bundles/main.tar.gz
+              polling:
+                min_delay_seconds: 1
+                max_delay_seconds: 1
+          status:
+            console: true
+        captureAs: server
+        asserts:
+          - var: server.baseUrl
+            isNotNull: true
+      - when: the service publishes revision "r2"
+        action: httpstub.update
+        name: bundles
+        routes:
+          - method: GET
+            path: /bundles/main.tar.gz
+            status: 200
+            headers:
+              Content-Type: application/gzip
+            bodyFile: ${capture.r2.path}
+        captureAs: published
+        asserts:
+          - var: published.ok
+            isTrue: true
+      - then: '"r2" activates and the next status report names revision "r2" with its activation time'
+        action: wait
+        timeoutSec: 60
+        intervalSec: 1
+        forStep:
+          action: server.logs
+          contains: '"active_revision":"r2"'
+          captureAs: polled
+        until:
+          var: polled.count
+          gte: 1
+        captureAs: activated
+        asserts:
+          - var: activated.waited
+            isTrue: true
+          - var: polled.count
+            gte: 1
+      - and: the status report carries the activation time
+        action: server.logs
+        contains: '"active_revision":"r2"'
+        captureAs: status
+        asserts:
+          - var: status.events.0.bundles.main.active_revision
+            equals: r2
+          - var: status.events.0.bundles.main.last_successful_activation
+            isNotNull: true
+      - and: locally "opanet build --revision r2" writes a manifest whose revision is "r2"
+        action: fixture.writeFiles
+        files:
+          policy/x.rego: 'package x
+
+
+            allow := true
+
+            '
+      - and: the build runs
+        action: cli.run
+        args: [build, -b, policy/, --revision, r2, -o, local.tar.gz]
+        captureAs: localBuild
+        asserts:
+          - var: localBuild.exitCode
+            equals: 0
+      - and: BundleReader reads it back
+        action: bundle.read
+        path: local.tar.gz
+        captureAs: local
+        asserts:
+          - var: local.manifest.revision
+            equals: r2
+    cleanup:
+      - action: server.signal
+        signal: interrupt
+  - name: bnd-011-activate-updated-bundle-atomically
+    description: 'BND-011 Activate updated bundle atomically. OpaNet scenario(s): PAR-CON-02.'
+    tags: [BND-011, p0, PAR-CON-02, in-process, gate, new, cover]
+    steps:
+      - given: 'bundle r1 with revision "r1", "decision := {\"rev\": \"r1\", \"v\": data.app.v}" and data {"app": {"v": "r1"}}'
+        action: fixture.workspace
+      - and: bundle r1 is written
+        action: bundle.write
+        output: r1
+        format: directory
+        files:
+          app/app.rego: 'package app
+
+
+            decision := {"rev": "r1", "v": data.app.v}
+
+            '
+          app/data.json:
+            v: r1
+        manifest:
+          revision: r1
+          roots: [app]
+        captureAs: r1
+        asserts:
+          - var: r1.entries
+            contains: app/app.rego
+      - and: bundle r2 identical except "r2" in all three places
+        action: bundle.write
+        output: r2
+        format: directory
+        files:
+          app/app.rego: 'package app
+
+
+            decision := {"rev": "r2", "v": data.app.v}
+
+            '
+          app/data.json:
+            v: r2
+        manifest:
+          revision: r2
+          roots: [app]
+        captureAs: r2
+        asserts:
+          - var: r2.entries
+            contains: app/app.rego
+      - and: a volatile reference to the prepared "data.app.decision" of an engine built with AddBundle(r1)
+        action: engine.build
+        name: r1
+        bundles: [r1]
+        captureAs: engine1
+        asserts:
+          - var: engine1.ok
+            isTrue: true
+      - when: 8 tasks evaluate through the reference while another task builds the r2 engine and swaps the reference
+        action: engine.build
+        name: r2
+        bundles: [r2]
+        captureAs: engine2
+        asserts:
+          - var: engine2.ok
+            isTrue: true
+      - and: the reference is swapped to the r2 engine during the evaluations
+        action: engine.evalMany
+        engine: r1
+        query: data.app.decision
+        swapTo: r2
+        expect:
+          - rev: r1
+            v: r1
+          - rev: r2
+            v: r2
+        parallelism: 8
+        iterations: 8000
+        captureAs: run
+      - then: every result is exactly {"rev":"r1","v":"r1"} or {"rev":"r2","v":"r2"}
+        action: core.noop
+        asserts:
+          - var: run.total
+            equals: 8000
+          - var: run.errors
+            equals: 0
+          - var: run.mismatches
+            equals: 0
+      - and: no task sees "r1" after "r2"
+        action: core.noop
+        asserts:
+          - var: run.mixedVersions
+            equals: 0
+  - name: bnd-012-reject-corrupt-archive
+    description: 'BND-012 Reject corrupt archive. OpaNet scenario(s): PAR-BND-09.'
+    tags: [BND-012, p0, PAR-BND-09, in-process, local-fs, gate, new, cover]
+    steps:
+      - given: an engine R1 built from a valid bundle whose "data.x.allow" is true
+        action: fixture.workspace
+      - and: the valid bundle is written
+        action: bundle.write
+        output: valid.tar.gz
+        files:
+          x/x.rego: 'package x
+
+
+            allow := true
+
+            '
+        manifest:
+          roots: [x]
+        captureAs: valid
+        asserts:
+          - var: valid.entries
+            contains: x/x.rego
+      - and: R1 is built from it
+        action: engine.build
+        name: R1
+        bundles: [valid.tar.gz]
+        captureAs: r1
+        asserts:
+          - var: r1.ok
+            isTrue: true
+      - and: a zero-byte archive, a file containing the ASCII text "not a gzip", and the first half of a valid archive
+        action: fixture.writeFiles
+        files:
+          empty.tar.gz: ''
+          text.tar.gz: not a gzip
+      - and: a second copy of the valid archive is written
+        action: bundle.write
+        output: half.tar.gz
+        files:
+          x/x.rego: 'package x
+
+
+            allow := true
+
+            '
+        manifest:
+          roots: [x]
+        captureAs: whole
+        asserts:
+          - var: whole.entries
+            contains: x/x.rego
+      - and: the copy is cut to its first half
+        action: fs.mutate
+        path: half.tar.gz
+        op: truncate
+        captureAs: cut
+        asserts:
+          - var: cut.ok
+            isTrue: true
+      - when: each is opened with TarGzBundleSource
+        action: bundle.read
+        path: ${row.file}
+        table:
+          - file: empty.tar.gz
+          - file: text.tar.gz
+          - file: half.tar.gz
+        captureAs: reads
+      - and: each is passed to "opanet eval -b <file> data.x.allow"
+        action: cli.run
+        args: [eval, -b, '${row.file}', data.x.allow]
+        table:
+          - file: empty.tar.gz
+          - file: text.tar.gz
+          - file: half.tar.gz
+        captureAs: clis
+      - then: each fails with "opanet_invalid_bundle" and a message containing "is not a valid .tar.gz"
+        action: core.noop
+        asserts:
+          - var: reads.0.ok
+            isFalse: true
+          - var: reads.0.error.code
+            equals: opanet_invalid_bundle
+          - var: reads.0.error.message
+            contains: is not a valid .tar.gz
+          - var: reads.1.ok
+            isFalse: true
+          - var: reads.1.error.code
+            equals: opanet_invalid_bundle
+          - var: reads.1.error.message
+            contains: is not a valid .tar.gz
+          - var: reads.2.ok
+            isFalse: true
+          - var: reads.2.error.code
+            equals: opanet_invalid_bundle
+          - var: reads.2.error.message
+            contains: is not a valid .tar.gz
+      - and: each CLI run exits 1 and prints no result
+        action: core.noop
+        asserts:
+          - var: clis.0.exitCode
+            equals: 1
+          - var: clis.0.stdout
+            notContains: result
+          - var: clis.0.stderr
+            contains: opanet_invalid_bundle
+          - var: clis.1.exitCode
+            equals: 1
+          - var: clis.1.stdout
+            notContains: result
+          - var: clis.1.stderr
+            contains: opanet_invalid_bundle
+          - var: clis.2.exitCode
+            equals: 1
+          - var: clis.2.stdout
+            notContains: result
+          - var: clis.2.stderr
+            contains: opanet_invalid_bundle
+      - and: R1 still evaluates "data.x.allow" to true
+        action: engine.eval
+        engine: R1
+        query: data.x.allow
+        captureAs: still
+        asserts:
+          - var: still.value
+            isTrue: true
+  - name: bnd-013-reject-invalid-rego-in-bundle
+    description: 'BND-013 Reject invalid Rego in bundle. OpaNet scenario(s): PAR-BND-06, PAR-BND-09.'
+    tags: [BND-013, p0, PAR-BND-06, PAR-BND-09, in-process, local-fs, gate, new, cover]
+    steps:
+      - given: a bundle whose "x/policy.rego" is "package x" followed by "allow if {"
+        action: fixture.workspace
+      - and: the unparsable bundle is written
+        action: bundle.write
+        output: parse
+        format: directory
+        files:
+          x/policy.rego: 'package x
+
+
+            allow if {
+
+            '
+        captureAs: parse
+        asserts:
+          - var: parse.entries
+            contains: x/policy.rego
+      - and: a bundle whose policy is "allow if { y > 1 }"
+        action: bundle.write
+        output: unsafe
+        format: directory
+        files:
+          x/policy.rego: 'package x
+
+
+            allow if { y > 1 }
+
+            '
+        captureAs: unsafe
+        asserts:
+          - var: unsafe.entries
+            contains: x/policy.rego
+      - and: an engine built earlier from a valid revision
+        action: engine.build
+        name: valid
+        modules:
+          x/policy.rego: 'package x
+
+
+            allow := true
+
+            '
+        captureAs: valid
+        asserts:
+          - var: valid.ok
+            isTrue: true
+      - when: each is read with BundleReader.Read
+        action: bundle.read
+        path: parse
+        captureAs: readParse
+      - and: the second is read
+        action: bundle.read
+        path: unsafe
+        captureAs: readUnsafe
+      - and: each is passed to "opanet eval -b"
+        action: cli.run
+        args: [eval, -b, parse, data.x.allow]
+        captureAs: cliParse
+      - and: the second is passed to "opanet eval -b"
+        action: cli.run
+        args: [eval, -b, unsafe, data.x.allow]
+        captureAs: cliUnsafe
+      - then: the first fails with RegoCompileException "rego_parse_error" located in "x/policy.rego"
+        action: core.noop
+        asserts:
+          - var: readParse.ok
+            isFalse: true
+          - var: readParse.error.code
+            equals: rego_parse_error
+          - var: readParse.error.location.file
+            endsWith: x/policy.rego
+      - and: the second fails with "rego_unsafe_var_error" "var y is unsafe"
+        action: engine.build
+        name: unsafeEngine
+        bundles: [unsafe]
+        captureAs: unsafeEngine
+        asserts:
+          - var: unsafeEngine.ok
+            isFalse: true
+          - var: unsafeEngine.errors.0.code
+            equals: rego_unsafe_var_error
+          - var: unsafeEngine.errors.0.message
+            contains: var y is unsafe
+          - var: readUnsafe.ok
+            isNotNull: true
+      - and: each CLI run exits 1 and an engine built earlier from a valid revision still decides true
+        action: engine.eval
+        engine: valid
+        query: data.x.allow
+        captureAs: stillValid
+        asserts:
+          - var: cliParse.exitCode
+            equals: 1
+          - var: cliUnsafe.exitCode
+            equals: 1
+          - var: stillValid.value
+            isTrue: true
+  - name: bnd-014-preserve-last-valid-bundle-after-failure
+    description: 'BND-014 Preserve last valid bundle after failure. OpaNet scenario(s): PAR-CP-05.'
+    tags: [BND-014, p0, PAR-CP-05, loopback-http, process, ci-only, planned, scope-gated, out]
+    steps:
+      - given: '"opanet run --server" with signing.keyid and a public key, polling a loopback bundle service'
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-05 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the service serves a correctly signed bundle and then a tampered one
+        action: core.noop
+      - then: the first activates
+        action: core.noop
+      - and: the second is rejected with the digest error and the first stays active
+        action: core.noop
+  - name: bnd-015-download-timeout
+    description: 'BND-015 Download timeout. OpaNet scenario(s): PAR-CP-10.'
+    tags: [BND-015, p1, PAR-CP-10, loopback-http, process, ci-only, scope-gated, out]
+    steps:
+      - given: '"opanet run --server" with services.s.response_header_timeout_seconds=1 and revision r1 active'
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-10 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the loopback bundle service holds its next response for 5 s
+        action: core.noop
+      - then: the request is abandoned after 1 s (within 0.5 s) and logged as a download error
+        action: core.noop
+      - and: GET /v1/data/app/allow keeps returning true
+        action: core.noop
+  - name: bnd-016-retry-failed-download
+    description: 'BND-016 Retry failed download. OpaNet scenario(s): PAR-CP-10.'
+    tags: [BND-016, p1, PAR-CP-10, loopback-http, process, ci-only, scope-gated, out]
+    steps:
+      - given: '"opanet run --server" polling with min_delay_seconds=1 and max_delay_seconds=2, revision r1 active'
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-10 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the bundle service answers 500 twice and then serves r2 with "allow := false"
+        action: core.noop
+      - then: each 500 is logged and retried with upstream's backoff, never later than max_delay_seconds
+        action: core.noop
+      - and: GET /v1/data/app/allow returns false within 3 s of r2 being served
+        action: core.noop
+  - name: bnd-017-bundle-server-unavailable
+    description: 'BND-017 Bundle server unavailable. OpaNet scenario(s): PAR-CP-10.'
+    tags: [BND-017, p0, PAR-CP-10, loopback-http, process, ci-only, scope-gated, out]
+    steps:
+      - given: '"opanet run --server" with revision r1 active from a loopback bundle service'
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-10 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the service stops listening for 5 s
+        action: core.noop
+      - then: connection errors are logged and retried
+        action: core.noop
+      - and: GET /v1/data/app/allow returns true throughout and /health?bundles stays 200
+        action: core.noop
+  - name: bnd-018-handle-http-304-and-etag
+    description: 'BND-018 Handle HTTP 304 and ETag. OpaNet scenario(s): PAR-CP-02.'
+    tags: [BND-018, p1, PAR-CP-02, loopback-http, process, ci-only, planned, scope-gated, out]
+    steps:
+      - given: '"opanet run --server" polling a loopback bundle service with min_delay_seconds=1 and max_delay_seconds=2'
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-02 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the service answers the second request with 304
+        action: core.noop
+      - then: that request carried If-None-Match with the first response's ETag
+        action: core.noop
+      - and: the bundle is kept and "not modified" is logged
+        action: core.noop
+  - name: bnd-019-polling-interval-correctness
+    description: 'BND-019 Polling interval correctness. OpaNet scenario(s): PAR-CP-02, PAR-CP-10.'
+    tags: [BND-019, p1, PAR-CP-02, PAR-CP-10, loopback-http, process, ci-only, scope-gated, out]
+    steps:
+      - given: '"opanet run --server" polling with min_delay_seconds=1 and max_delay_seconds=2'
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-02, PAR-CP-10 (excluded area D6/PD-3, PD-4 or
+          NG-8; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: the loopback bundle service records the time of every request for 10 polls
+        action: core.noop
+      - then: every interval between consecutive requests lies within 1 s and 2.5 s
+        action: core.noop
+  - name: bnd-020-long-polling-behavior
+    description: 'BND-020 Long-polling behavior. OpaNet scenario(s): PAR-CP-02.'
+    tags: [BND-020, p1, PAR-CP-02, loopback-http, process, ci-only, planned, scope-gated, out]
+    steps:
+      - given: '"opanet run --server" with long_polling_timeout_seconds=10'
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-02 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the bundle service holds a request and then publishes a new revision
+        action: core.noop
+      - then: 'the request carries "Prefer: wait=10"'
+        action: core.noop
+      - and: the new revision activates as soon as the service responds
+        action: core.noop
+  - name: bnd-021-snapshot-bundle-activation
+    description: 'BND-021 Snapshot bundle activation. OpaNet scenario(s): PAR-CP-01, PAR-CP-11.'
+    tags: [BND-021, p0, PAR-CP-01, PAR-CP-11, loopback-http, process, ci-only, scope-gated, out]
+    steps:
+      - given: '"opanet run --server" with r1 active (roots ["app"], data {"app": {"a": 1, "b": 2}}) and {"z": 9} written
+          to /v1/data/other'
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-01, PAR-CP-11 (excluded area D6/PD-3, PD-4 or
+          NG-8; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: 'the bundle service publishes r2 with data {"app": {"a": 3}}'
+        action: core.noop
+      - then: 'GET /v1/data/app returns {"a": 3}'
+        action: core.noop
+      - and: 'GET /v1/data/other still returns {"z": 9}'
+        action: core.noop
+  - name: bnd-022-delta-bundle-activation
+    description: 'BND-022 Delta bundle activation. OpaNet scenario(s): PAR-BND-04.'
+    tags: [BND-022, p0, PAR-BND-04, in-process, gate, planned, cover]
+    steps:
+      - given: a base bundle and a delta bundle whose patch.json adds, replaces and removes values under the roots
+        action: fixture.workspace
+      - and: the base bundle holds app data a, b and c
+        action: bundle.write
+        output: base.tar.gz
+        files:
+          app/data.json:
+            a: 1
+            b: 2
+            c: 3
+        manifest:
+          revision: r1
+          roots: [app]
+        captureAs: base
+      - and: the delta upserts d, replaces a and removes c
+        action: bundle.write
+        output: delta.tar.gz
+        files:
+          patch.json:
+            data:
+              - op: upsert
+                path: /app/d
+                value: 4
+              - op: replace
+                path: /app/a
+                value: 10
+              - op: remove
+                path: /app/c
+        manifest:
+          revision: r2
+          roots: [app]
+        captureAs: delta
+      - when: the delta is applied to the base through the bundle API
+        action: bundle.applyDelta
+        base: ${capture.base.path}
+        delta: ${capture.delta.path}
+        captureAs: applied
+      - then: the data reflects the three operations
+        action: core.noop
+        asserts:
+          - var: applied.ok
+            isTrue: true
+          - var: applied.data.app.d
+            equals: 4
+          - var: applied.data.app.a
+            equals: 10
+          - var: applied.data.app.c
+            isNull: true
+      - and: nothing outside them changes
+        action: core.noop
+        asserts:
+          - var: applied.data.app.b
+            equals: 2
+  - name: bnd-023-reject-invalid-delta-bundle
+    description: >-
+      BND-023 Reject invalid delta bundle. OpaNet scenario(s): PAR-BND-04, PAR-BND-10. OPA's error texts for the four rejected
+      deltas come from goldens of opa 1.23.0 (kind error).
+    tags: [BND-023, p0, PAR-BND-04, PAR-BND-10, in-process, gate, new, cover]
+    steps:
+      - given: 'base bundle r1 with roots ["app"] and data {"app": {"a": 1, "list": [1, 2]}}'
+        action: fixture.workspace
+      - and: the base bundle is written
+        action: bundle.write
+        output: base.tar.gz
+        files:
+          app/data.json:
+            a: 1
+            list: [1, 2]
+        manifest:
+          revision: r1
+          roots: [app]
+        captureAs: base
+      - when: deltas with an unknown "move" operation, an upsert followed by a remove of "/app/missing", a policy file, and
+          a non-JSON patch.json are applied
+        action: bundle.write
+        output: delta-${row.kind}.tar.gz
+        rawEntries:
+          - name: .manifest
+            content: '{"revision":"r2","roots":["app"]}'
+          - name: ${row.file}
+            content: ${row.content}
+        table:
+          - kind: move
+            file: patch.json
+            content: '{"data":[{"op":"move","path":"/app/a","value":2}]}'
+          - kind: missing
+            file: patch.json
+            content: '{"data":[{"op":"upsert","path":"/app/n","value":1},{"op":"remove","path":"/app/missing"}]}'
+          - kind: policy
+            file: app/p.rego
+            content: 'package app
+
+
+              n := 1
+
+              '
+          - kind: notjson
+            file: patch.json
+            content: not json
+        captureAs: deltas
+      - and: each delta is applied to the base
+        action: bundle.applyDelta
+        base: ${capture.base.path}
+        delta: delta-${row.kind}.tar.gz
+        table:
+          - kind: move
+          - kind: missing
+          - kind: policy
+          - kind: notjson
+        captureAs: rejected
+      - then: each is rejected with OPA's error text for that case
+        action: core.noop
+        asserts:
+          - var: deltas
+            count: 4
+          - var: rejected.0.ok
+            isFalse: true
+          - var: rejected.1.ok
+            isFalse: true
+          - var: rejected.2.ok
+            isFalse: true
+          - var: rejected.3.ok
+            isFalse: true
+      - and: the move rejection matches OPA's text
+        action: golden.compare
+        kind: error
+        name: delta-unknown-op-move
+        actual: ${capture.rejected.0.error.message}
+        captureAs: goldenMove
+        asserts:
+          - var: goldenMove.match
+            isTrue: true
+      - and: the remove of a missing path matches OPA's text
+        action: golden.compare
+        kind: error
+        name: delta-remove-missing-path
+        actual: ${capture.rejected.1.error.message}
+        captureAs: goldenMissing
+        asserts:
+          - var: goldenMissing.match
+            isTrue: true
+      - and: the policy file in a delta matches OPA's text
+        action: golden.compare
+        kind: error
+        name: delta-policy-file
+        actual: ${capture.rejected.2.error.message}
+        captureAs: goldenPolicy
+        asserts:
+          - var: goldenPolicy.match
+            isTrue: true
+      - and: the non-JSON patch matches OPA's text
+        action: golden.compare
+        kind: error
+        name: delta-patch-not-json
+        actual: ${capture.rejected.3.error.message}
+        captureAs: goldenJson
+        asserts:
+          - var: goldenJson.match
+            isTrue: true
+      - and: 'after each rejection the data is {"app": {"a": 1, "list": [1, 2]}} with revision r1 and "data.app.n" undefined'
+        action: bundle.read
+        path: base.tar.gz
+        captureAs: unchanged
+        asserts:
+          - var: unchanged.data.app.a
+            equals: 1
+          - var: unchanged.data.app.list
+            count: 2
+          - var: unchanged.data.app.n
+            isNull: true
+          - var: unchanged.manifest.revision
+            equals: r1
+      - and: 'a valid replace of "/app/a" with 2 applied afterwards gives {"app": {"a": 2, "list": [1, 2]}}'
+        action: bundle.write
+        output: delta-valid.tar.gz
+        files:
+          patch.json:
+            data:
+              - op: replace
+                path: /app/a
+                value: 2
+        manifest:
+          revision: r2
+          roots: [app]
+        captureAs: validDelta
+      - and: the valid delta is applied
+        action: bundle.applyDelta
+        base: ${capture.base.path}
+        delta: ${capture.validDelta.path}
+        captureAs: valid
+        asserts:
+          - var: valid.ok
+            isTrue: true
+          - var: valid.data.app.a
+            equals: 2
+          - var: valid.data.app.list
+            count: 2
+          - var: valid.data.app.list.0
+            equals: 1
+          - var: valid.data.app.list.1
+            equals: 2
+  - name: bnd-024-bundle-signature-verification
+    description: 'BND-024 Bundle signature verification. OpaNet scenario(s): PAR-BND-01.'
+    tags: [BND-024, p0, PAR-BND-01, local-fs, golden, gate, planned, cover]
+    steps:
+      - given: a bundle directory and an RSA key pair generated at test time
+        action: fixture.workspace
+      - and: the bundle directory holds x/x.rego
+        action: bundle.write
+        output: bundle
+        format: directory
+        files:
+          x/x.rego: 'package x
+
+
+            allow := true
+
+            '
+        captureAs: bundle
+        asserts:
+          - var: bundle.entries
+            contains: x/x.rego
+      - and: an RSA key pair is generated
+        action: fixture.keys
+        kind: rsa
+        captureAs: key
+      - when: '"opanet sign bundle/ --signing-key priv.pem --signing-alg RS256 --bundle" runs'
+        action: cli.run
+        args:
+          - sign
+          - bundle/
+          - --signing-key
+          - ${capture.key.privateKeyPath}
+          - --signing-alg
+          - RS256
+          - --bundle
+          - -o
+          - bundle/
+        captureAs: sign
+        asserts:
+          - var: sign.exitCode
+            equals: 0
+      - and: then "opanet eval -b bundle/ --verification-key pub.pem data.x.allow"
+        action: cli.run
+        args:
+          - eval
+          - -b
+          - bundle/
+          - --verification-key
+          - ${capture.key.publicKeyPath}
+          - data.x.allow
+          - --format
+          - json
+        captureAs: verified
+      - then: .signatures.json has upstream's JWS structure with SHA-256 file hashes
+        action: fs.read
+        path: bundle/.signatures.json
+        captureAs: signatures
+        asserts:
+          - var: signatures.exists
+            isTrue: true
+          - var: signatures.json.signatures
+            count: 1
+          - var: signatures.json.signatures.0
+            matches: ^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$
+      - and: the signed file list carries a SHA-256 hash for x/x.rego
+        action: bundle.read
+        path: bundle
+        verificationKey: ${capture.key.publicKeyPath}
+        captureAs: read
+        asserts:
+          - var: read.ok
+            isTrue: true
+          - var: read.signedFiles.0.name
+            endsWith: x/x.rego
+          - var: read.signedFiles.0.algorithm
+            equals: SHA-256
+      - and: verification succeeds and the decision is printed
+        action: core.noop
+        asserts:
+          - var: verified.exitCode
+            equals: 0
+          - var: verified.json.result.0.expressions.0.value
+            isTrue: true
+  - name: bnd-025-reject-unsigned-bundle-when-signing-required
+    description: 'BND-025 Reject unsigned bundle when signing required. OpaNet scenario(s): PAR-BND-03.'
+    tags: [BND-025, p0, PAR-BND-03, in-process, gate, planned, cover]
+    steps:
+      - given: a verification configuration with only a "signing" block
+        action: fixture.workspace
+      - and: an RSA key pair for the signed original
+        action: fixture.keys
+        kind: rsa
+        captureAs: key
+      - and: the signed original bundle
+        action: bundle.write
+        output: signed
+        format: directory
+        files:
+          x/x.rego: 'package x
+
+
+            allow := true
+
+            '
+        captureAs: signed
+      - and: the original is signed
+        action: bundle.sign
+        path: ${capture.signed.path}
+        signingKey: ${capture.key.privateKeyPath}
+        captureAs: signature
+        asserts:
+          - var: signature.signaturesPath
+            isNotNull: true
+      - when: an unsigned copy of a signed bundle is read with that configuration
+        action: bundle.write
+        output: unsigned
+        format: directory
+        files:
+          x/x.rego: 'package x
+
+
+            allow := true
+
+            '
+        captureAs: unsigned
+      - and: the unsigned copy is read with only the verification key configured
+        action: bundle.read
+        path: ${capture.unsigned.path}
+        verificationKey: ${capture.key.publicKeyPath}
+        captureAs: read
+      - then: reading fails because a signing block alone requires signatures
+        action: core.noop
+        asserts:
+          - var: read.ok
+            isFalse: true
+          - var: read.error.message
+            contains: bundle missing .signatures.json file
+  - name: bnd-026-reject-tampered-signed-bundle
+    description: 'BND-026 Reject tampered signed bundle. OpaNet scenario(s): PAR-BND-01, PAR-CP-05.'
+    tags: [BND-026, p0, PAR-BND-01, PAR-CP-05, local-fs, golden, gate, planned, cover]
+    steps:
+      - given: a bundle signed with "opanet sign" and its public key
+        action: fixture.workspace
+      - and: the bundle directory holds x/x.rego
+        action: bundle.write
+        output: bundle
+        format: directory
+        files:
+          x/x.rego: 'package x
+
+
+            allow := true
+
+            '
+        captureAs: bundle
+        asserts:
+          - var: bundle.entries
+            contains: x/x.rego
+      - and: an RSA key pair is generated
+        action: fixture.keys
+        kind: rsa
+        captureAs: key
+      - and: the bundle is signed with opanet sign
+        action: cli.run
+        args:
+          - sign
+          - bundle/
+          - --signing-key
+          - ${capture.key.privateKeyPath}
+          - --signing-alg
+          - RS256
+          - --bundle
+          - -o
+          - bundle/
+        captureAs: sign
+        asserts:
+          - var: sign.exitCode
+            equals: 0
+      - when: one byte of a .rego file is changed
+        action: fs.mutate
+        path: bundle/x/x.rego
+        op: replace
+        find: allow
+        content: allov
+        captureAs: tampered
+        asserts:
+          - var: tampered.ok
+            isTrue: true
+      - and: '"opanet eval -b bundle/ --verification-key pub.pem data.x.allow" runs'
+        action: cli.run
+        args:
+          - eval
+          - -b
+          - bundle/
+          - --verification-key
+          - ${capture.key.publicKeyPath}
+          - data.x.allow
+          - --format
+          - json
+        captureAs: verified
+      - then: verification fails with OPA's digest-mismatch error
+        action: golden.compare
+        kind: error
+        name: bundle-digest-mismatch
+        actual: ${capture.verified.stderr}
+        normalize: [paths, newlines]
+        captureAs: golden
+        asserts:
+          - var: golden.match
+            isTrue: true
+          - var: verified.exitCode
+            equals: 1
+      - and: no decision is printed
+        action: core.noop
+        asserts:
+          - var: verified.stdout
+            notContains: result
+  - name: bnd-027-bundle-signing-key-rotation
+    description: 'BND-027 Bundle signing key rotation. OpaNet scenario(s): PAR-BND-01, PAR-BND-11.'
+    tags: [BND-027, p1, PAR-BND-01, PAR-BND-11, local-fs, gate, new, cover]
+    steps:
+      - given: RSA key pairs k1 and k2 generated at test time, bundle r1 signed with k1 and claims {"keyid":"k1"}, and r2
+          signed with k2 and {"keyid":"k2"}
+        action: fixture.workspace
+      - and: key pair k1
+        action: fixture.keys
+        kind: rsa
+        keyId: k1
+        captureAs: k1
+      - and: key pair k2
+        action: fixture.keys
+        kind: rsa
+        keyId: k2
+        captureAs: k2
+      - and: bundle r1
+        action: bundle.write
+        output: r1
+        format: directory
+        files:
+          x/x.rego: 'package x
+
+
+            allow := true
+
+            '
+        manifest:
+          revision: r1
+        captureAs: r1
+      - and: bundle r2
+        action: bundle.write
+        output: r2
+        format: directory
+        files:
+          x/x.rego: 'package x
+
+
+            allow := true
+
+            '
+        manifest:
+          revision: r2
+        captureAs: r2
+      - and: r1 is signed with k1
+        action: bundle.sign
+        path: ${capture.r1.path}
+        signingKey: ${capture.k1.privateKeyPath}
+        keyId: k1
+        claims:
+          keyid: k1
+        captureAs: sig1
+        asserts:
+          - var: sig1.signaturesPath
+            isNotNull: true
+      - and: r2 is signed with k2
+        action: bundle.sign
+        path: ${capture.r2.path}
+        signingKey: ${capture.k2.privateKeyPath}
+        keyId: k2
+        claims:
+          keyid: k2
+        captureAs: sig2
+        asserts:
+          - var: sig2.signaturesPath
+            isNotNull: true
+      - when: '"opanet eval -b r2/ --verification-key k2.pub --verification-key-id k2 data.x.allow" runs'
+        action: cli.run
+        args:
+          - eval
+          - -b
+          - r2/
+          - --verification-key
+          - ${capture.k2.publicKeyPath}
+          - --verification-key-id
+          - k2
+          - data.x.allow
+          - --format
+          - json
+        captureAs: rotated
+      - then: the decision is printed and the exit code is 0
+        action: core.noop
+        asserts:
+          - var: rotated.exitCode
+            equals: 0
+          - var: rotated.json.result.0.expressions.0.value
+            isTrue: true
+      - and: the same command on r1 exits 1 with "verification key corresponding to ID k1 not found"
+        action: cli.run
+        args:
+          - eval
+          - -b
+          - r1/
+          - --verification-key
+          - ${capture.k2.publicKeyPath}
+          - --verification-key-id
+          - k2
+          - data.x.allow
+          - --format
+          - json
+        captureAs: oldKey
+        asserts:
+          - var: oldKey.exitCode
+            equals: 1
+          - var: oldKey.stderr
+            contains: verification key corresponding to ID k1 not found
+      - and: r2 verified with key id k2 mapped to k1.pub exits 1 with OPA's signature-verification error
+        action: cli.run
+        args:
+          - eval
+          - -b
+          - r2/
+          - --verification-key
+          - ${capture.k1.publicKeyPath}
+          - --verification-key-id
+          - k2
+          - data.x.allow
+          - --format
+          - json
+        captureAs: wrongKey
+        asserts:
+          - var: wrongKey.exitCode
+            equals: 1
+      - and: the error text matches OPA's
+        action: golden.compare
+        kind: error
+        name: bundle-signature-verification-failed
+        actual: ${capture.wrongKey.stderr}
+        normalize: [paths, newlines]
+        captureAs: golden
+        asserts:
+          - var: golden.match
+            isTrue: true
+  - name: bnd-028-persist-downloaded-bundle-to-disk
+    description: 'BND-028 Persist downloaded bundle to disk. OpaNet scenario(s): PAR-CP-04.'
+    tags: [BND-028, p0, PAR-CP-04, loopback-http, process, ci-only, planned, scope-gated, out]
+    steps:
+      - given: '"opanet run --server" with bundles.b.persist=true and a persistence_directory'
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-04 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the downloaded bundle activates
+        action: core.noop
+      - then: the persistence directory holds the activated bundle
+        action: core.noop
+  - name: bnd-029-restore-persisted-bundle-after-restart
+    description: 'BND-029 Restore persisted bundle after restart. OpaNet scenario(s): PAR-CP-04.'
+    tags: [BND-029, p0, PAR-CP-04, loopback-http, process, ci-only, planned, scope-gated, out]
+    steps:
+      - given: the server from BND-028 with the bundle persisted
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-04 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the server stops, the bundle service is stopped, and the server starts again
+        action: core.noop
+      - then: decisions are served from the persisted bundle immediately after restart
+        action: core.noop
+  - name: bnd-030-activate-previous-revision-for-rollback
+    description: 'BND-030 Activate previous revision for rollback. OpaNet scenario(s): PAR-CP-11.'
+    tags: [BND-030, p0, PAR-CP-11, loopback-http, process, ci-only, scope-gated, out]
+    steps:
+      - given: '"opanet run --server" that activated r1 and then r2 from a loopback bundle service'
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-11 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the service republishes r1
+        action: core.noop
+      - then: 'GET /v1/data/app returns r1''s data {"a": 1, "b": 2}'
+        action: core.noop
+      - and: the bundle revision reported with ?provenance is "r1"
+        action: core.noop
+  - name: bnd-031-large-bundle-download-and-activation
+    description: 'BND-031 Large bundle download and activation. OpaNet scenario(s): PAR-CP-01, PAR-PERF-02.'
+    tags: [BND-031, p1, PAR-CP-01, PAR-PERF-02, in-process, local-fs, ci-only, new, out]
+    steps:
+      - given: a deterministic bundle with 2,000 modules and a 50 MB data.json written to TempDirFixture as "large.tar.gz"
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CP-01, PAR-PERF-02 (excluded area D6/PD-3, PD-4 or
+          NG-8; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: LargeBundleBenchmarks.ReadAndBuild runs in the benchmarks CI job and once in BenchmarkSmokeTests on the gate
+        action: core.noop
+      - then: 'the smoke engine evaluates "data.p1999.allow" with input {"n": 1999} to true'
+        action: core.noop
+      - and: the CI artifact records mean time, allocated bytes and peak working set without a threshold
+        action: core.noop
+  - name: bnd-032-bundle-activation-during-continuous-queries
+    description: >-
+      BND-032 Bundle activation during continuous queries. OpaNet scenario(s): PAR-CON-02. evalMany swaps half-way rather
+      than after exactly 2,000 evaluations; "both revisions observed" reads the versionsSeen count the evalMany binding reports
+      (09.proposals.md).
+    tags: [BND-032, p0, PAR-CON-02, in-process, gate, new, cover]
+    steps:
+      - given: 8 tasks evaluating "data.app.decision" continuously through a shared reference to the r1 engine
+        action: engine.build
+        name: r1
+        modules:
+          app.rego: 'package app
+
+
+            decision := {"rev": "r1", "v": data.app.v}
+
+            '
+        data:
+          app:
+            v: r1
+        captureAs: engine1
+        asserts:
+          - var: engine1.ok
+            isTrue: true
+      - when: the r2 engine is built on another task
+        action: engine.build
+        name: r2
+        modules:
+          app.rego: 'package app
+
+
+            decision := {"rev": "r2", "v": data.app.v}
+
+            '
+        data:
+          app:
+            v: r2
+        captureAs: engine2
+        asserts:
+          - var: engine2.ok
+            isTrue: true
+      - and: swapped in after 2,000 evaluations
+        action: engine.evalMany
+        engine: r1
+        query: data.app.decision
+        swapTo: r2
+        expect:
+          - rev: r1
+            v: r1
+          - rev: r2
+            v: r2
+        parallelism: 8
+        iterations: 4000
+        captureAs: run
+      - then: every result is a complete r1 or r2 decision, never mixed, undefined or an exception
+        action: core.noop
+        asserts:
+          - var: run.total
+            equals: 4000
+          - var: run.ok
+            equals: 4000
+          - var: run.errors
+            equals: 0
+          - var: run.mismatches
+            equals: 0
+          - var: run.mixedVersions
+            equals: 0
+      - and: both revisions are observed
+        action: core.noop
+        asserts:
+          - var: run.versionsSeen
+            equals: 2
+  - name: bnd-033-malicious-archive-paths
+    description: >-
+      BND-033 Malicious archive paths. OpaNet scenario(s): PAR-SEC-01. The write through a pre-existing link is planted but
+      not attempted: bundle.write has no failure result to assert on yet (09.proposals.md: bundle.write ok/error captures).
+    tags: [BND-033, p0, PAR-SEC-01, local-fs, gate, new, cover]
+    steps:
+      - given: archives built at test time with entries "../evil.rego", "a/../../evil.rego", "C:/evil.rego", "..\evil.rego"
+          and "policy.rego:stream"
+        action: fixture.workspace
+        captureAs: ws
+      - and: a folder beside the archives that nothing may change
+        action: fixture.writeFiles
+        files:
+          outside/keep.txt: unchanged
+      - and: one archive per traversal entry is written
+        action: bundle.write
+        output: evil-${row.n}.tar.gz
+        rawEntries:
+          - name: ${row.entry}
+            content: 'package evil
+
+              '
+        table:
+          - n: 1
+            entry: ../evil.rego
+          - n: 2
+            entry: a/../../evil.rego
+          - n: 3
+            entry: C:/evil.rego
+          - n: 4
+            entry: ..\evil.rego
+          - n: 5
+            entry: policy.rego:stream
+        captureAs: evil
+      - and: an archive with a symlink entry "link -> ../../" and a hard link entry beside a valid "x/p.rego"
+        action: bundle.write
+        output: links.tar.gz
+        rawEntries:
+          - name: x/p.rego
+            content: 'package x
+
+
+              allow := true
+
+              '
+          - name: link
+            type: symlink
+            content: ../../
+          - name: hard
+            type: hardlink
+            content: x/p.rego
+        captureAs: links
+        asserts:
+          - var: links.entries
+            count: 3
+      - when: each is read with TarGzBundleSource and BundleReader
+        action: bundle.read
+        path: evil-${row.n}.tar.gz
+        table:
+          - n: 1
+          - n: 2
+          - n: 3
+          - n: 4
+          - n: 5
+        captureAs: reads
+      - and: each is passed to "opanet eval -b"
+        action: cli.run
+        args: [eval, -b, 'evil-${row.n}.tar.gz', data]
+        table:
+          - n: 1
+          - n: 2
+          - n: 3
+          - n: 4
+          - n: 5
+        captureAs: clis
+      - and: the link archive is read
+        action: bundle.read
+        path: links.tar.gz
+        captureAs: linkRead
+      - then: each traversal entry fails with "bundle file path '<entry>' is not a relative path inside the bundle" and exit
+          1
+        action: core.noop
+        asserts:
+          - var: evil
+            count: 5
+          - var: reads.0.ok
+            isFalse: true
+          - var: reads.0.error.message
+            contains: bundle file path '../evil.rego' is not a relative path inside the bundle
+          - var: clis.0.exitCode
+            equals: 1
+          - var: reads.1.ok
+            isFalse: true
+          - var: reads.1.error.message
+            contains: bundle file path 'a/../../evil.rego' is not a relative path inside the bundle
+          - var: clis.1.exitCode
+            equals: 1
+          - var: reads.2.ok
+            isFalse: true
+          - var: reads.2.error.message
+            contains: bundle file path 'C:/evil.rego' is not a relative path inside the bundle
+          - var: clis.2.exitCode
+            equals: 1
+          - var: reads.3.ok
+            isFalse: true
+          - var: reads.3.error.message
+            contains: bundle file path '..\evil.rego' is not a relative path inside the bundle
+          - var: clis.3.exitCode
+            equals: 1
+          - var: reads.4.ok
+            isFalse: true
+          - var: reads.4.error.message
+            contains: bundle file path 'policy.rego:stream' is not a relative path inside the bundle
+          - var: clis.4.exitCode
+            equals: 1
+      - and: the link entries are skipped
+        action: core.noop
+        asserts:
+          - var: linkRead.ok
+            isTrue: true
+          - var: linkRead.modules
+            count: 1
+          - var: linkRead.modules.0
+            endsWith: x/p.rego
+      - and: 'BundleWriter.WriteDirectory refuses to write through a pre-existing link: out/x is a link to the outside folder'
+        action: fs.mutate
+        path: out/x
+        op: symlink
+        target: ${capture.ws.path}/outside
+        captureAs: planted
+        asserts:
+          - var: planted.ok
+            isTrue: true
+      - and: nothing outside the fixture changes
+        action: fs.list
+        path: outside
+        captureAs: outside
+        asserts:
+          - var: outside.count
+            equals: 1
+          - var: outside.entries.0
+            equals: keep.txt
+  - name: bnd-034-webassembly-bundle-activation
+    description: 'BND-034 WebAssembly bundle activation. OpaNet scenario(s): PAR-CMP-05.'
+    tags: [BND-034, p0, PAR-CMP-05, process, ci-only, planned, scope-gated, out]
+    steps:
+      - given: a Wasm build of the corpus policies
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-CMP-05 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: they are evaluated through the Wasm target
+        action: core.noop
+      - then: results equal the corpus expectations, as for the native evaluator
+        action: core.noop
+  - name: bnd-035-mixed-rego-version-bundle-compatibility
+    description: >-
+      BND-035 Mixed Rego version bundle compatibility. OpaNet scenario(s): E2E-P5-01, PAR-CLI-21.
+    tags: [BND-035, p1, E2E-P5-01, PAR-CLI-21, in-process, local-fs, gate, planned, cover]
+    steps:
+      - given: a bundle with manifest {"rego_version":1,"file_rego_versions":{"v2/*.rego":2}} and the same "not" policy in
+          "v2/a.rego" and "b.rego"
+        action: fixture.workspace
+      - and: the mixed-version bundle is written
+        action: bundle.write
+        output: bundle
+        format: directory
+        files:
+          v2/a.rego: 'package v2a
+
+
+            deny if not count(input.user.roles) > 0
+
+            '
+          b.rego: 'package b
+
+
+            deny if not count(input.user.roles) > 0
+
+            '
+        manifest:
+          rego_version: 1
+          file_rego_versions:
+            v2/*.rego: 2
+        captureAs: bundle
+        asserts:
+          - var: bundle.entries
+            contains: v2/a.rego
+      - and: 'input.json holds {"user": {}}'
+        action: fixture.writeFiles
+        files:
+          input.json:
+            user: {}
+      - when: the bundle is read
+        action: bundle.read
+        path: bundle
+        captureAs: read
+        asserts:
+          - var: read.ok
+            isTrue: true
+          - var: read.manifest.rego_version
+            equals: 1
+      - and: evaluated with "opanet eval -b", with no flag
+        action: cli.run
+        args:
+          - eval
+          - -b
+          - bundle/
+          - --format
+          - json
+          - '{"a": object.get(data.v2a, "deny", false), "b": object.get(data.b, "deny", false)}'
+          - -i
+          - input.json
+        captureAs: noFlag
+      - and: with "--rego-version 2"
+        action: cli.run
+        args:
+          - eval
+          - -b
+          - bundle/
+          - --rego-version
+          - '2'
+          - --format
+          - json
+          - '{"a": object.get(data.v2a, "deny", false), "b": object.get(data.b, "deny", false)}'
+          - -i
+          - input.json
+        captureAs: v2Flag
+      - then: '"v2/a.rego" has EffectiveVersion V2 and "b.rego" V1'
+        action: engine.build
+        bundles: [bundle]
+        captureAs: built
+        asserts:
+          - var: built.ok
+            isTrue: true
+      - and: the engine reports each module's effective version
+        action: engine.inspect
+        what: options
+        path: data
+        captureAs: versions
+        asserts:
+          - var: versions.moduleVersions.0.file
+            endsWith: v2/a.rego
+          - var: versions.moduleVersions.0.version
+            equals: V2
+          - var: versions.moduleVersions.1.file
+            endsWith: b.rego
+          - var: versions.moduleVersions.1.version
+            equals: V1
+      - and: each module evaluates with its own version's "not" semantics whatever the flag
+        action: core.noop
+        asserts:
+          - var: noFlag.exitCode
+            equals: 0
+          - var: noFlag.json.result.0.expressions.0.value.a
+            isTrue: true
+          - var: noFlag.json.result.0.expressions.0.value.b
+            isFalse: true
+          - var: v2Flag.exitCode
+            equals: 0
+          - var: v2Flag.json.result.0.expressions.0.value.a
+            isTrue: true
+          - var: v2Flag.json.result.0.expressions.0.value.b
+            isFalse: true

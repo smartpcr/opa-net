@@ -1,0 +1,1566 @@
+# Generated from docs/test-scenarios/opanet/04-built-in-functions.feature and the authored steps;
+# edit this suite directly from now on (the feature file is the specification it came from).
+suite: built-in-functions
+description: >-
+  OpaNet acceptance cases for OPA test catalog TS-04 (Built-in functions), generated from docs/test-scenarios/opanet/04-built-in-functions.feature:
+  one case per catalog id. Tags give the catalog id, priority, OpaNet scenario ids, tier, gating, coverage status and the
+  coverage-vote recommendation (cover, defer, merge, out; docs/parity/upstream-e2e-scenarios.md section 3).
+defaults:
+  timeoutSec: 600
+tests:
+  - name: blt-001-arithmetic
+    description: 'BLT-001 Arithmetic. OpaNet scenario(s): E2E-P4-16.'
+    tags: [BLT-001, p0, E2E-P4-16, in-process, gate, existing, cover]
+    steps:
+      - given: a default RegoEngineBuilder and the conformance corpus directory "arithmetic"
+        action: engine.build
+      - when: the query abs(-2) is evaluated
+        action: engine.eval
+        query: abs(-2)
+        captureAs: eval
+      - and: the "arithmetic" cases run through FacadeConformanceTarget
+        action: conformance.run
+        categories: [arithmetic]
+        captureAs: run
+      - then: the single result value is 2
+        action: core.noop
+        asserts:
+          - var: eval.resultCount
+            equals: 1
+          - var: eval.value
+            equals: 2
+      - and: every "arithmetic" case passes
+        action: core.noop
+        asserts:
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.excluded
+            equals: 0
+      - and: including abs(-10) = 10 and abs(-2147483648)
+        action: engine.eval
+        query: '[abs(-10), abs(-2147483648)]'
+        captureAs: edges
+        asserts:
+          - var: edges.value.0
+            equals: 10
+          - var: edges.value.1
+            equals: 2147483648
+  - name: blt-002-aggregation
+    description: 'BLT-002 Aggregation. OpaNet scenario(s): E2E-P4-16.'
+    tags: [BLT-002, p0, E2E-P4-16, in-process, gate, existing, cover]
+    steps:
+      - given: a default RegoEngineBuilder and the conformance corpus directory "aggregates"
+        action: engine.build
+      - when: the query sum([1,2,3]) is evaluated
+        action: engine.eval
+        query: sum([1,2,3])
+        captureAs: eval
+      - and: the "aggregates" cases run
+        action: conformance.run
+        categories: [aggregates]
+        captureAs: run
+      - then: the single result value is 6
+        action: core.noop
+        asserts:
+          - var: eval.resultCount
+            equals: 1
+          - var: eval.value
+            equals: 6
+      - and: every "aggregates" case passes
+        action: core.noop
+        asserts:
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.excluded
+            equals: 0
+      - and: including sum over a set
+        action: engine.eval
+        query: sum({1, 2, 3})
+        captureAs: setSum
+        asserts:
+          - var: setSum.value
+            equals: 6
+  - name: blt-003-array-operations
+    description: 'BLT-003 Array operations. OpaNet scenario(s): E2E-P4-16.'
+    tags: [BLT-003, p0, E2E-P4-16, in-process, gate, existing, cover]
+    steps:
+      - given: a default RegoEngineBuilder and the array.concat cases of corpus directory "array"
+        action: engine.build
+      - when: the query array.concat([1], [2]) is evaluated
+        action: engine.eval
+        query: array.concat([1], [2])
+        captureAs: eval
+      - then: the single result value is [1, 2]
+        action: core.noop
+        asserts:
+          - var: eval.value
+            count: 2
+          - var: eval.value.0
+            equals: 1
+          - var: eval.value.1
+            equals: 2
+      - and: corpus cases test-array-0041 to test-array-0043 pass
+        action: conformance.run
+        cases:
+          - array/test-array-0041.yaml#array/concat
+          - 'array/test-array-0042.yaml#array/concat: err'
+          - 'array/test-array-0043.yaml#array/concat: err rhs'
+        captureAs: run
+        asserts:
+          - var: run.caseCount
+            equals: 3
+          - var: run.pass
+            equals: 3
+          - var: run.fail
+            equals: 0
+  - name: blt-004-set-operations
+    description: 'BLT-004 Set operations. OpaNet scenario(s): E2E-P4-16.'
+    tags: [BLT-004, p0, E2E-P4-16, in-process, gate, existing, cover]
+    steps:
+      - given: a default RegoEngineBuilder and the corpus directory "intersection"
+        action: engine.build
+      - when: the query intersection({{1, 2}, {2, 3}}) is evaluated
+        action: engine.eval
+        query: intersection({{1, 2}, {2, 3}})
+        captureAs: eval
+      - then: the single result value is the set {2}
+        action: core.noop
+        asserts:
+          - var: eval.value
+            count: 1
+          - var: eval.value.0
+            equals: 2
+      - and: every "intersection" case passes
+        action: conformance.run
+        categories: [intersection]
+        captureAs: run
+        asserts:
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.excluded
+            equals: 0
+      - and: including intersection(set()) = set()
+        action: engine.eval
+        query: intersection(set()) == set()
+        captureAs: empty
+        asserts:
+          - var: empty.value
+            isTrue: true
+  - name: blt-005-object-operations
+    description: 'BLT-005 Object operations. OpaNet scenario(s): E2E-P4-16, E2E-P4-14.'
+    tags: [BLT-005, p0, E2E-P4-16, E2E-P4-14, in-process, gate, existing, cover]
+    steps:
+      - given: a default RegoEngineBuilder and the corpus directory "objectget"
+        action: engine.build
+      - when: 'the queries object.get({"a": 1}, "a", 0) and object.get({"a": 1}, "b", 0) are evaluated'
+        action: engine.eval
+        query: 'object.get({"a": 1}, "a", 0)'
+        captureAs: present
+      - and: 'the second query object.get({"a": 1}, "b", 0)'
+        action: engine.eval
+        query: 'object.get({"a": 1}, "b", 0)'
+        captureAs: absent
+      - then: the results are 1 and 0
+        action: core.noop
+        asserts:
+          - var: present.value
+            equals: 1
+          - var: absent.value
+            equals: 0
+      - and: every "objectget" case passes
+        action: conformance.run
+        categories: [objectget]
+        captureAs: run
+        asserts:
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.excluded
+            equals: 0
+  - name: blt-006-string-concatenation
+    description: 'BLT-006 String concatenation. OpaNet scenario(s): E2E-P4-16.'
+    tags: [BLT-006, p0, E2E-P4-16, in-process, gate, existing, cover]
+    steps:
+      - given: a default RegoEngineBuilder
+        action: engine.build
+      - when: the query concat("-", ["a", "b"]) is evaluated
+        action: engine.eval
+        query: concat("-", ["a", "b"])
+        captureAs: eval
+      - then: the single result value is "a-b"
+        action: core.noop
+        asserts:
+          - var: eval.value
+            equals: a-b
+      - and: corpus cases strings/test-strings-0882 to 0886 pass
+        action: conformance.run
+        cases:
+          - strings/test-strings-0882.yaml#strings/concat
+          - 'strings/test-strings-0883.yaml#strings/concat: set'
+          - 'strings/test-strings-0884.yaml#strings/concat: undefined'
+          - 'strings/test-strings-0885.yaml#strings/concat: ref dest'
+          - 'strings/test-strings-0886.yaml#strings/concat: ref dest (2)'
+        captureAs: run
+        asserts:
+          - var: run.caseCount
+            equals: 5
+          - var: run.pass
+            equals: 5
+  - name: blt-007-string-matching
+    description: 'BLT-007 String matching. OpaNet scenario(s): E2E-P4-16.'
+    tags: [BLT-007, p0, E2E-P4-16, in-process, gate, existing, cover]
+    steps:
+      - given: a default RegoEngineBuilder
+        action: engine.build
+      - when: the queries startswith("abc", "a") and startswith("abc", "b") are evaluated
+        action: engine.eval
+        query: startswith("abc", "a")
+        captureAs: first
+      - and: the second query startswith("abc", "b")
+        action: engine.eval
+        query: startswith("abc", "b")
+        captureAs: second
+      - then: the first is true and the second is undefined
+        action: core.noop
+        asserts:
+          - var: first.value
+            isTrue: true
+          - var: second.defined
+            isFalse: true
+          - var: second.error
+            isNull: true
+      - and: corpus cases strings/test-strings-0897 and 0898 pass
+        action: conformance.run
+        cases:
+          - strings/test-strings-0897.yaml#strings/startswith
+          - 'strings/test-strings-0898.yaml#strings/startswith: undefined'
+        captureAs: run
+        asserts:
+          - var: run.caseCount
+            equals: 2
+          - var: run.pass
+            equals: 2
+  - name: blt-008-string-transformation
+    description: 'BLT-008 String transformation. OpaNet scenario(s): E2E-P4-16.'
+    tags: [BLT-008, p0, E2E-P4-16, in-process, gate, existing, cover]
+    steps:
+      - given: a default RegoEngineBuilder
+        action: engine.build
+      - when: the query upper("abc") is evaluated
+        action: engine.eval
+        query: upper("abc")
+        captureAs: eval
+      - then: the single result value is "ABC"
+        action: core.noop
+        asserts:
+          - var: eval.value
+            matches: ^ABC$
+          - var: eval.value
+            notEquals: abc
+      - and: corpus case strings/test-strings-0902 passes
+        action: conformance.run
+        cases: [strings/test-strings-0902.yaml#strings/upper]
+        captureAs: run
+        asserts:
+          - var: run.caseCount
+            equals: 1
+          - var: run.pass
+            equals: 1
+  - name: blt-009-string-splitting
+    description: 'BLT-009 String splitting. OpaNet scenario(s): E2E-P4-16.'
+    tags: [BLT-009, p0, E2E-P4-16, in-process, gate, existing, cover]
+    steps:
+      - given: a default RegoEngineBuilder
+        action: engine.build
+      - when: the query split("a,b", ",") is evaluated
+        action: engine.eval
+        query: split("a,b", ",")
+        captureAs: eval
+      - then: the single result value is ["a", "b"]
+        action: core.noop
+        asserts:
+          - var: eval.value
+            count: 2
+          - var: eval.value.0
+            equals: a
+          - var: eval.value.1
+            equals: b
+      - and: corpus cases strings/test-strings-0903 to 0905 pass
+        action: conformance.run
+        cases:
+          - 'strings/test-strings-0903.yaml#strings/split: empty text string'
+          - 'strings/test-strings-0903.yaml#strings/split: empty delim string'
+          - 'strings/test-strings-0903.yaml#strings/split: empty text and delim string'
+          - 'strings/test-strings-0904.yaml#strings/split: one'
+          - 'strings/test-strings-0905.yaml#strings/split: many'
+        captureAs: run
+        asserts:
+          - var: run.caseCount
+            equals: 5
+          - var: run.pass
+            equals: 5
+  - name: blt-010-regular-expressions
+    description: 'BLT-010 Regular expressions. OpaNet scenario(s): PAR-BI-04.'
+    tags: [BLT-010, p0, PAR-BI-04, in-process, gate, planned, cover]
+    steps:
+      - given: the full profile with the regex builtins of PG-06
+        action: engine.build
+        capabilities: supported
+      - when: the query regex.match("^a+$", "aaa") is evaluated
+        action: engine.eval
+        query: regex.match("^a+$", "aaa")
+        captureAs: eval
+      - and: the "regex*" corpus directories run
+        action: conformance.run
+        categories:
+          - regexfind
+          - regexfindallstringsubmatch
+          - regexisvalid
+          - regexmatch
+          - regexmatchtemplate
+          - regexreplace
+          - regexsplit
+        captureAs: run
+      - then: the result is true and every corpus case passes
+        action: core.noop
+        asserts:
+          - var: eval.value
+            isTrue: true
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.pass
+            equals: ${capture.run.caseCount}
+      - and: regex.match("(a+)+$", a string of 50 "a" then "b") returns within 1 second
+        why: The 1 second bound is EvalOptions.Timeout, so a backtracking engine fails with eval_cancel_error instead of a
+          timing assertion (NG-8).
+        action: engine.eval
+        query: regex.match("(a+)+$", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab")
+        timeoutMs: 1000
+        captureAs: redos
+        asserts:
+          - var: redos.error
+            isNull: true
+          - var: redos.value
+            isFalse: true
+  - name: blt-011-glob-matching
+    description: 'BLT-011 Glob matching. OpaNet scenario(s): PAR-BI-04.'
+    tags: [BLT-011, p0, PAR-BI-04, in-process, gate, planned, cover]
+    steps:
+      - given: the full profile with glob.match from PG-06
+        action: engine.build
+        capabilities: supported
+      - when: the query glob.match("a*", [], "abc") is evaluated
+        action: engine.eval
+        query: glob.match("a*", [], "abc")
+        captureAs: eval
+      - and: the "globmatch" corpus directory runs
+        action: conformance.run
+        categories: [globmatch]
+        captureAs: run
+      - then: the result is true and all 45 "globmatch" cases pass
+        action: core.noop
+        asserts:
+          - var: eval.value
+            isTrue: true
+          - var: run.caseCount
+            equals: 45
+          - var: run.pass
+            equals: 45
+          - var: run.fail
+            equals: 0
+  - name: blt-012-type-checking
+    description: 'BLT-012 Type checking. OpaNet scenario(s): E2E-P4-16.'
+    tags: [BLT-012, p0, E2E-P4-16, in-process, gate, existing, cover]
+    steps:
+      - given: a default RegoEngineBuilder and the corpus directory "typebuiltin"
+        action: engine.build
+      - when: the queries is_number(2) and is_number("2") are evaluated
+        action: engine.eval
+        query: is_number(2)
+        captureAs: number
+      - and: the second query is_number("2")
+        action: engine.eval
+        query: is_number("2")
+        captureAs: text
+      - then: the first is true and the second is undefined
+        action: core.noop
+        asserts:
+          - var: number.value
+            isTrue: true
+          - var: text.defined
+            isFalse: true
+          - var: text.error
+            isNull: true
+      - and: every "typebuiltin" case passes
+        action: conformance.run
+        categories: [typebuiltin]
+        captureAs: run
+        asserts:
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.excluded
+            equals: 0
+  - name: blt-013-type-conversion
+    description: 'BLT-013 Type conversion. OpaNet scenario(s): E2E-P4-16.'
+    tags: [BLT-013, p0, E2E-P4-16, in-process, gate, existing, cover]
+    steps:
+      - given: a default RegoEngineBuilder and the corpus directory "casts"
+        action: engine.build
+      - when: the query to_number("42") is evaluated
+        action: engine.eval
+        query: to_number("42")
+        captureAs: eval
+      - then: the single result value is 42
+        action: core.noop
+        asserts:
+          - var: eval.value
+            equals: 42
+      - and: every "casts" case passes
+        action: conformance.run
+        categories: [casts]
+        captureAs: run
+        asserts:
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.excluded
+            equals: 0
+      - and: including to_number("-42.0") = -42 and to_number(null) = 0
+        action: engine.eval
+        query: '[to_number("-42.0"), to_number(null)]'
+        captureAs: edges
+        asserts:
+          - var: edges.value.0
+            equals: -42
+          - var: edges.value.1
+            equals: 0
+  - name: blt-014-json-encoding-and-decoding
+    description: 'BLT-014 JSON encoding and decoding. OpaNet scenario(s): E2E-P4-14, E2E-P4-16.'
+    tags: [BLT-014, p0, E2E-P4-14, E2E-P4-16, in-process, gate, existing, cover]
+    steps:
+      - given: a default RegoEngineBuilder
+        action: engine.build
+      - when: the queries json.unmarshal("{\"a\":1}") and json.unmarshal("12345678901234567890") + 1 are evaluated
+        action: engine.eval
+        query: json.unmarshal("{\"a\":1}")
+        captureAs: object
+      - and: the second query json.unmarshal("12345678901234567890") + 1
+        action: engine.eval
+        query: json.unmarshal("12345678901234567890") + 1
+        captureAs: big
+      - then: 'the results are {"a": 1} and 12345678901234567891'
+        action: core.noop
+        asserts:
+          - var: object.value.a
+            equals: 1
+          - var: big.value
+            equals: '12345678901234567891'
+      - and: the json.unmarshal cases of corpus directory "jsonbuiltins" pass
+        action: conformance.run
+        cases:
+          - jsonbuiltins/test-jsonbuiltins-0925.yaml#jsonbuiltins/unmarshal
+          - jsonbuiltins/test-jsonbuiltins-0926.yaml#jsonbuiltins/unmarshal-non-string
+          - jsonbuiltins/test-jsonbuiltins-lone-surrogates.yaml#jsonbuiltins/json.unmarshal replaces a lone surrogate in a
+            value
+          - jsonbuiltins/test-jsonbuiltins-lone-surrogates.yaml#jsonbuiltins/json.unmarshal replaces a lone surrogate in an
+            object key
+          - jsonbuiltins/test-json-unmarshal-number-range.yaml#jsonbuiltins/unmarshal number beyond the supported exponent
+            is undefined
+          - jsonbuiltins/test-json-unmarshal-number-range.yaml#jsonbuiltins/unmarshal number with too big an exponent is undefined
+          - jsonbuiltins/test-json-unmarshal-number-range.yaml#jsonbuiltins/unmarshal number with large exponent within limits
+        captureAs: run
+        asserts:
+          - var: run.caseCount
+            equals: 7
+          - var: run.pass
+            equals: 7
+  - name: blt-015-yaml-encoding-and-decoding
+    description: 'BLT-015 YAML encoding and decoding. OpaNet scenario(s): PAR-BI-02.'
+    tags: [BLT-015, p0, PAR-BI-02, in-process, gate, planned, cover]
+    steps:
+      - given: the full profile with the yaml builtins of PG-04
+        action: engine.build
+        capabilities: supported
+      - when: 'the queries yaml.unmarshal("a: 1") and yaml.unmarshal("on: yes") are evaluated'
+        action: engine.eval
+        query: 'yaml.unmarshal("a: 1")'
+        captureAs: plain
+      - and: 'the second query yaml.unmarshal("on: yes")'
+        action: engine.eval
+        query: 'yaml.unmarshal("on: yes")'
+        captureAs: core12
+      - then: 'the results are {"a": 1} and {"on": "yes"} (YAML 1.2 core schema)'
+        action: core.noop
+        asserts:
+          - var: plain.value.a
+            equals: 1
+          - var: core12.value.on
+            equals: 'yes'
+          - var: core12.value.on
+            notEquals: 'true'
+      - and: the YAML 1.2 result is a string, not a boolean
+        action: engine.eval
+        query: 'yaml.unmarshal("on: yes") == {"on": "yes"}'
+        captureAs: exact
+        asserts:
+          - var: exact.value
+            isTrue: true
+  - name: blt-016-base64-encoding
+    description: 'BLT-016 Base64 encoding. OpaNet scenario(s): E2E-P4-16.'
+    tags: [BLT-016, p0, E2E-P4-16, in-process, gate, existing, cover]
+    steps:
+      - given: a default RegoEngineBuilder
+        action: engine.build
+      - when: the query base64.decode("YQ==") is evaluated
+        action: engine.eval
+        query: base64.decode("YQ==")
+        captureAs: eval
+      - then: the single result value is "a"
+        action: core.noop
+        asserts:
+          - var: eval.value
+            equals: a
+      - and: corpus cases base64builtins/test-base64builtins-0931 to 0935 pass
+        action: conformance.run
+        cases:
+          - base64builtins/test-base64builtins-0931.yaml#base64builtins/decode-1
+          - base64builtins/test-base64builtins-0932.yaml#base64builtins/decode-2
+          - base64builtins/test-base64builtins-0933.yaml#base64builtins/encode-slash
+          - base64builtins/test-base64builtins-0934.yaml#base64builtins/decode-slash
+          - base64builtins/test-base64builtins-0935.yaml#base64builtins/is_valid-true
+          - base64builtins/test-base64builtins-0935.yaml#base64builtins/is_valid-false
+        captureAs: run
+        asserts:
+          - var: run.caseCount
+            equals: 6
+          - var: run.pass
+            equals: 6
+  - name: blt-017-url-encoding
+    description: 'BLT-017 URL encoding. OpaNet scenario(s): PAR-BI-02.'
+    tags: [BLT-017, p0, PAR-BI-02, in-process, gate, planned, cover]
+    steps:
+      - given: the full profile with the urlquery builtins of PG-04
+        action: engine.build
+        capabilities: supported
+      - when: the query urlquery.decode("a%20b") is evaluated
+        action: engine.eval
+        query: urlquery.decode("a%20b")
+        captureAs: eval
+      - and: the "urlbuiltins" corpus directory runs
+        action: conformance.run
+        categories: [urlbuiltins]
+        captureAs: run
+      - then: the result is "a b" and every "urlbuiltins" case passes
+        action: core.noop
+        asserts:
+          - var: eval.value
+            equals: a b
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.pass
+            equals: ${capture.run.caseCount}
+  - name: blt-018-hashing
+    description: 'BLT-018 Hashing. OpaNet scenario(s): PAR-BI-08.'
+    tags: [BLT-018, p0, PAR-BI-08, in-process, gate, planned, cover]
+    steps:
+      - given: a RegoEngineBuilder with AddCryptoBuiltins() (PG-09)
+        action: engine.build
+        builtinPackages: [crypto]
+      - when: the query crypto.sha256("abc") is evaluated
+        action: engine.eval
+        query: crypto.sha256("abc")
+        captureAs: eval
+      - then: the result is "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        action: core.noop
+        asserts:
+          - var: eval.value
+            equals: ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+      - and: the "cryptosha256", "cryptosha1" and "cryptomd5" corpus directories pass
+        action: conformance.run
+        categories: [cryptosha256, cryptosha1, cryptomd5]
+        builtinPackages: [crypto]
+        captureAs: run
+        asserts:
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.excluded
+            equals: 0
+  - name: blt-019-hmac-validation
+    description: 'BLT-019 HMAC validation. OpaNet scenario(s): PAR-BI-08.'
+    tags: [BLT-019, p0, PAR-BI-08, in-process, gate, planned, cover]
+    steps:
+      - given: a RegoEngineBuilder with AddCryptoBuiltins() (PG-09)
+        action: engine.build
+        builtinPackages: [crypto]
+      - when: the "cryptohmacsha256" and "cryptohmacequal" corpus directories run
+        action: conformance.run
+        categories: [cryptohmacsha256, cryptohmacequal]
+        builtinPackages: [crypto]
+        captureAs: run
+      - then: every case passes
+        action: core.noop
+        asserts:
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.excluded
+            equals: 0
+      - and: so crypto.hmac.sha256 equals the corpus test vectors and crypto.hmac.equal compares them
+        why: RFC 4231 test case 2 (key "Jefe") as a direct check beside the corpus vectors.
+        action: engine.eval
+        query: crypto.hmac.sha256("what do ya want for nothing?", "Jefe")
+        captureAs: mac
+        asserts:
+          - var: mac.value
+            equals: 5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843
+      - and: crypto.hmac.equal accepts the equal MAC and rejects a different one
+        action: engine.eval
+        query: '[crypto.hmac.equal("5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843", "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"),
+          crypto.hmac.equal("5bdcc146", "5bdcc147")]'
+        captureAs: cmp
+        asserts:
+          - var: cmp.value.0
+            isTrue: true
+          - var: cmp.value.1
+            isFalse: true
+  - name: blt-020-x-509-certificate-parsing
+    description: 'BLT-020 X.509 certificate parsing. OpaNet scenario(s): PAR-BI-08.'
+    tags: [BLT-020, p0, PAR-BI-08, in-process, gate, planned, cover]
+    steps:
+      - given: a RegoEngineBuilder with AddCryptoBuiltins() (PG-09)
+        action: engine.build
+        builtinPackages: [crypto]
+      - and: a test certificate generated in the workspace
+        action: fixture.workspace
+      - and: a self-signed certificate for CN=svc.example.test valid during 2026
+        action: fixture.certificates
+        certificates:
+          - name: leaf
+            subject: CN=svc.example.test
+            usage: server
+            notBefore: '2026-01-01T00:00:00Z'
+            notAfter: '2027-01-01T00:00:00Z'
+            selfSigned: true
+        captureAs: certs
+      - and: its PEM text
+        action: fs.read
+        path: ${capture.certs.certs.leaf.certPath}
+        captureAs: pem
+      - when: the "cryptox509parsecertificates" corpus directory runs
+        action: conformance.run
+        categories: [cryptox509parsecertificates]
+        builtinPackages: [crypto]
+        captureAs: run
+      - and: the generated certificate is parsed with crypto.x509.parse_certificates
+        action: engine.eval
+        query: crypto.x509.parse_certificates(input.pem)
+        input:
+          pem: ${capture.pem.content}
+        captureAs: parsed
+      - then: every case passes
+        action: core.noop
+        asserts:
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.excluded
+            equals: 0
+      - and: including the Subject and NotBefore/NotAfter fields in Go's x509.Certificate JSON shape
+        action: core.noop
+        asserts:
+          - var: parsed.value
+            count: 1
+          - var: parsed.value.0.Subject.CommonName
+            equals: svc.example.test
+          - var: parsed.value.0.NotBefore
+            equals: '2026-01-01T00:00:00Z'
+          - var: parsed.value.0.NotAfter
+            equals: '2027-01-01T00:00:00Z'
+      - and: without AddCryptoBuiltins() the same cases are classified unsupported_builtin
+        action: conformance.run
+        categories: [cryptox509parsecertificates]
+        captureAs: bare
+        asserts:
+          - var: bare.pass
+            equals: 0
+          - var: bare.fail
+            equals: 0
+          - var: bare.unsupported
+            equals: ${capture.run.caseCount}
+  - name: blt-021-jwt-decoding
+    description: 'BLT-021 JWT decoding. OpaNet scenario(s): PAR-BI-09.'
+    tags: [BLT-021, p0, PAR-BI-09, in-process, gate, planned, cover]
+    steps:
+      - given: a RegoEngineBuilder with AddCryptoBuiltins() (PG-10)
+        action: engine.build
+        builtinPackages: [crypto]
+      - when: the "jwtbuiltins" corpus directory runs
+        action: conformance.run
+        categories: [jwtbuiltins]
+        builtinPackages: [crypto]
+        captureAs: run
+      - and: io.jwt.decode is called on an HS256 token whose signature is not checked
+        action: engine.eval
+        query: io.jwt.decode("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c")
+        captureAs: decoded
+      - then: io.jwt.decode returns [header, payload, signature hex] for every case without verifying the signature
+        action: core.noop
+        asserts:
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.pass
+            equals: ${capture.run.caseCount}
+          - var: decoded.value
+            count: 3
+          - var: decoded.value.0.alg
+            equals: HS256
+          - var: decoded.value.1.sub
+            equals: '1234567890'
+          - var: decoded.value.2
+            equals: 49f94ac7044948c78a285d904f87f0a4c7897f7e8f3a4eb2255fda750b2cc397
+  - name: blt-022-jwt-signature-verification
+    description: 'BLT-022 JWT signature verification. OpaNet scenario(s): PAR-BI-09.'
+    tags: [BLT-022, p0, PAR-BI-09, in-process, gate, planned, cover]
+    steps:
+      - given: a RegoEngineBuilder with AddCryptoBuiltins() (PG-10)
+        action: engine.build
+        builtinPackages: [crypto]
+      - when: the "jwtverifyrsa", "jwtverifyhs256", "jwtverifyhs384", "jwtverifyhs512" and "jwtverifyeddsa" corpus directories
+          run
+        action: conformance.run
+        categories: [jwtverifyrsa, jwtverifyhs256, jwtverifyhs384, jwtverifyhs512, jwtverifyeddsa]
+        builtinPackages: [crypto]
+        captureAs: run
+      - and: an HS256 token is verified with its secret, untouched and with a tampered signature
+        action: engine.eval
+        query: '[io.jwt.verify_hs256("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
+          "your-256-bit-secret"), io.jwt.verify_hs256("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.TflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
+          "your-256-bit-secret")]'
+        captureAs: verify
+      - then: 'every case passes: valid signatures return true and tampered signatures return false'
+        action: core.noop
+        asserts:
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.pass
+            equals: ${capture.run.caseCount}
+          - var: verify.value.0
+            isTrue: true
+          - var: verify.value.1
+            isFalse: true
+  - name: blt-023-jwt-verification-constraints
+    description: 'BLT-023 JWT verification constraints. OpaNet scenario(s): PAR-BI-09.'
+    tags: [BLT-023, p0, PAR-BI-09, in-process, gate, planned, cover]
+    steps:
+      - given: a RegoEngineBuilder with AddCryptoBuiltins() and EvalOptions.Now fixed per corpus case
+        action: engine.build
+        builtinPackages: [crypto]
+      - when: the "jwtdecodeverify" corpus directory runs
+        action: conformance.run
+        categories: [jwtdecodeverify]
+        builtinPackages: [crypto]
+        captureAs: run
+      - then: every case passes for the exp, nbf, iss, aud and alg constraints
+        action: core.noop
+        asserts:
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.excluded
+            equals: 0
+      - and: io.jwt.decode_verify of a token whose exp is one second before EvalOptions.Now returns [false, {}, {}]
+        why: The token is HS256 with secret "secret" and exp 1767225599 (2025-12-31T23:59:59Z).
+        action: engine.eval
+        query: 'io.jwt.decode_verify("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhbGljZSIsImV4cCI6MTc2NzIyNTU5OX0.c6U7ZRL27vjGSr6oJZQQhs-CG4bks5ow9ygzkA3eHCc",
+          {"secret": "secret"}) == [false, {}, {}]'
+        now: '2026-01-01T00:00:00Z'
+        captureAs: expired
+        asserts:
+          - var: expired.value
+            isTrue: true
+  - name: blt-024-timestamp-parsing
+    description: 'BLT-024 Timestamp parsing. OpaNet scenario(s): PAR-BI-07.'
+    tags: [BLT-024, p0, PAR-BI-07, in-process, gate, planned, cover]
+    steps:
+      - given: the full profile with the time builtins of PG-08
+        action: engine.build
+        capabilities: supported
+      - when: the query time.parse_rfc3339_ns("1970-01-01T00:00:00Z") is evaluated
+        action: engine.eval
+        query: time.parse_rfc3339_ns("1970-01-01T00:00:00Z")
+        captureAs: eval
+      - then: the result is 0
+        action: core.noop
+        asserts:
+          - var: eval.value
+            equals: 0
+      - and: every case of the "time" corpus directory passes
+        action: conformance.run
+        categories: [time]
+        captureAs: run
+        asserts:
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.excluded
+            equals: 0
+  - name: blt-025-time-calculations
+    description: 'BLT-025 Time calculations. OpaNet scenario(s): PAR-BI-07.'
+    tags: [BLT-025, p0, PAR-BI-07, in-process, gate, planned, cover]
+    steps:
+      - given: the full profile with the time builtins of PG-08
+        action: engine.build
+        capabilities: supported
+      - when: the query time.add_date(0, 0, 0, 1) is evaluated
+        action: engine.eval
+        query: time.add_date(0, 0, 0, 1)
+        captureAs: eval
+      - then: the result is 86400000000000
+        action: core.noop
+        asserts:
+          - var: eval.value
+            equals: 86400000000000
+  - name: blt-026-time-zones
+    description: >-
+      BLT-026 Time zones. OpaNet scenario(s): PAR-BI-07. The suite runs on the Linux and Windows CI legs, so the DST assertions
+      hold on both.
+    tags: [BLT-026, p0, PAR-BI-07, in-process, gate, planned, cover]
+    steps:
+      - given: the full profile with the time builtins of PG-08
+        action: engine.build
+        capabilities: supported
+      - when: the query time.clock([0, "UTC"]) is evaluated
+        action: engine.eval
+        query: time.clock([0, "UTC"])
+        captureAs: eval
+      - then: the result is [0, 0, 0]
+        action: core.noop
+        asserts:
+          - var: eval.value
+            count: 3
+          - var: eval.value.0
+            equals: 0
+          - var: eval.value.1
+            equals: 0
+          - var: eval.value.2
+            equals: 0
+      - and: time.date across the 2026 America/New_York DST change equals Go's result on Linux and Windows
+        why: 'DST starts 2026-03-08 07:00 UTC: 04:30 UTC is 23:30 EST the day before on 7 March and 00:30 EDT on 9 March;
+          06:59:59 UTC is 01:59:59 EST and 07:00 UTC is 03:00 EDT.'
+        action: engine.eval
+        query: '[time.date([time.parse_rfc3339_ns("2026-03-07T04:30:00Z"), "America/New_York"]), time.date([time.parse_rfc3339_ns("2026-03-09T04:30:00Z"),
+          "America/New_York"]), time.clock([time.parse_rfc3339_ns("2026-03-08T06:59:59Z"), "America/New_York"]), time.clock([time.parse_rfc3339_ns("2026-03-08T07:00:00Z"),
+          "America/New_York"])] == [[2026, 3, 6], [2026, 3, 9], [1, 59, 59], [3, 0, 0]]'
+        captureAs: dst
+        asserts:
+          - var: dst.value
+            isTrue: true
+          - var: dst.error
+            isNull: true
+  - name: blt-027-network-cidr-containment
+    description: 'BLT-027 Network CIDR containment. OpaNet scenario(s): PAR-BI-10.'
+    tags: [BLT-027, p0, PAR-BI-10, in-process, gate, planned, cover]
+    steps:
+      - given: a RegoEngineBuilder with AddNetBuiltins() (PG-11)
+        action: engine.build
+        builtinPackages: [net]
+      - when: the query net.cidr_contains("10.0.0.0/8", "10.1.2.3") is evaluated
+        action: engine.eval
+        query: net.cidr_contains("10.0.0.0/8", "10.1.2.3")
+        captureAs: eval
+      - and: the "netcidrcontains" corpus runs
+        action: conformance.run
+        categories: [netcidrcontains]
+        builtinPackages: [net]
+        captureAs: run
+      - then: the result is true and every corpus case passes
+        action: core.noop
+        asserts:
+          - var: eval.value
+            isTrue: true
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.pass
+            equals: ${capture.run.caseCount}
+  - name: blt-028-network-cidr-overlap
+    description: 'BLT-028 Network CIDR overlap. OpaNet scenario(s): PAR-BI-10.'
+    tags: [BLT-028, p0, PAR-BI-10, in-process, gate, planned, cover]
+    steps:
+      - given: a RegoEngineBuilder with AddNetBuiltins() (PG-11)
+        action: engine.build
+        builtinPackages: [net]
+      - when: the query net.cidr_intersects("10.0.0.0/8", "10.1.0.0/16") is evaluated
+        action: engine.eval
+        query: net.cidr_intersects("10.0.0.0/8", "10.1.0.0/16")
+        captureAs: eval
+      - and: the "netcidrintersects" corpus runs
+        action: conformance.run
+        categories: [netcidrintersects]
+        builtinPackages: [net]
+        captureAs: run
+      - then: the result is true and every corpus case passes
+        action: core.noop
+        asserts:
+          - var: eval.value
+            isTrue: true
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.pass
+            equals: ${capture.run.caseCount}
+  - name: blt-029-dns-resolution
+    description: 'BLT-029 DNS resolution. OpaNet scenario(s): PAR-BI-10.'
+    tags: [BLT-029, p0, PAR-BI-10, in-process, gate, planned, cover]
+    steps:
+      - given: AddNetBuiltins() with a fake IDnsResolver mapping "svc.example.test" to 10.0.0.1 and fd00::1
+        why: The fake resolver answers only the mapped name and fails every other lookup.
+        action: engine.build
+        builtinPackages: [net]
+        services:
+          dns:
+            svc.example.test: [10.0.0.1, 'fd00::1']
+      - when: the query net.lookup_ip_addr("svc.example.test") is evaluated
+        action: engine.eval
+        query: net.lookup_ip_addr("svc.example.test")
+        captureAs: eval
+      - then: the result is the set {"10.0.0.1", "fd00::1"}
+        action: core.noop
+        asserts:
+          - var: eval.value
+            count: 2
+          - var: eval.value
+            contains: 10.0.0.1
+          - var: eval.value
+            contains: fd00::1
+      - and: a resolver failure makes the call undefined
+        action: engine.eval
+        query: net.lookup_ip_addr("unknown.example.test")
+        captureAs: failed
+        asserts:
+          - var: failed.defined
+            isFalse: true
+          - var: failed.error
+            isNull: true
+      - and: or eval_builtin_error with StrictBuiltinErrors
+        action: engine.eval
+        query: net.lookup_ip_addr("unknown.example.test")
+        strictBuiltinErrors: true
+        captureAs: strict
+        asserts:
+          - var: strict.error.code
+            equals: eval_builtin_error
+  - name: blt-030-external-http-calls
+    description: 'BLT-030 External HTTP calls. OpaNet scenario(s): PAR-BI-17.'
+    tags: [BLT-030, p0, PAR-BI-17, loopback-http, gate, new, cover]
+    steps:
+      - given: AddNetBuiltins() and a LoopbackHttpFixture on 127.0.0.1:0 serving GET /items as 200 application/json {"items":[1,2]}
+        action: httpstub.start
+        routes:
+          - method: GET
+            path: /items
+            status: 200
+            headers:
+              Content-Type: application/json
+            body: '{"items":[1,2]}'
+          - method: GET
+            path: /missing
+            status: 404
+        captureAs: stub
+      - and: an engine with the net builtins that sends through the stub
+        action: engine.build
+        builtinPackages: [net]
+        services:
+          http: stub
+        captureAs: engine
+        asserts:
+          - var: engine.ok
+            isTrue: true
+      - when: 'the query r := http.send({"method": "get", "url": "<fixture>/items"}) is evaluated'
+        action: engine.eval
+        query: 'http.send({"method": "get", "url": "${capture.stub.url}/items"})'
+        captureAs: ok200
+      - then: 'r.status_code is 200, r.body is {"items": [1, 2]} and r.raw_body is "{\"items\":[1,2]}"'
+        action: core.noop
+        asserts:
+          - var: ok200.value.status_code
+            equals: 200
+          - var: ok200.value.body.items
+            count: 2
+          - var: ok200.value.body.items.0
+            equals: 1
+          - var: ok200.value.body.items.1
+            equals: 2
+          - var: ok200.value.raw_body
+            equals: '{"items":[1,2]}'
+      - and: a GET of <fixture>/missing returning 404 yields r.status_code 404 without an evaluation error
+        action: engine.eval
+        query: 'http.send({"method": "get", "url": "${capture.stub.url}/missing"})'
+        captureAs: notFound
+        asserts:
+          - var: notFound.value.status_code
+            equals: 404
+          - var: notFound.error
+            isNull: true
+      - and: the fixture recorded exactly 2 requests with a User-Agent of the form "OpaNet/<version>"
+        action: httpstub.requests
+        captureAs: seen
+        asserts:
+          - var: seen.count
+            equals: 2
+          - var: seen.requests.0.headers.User-Agent
+            matches: ^OpaNet/\d+\.\d+
+          - var: seen.requests.1.headers.User-Agent
+            matches: ^OpaNet/\d+\.\d+
+  - name: blt-031-graph-reachability
+    description: 'BLT-031 Graph reachability. OpaNet scenario(s): PAR-BI-06.'
+    tags: [BLT-031, p0, PAR-BI-06, in-process, gate, planned, cover]
+    steps:
+      - given: the full profile with graph.reachable from PG-07
+        action: engine.build
+        capabilities: supported
+      - when: 'the query graph.reachable({"a": ["b"], "b": []}, {"a"}) is evaluated'
+        action: engine.eval
+        query: 'graph.reachable({"a": ["b"], "b": []}, {"a"})'
+        captureAs: eval
+      - and: the "reachable" corpus runs
+        action: conformance.run
+        categories: [reachable]
+        captureAs: run
+      - then: the result is the set {"a", "b"} and every corpus case passes
+        action: core.noop
+        asserts:
+          - var: eval.value
+            count: 2
+          - var: eval.value
+            contains: a
+          - var: eval.value
+            contains: b
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.pass
+            equals: ${capture.run.caseCount}
+  - name: blt-032-semantic-version-comparison
+    description: 'BLT-032 Semantic version comparison. OpaNet scenario(s): PAR-BI-06.'
+    tags: [BLT-032, p0, PAR-BI-06, in-process, gate, planned, cover]
+    steps:
+      - given: the full profile with the semver builtins of PG-07
+        action: engine.build
+        capabilities: supported
+      - when: the query semver.compare("1.2.0", "1.3.0") is evaluated
+        action: engine.eval
+        query: semver.compare("1.2.0", "1.3.0")
+        captureAs: eval
+      - and: the "semvercompare" corpus runs
+        action: conformance.run
+        categories: [semvercompare]
+        captureAs: run
+      - then: the result is -1 and every corpus case passes
+        action: core.noop
+        asserts:
+          - var: eval.value
+            equals: -1
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.pass
+            equals: ${capture.run.caseCount}
+  - name: blt-033-units-parsing
+    description: 'BLT-033 Units parsing. OpaNet scenario(s): PAR-BI-06.'
+    tags: [BLT-033, p0, PAR-BI-06, in-process, gate, planned, cover]
+    steps:
+      - given: the full profile with the units builtins of PG-07
+        action: engine.build
+        capabilities: supported
+      - when: the query units.parse_bytes("1KiB") is evaluated
+        action: engine.eval
+        query: units.parse_bytes("1KiB")
+        captureAs: eval
+      - and: the "units" corpus runs
+        action: conformance.run
+        categories: [units]
+        captureAs: run
+      - then: the result is 1024 and all 154 "units" cases pass
+        action: core.noop
+        asserts:
+          - var: eval.value
+            equals: 1024
+          - var: run.caseCount
+            equals: 154
+          - var: run.pass
+            equals: 154
+          - var: run.fail
+            equals: 0
+  - name: blt-034-json-filtering-and-removal
+    description: 'BLT-034 JSON filtering and removal. OpaNet scenario(s): PAR-BI-03.'
+    tags: [BLT-034, p0, PAR-BI-03, in-process, gate, planned, cover]
+    steps:
+      - given: the full profile with json.remove and json.filter from PG-05
+        action: engine.build
+        capabilities: supported
+      - when: 'the query json.remove({"a": 1, "b": 2}, ["/b"]) is evaluated'
+        action: engine.eval
+        query: 'json.remove({"a": 1, "b": 2}, ["/b"])'
+        captureAs: eval
+      - and: the "jsonremove" and "jsonfilter" corpora run
+        action: conformance.run
+        categories: [jsonremove, jsonfilter]
+        captureAs: run
+      - then: 'the result is {"a": 1} and every corpus case passes'
+        action: core.noop
+        asserts:
+          - var: eval.value.a
+            equals: 1
+          - var: eval.value.b
+            isNull: true
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.pass
+            equals: ${capture.run.caseCount}
+  - name: blt-035-json-patch-operations
+    description: 'BLT-035 JSON patch operations. OpaNet scenario(s): PAR-BI-03.'
+    tags: [BLT-035, p0, PAR-BI-03, in-process, gate, planned, cover]
+    steps:
+      - given: the full profile with json.patch from PG-05
+        action: engine.build
+        capabilities: supported
+      - when: 'the query json.patch({"a": 1}, [{"op": "replace", "path": "/a", "value": 2}]) is evaluated'
+        action: engine.eval
+        query: 'json.patch({"a": 1}, [{"op": "replace", "path": "/a", "value": 2}])'
+        captureAs: eval
+      - then: 'the result is {"a": 2}'
+        action: core.noop
+        asserts:
+          - var: eval.value.a
+            equals: 2
+      - and: every case of the "jsonpatch" corpus directory passes
+        action: conformance.run
+        categories: [jsonpatch]
+        captureAs: run
+        asserts:
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.excluded
+            equals: 0
+  - name: blt-036-bitwise-operations
+    description: 'BLT-036 Bitwise operations. OpaNet scenario(s): PAR-BI-03.'
+    tags: [BLT-036, p0, PAR-BI-03, in-process, gate, planned, cover]
+    steps:
+      - given: the full profile with the bits builtins of PG-05
+        action: engine.build
+        capabilities: supported
+      - when: the query bits.and(6, 3) is evaluated
+        action: engine.eval
+        query: bits.and(6, 3)
+        captureAs: eval
+      - then: the result is 2
+        action: core.noop
+        asserts:
+          - var: eval.value
+            equals: 2
+      - and: bits.lsh(1, 100) returns the exact arbitrary-precision value
+        action: engine.eval
+        query: bits.lsh(1, 100)
+        captureAs: big
+        asserts:
+          - var: big.value
+            equals: '1267650600228229401496703205376'
+  - name: blt-037-random-and-nondeterministic-functions
+    description: 'BLT-037 Random and nondeterministic functions. OpaNet scenario(s): PAR-BI-18.'
+    tags: [BLT-037, p0, PAR-BI-18, in-process, gate, new, cover]
+    steps:
+      - given: the full profile with rand.intn from PG-12 and EvalOptions.Seed = 7
+        action: engine.build
+        capabilities: supported
+      - when: rand.intn is evaluated for 1,000 distinct keys with n = 10
+        action: engine.eval
+        query: '[rand.intn(sprintf("k%d", [i]), 10) | some i in numbers.range(1, 1000)]'
+        seed: 7
+        captureAs: draws
+      - then: every value is an integer in [0, 10) and each of 0 to 9 occurs at least once
+        action: engine.eval
+        query: '[count([v | some v in input.draws; is_number(v); v == floor(v); v >= 0; v < 10]), count({v | some v in input.draws})]'
+        input:
+          draws: ${capture.draws.value}
+        captureAs: stats
+        asserts:
+          - var: draws.value
+            count: 1000
+          - var: stats.value.0
+            equals: 1000
+          - var: stats.value.1
+            equals: 10
+      - and: rand.intn("k", 0) is 0 and rand.intn("k", -10) is in [0, 10)
+        action: engine.eval
+        query: '[rand.intn("k", 0), rand.intn("k", -10)]'
+        seed: 7
+        captureAs: edges
+        asserts:
+          - var: edges.value.0
+            equals: 0
+          - var: edges.value.1
+            gte: 0
+          - var: edges.value.1
+            lt: 10
+      - and: rand.intn("k", 10) == rand.intn("k", 10) within one evaluation
+        action: engine.eval
+        query: rand.intn("k", 10) == rand.intn("k", 10)
+        seed: 7
+        captureAs: stable
+        asserts:
+          - var: stable.value
+            isTrue: true
+  - name: blt-038-runtime-information
+    description: 'BLT-038 Runtime information. OpaNet scenario(s): PAR-BI-13.'
+    tags: [BLT-038, p0, PAR-BI-13, in-process, gate, planned, cover]
+    steps:
+      - given: the full profile with opa.runtime from PG-13
+        action: engine.build
+        capabilities: supported
+      - when: the query opa.runtime() is evaluated
+        action: engine.eval
+        query: opa.runtime()
+        captureAs: eval
+      - then: the result is an object with upstream's keys env, version and commit
+        action: core.noop
+        asserts:
+          - var: eval.value.env
+            isNotNull: true
+          - var: eval.value.version
+            isNotNull: true
+          - var: eval.value.commit
+            isNotNull: true
+      - and: version is OpaNet's version
+        why: OpaNet's version is the Nerdbank.GitVersioning semantic version. No action reads the engine's own version yet
+          (proposal engine.inspect what=version), so this checks its form only.
+        action: core.noop
+        asserts:
+          - var: eval.value.version
+            matches: ^\d+\.\d+\.\d+
+          - var: eval.value.version
+            notEquals: 1.23.0
+  - name: blt-039-debugging
+    description: 'BLT-039 Debugging. OpaNet scenario(s): PAR-BI-19.'
+    tags: [BLT-039, p0, PAR-BI-19, in-process, gate, new, cover]
+    steps:
+      - given: a default RegoEngineBuilder with module "p if { trace(\"marker\"); true }"
+        action: engine.build
+        modules:
+          x.rego: 'package x
+
+
+            p if { trace("marker"); true }
+
+            '
+      - when: data.x.p is evaluated with EvalOptions.Trace = Notes
+        action: engine.eval
+        query: data.x.p
+        trace: notes
+        captureAs: notes
+      - and: then with Trace = Full
+        action: engine.eval
+        query: data.x.p
+        trace: full
+        captureAs: full
+      - and: then with Trace = Off
+        action: engine.eval
+        query: data.x.p
+        trace: 'off'
+        captureAs: quiet
+      - then: every evaluation returns true
+        action: core.noop
+        asserts:
+          - var: notes.value
+            isTrue: true
+          - var: full.value
+            isTrue: true
+          - var: quiet.value
+            isTrue: true
+      - and: the Notes trace holds exactly one Note event with message "marker"
+        action: core.noop
+        asserts:
+          - var: notes.trace
+            count: 1
+          - var: notes.trace.0.op
+            equals: Note
+          - var: notes.trace.0.message
+            equals: marker
+      - and: the Full trace contains that Note event and the Off result has a null trace
+        action: core.noop
+        asserts:
+          - var: full.trace
+            matches: '"Note"'
+          - var: full.trace
+            matches: '"marker"'
+          - var: quiet.trace
+            isNull: true
+  - name: blt-040-json-schema-matching
+    description: 'BLT-040 JSON Schema matching. OpaNet scenario(s): PAR-BI-13.'
+    tags: [BLT-040, p0, PAR-BI-13, in-process, gate, planned, cover]
+    steps:
+      - given: a RegoEngineBuilder with AddJsonSchemaBuiltins() (PG-13)
+        action: engine.build
+        builtinPackages: [jsonschema]
+      - when: 'json.match_schema is evaluated for {"name": "a"} and {"name": 1} against a schema requiring a string "name"'
+        action: engine.eval
+        query: 'json.match_schema({"name": "a"}, {"type": "object", "properties": {"name": {"type": "string"}}, "required":
+          ["name"]})'
+        captureAs: good
+      - and: 'the same schema against {"name": 1}'
+        action: engine.eval
+        query: 'json.match_schema({"name": 1}, {"type": "object", "properties": {"name": {"type": "string"}}, "required":
+          ["name"]})'
+        captureAs: bad
+      - then: the first returns [true, []] and the second [false, <errors naming "name">]
+        action: core.noop
+        asserts:
+          - var: good.value.0
+            isTrue: true
+          - var: good.value.1
+            count: 0
+          - var: bad.value.0
+            isFalse: true
+          - var: bad.value.1
+            count: 1
+          - var: bad.value.1.0.field
+            equals: name
+      - and: every case of the "jsonschema" corpus directory passes
+        action: conformance.run
+        categories: [jsonschema]
+        builtinPackages: [jsonschema]
+        captureAs: run
+        asserts:
+          - var: run.caseCount
+            gt: 0
+          - var: run.fail
+            equals: 0
+          - var: run.unsupported
+            equals: 0
+          - var: run.excluded
+            equals: 0
+  - name: blt-041-built-in-error-handling
+    description: 'BLT-041 Built-in error handling. OpaNet scenario(s): PAR-BI-20, E2E-P4-16.'
+    tags: [BLT-041, p0, PAR-BI-20, E2E-P4-16, in-process, gate, new, cover]
+    steps:
+      - given: a default RegoEngineBuilder
+        action: engine.build
+      - when: the query x := to_number("invalid") is evaluated with default EvalOptions
+        action: engine.eval
+        query: x := to_number("invalid")
+        captureAs: lenient
+      - then: no exception is thrown and ResultSet.IsUndefined is true
+        action: core.noop
+        asserts:
+          - var: lenient.error
+            isNull: true
+          - var: lenient.defined
+            isFalse: true
+          - var: lenient.resultCount
+            equals: 0
+      - and: the same query is evaluated with EvalOptions.StrictBuiltinErrors = true
+        action: engine.eval
+        query: x := to_number("invalid")
+        strictBuiltinErrors: true
+        captureAs: strict
+      - and: RegoEvalException with code "eval_builtin_error" is thrown and its message ends with "invalid syntax"
+        action: core.noop
+        asserts:
+          - var: strict.error.code
+            equals: eval_builtin_error
+          - var: strict.error.message
+            endsWith: invalid syntax
+  - name: blt-042-built-in-caching
+    description: 'BLT-042 Built-in caching. OpaNet scenario(s): PAR-BI-11, PAR-BI-12, PAR-LANG-05.'
+    tags: [BLT-042, p0, PAR-BI-11, PAR-BI-12, PAR-LANG-05, in-process, gate, planned, cover]
+    steps:
+      - given: 'AddNetBuiltins() with a stub HttpMessageHandler returning "Cache-Control: max-age=60" and an inter-query cache'
+        action: httpstub.start
+        routes:
+          - method: GET
+            path: /cached
+            status: 200
+            headers:
+              Content-Type: application/json
+              Cache-Control: max-age=60
+            body: '{"v":1}'
+          - method: GET
+            path: /forced
+            status: 200
+            headers:
+              Content-Type: application/json
+            body: '{"v":2}'
+          - method: GET
+            path: /unforced
+            status: 200
+            headers:
+              Content-Type: application/json
+            body: '{"v":3}'
+        captureAs: stub
+      - and: an engine with the net builtins, the stub and an inter-query cache
+        action: engine.build
+        builtinPackages: [net]
+        services:
+          http: stub
+        interQueryCache:
+          maxSizeBytes: 10485760
+      - when: 'one prepared query calling http.send with "cache": true is evaluated twice'
+        action: engine.eval
+        query: 'http.send({"method": "get", "url": "${capture.stub.url}/cached", "cache": true}).body.v'
+        repeat: 2
+        captureAs: cached
+      - then: the stub handler recorded exactly 1 request
+        action: httpstub.requests
+        path: /cached
+        captureAs: cachedSeen
+        asserts:
+          - var: cached.value
+            equals: 1
+          - var: cachedSeen.count
+            equals: 1
+      - and: 'with "force_cache": true against a loopback server the hit count is 1'
+        action: engine.eval
+        query: 'http.send({"method": "get", "url": "${capture.stub.url}/forced", "force_cache": true, "force_cache_duration_seconds":
+          60}).body.v'
+        repeat: 2
+        captureAs: forced
+      - and: the forced route was hit once
+        action: httpstub.requests
+        path: /forced
+        captureAs: forcedSeen
+        asserts:
+          - var: forced.value
+            equals: 2
+          - var: forcedSeen.count
+            equals: 1
+      - and: and 2 without it
+        action: engine.eval
+        query: 'http.send({"method": "get", "url": "${capture.stub.url}/unforced", "cache": true}).body.v'
+        repeat: 2
+        captureAs: unforced
+      - and: the route without force_cache and without cache headers was hit twice
+        action: httpstub.requests
+        path: /unforced
+        captureAs: unforcedSeen
+        asserts:
+          - var: unforced.value
+            equals: 3
+          - var: unforcedSeen.count
+            equals: 2
+  - name: blt-043-custom-built-in-functions
+    description: 'BLT-043 Custom built-in functions. OpaNet scenario(s): PAR-LANG-06, E2E-P4-08.'
+    tags: [BLT-043, p0, PAR-LANG-06, E2E-P4-08, in-process, gate, planned, cover]
+    steps:
+      - given: a RegoEngineBuilder that declares "acme.double(number) => number" with an implementation returning 2 * x (PG-17)
+        action: engine.build
+        customBuiltins:
+          - name: acme.double
+            decl:
+              args: [number]
+              result: number
+            behavior: return
+            returns: 2 * x
+      - when: the query acme.double(2) is evaluated
+        action: engine.eval
+        query: acme.double(2)
+        captureAs: eval
+      - then: the single result value is 4
+        action: core.noop
+        asserts:
+          - var: eval.resultCount
+            equals: 1
+          - var: eval.value
+            equals: 4
+      - and: acme.double("x") fails to compile with OPA's rego_type_error for the argument
+        action: engine.build
+        name: bad
+        modules:
+          x.rego: 'package x
+
+
+            y := acme.double("x")
+
+            '
+        customBuiltins:
+          - name: acme.double
+            decl:
+              args: [number]
+              result: number
+            behavior: return
+            returns: 2 * x
+        captureAs: bad
+        asserts:
+          - var: bad.ok
+            isFalse: true
+          - var: bad.errors.0.code
+            equals: rego_type_error
+          - var: bad.errors.0.message
+            contains: acme.double

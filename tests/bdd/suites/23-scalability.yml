@@ -1,0 +1,289 @@
+# Generated from docs/test-scenarios/opanet/23-scalability.feature and the authored steps;
+# edit this suite directly from now on (the feature file is the specification it came from).
+suite: scalability
+description: >-
+  OpaNet acceptance cases for OPA test catalog TS-23 (Scalability), generated from docs/test-scenarios/opanet/23-scalability.feature:
+  one case per catalog id. Tags give the catalog id, priority, OpaNet scenario ids, tier, gating, coverage status and the
+  coverage-vote recommendation (cover, defer, merge, out; docs/parity/upstream-e2e-scenarios.md section 3).
+defaults:
+  timeoutSec: 600
+tests:
+  - name: scl-001-policy-rules
+    description: 'SCL-001 Policy rules. OpaNet scenario(s): PAR-PERF-19, E2E-P3-14.'
+    tags: [SCL-001, p1, PAR-PERF-19, E2E-P3-14, in-process, off-gate, new, out]
+    examples:
+      - rules: '10'
+      - rules: '100'
+      - rules: '1000'
+      - rules: '10000'
+    steps:
+      - given: one generated module with <rules> rules, where rule i is "allow if input.id == \"i\"" for 90% of the rules
+          and "allow if lower(input.id) == \"i\"" for the rest
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-PERF-19 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: 'the module is compiled and data.p.allow is evaluated with input {"id": "7"}'
+        action: core.noop
+      - then: compile time, P50, P99, throughput, errors and peak working set are recorded for <rules> rules
+        action: core.noop
+      - and: the result is true and the error count is 0
+        action: core.noop
+  - name: scl-002-policy-modules
+    description: 'SCL-002 Policy modules. OpaNet scenario(s): PAR-PERF-19.'
+    tags: [SCL-002, p1, PAR-PERF-19, in-process, off-gate, new, out]
+    examples:
+      - modules: '1'
+      - modules: '10'
+      - modules: '100'
+      - modules: '1000'
+    steps:
+      - given: <modules> generated modules of 10 rules each, one package per module
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-PERF-19 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the engine is built and a query over the last package is evaluated
+        action: core.noop
+      - then: compile time, P50, P99 and peak working set are recorded for <modules> modules
+        action: core.noop
+      - and: the result equals the generated expectation
+        action: core.noop
+  - name: scl-003-data-document-size
+    description: 'SCL-003 Data document size. OpaNet scenario(s): PAR-PERF-20.'
+    tags: [SCL-003, p1, PAR-PERF-20, in-process, off-gate, new, out]
+    examples:
+      - size: 1 KiB
+      - size: 1 MiB
+      - size: 10 MiB
+      - size: 100 MiB
+    steps:
+      - given: a data document of <size> generated from seed 42
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-PERF-20 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: data.users[input.id].roles is evaluated for a known user
+        action: core.noop
+      - then: load time, P50, P99, throughput and peak working set are recorded for <size>
+        action: core.noop
+      - and: the result equals the generated roles
+        action: core.noop
+  - name: scl-004-input-size
+    description: 'SCL-004 Input size. OpaNet scenario(s): PAR-PERF-20, E2E-P7-09.'
+    tags: [SCL-004, p1, PAR-PERF-20, E2E-P7-09, in-process, designer-host, off-gate, new, out]
+    steps:
+      - given: inputs of 1 KiB, 64 KiB, about 1 MiB and 10 MiB generated from seed 42
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-PERF-20 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: count([i | some i in input.items; i.price > 100]) is evaluated in-process at each size, and through POST /api/v1/eval
+          up to the designer limit
+        action: core.noop
+      - then: P50, P99 and peak working set are recorded per size and the knee is named
+        action: core.noop
+      - and: every count equals the generated expectation
+        action: core.noop
+      - and: the largest body under 1 MiB returns 200 and a body of 1 MiB + 1 byte returns 413 "opanet_body_too_large"
+        action: core.noop
+  - name: scl-005-concurrent-clients
+    description: 'SCL-005 Concurrent clients. OpaNet scenario(s): PAR-PERF-21, E2E-P4-05, E2E-P7-07.'
+    tags: [SCL-005, p1, PAR-PERF-21, E2E-P4-05, E2E-P7-07, in-process, designer-host, off-gate, new, out]
+    steps:
+      - given: one shared PreparedQuery for data.authz.allow and a designer host on loopback
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-PERF-21 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: evaluations run from 1, 8 and 64 in-process tasks, /api/v1/eval from 1, 8 and 32 loopback clients, and 1 to
+          17 /lsp sessions send hover every second
+        action: core.noop
+      - then: achieved rate, P50, P99, errors and peak memory are recorded per level and the knee is named
+        action: core.noop
+      - and: every decision is correct
+        action: core.noop
+      - and: the 17th session gets 503 "opanet_session_limit" while sessions 1 to 16 keep answering hover
+        action: core.noop
+  - name: scl-006-target-request-rate
+    description: 'SCL-006 Target request rate. OpaNet scenario(s): PAR-PERF-21.'
+    tags: [SCL-006, p1, PAR-PERF-21, in-process, off-gate, new, out]
+    examples:
+      - rate: '1000'
+      - rate: '10000'
+      - rate: '100000'
+    steps:
+      - given: an open-loop driver targeting <rate> evaluations per second on one shared PreparedQuery
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-PERF-21 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: it runs for 60 seconds
+        action: core.noop
+      - then: achieved rate, P50, P99 and errors are recorded for <rate>
+        action: core.noop
+      - and: every decision is correct
+        action: core.noop
+  - name: scl-007-bundle-size
+    description: 'SCL-007 Bundle size. OpaNet scenario(s): PAR-PERF-22.'
+    tags: [SCL-007, p1, PAR-PERF-22, local-fs, off-gate, new, out]
+    examples:
+      - size: 1 MiB
+      - size: 10 MiB
+      - size: 100 MiB
+    steps:
+      - given: a bundle of <size> with root "b1" and data.b1.x = 1, generated into a TempDirFixture
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-PERF-22 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: it is activated with RegoEngineBuilder.AddBundle and data.b1.x is evaluated
+        action: core.noop
+      - then: activation time, P50, P99 and peak working set are recorded for <size>
+        action: core.noop
+      - and: the result is 1
+        action: core.noop
+  - name: scl-008-bundles-per-instance
+    description: 'SCL-008 Bundles per instance. OpaNet scenario(s): PAR-PERF-22, E2E-P5-12.'
+    tags: [SCL-008, p1, PAR-PERF-22, E2E-P5-12, local-fs, off-gate, new, out]
+    examples:
+      - count: '1'
+      - count: '10'
+      - count: '50'
+      - count: '200'
+    steps:
+      - given: <count> bundles of 100 KiB with disjoint roots "b1" to "b<count>", bundle K defining data.bK.x = K
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-PERF-22 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: all are added to one engine and data.b1.x and data.b<count>.x are evaluated
+        action: core.noop
+      - then: activation time, P50, P99 and peak working set are recorded for <count> bundles
+        action: core.noop
+      - and: the results are 1 and <count>
+        action: core.noop
+  - name: scl-009-opa-replicas
+    description: 'SCL-009 OPA replicas. OpaNet scenario(s): PAR-PERF-23, PAR-SRV-10.'
+    tags: [SCL-009, p1, PAR-PERF-23, PAR-SRV-10, process, off-gate, scope-gated, out]
+    examples:
+      - replicas: '1'
+      - replicas: '2'
+      - replicas: '4'
+      - replicas: '8'
+    steps:
+      - given: <replicas> OpaNet.Server replicas behind the test's round-robin proxy, fed by one loopback bundle service
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-PERF-23, PAR-SRV-10 (excluded area D6/PD-3, PD-4
+          or NG-8; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: the load driver ramps until the knee
+        action: core.noop
+      - then: aggregate throughput, P99, errors and peak memory per process are recorded for <replicas> replicas
+        action: core.noop
+      - and: every decision is correct
+        action: core.noop
+  - name: scl-010-managed-opa-agents
+    description: 'SCL-010 Managed OPA agents. OpaNet scenario(s): PAR-PERF-23.'
+    tags: [SCL-010, p1, PAR-PERF-23, process, off-gate, scope-gated, out]
+    examples:
+      - agents: '1'
+      - agents: '10'
+      - agents: '50'
+    steps:
+      - given: <agents> OpaNet.Server processes polling one loopback bundle service and reporting status, with min_delay_seconds
+          1
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-PERF-23 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: a new bundle revision is published
+        action: core.noop
+      - then: bundle-service requests per second, time until every agent reports the revision, and per-process memory are
+          recorded for <agents> agents
+        action: core.noop
+  - name: scl-011-policy-update-frequency
+    description: 'SCL-011 Policy update frequency. OpaNet scenario(s): PAR-PERF-19, E2E-P6-03.'
+    tags: [SCL-011, p1, PAR-PERF-19, E2E-P6-03, in-process, off-gate, new, out]
+    examples:
+      - rate: '1'
+      - rate: '10'
+      - rate: '100'
+    steps:
+      - given: an 8-task evaluation load on one engine holder
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-PERF-19 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: the engine is rebuilt and swapped <rate> times per second for 60 seconds
+        action: core.noop
+      - then: evaluation P50, P99, throughput and peak working set are recorded for <rate> updates per second
+        action: core.noop
+      - and: every result matches the revision that was current when its evaluation started
+        action: core.noop
+  - name: scl-012-decision-log-event-rate
+    description: 'SCL-012 Decision-log event rate. OpaNet scenario(s): PAR-PERF-23.'
+    tags: [SCL-012, p1, PAR-PERF-23, process, off-gate, scope-gated, out]
+    examples:
+      - rate: '100'
+      - rate: '1000'
+      - rate: '10000'
+    steps:
+      - given: OpaNet.Server with remote decision logs to a loopback service
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-PERF-23 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: decisions are made at <rate> per second for 60 seconds
+        action: core.noop
+      - then: events received per second, dropped events and server P99 are recorded for <rate>
+        action: core.noop
+      - and: every received event matches upstream's event shape
+        action: core.noop
+  - name: scl-013-available-cpu-cores
+    description: 'SCL-013 Available CPU cores. OpaNet scenario(s): PAR-PERF-24.'
+    tags: [SCL-013, p1, PAR-PERF-24, process, off-gate, new, out]
+    examples:
+      - cores: '1'
+      - cores: '2'
+      - cores: '4'
+      - cores: '8'
+    steps:
+      - given: the concurrent driver run as a child process with DOTNET_PROCESSOR_COUNT=<cores>
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-PERF-24 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: it evaluates data.authz.allow from 4 × <cores> tasks for 60 seconds
+        action: core.noop
+      - then: throughput, P50, P99 and GC counts are recorded, with throughput per core relative to 1 core
+        action: core.noop
+      - and: every decision is correct
+        action: core.noop
+  - name: scl-014-available-memory
+    description: 'SCL-014 Available memory. OpaNet scenario(s): PAR-PERF-24.'
+    tags: [SCL-014, p1, PAR-PERF-24, process, off-gate, new, out]
+    examples:
+      - limit: 64 MiB
+      - limit: 128 MiB
+      - limit: 256 MiB
+      - limit: 1024 MiB
+    steps:
+      - given: the concurrent driver run as a child process with DOTNET_GCHeapHardLimit of <limit> and the 10 MiB data document
+          loaded
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-PERF-24 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: it evaluates for 60 seconds
+        action: core.noop
+      - then: throughput, P99, GC counts and errors are recorded for <limit>
+        action: core.noop
+      - and: every completed decision is correct, and an OutOfMemoryException is recorded as this limit's result
+        action: core.noop
+  - name: scl-015-continuous-load-duration
+    description: 'SCL-015 Continuous load duration. OpaNet scenario(s): PAR-PERF-25.'
+    tags: [SCL-015, p1, PAR-PERF-25, process, off-gate, new, out]
+    examples:
+      - duration: 1 hour
+      - duration: 8 hours
+      - duration: 24 hours
+    steps:
+      - given: the engine soak mode and the designer-host soak driver at 50% of the throughput measured by SCL-005
+        action: core.skip
+        message: 'out of scope: the coverage vote recommends Out for PAR-PERF-25 (excluded area D6/PD-3, PD-4 or NG-8; docs/parity/upstream-e2e-scenarios.md
+          section 3)'
+      - when: each runs for <duration>
+        action: core.noop
+      - then: throughput, P99, errors and post-collection heap are recorded per hour
+        action: core.noop
+      - and: the report names the first hour where P99 or heap is more than twice the first hour's value
+        action: core.noop
+      - and: every decision is correct
+        action: core.noop
