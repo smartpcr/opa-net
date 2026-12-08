@@ -148,10 +148,14 @@ every handler as `request.State` (`AcceptanceRun.Of(request)`). It holds the rep
 Every suite runs `case.begin` in `beforeEach` and `case.end` in `afterEach` (there is no suite-level `teardown`):
 
 - `case.begin` creates the `AcceptanceCase` for the step's `CaseKey` (suite, case, examples row, read from
-  `request.Ref`) and fails if that case has already begun. When `OPANET_ACCEPTANCE_JOURNAL` names a file, it appends
-  `{"suite","case","row"}` as one JSON line and flushes it before returning.
+  `request.Ref`) and fails if that case has already begun. The key's case is the runtime's expanded name, kept
+  verbatim: an examples row keeps its ` [column=value, ...]` suffix, so names with brackets never collide. When
+  `OPANET_ACCEPTANCE_JOURNAL` names a file, it appends `{"suite","case","row"}` as one JSON line and flushes it
+  before returning.
 - An action that starts something registers it on `AcceptanceRun.Of(request).For(request).Resources` (or
-  `AddWorkspace(path)` for a directory), with an optional "still running" check and stop budget.
+  `AddWorkspace(path)` for a directory), with an optional "still running" check and stop budget. Once `case.end`
+  starts, the stack is closed: a later registration throws, the case does not take the resource (the caller still
+  owns it), and one made while cleanup is still running fails the case as a leak.
 - `case.end` disposes those resources newest first, removes the case and captures `{ disposed, leaks }`. It runs
   after a failed step too. A resource that throws, overruns its budget or still runs afterwards is a leak, and any
   leak fails the case with a message naming each one. Workspace deletes retry a few times on a locked file.

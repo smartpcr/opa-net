@@ -90,6 +90,69 @@ public sealed class CaseLifecycleTests
     }
 
     [TestMethod]
+    public async Task ResourceStack_RefusesARegistrationAfterCleanup()
+    {
+        var stack = new ResourceStack(TimeProvider.System);
+        var log = new List<string>();
+        stack.Push("A", new FakeResource("A", log));
+        (await stack.DisposeAllAsync()).Should().BeEquivalentTo(new ResourceDisposal(1, []));
+
+        await using var late = new MemoryStream();
+        var act = () => stack.Push("late", late);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("resource 'late' was registered after the case's cleanup began*caller still owns it");
+        stack.IsClosed.Should().BeTrue();
+        stack.Count.Should().Be(0, "the stack never takes a late resource it would not dispose");
+        (await stack.DisposeAllAsync()).Should().BeEquivalentTo(new ResourceDisposal(0, []), "only the first cleanup disposes");
+        late.CanWrite.Should().BeTrue("the refused resource stays with its caller");
+        log.Should().Equal("A");
+    }
+
+    [TestMethod]
+    public void CaseEnd_FailsWhenAResourceIsRegisteredWhileCleanupRuns()
+    {
+        var run = NewRun();
+        var request = Request("case.end", Ref("racing"), run);
+        var context = run.Begin(CaseKey.From(request));
+        var log = new List<string>();
+        Exception? refusal = null;
+        var lateDisposed = false;
+        context.Resources.Push("A", new FakeResource("A", log));
+        context.Resources.Push("spawner", new DelegateResource(() =>
+        {
+            // Deterministic interleaving: a registration lands while case.end is disposing the case.
+            log.Add("spawner");
+            try
+            {
+                context.Resources.Push("late child", new DelegateResource(() =>
+                {
+                    lateDisposed = true;
+                    return ValueTask.CompletedTask;
+                }));
+            }
+            catch (InvalidOperationException exception)
+            {
+                refusal = exception;
+            }
+
+            return ValueTask.CompletedTask;
+        }));
+
+        var act = () => OpaNetActions.CaseEnd(request);
+
+        var failure = act.Should().Throw<ActionException>().Which;
+        failure.Message.Should().Contain("1 resource(s) leaked").And.Contain($"late child ({ResourceStack.RegisteredAfterCleanupReason})");
+        var capture = failure.Detail.Should().BeOfType<OrderedMap>().Subject;
+        capture.Value("disposed").Should().Be(2L);
+        ((List<object?>)capture.Value("leaks")!).Should().Equal("late child");
+        refusal.Should().BeOfType<InvalidOperationException>("the late registration was refused, not silently accepted");
+        lateDisposed.Should().BeFalse("the case never took the late resource");
+        context.Resources.Count.Should().Be(0);
+        log.Should().Equal("spawner", "A");
+        run.Cases.Should().BeEmpty();
+    }
+
+    [TestMethod]
     public void ExamplesRows_GetSeparateCaseContexts()
     {
         var run = NewRun();
@@ -102,15 +165,60 @@ public sealed class CaseLifecycleTests
 
         run.Cases.Keys.Should().BeEquivalentTo(new[]
         {
-            new CaseKey(Suite, "outline", 0),
-            new CaseKey(Suite, "outline", 1),
-            new CaseKey(Suite, "outline", 2),
+            new CaseKey(Suite, "outline [n=0]", 0),
+            new CaseKey(Suite, "outline [n=1]", 1),
+            new CaseKey(Suite, "outline [n=2]", 2),
         });
-        keys.Should().Equal($"{Suite}/outline#0", $"{Suite}/outline#1", $"{Suite}/outline#2");
+        keys.Should().Equal($"{Suite}/outline [n=0]#0", $"{Suite}/outline [n=1]#1", $"{Suite}/outline [n=2]#2");
 
         var again = () => OpaNetActions.CaseBegin(Request("case.begin", Ref("outline [n=1]", 1), run));
-        again.Should().Throw<ActionException>().WithMessage($"case.begin: case {Suite}/outline#1 has already begun*");
+        again.Should().Throw<ActionException>().WithMessage($"case.begin: case {Suite}/outline [n=1]#1 has already begun*");
         run.Cases.Should().HaveCount(3);
+    }
+
+    [TestMethod]
+    public void CaseKey_KeepsBracketedNamesDistinct_AsTheRuntimeExpandsThem()
+    {
+        const string Outlines = """
+            suite: lifecycle
+            tests:
+              - name: assumption [part]
+                examples:
+                  - n: 0
+              - name: assumption
+                examples:
+                  - n: 0
+              - name: value
+                examples:
+                  - v: "a] [b"
+                  - v: a
+              - name: value [v=a]
+              - name: plain [not an outline]
+            """;
+        var suite = SuiteDocument.Load(Outlines).Value.Should().BeOfType<OrderedMap>().Subject;
+        var cases = SuiteExpansion.Cases(suite)
+            .Select(held => (Name: held.Text("name"), Row: held.Value("__examplesRow") is long row ? (int)row : CaseKey.NoExamplesRow))
+            .ToList();
+        var run = NewRun();
+
+        foreach (var (name, row) in cases)
+        {
+            OpaNetActions.CaseBegin(Request("case.begin", Ref(name, row), run));
+        }
+
+        run.Cases.Keys.Should().BeEquivalentTo(new[]
+        {
+            new CaseKey(Suite, "assumption [part] [n=0]", 0),
+            new CaseKey(Suite, "assumption [n=0]", 0),
+            new CaseKey(Suite, "value [v=a] [b]", 0),
+            new CaseKey(Suite, "value [v=a]", 1),
+            new CaseKey(Suite, "value [v=a]", CaseKey.NoExamplesRow),
+            new CaseKey(Suite, "plain [not an outline]", CaseKey.NoExamplesRow),
+        });
+        foreach (var (name, row) in cases)
+        {
+            CaseKey.From(Ref(name, row)).Case.Should().Be(name, "the runtime's case name is kept verbatim");
+        }
     }
 
     [TestMethod]
@@ -163,7 +271,7 @@ public sealed class CaseLifecycleTests
                 .Select(line => JsonNode.Parse(line)!.AsObject())
                 .Select(entry => $"{entry["suite"]}|{entry["case"]}|{entry["row"]?.ToJsonString() ?? "null"}")
                 .ToList();
-            entries.Should().BeEquivalentTo($"{Suite}|first|null", $"{Suite}|outline|2");
+            entries.Should().BeEquivalentTo($"{Suite}|first|null", $"{Suite}|outline [n=2]|2");
         }
         finally
         {

@@ -24,14 +24,27 @@ public sealed record ResourceDisposal(int Disposed, IReadOnlyList<ResourceLeak> 
 /// still reports itself running after disposal, is a leak. A leak never stops the resources pushed before it from
 /// being disposed.
 /// </summary>
+/// <remarks>
+/// The stack closes the moment <see cref="DisposeAllAsync"/> starts. A later <see cref="Push"/> (a handler thread the
+/// runtime abandoned after a timeout, or a resource that registers another while it is being disposed) is refused:
+/// it throws, the stack never takes the resource, and the caller still owns it. A refusal that happens before
+/// cleanup finishes is also reported as a leak in that cleanup's result, so cleanup cannot report success while a
+/// late resource had no owner.
+/// </remarks>
 public sealed class ResourceStack
 {
     /// <summary>The stop budget of a resource pushed without one.</summary>
     public static readonly TimeSpan DefaultStopBudget = TimeSpan.FromSeconds(30);
 
+    /// <summary>The <see cref="ResourceLeak.Reason"/> of a resource pushed after cleanup began.</summary>
+    public const string RegisteredAfterCleanupReason = "registered after cleanup began; refused, never disposed by the case";
+
     private readonly object gate = new();
     private readonly List<Entry> entries = [];
+    private readonly List<ResourceLeak> refused = [];
     private readonly TimeProvider time;
+    private bool closed;
+    private bool finished;
 
     /// <summary>Initializes a new instance of the <see cref="ResourceStack"/> class.</summary>
     /// <param name="time">Measures stop budgets; the run's <see cref="TimeProvider"/>.</param>
@@ -64,6 +77,18 @@ public sealed class ResourceStack
         }
     }
 
+    /// <summary>Gets a value indicating whether cleanup has begun, after which <see cref="Push"/> refuses resources.</summary>
+    public bool IsClosed
+    {
+        get
+        {
+            lock (this.gate)
+            {
+                return this.closed;
+            }
+        }
+    }
+
     /// <summary>Adds a resource; it is disposed before every resource pushed earlier.</summary>
     /// <param name="name">The name reported when it leaks, such as <c>engine default</c>.</param>
     /// <param name="resource">The resource.</param>
@@ -71,6 +96,9 @@ public sealed class ResourceStack
     /// Asked after disposal: <see langword="true"/> means the resource (a background run, a process) outlived it.
     /// </param>
     /// <param name="stopBudget">How long disposal may take; <see cref="DefaultStopBudget"/> by default.</param>
+    /// <exception cref="InvalidOperationException">
+    /// Cleanup has begun; the stack did not take <paramref name="resource"/> and the caller must release it.
+    /// </exception>
     public void Push(string name, IAsyncDisposable resource, Func<bool>? stillRunning = null, TimeSpan? stopBudget = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
@@ -83,13 +111,38 @@ public sealed class ResourceStack
 
         lock (this.gate)
         {
-            this.entries.Add(new Entry(name, resource, stillRunning, budget));
+            if (!this.closed)
+            {
+                this.entries.Add(new Entry(name, resource, stillRunning, budget));
+                return;
+            }
+
+            if (!this.finished)
+            {
+                this.refused.Add(new ResourceLeak(name, RegisteredAfterCleanupReason));
+            }
         }
+
+        throw new InvalidOperationException(
+            $"resource '{name}' was registered after the case's cleanup began; it was not taken, so the caller still owns it");
     }
 
-    /// <summary>Disposes every resource, newest first, and reports the ones that leaked.</summary>
+    /// <summary>
+    /// Closes the stack, disposes every resource newest first, and reports the ones that leaked, including every
+    /// resource refused while cleanup ran. Only the first call disposes; later calls return an empty result.
+    /// </summary>
     public async Task<ResourceDisposal> DisposeAllAsync()
     {
+        lock (this.gate)
+        {
+            if (this.closed)
+            {
+                return new ResourceDisposal(0, []);
+            }
+
+            this.closed = true;
+        }
+
         var disposed = 0;
         var leaks = new List<ResourceLeak>();
         while (this.Pop() is { } entry)
@@ -103,6 +156,13 @@ public sealed class ResourceStack
             {
                 leaks.Add(leak);
             }
+        }
+
+        lock (this.gate)
+        {
+            this.finished = true;
+            leaks.AddRange(this.refused);
+            this.refused.Clear();
         }
 
         return new ResourceDisposal(disposed, leaks);
