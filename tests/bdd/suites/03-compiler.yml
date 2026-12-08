@@ -16,7 +16,7 @@ tests:
   - name: cmp-001-compile-valid-policy
     description: >-
       CMP-001 Compile valid policy. OpaNet scenario(s): E2E-P4-01, E2E-P3-09, E2E-P3-03, E2E-P4-16.
-    tags: [CMP-001, p0, E2E-P4-01, E2E-P3-09, E2E-P3-03, E2E-P4-16, in-process, gate, existing, cover]
+    tags: [CMP-001, p0, E2E-P4-01, E2E-P3-09, E2E-P3-03, E2E-P4-16, in-process, gate, existing, cover, pending, stage-h1]
     steps:
       - given: a RegoEngineBuilder with default options and authz.rego added with AddModule
         action: engine.build
@@ -80,7 +80,7 @@ tests:
   - name: cmp-002-detect-unsafe-variables
     description: >-
       CMP-002 Detect unsafe variables. OpaNet scenario(s): E2E-P3-04, E2E-P4-02, E2E-P3-08, E2E-P5-07, PAR-ENG-03.
-    tags: [CMP-002, p0, E2E-P3-04, E2E-P4-02, E2E-P3-08, E2E-P5-07, PAR-ENG-03, in-process, gate, existing, cover]
+    tags: [CMP-002, p0, E2E-P3-04, E2E-P4-02, E2E-P3-08, E2E-P5-07, PAR-ENG-03, in-process, gate, existing, cover, pending, stage-h3]
     setup:
       - action: fixture.workspace
       - action: fixture.writeFiles
@@ -145,7 +145,7 @@ tests:
             contains: rego_unsafe_var_error
   - name: cmp-003-detect-recursive-rules
     description: 'CMP-003 Detect recursive rules. OpaNet scenario(s): E2E-P3-04.'
-    tags: [CMP-003, p0, E2E-P3-04, in-process, gate, existing, cover]
+    tags: [CMP-003, p0, E2E-P3-04, in-process, gate, existing, cover, pending, stage-h1]
     steps:
       - given: the module body "p if q" and "q if p"
         action: core.set
@@ -182,7 +182,7 @@ tests:
     description: >-
       CMP-004 Detect circular dependencies. OpaNet scenario(s): PAR-LANG-12, E2E-P3-04. Each row copies its committed module
       set from testdata/opa-1.23.0/cli/compile-errors/<set>.
-    tags: [CMP-004, p0, PAR-LANG-12, E2E-P3-04, golden, gate, new, cover]
+    tags: [CMP-004, p0, PAR-LANG-12, E2E-P3-04, golden, gate, new, cover, pending, stage-h3]
     examples:
       - modules: f(x) := g(x) and g(x) := f(x)
         set: recursion-functions
@@ -277,7 +277,7 @@ tests:
     description: >-
       CMP-005 Detect conflicting rules. OpaNet scenario(s): PAR-LANG-13, E2E-P4-10, PAR-ENG-06. Each row copies its committed
       module set from testdata/opa-1.23.0/cli/compile-errors/<set>.
-    tags: [CMP-005, p0, PAR-LANG-13, E2E-P4-10, PAR-ENG-06, golden, gate, new, cover]
+    tags: [CMP-005, p0, PAR-LANG-13, E2E-P4-10, PAR-ENG-06, golden, gate, new, cover, pending, stage-pg-14]
     examples:
       - rules: p := 1 and p contains 1
         set: conflict-rule-kinds
@@ -380,7 +380,7 @@ tests:
     description: >-
       CMP-006 Detect invalid function arguments. OpaNet scenario(s): PAR-LANG-14, E2E-P3-04, E2E-P3-02, E2E-P4-10. Each row
       copies its committed module from testdata/opa-1.23.0/cli/compile-errors/<set>.
-    tags: [CMP-006, p0, PAR-LANG-14, E2E-P3-04, E2E-P3-02, E2E-P4-10, golden, gate, new, cover]
+    tags: [CMP-006, p0, PAR-LANG-14, E2E-P3-04, E2E-P3-02, E2E-P4-10, golden, gate, new, cover, pending, stage-h3]
     examples:
       - rule: p := count(1)
         set: args-count-type
@@ -489,7 +489,7 @@ tests:
   - name: cmp-007-detect-type-mismatches
     description: >-
       CMP-007 Detect type mismatches. OpaNet scenario(s): E2E-P3-11, E2E-P3-12, E2E-P5-10, E2E-P4-10.
-    tags: [CMP-007, p0, E2E-P3-11, E2E-P3-12, E2E-P5-10, E2E-P4-10, in-process, gate, existing, cover]
+    tags: [CMP-007, p0, E2E-P3-11, E2E-P3-12, E2E-P5-10, E2E-P4-10, in-process, gate, existing, cover, pending, stage-h1]
     setup:
       - action: engine.build
         name: count
@@ -588,7 +588,7 @@ tests:
   - name: cmp-008-resolve-cross-module-dependencies
     description: >-
       CMP-008 Resolve cross-module dependencies. OpaNet scenario(s): E2E-P3-07, E2E-P4-16, E2E-P5-05.
-    tags: [CMP-008, p0, E2E-P3-07, E2E-P4-16, E2E-P5-05, in-process, gate, existing, cover]
+    tags: [CMP-008, p0, E2E-P3-07, E2E-P4-16, E2E-P5-05, in-process, gate, existing, cover, pending, stage-h2]
     setup:
       - action: engine.build
         name: mixed
@@ -655,7 +655,7 @@ tests:
             isFalse: true
   - name: cmp-009-resolve-imported-packages
     description: 'CMP-009 Resolve imported packages. OpaNet scenario(s): E2E-P4-16, E2E-P2-06, PAR-ENG-03.'
-    tags: [CMP-009, p0, E2E-P4-16, E2E-P2-06, PAR-ENG-03, in-process, gate, existing, cover]
+    tags: [CMP-009, p0, E2E-P4-16, E2E-P2-06, PAR-ENG-03, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: the keywordrefs modules that "import data.foo.as as my_if" from "package foo"
         action: engine.build
@@ -713,7 +713,7 @@ tests:
             count: 0
   - name: cmp-010-compile-multiple-modules
     description: 'CMP-010 Compile multiple modules. OpaNet scenario(s): E2E-P3-07, E2E-P5-12, E2E-P4-16.'
-    tags: [CMP-010, p0, E2E-P3-07, E2E-P5-12, E2E-P4-16, local-fs, gate, existing, cover]
+    tags: [CMP-010, p0, E2E-P3-07, E2E-P5-12, E2E-P4-16, local-fs, gate, existing, cover, pending, stage-h3]
     setup:
       - action: fixture.workspace
       - action: fixture.copy
@@ -768,7 +768,7 @@ tests:
     description: >-
       CMP-011 Reject conflicting package paths. OpaNet scenario(s): PAR-LANG-15, PAR-ENG-06, PAR-CLI-08. Each row copies its
       committed module set from testdata/opa-1.23.0/cli/compile-errors/<set>.
-    tags: [CMP-011, p0, PAR-LANG-15, PAR-ENG-06, PAR-CLI-08, golden, gate, new, cover]
+    tags: [CMP-011, p0, PAR-LANG-15, PAR-ENG-06, PAR-CLI-08, golden, gate, new, cover, pending, stage-pg-20]
     examples:
       - modules: package a with b := 1, and package a.b with c := 2
         set: package-rule
@@ -854,7 +854,7 @@ tests:
   - name: cmp-012-validate-input-against-json-schema
     description: >-
       CMP-012 Validate input against JSON Schema. OpaNet scenario(s): E2E-P3-11, E2E-P3-12, E2E-P5-10, PAR-CLI-01, PAR-BI-13.
-    tags: [CMP-012, p1, E2E-P3-11, E2E-P3-12, E2E-P5-10, PAR-CLI-01, PAR-BI-13, in-process, gate, existing, cover]
+    tags: [CMP-012, p1, E2E-P3-11, E2E-P3-12, E2E-P5-10, PAR-CLI-01, PAR-BI-13, in-process, gate, existing, cover, pending, stage-h3]
     setup:
       - action: fixture.workspace
       - action: fixture.writeFiles
@@ -936,7 +936,7 @@ tests:
             contains: string
   - name: cmp-013-strict-compilation-mode
     description: 'CMP-013 Strict compilation mode. OpaNet scenario(s): PAR-LANG-02, PAR-CLI-05.'
-    tags: [CMP-013, p1, PAR-LANG-02, PAR-CLI-05, golden, gate, planned, cover]
+    tags: [CMP-013, p1, PAR-LANG-02, PAR-CLI-05, golden, gate, planned, cover, pending, stage-pg-18]
     setup:
       - action: fixture.workspace
       - action: fixture.writeFiles
@@ -1007,7 +1007,7 @@ tests:
     description: >-
       CMP-014 Rule indexing. OpaNet scenario(s): E2E-P3-13, E2E-P3-14, PAR-BI-05. Candidate counts are read from the Index
       trace event; engine.inspect ruleIndex takes no input yet (proposal).
-    tags: [CMP-014, p1, E2E-P3-13, E2E-P3-14, PAR-BI-05, in-process, gate, existing, cover]
+    tags: [CMP-014, p1, E2E-P3-13, E2E-P3-14, PAR-BI-05, in-process, gate, existing, cover, pending, stage-h1]
     setup:
       - action: fixture.workspace
       - action: fixture.generate
@@ -1145,7 +1145,7 @@ tests:
     description: >-
       CMP-015 Comprehension indexing. OpaNet scenario(s): PAR-LANG-16, E2E-P4-16, PAR-ENG-06. engine.inspect has no comprehensionIndices
       view yet; ruleIndex is used and a what=comprehensionIndices value is proposed.
-    tags: [CMP-015, p1, PAR-LANG-16, E2E-P4-16, PAR-ENG-06, in-process, gate, new, cover]
+    tags: [CMP-015, p1, PAR-LANG-16, E2E-P4-16, PAR-ENG-06, in-process, gate, new, cover, pending, stage-pg-14]
     setup:
       - action: fixture.generate
         kind: json
@@ -1253,7 +1253,7 @@ tests:
             equals: ${capture.evA.value}
   - name: cmp-016-partial-evaluation
     description: 'CMP-016 Partial evaluation. OpaNet scenario(s): PAR-LANG-08.'
-    tags: [CMP-016, p0, PAR-LANG-08, golden, gate, planned, scope-gated, out]
+    tags: [CMP-016, p0, PAR-LANG-08, golden, gate, planned, scope-gated, out, pending]
     steps:
       - given: the partial-eval goldens of opa eval -p -u input --format json for a fixed policy set
         action: core.skip
@@ -1265,7 +1265,7 @@ tests:
         action: core.noop
   - name: cmp-017-unknown-input-handling
     description: 'CMP-017 Unknown input handling. OpaNet scenario(s): PAR-LANG-08, PAR-CLI-22.'
-    tags: [CMP-017, p0, PAR-LANG-08, PAR-CLI-22, golden, gate, planned, scope-gated, out]
+    tags: [CMP-017, p0, PAR-LANG-08, PAR-CLI-22, golden, gate, planned, scope-gated, out, pending]
     steps:
       - given: the partial-eval policy set of PAR-LANG-08
         action: core.skip
@@ -1277,7 +1277,7 @@ tests:
         action: core.noop
   - name: cmp-018-residual-policy-generation
     description: 'CMP-018 Residual policy generation. OpaNet scenario(s): PAR-LANG-08, PAR-CLI-22.'
-    tags: [CMP-018, p0, PAR-LANG-08, PAR-CLI-22, golden, gate, planned, scope-gated, out]
+    tags: [CMP-018, p0, PAR-LANG-08, PAR-CLI-22, golden, gate, planned, scope-gated, out, pending]
     steps:
       - given: the partial-eval policy set of PAR-LANG-08
         action: core.skip
@@ -1290,7 +1290,7 @@ tests:
   - name: cmp-019-dead-code-elimination-and-optimization
     description: >-
       CMP-019 Dead-code elimination and optimization. OpaNet scenario(s): PAR-CMP-06, PAR-CLI-23.
-    tags: [CMP-019, p1, PAR-CMP-06, PAR-CLI-23, local-fs, gate, scope-gated, out]
+    tags: [CMP-019, p1, PAR-CMP-06, PAR-CLI-23, local-fs, gate, scope-gated, out, pending]
     steps:
       - given: a policy with entrypoint x/allow, an unreferenced rule unused with a helper, and a constant limit := 10 used
           by allow
@@ -1308,7 +1308,7 @@ tests:
     description: >-
       CMP-020 Capability-constrained compilation. OpaNet scenario(s): E2E-P3-02, E2E-P3-01, E2E-P4-03, E2E-P5-07, PAR-BND-07,
       PAR-CLI-05.
-    tags: [CMP-020, p1, E2E-P3-02, E2E-P3-01, E2E-P4-03, E2E-P5-07, PAR-BND-07, PAR-CLI-05, in-process, gate, existing, cover]
+    tags: [CMP-020, p1, E2E-P3-02, E2E-P3-01, E2E-P4-03, E2E-P5-07, PAR-BND-07, PAR-CLI-05, in-process, gate, existing, cover, pending, stage-h2]
     setup:
       - action: fixture.workspace
       - action: fixture.writeFiles
@@ -1421,7 +1421,7 @@ tests:
             isTrue: true
   - name: cmp-021-compile-policy-to-webassembly
     description: 'CMP-021 Compile policy to WebAssembly. OpaNet scenario(s): PAR-CMP-05, PAR-CLI-23.'
-    tags: [CMP-021, p0, PAR-CMP-05, PAR-CLI-23, process, ci-only, planned, scope-gated, out]
+    tags: [CMP-021, p0, PAR-CMP-05, PAR-CLI-23, process, ci-only, planned, scope-gated, out, pending]
     steps:
       - given: a Wasm build of the corpus policies (only if PD-3 lifts Wasm; PD-4 recommends never lifting)
         action: core.skip
@@ -1434,7 +1434,7 @@ tests:
   - name: cmp-022-compile-policy-to-intermediate-representation
     description: >-
       CMP-022 Compile policy to intermediate representation. OpaNet scenario(s): PAR-CMP-04, PAR-CLI-23.
-    tags: [CMP-022, p1, PAR-CMP-04, PAR-CLI-23, golden, gate, planned, scope-gated, out]
+    tags: [CMP-022, p1, PAR-CMP-04, PAR-CLI-23, golden, gate, planned, scope-gated, out, pending]
     steps:
       - given: the corpus and the plan goldens of opa build -t plan
         action: core.skip
@@ -1446,7 +1446,7 @@ tests:
         action: core.noop
   - name: cmp-023-data-filtering-compilation
     description: 'CMP-023 Data filtering compilation. OpaNet scenario(s): PAR-CMP-02, PAR-CMP-03.'
-    tags: [CMP-023, p1, PAR-CMP-02, PAR-CMP-03, container, ci-only, planned, scope-gated, out]
+    tags: [CMP-023, p1, PAR-CMP-02, PAR-CMP-03, container, ci-only, planned, scope-gated, out, pending]
     steps:
       - given: PostgreSQL, MySQL, SQL Server and Solr containers seeded with the upstream fixtures
         action: core.skip
@@ -1462,7 +1462,7 @@ tests:
       CMP-024 Evaluation equivalence before and after optimization. OpaNet scenario(s): PAR-LANG-17, PAR-CLI-23, PAR-BI-05.
       conformance.run cannot yet disable the optimisations, so the corpus half compares against the corpus expectations and
       the differential half compares two engines directly (proposal: conformance.run evalOptions).
-    tags: [CMP-024, p0, PAR-LANG-17, PAR-CLI-23, PAR-BI-05, in-process, gate, new, cover]
+    tags: [CMP-024, p0, PAR-LANG-17, PAR-CLI-23, PAR-BI-05, in-process, gate, new, cover, pending, stage-pg-32]
     setup:
       - action: fixture.workspace
       - action: fixture.copy

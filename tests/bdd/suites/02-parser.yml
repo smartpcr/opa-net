@@ -19,7 +19,7 @@ tests:
     description: >-
       PAR-001 Parse valid Rego modules. OpaNet scenario(s): PAR-001, E2E-P2-01, E2E-P2-10, E2E-P5-09. The corpus gate parses
       every module; byte round trip and AST JSON are proven on a sampled module (proposal syntax.corpus sweeps all).
-    tags: [PAR-001, p0, E2E-P2-01, E2E-P2-10, E2E-P5-09, golden, gate, existing, cover]
+    tags: [PAR-001, p0, E2E-P2-01, E2E-P2-10, E2E-P5-09, golden, gate, existing, cover, pending, stage-h3]
     setup:
       - action: fixture.workspace
       - action: fixture.copy
@@ -80,7 +80,7 @@ tests:
   - name: par-002-reject-invalid-syntax
     description: >-
       PAR-002 Reject invalid syntax. OpaNet scenario(s): PAR-002, E2E-P2-02, E2E-P2-14, E2E-P2-06, PAR-CLI-07.
-    tags: [PAR-002, p0, E2E-P2-02, E2E-P2-14, E2E-P2-06, PAR-CLI-07, in-process, gate, existing, cover]
+    tags: [PAR-002, p0, E2E-P2-02, E2E-P2-14, E2E-P2-06, PAR-CLI-07, in-process, gate, existing, cover, pending, stage-h1]
     examples:
       - source: 'package p
 
@@ -131,7 +131,7 @@ tests:
             isTrue: true
   - name: par-003-parse-empty-policy
     description: 'PAR-003 Parse empty policy. OpaNet scenario(s): PAR-003, PAR-LANG-10.'
-    tags: [PAR-003, p1, PAR-LANG-10, golden, gate, new, cover]
+    tags: [PAR-003, p1, PAR-LANG-10, golden, gate, new, cover, pending, stage-pg-20]
     examples:
       - file: empty.rego
         golden: parse-errors/empty.json
@@ -199,7 +199,7 @@ tests:
       PAR-004 Parse comments and whitespace. OpaNet scenario(s): PAR-004, E2E-P2-01, E2E-P2-10, E2E-P2-11, PAR-CLI-07. Sampled
       on a tab-indented module with a line comment and blank lines, and a space-indented module (proposal syntax.corpus sweeps
       all).
-    tags: [PAR-004, p1, E2E-P2-01, E2E-P2-10, E2E-P2-11, PAR-CLI-07, golden, gate, existing, cover]
+    tags: [PAR-004, p1, E2E-P2-01, E2E-P2-10, E2E-P2-11, PAR-CLI-07, golden, gate, existing, cover, pending, stage-h2]
     steps:
       - given: every corpus module, including line comments, blank lines and tab and space indentation
         action: core.set
@@ -255,7 +255,7 @@ tests:
     description: >-
       PAR-005 Parse multiline expressions. OpaNet scenario(s): PAR-005, E2E-P2-01, E2E-P2-10. The committed parse goldens
       carry no term locations, so the location clause needs goldens regenerated with --json-include locations (proposal).
-    tags: [PAR-005, p0, E2E-P2-01, E2E-P2-10, golden, gate, existing, cover]
+    tags: [PAR-005, p0, E2E-P2-01, E2E-P2-10, golden, gate, existing, cover, pending, stage-h2]
     steps:
       - given: corpus modules with array, object and comprehension literals spanning several lines
         action: core.set
@@ -332,7 +332,7 @@ tests:
     description: >-
       PAR-006 Parse escaped characters. OpaNet scenario(s): PAR-006, E2E-P2-10, E2E-P2-09, E2E-P1-13. No corpus module contains
       the template string with tab and newline escapes, so it is parsed inline without a golden.
-    tags: [PAR-006, p1, E2E-P2-10, E2E-P2-09, E2E-P1-13, golden, gate, existing, cover]
+    tags: [PAR-006, p1, E2E-P2-10, E2E-P2-09, E2E-P1-13, golden, gate, existing, cover, pending, stage-h2]
     setup:
       - action: engine.build
         name: json
@@ -392,7 +392,7 @@ tests:
     description: >-
       PAR-007 Parse Unicode strings. OpaNet scenario(s): PAR-007, E2E-P2-10, E2E-P2-09, E2E-P1-13. The LSP check opens package
       p with the line on row 1, so y is reported at line 1, character 11.
-    tags: [PAR-007, p1, E2E-P2-10, E2E-P2-09, E2E-P1-13, golden, gate, existing, cover]
+    tags: [PAR-007, p1, E2E-P2-10, E2E-P2-09, E2E-P1-13, golden, gate, existing, cover, pending, stage-h4]
     setup:
       - action: host.start
         mode: testServer
@@ -469,7 +469,7 @@ tests:
     description: >-
       PAR-008 Parse raw strings. OpaNet scenario(s): PAR-008, E2E-P2-01, E2E-P2-10. Sampled on graphql/test-graphql-is-valid
       case 3 (multi-line and empty raw strings).
-    tags: [PAR-008, p1, E2E-P2-01, E2E-P2-10, golden, gate, existing, cover]
+    tags: [PAR-008, p1, E2E-P2-01, E2E-P2-10, golden, gate, existing, cover, pending, stage-h2]
     steps:
       - given: corpus modules that use backtick raw strings in "logic_operators", "jsonbuiltins", "graphql" and "jwtverifyrsa"
         action: core.set
@@ -502,7 +502,7 @@ tests:
   - name: par-009-parse-reserved-keywords
     description: >-
       PAR-009 Parse reserved keywords. OpaNet scenario(s): PAR-009, PAR-LANG-11, E2E-P2-06, E2E-P2-10.
-    tags: [PAR-009, p0, PAR-LANG-11, E2E-P2-06, E2E-P2-10, golden, gate, new, cover]
+    tags: [PAR-009, p0, PAR-LANG-11, E2E-P2-06, E2E-P2-10, golden, gate, new, cover, pending, stage-h3]
     examples:
       - rule: every := 1
         baseline: 1
@@ -595,7 +595,7 @@ tests:
             isTrue: true
   - name: par-010-parse-deeply-nested-expressions
     description: 'PAR-010 Parse deeply nested expressions. OpaNet scenario(s): PAR-010, E2E-P2-08.'
-    tags: [PAR-010, p1, E2E-P2-08, in-process, gate, existing, cover]
+    tags: [PAR-010, p1, E2E-P2-08, in-process, gate, existing, cover, pending, stage-h1]
     steps:
       - given: an expression wrapped in 1,001 levels of parentheses
         action: core.set
@@ -626,7 +626,7 @@ tests:
   - name: par-011-report-accurate-error-location
     description: >-
       PAR-011 Report accurate error location. OpaNet scenario(s): PAR-011, PAR-LANG-10, E2E-P2-02, E2E-P2-09, PAR-CLI-07.
-    tags: [PAR-011, p1, PAR-LANG-10, E2E-P2-02, E2E-P2-09, PAR-CLI-07, golden, gate, new, cover]
+    tags: [PAR-011, p1, PAR-LANG-10, E2E-P2-02, E2E-P2-09, PAR-CLI-07, golden, gate, new, cover, pending, stage-pg-20]
     examples:
       - file: broken.rego
         golden: parse-errors/broken.json
@@ -704,7 +704,7 @@ tests:
       - action: host.stop
   - name: par-012-reject-malformed-metadata-annotations
     description: 'PAR-012 Reject malformed metadata annotations. OpaNet scenario(s): PAR-012, PAR-LANG-10.'
-    tags: [PAR-012, p1, PAR-LANG-10, golden, gate, new, cover]
+    tags: [PAR-012, p1, PAR-LANG-10, golden, gate, new, cover, pending, stage-pg-20]
     examples:
       - annotation: 'invalid YAML: title: [unclosed'
         file: metadata-invalid-yaml.rego
@@ -753,7 +753,7 @@ tests:
   - name: par-014-parse-rego-v1-syntax
     description: >-
       PAR-014 Parse Rego v1 syntax. OpaNet scenario(s): PAR-014, PAR-LANG-11, E2E-P2-01, E2E-P2-06, E2E-P4-06.
-    tags: [PAR-014, p0, PAR-LANG-11, E2E-P2-01, E2E-P2-06, E2E-P4-06, golden, gate, new, cover]
+    tags: [PAR-014, p0, PAR-LANG-11, E2E-P2-01, E2E-P2-06, E2E-P4-06, golden, gate, new, cover, pending, stage-h3]
     examples:
       - rule: p { true }
         golden: parse-v1-bare-body.json
@@ -841,7 +841,7 @@ tests:
             isTrue: true
   - name: par-015-parse-extremely-large-policy-files
     description: 'PAR-015 Parse extremely large policy files. OpaNet scenario(s): PAR-015, PAR-PERF-01.'
-    tags: [PAR-015, p2, PAR-PERF-01, in-process, gate, new, defer]
+    tags: [PAR-015, p2, PAR-PERF-01, in-process, gate, new, defer, pending]
     timeoutSec: 900
     examples:
       - content: 20,000 rules r_<n> if input.x == <n>

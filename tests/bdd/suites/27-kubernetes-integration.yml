@@ -15,7 +15,7 @@ afterEach:
 tests:
   - name: k8s-001-allow-compliant-pod-creation
     description: 'K8S-001 Allow compliant Pod creation. OpaNet scenario(s): PAR-INT-01.'
-    tags: [K8S-001, p0, PAR-INT-01, in-process, gate, new, cover]
+    tags: [K8S-001, p0, PAR-INT-01, in-process, gate, new, cover, pending, stage-h6]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -97,7 +97,7 @@ tests:
     description: >-
       K8S-002 Deny noncompliant Pod creation. OpaNet scenario(s): PAR-INT-01. The AdmissionReview variants are inline copies
       of the compliant fixture with the one field the scenario names changed.
-    tags: [K8S-002, p0, PAR-INT-01, in-process, gate, new, cover]
+    tags: [K8S-002, p0, PAR-INT-01, in-process, gate, new, cover, pending, stage-h6]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -200,7 +200,7 @@ tests:
     description: >-
       K8S-003 Reject privileged containers. OpaNet scenario(s): PAR-INT-02. The AdmissionReview variants are inline copies
       of the compliant fixture with the one field the scenario names changed.
-    tags: [K8S-003, p0, PAR-INT-02, in-process, gate, new, defer]
+    tags: [K8S-003, p0, PAR-INT-02, in-process, gate, new, defer, pending]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -302,7 +302,7 @@ tests:
     description: >-
       K8S-004 Require non-root container user. OpaNet scenario(s): PAR-INT-02. The AdmissionReview variants are inline copies
       of the compliant fixture with the one field the scenario names changed.
-    tags: [K8S-004, p0, PAR-INT-02, in-process, gate, new, defer]
+    tags: [K8S-004, p0, PAR-INT-02, in-process, gate, new, defer, pending]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -402,7 +402,7 @@ tests:
     description: >-
       K8S-005 Reject unauthorized host networking. OpaNet scenario(s): PAR-INT-02. The AdmissionReview variants are inline
       copies of the compliant fixture with the one field the scenario names changed.
-    tags: [K8S-005, p0, PAR-INT-02, in-process, gate, new, defer]
+    tags: [K8S-005, p0, PAR-INT-02, in-process, gate, new, defer, pending]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -504,7 +504,7 @@ tests:
     description: >-
       K8S-006 Reject unauthorized hostPath mounts. OpaNet scenario(s): PAR-INT-02. The AdmissionReview variants are inline
       copies of the compliant fixture with the one field the scenario names changed.
-    tags: [K8S-006, p0, PAR-INT-02, in-process, gate, new, defer]
+    tags: [K8S-006, p0, PAR-INT-02, in-process, gate, new, defer, pending]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -609,7 +609,7 @@ tests:
     description: >-
       K8S-007 Require CPU and memory limits. OpaNet scenario(s): PAR-INT-02. The AdmissionReview variants are inline copies
       of the compliant fixture with the one field the scenario names changed.
-    tags: [K8S-007, p0, PAR-INT-02, in-process, gate, new, defer]
+    tags: [K8S-007, p0, PAR-INT-02, in-process, gate, new, defer, pending]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -709,7 +709,7 @@ tests:
     description: >-
       K8S-008 Require approved container registries. OpaNet scenario(s): PAR-INT-03. The AdmissionReview variants are inline
       copies of the compliant fixture with the one field the scenario names changed.
-    tags: [K8S-008, p0, PAR-INT-03, in-process, gate, new, defer]
+    tags: [K8S-008, p0, PAR-INT-03, in-process, gate, new, defer, pending]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -811,7 +811,7 @@ tests:
     description: >-
       K8S-009 Reject latest image tags. OpaNet scenario(s): PAR-INT-03. The AdmissionReview variants are inline copies of
       the compliant fixture with the one field the scenario names changed.
-    tags: [K8S-009, p0, PAR-INT-03, in-process, gate, new, defer]
+    tags: [K8S-009, p0, PAR-INT-03, in-process, gate, new, defer, pending]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -915,7 +915,7 @@ tests:
     description: >-
       K8S-010 Require image digest. OpaNet scenario(s): PAR-INT-03. The AdmissionReview variants are inline copies of the
       compliant fixture with the one field the scenario names changed.
-    tags: [K8S-010, p0, PAR-INT-03, in-process, gate, new, defer]
+    tags: [K8S-010, p0, PAR-INT-03, in-process, gate, new, defer, pending]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -1016,7 +1016,7 @@ tests:
     description: >-
       K8S-011 Require mandatory resource labels. OpaNet scenario(s): PAR-INT-04. The AdmissionReview variants are inline copies
       of the compliant fixture with the one field the scenario names changed.
-    tags: [K8S-011, p0, PAR-INT-04, in-process, gate, new, defer]
+    tags: [K8S-011, p0, PAR-INT-04, in-process, gate, new, defer, pending]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -1116,7 +1116,7 @@ tests:
     description: >-
       K8S-012 Require mandatory annotations. OpaNet scenario(s): PAR-INT-04. The AdmissionReview variants are inline copies
       of the compliant fixture with the one field the scenario names changed.
-    tags: [K8S-012, p0, PAR-INT-04, in-process, gate, new, defer]
+    tags: [K8S-012, p0, PAR-INT-04, in-process, gate, new, defer, pending]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -1216,7 +1216,7 @@ tests:
     description: >-
       K8S-013 Validate namespace restrictions. OpaNet scenario(s): PAR-INT-04. The AdmissionReview variants are inline copies
       of the compliant fixture with the one field the scenario names changed.
-    tags: [K8S-013, p0, PAR-INT-04, in-process, gate, new, defer]
+    tags: [K8S-013, p0, PAR-INT-04, in-process, gate, new, defer, pending]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -1317,7 +1317,7 @@ tests:
     description: >-
       K8S-014 Validate service account restrictions. OpaNet scenario(s): PAR-INT-04. The AdmissionReview variants are inline
       copies of the compliant fixture with the one field the scenario names changed.
-    tags: [K8S-014, p0, PAR-INT-04, in-process, gate, new, defer]
+    tags: [K8S-014, p0, PAR-INT-04, in-process, gate, new, defer, pending]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -1478,7 +1478,7 @@ tests:
     description: >-
       K8S-015 Validate RBAC resource definitions. OpaNet scenario(s): PAR-INT-05. The AdmissionReview variants are inline
       copies of the compliant fixture with the one field the scenario names changed.
-    tags: [K8S-015, p0, PAR-INT-05, in-process, gate, new, defer]
+    tags: [K8S-015, p0, PAR-INT-05, in-process, gate, new, defer, pending]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -1620,7 +1620,7 @@ tests:
     description: >-
       K8S-016 Validate ingress configuration. OpaNet scenario(s): PAR-INT-05. The AdmissionReview variants are inline copies
       of the compliant fixture with the one field the scenario names changed.
-    tags: [K8S-016, p0, PAR-INT-05, in-process, gate, new, defer]
+    tags: [K8S-016, p0, PAR-INT-05, in-process, gate, new, defer, pending]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -1788,7 +1788,7 @@ tests:
     description: >-
       K8S-017 Validate network policy configuration. OpaNet scenario(s): PAR-INT-05. The AdmissionReview variants are inline
       copies of the compliant fixture with the one field the scenario names changed.
-    tags: [K8S-017, p0, PAR-INT-05, in-process, gate, new, defer]
+    tags: [K8S-017, p0, PAR-INT-05, in-process, gate, new, defer, pending]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -1939,7 +1939,7 @@ tests:
     description: >-
       K8S-018 Validate persistent volume requirements. OpaNet scenario(s): PAR-INT-05. The AdmissionReview variants are inline
       copies of the compliant fixture with the one field the scenario names changed.
-    tags: [K8S-018, p0, PAR-INT-05, in-process, gate, new, defer]
+    tags: [K8S-018, p0, PAR-INT-05, in-process, gate, new, defer, pending]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -2086,7 +2086,7 @@ tests:
     description: >-
       K8S-019 Validate storage class restrictions. OpaNet scenario(s): PAR-INT-05. The AdmissionReview variants are inline
       copies of the compliant fixture with the one field the scenario names changed.
-    tags: [K8S-019, p0, PAR-INT-05, in-process, gate, new, defer]
+    tags: [K8S-019, p0, PAR-INT-05, in-process, gate, new, defer, pending]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -2236,7 +2236,7 @@ tests:
     description: >-
       K8S-020 Validate deployment replica requirements. OpaNet scenario(s): PAR-INT-05. The AdmissionReview variants are inline
       copies of the compliant fixture with the one field the scenario names changed.
-    tags: [K8S-020, p0, PAR-INT-05, in-process, gate, new, defer]
+    tags: [K8S-020, p0, PAR-INT-05, in-process, gate, new, defer, pending]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -2420,7 +2420,7 @@ tests:
     description: >-
       K8S-021 Validate custom resources. OpaNet scenario(s): PAR-INT-05. The AdmissionReview variants are inline copies of
       the compliant fixture with the one field the scenario names changed.
-    tags: [K8S-021, p0, PAR-INT-05, in-process, gate, new, defer]
+    tags: [K8S-021, p0, PAR-INT-05, in-process, gate, new, defer, pending]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -2565,7 +2565,7 @@ tests:
     description: >-
       K8S-022 Validate resource updates. OpaNet scenario(s): PAR-INT-06. The AdmissionReview variants are inline copies of
       the compliant fixture with the one field the scenario names changed.
-    tags: [K8S-022, p0, PAR-INT-06, in-process, gate, new, defer]
+    tags: [K8S-022, p0, PAR-INT-06, in-process, gate, new, defer, pending]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -2687,7 +2687,7 @@ tests:
     description: >-
       K8S-023 Validate resource deletion. OpaNet scenario(s): PAR-INT-06. The AdmissionReview variants are inline copies of
       the compliant fixture with the one field the scenario names changed.
-    tags: [K8S-023, p0, PAR-INT-06, in-process, gate, new, defer]
+    tags: [K8S-023, p0, PAR-INT-06, in-process, gate, new, defer, pending]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -2848,7 +2848,7 @@ tests:
     description: >-
       K8S-024 Validate dry-run admission. OpaNet scenario(s): PAR-INT-06. The AdmissionReview variants are inline copies of
       the compliant fixture with the one field the scenario names changed.
-    tags: [K8S-024, p0, PAR-INT-06, in-process, gate, new, defer]
+    tags: [K8S-024, p0, PAR-INT-06, in-process, gate, new, defer, pending]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -3107,7 +3107,7 @@ tests:
             equals: ${capture.respWetPrivileged.value.status.message}
   - name: k8s-025-admission-webhook-timeout
     description: 'K8S-025 Admission webhook timeout. OpaNet scenario(s): PAR-INT-07, E2E-P4-11.'
-    tags: [K8S-025, p0, PAR-INT-07, E2E-P4-11, container, ci-only, scope-gated, out]
+    tags: [K8S-025, p0, PAR-INT-07, E2E-P4-11, container, ci-only, scope-gated, out, pending]
     steps:
       - given: a kind cluster with OpaNet.Server as a validating webhook with timeoutSeconds 2, and a policy variant whose
           deny calls a loopback stub that sleeps 5 s
@@ -3120,7 +3120,7 @@ tests:
         action: core.noop
   - name: k8s-026-fail-open-configuration
     description: 'K8S-026 Fail-open configuration. OpaNet scenario(s): PAR-INT-07.'
-    tags: [K8S-026, p0, PAR-INT-07, container, ci-only, scope-gated, out]
+    tags: [K8S-026, p0, PAR-INT-07, container, ci-only, scope-gated, out, pending]
     steps:
       - given: the K8S-025 setup with failurePolicy Ignore
         action: core.skip
@@ -3132,7 +3132,7 @@ tests:
         action: core.noop
   - name: k8s-027-fail-closed-configuration
     description: 'K8S-027 Fail-closed configuration. OpaNet scenario(s): PAR-INT-07.'
-    tags: [K8S-027, p0, PAR-INT-07, container, ci-only, scope-gated, out]
+    tags: [K8S-027, p0, PAR-INT-07, container, ci-only, scope-gated, out, pending]
     steps:
       - given: the K8S-025 setup with failurePolicy Fail
         action: core.skip
@@ -3144,7 +3144,7 @@ tests:
         action: core.noop
   - name: k8s-028-webhook-certificate-rotation
     description: 'K8S-028 Webhook certificate rotation. OpaNet scenario(s): PAR-NET-01.'
-    tags: [K8S-028, p0, PAR-NET-01, process, ci-only, planned, scope-gated, out]
+    tags: [K8S-028, p0, PAR-NET-01, process, ci-only, planned, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server over HTTPS with --tls-cert-file, --tls-private-key-file and --tls-cert-refresh-period 100ms
         action: core.skip
@@ -3157,7 +3157,7 @@ tests:
         action: core.noop
   - name: k8s-029-admission-availability-during-rolling-upgrade
     description: 'K8S-029 Admission availability during rolling upgrade. OpaNet scenario(s): PAR-INT-07.'
-    tags: [K8S-029, p0, PAR-INT-07, container, ci-only, scope-gated, out]
+    tags: [K8S-029, p0, PAR-INT-07, container, ci-only, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server with 2 replicas and a PodDisruptionBudget minAvailable 1 serving the admission policy
         action: core.skip
@@ -3170,7 +3170,7 @@ tests:
         action: core.noop
   - name: k8s-030-detect-existing-noncompliant-resources
     description: 'K8S-030 Detect existing noncompliant resources. OpaNet scenario(s): PAR-INT-08.'
-    tags: [K8S-030, p0, PAR-INT-08, in-process, gate, new, defer]
+    tags: [K8S-030, p0, PAR-INT-08, in-process, gate, new, defer, pending]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace

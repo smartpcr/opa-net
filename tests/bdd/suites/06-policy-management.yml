@@ -15,7 +15,7 @@ afterEach:
 tests:
   - name: pol-001-create-new-policy
     description: 'POL-001 Create new policy. OpaNet scenario(s): E2E-P7-11, PAR-SRV-04, PAR-DES-01.'
-    tags: [POL-001, p0, E2E-P7-11, PAR-SRV-04, PAR-DES-01, designer-host, local-fs, gate, new, cover]
+    tags: [POL-001, p0, E2E-P7-11, PAR-SRV-04, PAR-DES-01, designer-host, local-fs, gate, new, cover, pending, stage-pg-25]
     steps:
       - given: DesignerHostFactory with default options and an empty HostWorkspace "{ws}"
         action: fixture.workspace
@@ -78,7 +78,7 @@ tests:
       - action: host.stop
   - name: pol-002-retrieve-policy-by-id
     description: 'POL-002 Retrieve policy by ID. OpaNet scenario(s): PAR-SRV-04, PAR-DES-01.'
-    tags: [POL-002, p0, PAR-SRV-04, PAR-DES-01, designer-host, local-fs, gate, new, cover]
+    tags: [POL-002, p0, PAR-SRV-04, PAR-DES-01, designer-host, local-fs, gate, new, cover, pending, stage-pg-25]
     steps:
       - given: '"example.rego" was saved in workspace "{ws}" with S1 and etag E1'
         action: fixture.workspace
@@ -132,7 +132,7 @@ tests:
       - action: host.stop
   - name: pol-003-list-all-policies
     description: 'POL-003 List all policies. OpaNet scenario(s): E2E-P7-11, PAR-SRV-04.'
-    tags: [POL-003, p0, E2E-P7-11, PAR-SRV-04, designer-host, local-fs, gate, existing, out]
+    tags: [POL-003, p0, E2E-P7-11, PAR-SRV-04, designer-host, local-fs, gate, existing, out, pending]
     steps:
       - given: '"authz.rego" was saved twice in workspace "{ws}", the second time with If-Match E1 giving etag E2'
         action: core.skip
@@ -144,7 +144,7 @@ tests:
         action: core.noop
   - name: pol-004-update-existing-policy
     description: 'POL-004 Update existing policy. OpaNet scenario(s): E2E-P7-11, PAR-SRV-04, PAR-DES-01.'
-    tags: [POL-004, p0, E2E-P7-11, PAR-SRV-04, PAR-DES-01, designer-host, local-fs, gate, new, cover]
+    tags: [POL-004, p0, E2E-P7-11, PAR-SRV-04, PAR-DES-01, designer-host, local-fs, gate, new, cover, pending, stage-pg-25]
     steps:
       - given: '"example.rego" was saved in workspace "{ws}" with S1 and etag E1'
         action: fixture.workspace
@@ -228,7 +228,7 @@ tests:
       - action: host.stop
   - name: pol-005-delete-policy
     description: 'POL-005 Delete policy. OpaNet scenario(s): E2E-P7-13, PAR-SRV-04, PAR-DES-01.'
-    tags: [POL-005, p0, E2E-P7-13, PAR-SRV-04, PAR-DES-01, designer-host, local-fs, gate, new, cover]
+    tags: [POL-005, p0, E2E-P7-13, PAR-SRV-04, PAR-DES-01, designer-host, local-fs, gate, new, cover, pending, stage-pg-25]
     steps:
       - given: '"example.rego" with S1 and "lib.rego" with "package lib" and "ok := true" are saved in workspace "{ws}"'
         action: fixture.workspace
@@ -321,7 +321,7 @@ tests:
   - name: pol-006-reject-syntactically-invalid-policy
     description: >-
       POL-006 Reject syntactically invalid policy. OpaNet scenario(s): E2E-P4-02, PAR-SRV-04, PAR-EMB-06.
-    tags: [POL-006, p0, E2E-P4-02, PAR-SRV-04, PAR-EMB-06, in-process, gate, new, cover]
+    tags: [POL-006, p0, E2E-P4-02, PAR-SRV-04, PAR-EMB-06, in-process, gate, new, cover, pending, stage-pg-25]
     steps:
       - given: engine A built from "example.rego" = S1 and its prepared query "data.example.allow"
         action: engine.build
@@ -368,7 +368,7 @@ tests:
   - name: pol-007-reject-policy-with-compilation-errors
     description: >-
       POL-007 Reject policy with compilation errors. OpaNet scenario(s): E2E-P4-02, PAR-SRV-04, PAR-EMB-06.
-    tags: [POL-007, p0, E2E-P4-02, PAR-SRV-04, PAR-EMB-06, in-process, gate, new, cover]
+    tags: [POL-007, p0, E2E-P4-02, PAR-SRV-04, PAR-EMB-06, in-process, gate, new, cover, pending, stage-pg-25]
     steps:
       - given: engine A built from "example.rego" = S1 and its prepared query "data.example.allow"
         action: engine.build
@@ -414,7 +414,7 @@ tests:
             isTrue: true
   - name: pol-008-reject-conflicting-policy
     description: 'POL-008 Reject conflicting policy. OpaNet scenario(s): E2E-P4-10, PAR-EMB-06.'
-    tags: [POL-008, p0, E2E-P4-10, PAR-EMB-06, in-process, gate, new, cover]
+    tags: [POL-008, p0, E2E-P4-10, PAR-EMB-06, in-process, gate, new, cover, pending, stage-h1]
     steps:
       - given: engine A built from "example.rego" = S1
         action: engine.build
@@ -497,7 +497,7 @@ tests:
             isTrue: true
   - name: pol-009-retrieve-nonexistent-policy
     description: 'POL-009 Retrieve nonexistent policy. OpaNet scenario(s): E2E-P7-13, PAR-SRV-04.'
-    tags: [POL-009, p1, E2E-P7-13, PAR-SRV-04, designer-host, local-fs, gate, existing, out]
+    tags: [POL-009, p1, E2E-P7-13, PAR-SRV-04, designer-host, local-fs, gate, existing, out, pending]
     steps:
       - given: '"authz.rego" was saved in workspace "{ws}" and then deleted with If-Match'
         action: core.skip
@@ -511,7 +511,7 @@ tests:
         action: core.noop
   - name: pol-010-delete-nonexistent-policy
     description: 'POL-010 Delete nonexistent policy. OpaNet scenario(s): PAR-SRV-04, PAR-DES-01.'
-    tags: [POL-010, p1, PAR-SRV-04, PAR-DES-01, designer-host, local-fs, gate, new, cover]
+    tags: [POL-010, p1, PAR-SRV-04, PAR-DES-01, designer-host, local-fs, gate, new, cover, pending, stage-pg-25]
     steps:
       - given: an empty HostWorkspace "{ws}"
         action: fixture.workspace
@@ -548,7 +548,7 @@ tests:
       POL-011 Update policy while queries are running. OpaNet scenario(s): E2E-P4-05, PAR-CON-01. The swap point is evalMany's
       half-way swap, not exactly after 2,000 evaluations, and the designer PUTs run before and between eval batches rather
       than concurrently (gaps recorded in 06.proposals.md).
-    tags: [POL-011, p0, E2E-P4-05, PAR-CON-01, in-process, designer-host, gate, new, merge]
+    tags: [POL-011, p0, E2E-P4-05, PAR-CON-01, in-process, designer-host, gate, new, merge, pending, stage-pg-25]
     steps:
       - given: 'engine A from "package d" with "decision := {\"rev\": \"r1\", \"v\": data.cfg.v}" and data {"cfg": {"v": "r1"}}'
         action: engine.build
@@ -678,7 +678,7 @@ tests:
   - name: pol-012-preserve-previous-policy-after-failed-update
     description: >-
       POL-012 Preserve previous policy after failed update. OpaNet scenario(s): PAR-SRV-04, PAR-EMB-06.
-    tags: [POL-012, p0, PAR-SRV-04, PAR-EMB-06, in-process, gate, new, cover]
+    tags: [POL-012, p0, PAR-SRV-04, PAR-EMB-06, in-process, gate, new, cover, pending, stage-pg-25]
     steps:
       - given: engine A built from "example.rego" = S1
         action: engine.build
@@ -761,7 +761,7 @@ tests:
               '
   - name: pol-013-delete-policy-with-dependent-rules
     description: 'POL-013 Delete policy with dependent rules. OpaNet scenario(s): PAR-EMB-06.'
-    tags: [POL-013, p0, PAR-EMB-06, in-process, gate, new, cover]
+    tags: [POL-013, p0, PAR-EMB-06, in-process, gate, new, cover, pending, stage-h1]
     steps:
       - given: '"lib.rego" = "package lib" with "helper(x) := x" and "ok := true"'
         action: core.set
@@ -839,7 +839,7 @@ tests:
   - name: pol-014-load-multiple-policy-modules
     description: >-
       POL-014 Load multiple policy modules. OpaNet scenario(s): E2E-P4-16, E2E-P4-07, PAR-ENG-01.
-    tags: [POL-014, p0, E2E-P4-16, E2E-P4-07, PAR-ENG-01, in-process, gate, existing, cover]
+    tags: [POL-014, p0, E2E-P4-16, E2E-P4-07, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: every vendored v1 conformance case, including cases with several modules in different packages
         action: core.noop
@@ -863,7 +863,7 @@ tests:
   - name: pol-015-enforce-bundle-managed-policy-ownership
     description: >-
       POL-015 Enforce bundle-managed policy ownership. OpaNet scenario(s): PAR-SRV-02, PAR-SRV-15.
-    tags: [POL-015, p0, PAR-SRV-02, PAR-SRV-15, process, ci-only, scope-gated, out]
+    tags: [POL-015, p0, PAR-SRV-02, PAR-SRV-15, process, ci-only, scope-gated, out, pending]
     steps:
       - given: '"opanet run --server --addr 127.0.0.1:0" with bundle "b" (roots ["example"]) serving "example/policy.rego"
           = S1'

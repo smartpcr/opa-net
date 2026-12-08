@@ -15,7 +15,7 @@ afterEach:
 tests:
   - name: log-001-log-successful-policy-decision
     description: 'LOG-001 Log successful policy decision. OpaNet scenario(s): PAR-OBS-06, PAR-OBS-08.'
-    tags: [LOG-001, p0, PAR-OBS-06, PAR-OBS-08, process, ci-only, planned, out]
+    tags: [LOG-001, p0, PAR-OBS-06, PAR-OBS-08, process, ci-only, planned, out, pending]
     steps:
       - given: OpaNet.Server with decision_logs.console = true, labels.env = "test" and --log-level error
         action: core.skip
@@ -30,7 +30,7 @@ tests:
         action: core.noop
   - name: log-002-log-denied-policy-decision
     description: 'LOG-002 Log denied policy decision. OpaNet scenario(s): PAR-OBS-08.'
-    tags: [LOG-002, p0, PAR-OBS-08, process, ci-only, planned, out]
+    tags: [LOG-002, p0, PAR-OBS-08, process, ci-only, planned, out, pending]
     steps:
       - given: OpaNet.Server with the file_logger plugin writing "decisions.log"
         action: core.skip
@@ -42,7 +42,7 @@ tests:
         action: core.noop
   - name: log-003-log-undefined-decision
     description: 'LOG-003 Log undefined decision. OpaNet scenario(s): PAR-OBS-13.'
-    tags: [LOG-003, p0, PAR-OBS-13, process, ci-only, scope-gated, out]
+    tags: [LOG-003, p0, PAR-OBS-13, process, ci-only, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server with decision_logs.console = true
         action: core.skip
@@ -56,7 +56,7 @@ tests:
         action: core.noop
   - name: log-004-log-evaluation-error
     description: 'LOG-004 Log evaluation error. OpaNet scenario(s): PAR-OBS-13.'
-    tags: [LOG-004, p1, PAR-OBS-13, process, ci-only, scope-gated, out]
+    tags: [LOG-004, p1, PAR-OBS-13, process, ci-only, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server with decision_logs.console = true and rules p := 1 if input.c and p := 2 if input.c
         action: core.skip
@@ -70,7 +70,7 @@ tests:
         action: core.noop
   - name: log-005-generate-unique-decision-id
     description: 'LOG-005 Generate unique decision ID. OpaNet scenario(s): PAR-OBS-06, PAR-OBS-14.'
-    tags: [LOG-005, p0, PAR-OBS-06, PAR-OBS-14, process, ci-only, scope-gated, out]
+    tags: [LOG-005, p0, PAR-OBS-06, PAR-OBS-14, process, ci-only, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server with decision_logs.console = true
         action: core.skip
@@ -84,7 +84,7 @@ tests:
         action: core.noop
   - name: log-006-include-input-and-output-data
     description: 'LOG-006 Include input and output data. OpaNet scenario(s): PAR-OBS-06.'
-    tags: [LOG-006, p1, PAR-OBS-06, process, ci-only, planned, out]
+    tags: [LOG-006, p1, PAR-OBS-06, process, ci-only, planned, out, pending]
     steps:
       - given: OpaNet.Server with decision_logs.console = true
         action: core.skip
@@ -96,7 +96,7 @@ tests:
         action: core.noop
   - name: log-007-include-policy-bundle-revision
     description: 'LOG-007 Include policy bundle revision. OpaNet scenario(s): PAR-OBS-15.'
-    tags: [LOG-007, p0, PAR-OBS-15, process, ci-only, scope-gated, out]
+    tags: [LOG-007, p0, PAR-OBS-15, process, ci-only, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server with bundle "main" revision r1 (allow := true) from a loopback bundle service and console decision
           logs
@@ -109,7 +109,7 @@ tests:
         action: core.noop
   - name: log-008-include-instance-labels
     description: 'LOG-008 Include instance labels. OpaNet scenario(s): PAR-OBS-06.'
-    tags: [LOG-008, p1, PAR-OBS-06, process, ci-only, planned, out]
+    tags: [LOG-008, p1, PAR-OBS-06, process, ci-only, planned, out, pending]
     steps:
       - given: OpaNet.Server with decision_logs.console = true and --set labels.env=test
         action: core.skip
@@ -121,7 +121,7 @@ tests:
         action: core.noop
   - name: log-009-upload-decision-logs-to-remote-service
     description: 'LOG-009 Upload decision logs to remote service. OpaNet scenario(s): PAR-OBS-07.'
-    tags: [LOG-009, p0, PAR-OBS-07, process, ci-only, planned, out]
+    tags: [LOG-009, p0, PAR-OBS-07, process, ci-only, planned, out, pending]
     steps:
       - given: a loopback log service and OpaNet.Server with decision_logs.service pointing at it
         action: core.skip
@@ -133,7 +133,7 @@ tests:
         action: core.noop
   - name: log-010-batch-log-events
     description: 'LOG-010 Batch log events. OpaNet scenario(s): PAR-OBS-07.'
-    tags: [LOG-010, p1, PAR-OBS-07, process, ci-only, planned, out]
+    tags: [LOG-010, p1, PAR-OBS-07, process, ci-only, planned, out, pending]
     steps:
       - given: a loopback log service and OpaNet.Server with a short periodic reporting delay
         action: core.skip
@@ -145,7 +145,7 @@ tests:
         action: core.noop
   - name: log-011-compress-log-batches
     description: 'LOG-011 Compress log batches. OpaNet scenario(s): PAR-OBS-07.'
-    tags: [LOG-011, p1, PAR-OBS-07, process, ci-only, planned, out]
+    tags: [LOG-011, p1, PAR-OBS-07, process, ci-only, planned, out, pending]
     steps:
       - given: a loopback log service and OpaNet.Server with decision_logs.service pointing at it
         action: core.skip
@@ -157,7 +157,7 @@ tests:
         action: core.noop
   - name: log-012-handle-failed-log-delivery
     description: 'LOG-012 Handle failed log delivery. OpaNet scenario(s): PAR-REL-01.'
-    tags: [LOG-012, p0, PAR-REL-01, process, ci-only, scope-gated, out]
+    tags: [LOG-012, p0, PAR-REL-01, process, ci-only, scope-gated, out, pending]
     steps:
       - given: a loopback log service that answers 500 to the first 2 uploads and 204 afterwards
         action: core.skip
@@ -171,7 +171,7 @@ tests:
         action: core.noop
   - name: log-013-retry-log-delivery
     description: 'LOG-013 Retry log delivery. OpaNet scenario(s): PAR-REL-01.'
-    tags: [LOG-013, p1, PAR-REL-01, process, ci-only, scope-gated, out]
+    tags: [LOG-013, p1, PAR-REL-01, process, ci-only, scope-gated, out, pending]
     steps:
       - given: the same failing-then-recovering log service
         action: core.skip
@@ -183,7 +183,7 @@ tests:
         action: core.noop
   - name: log-014-enforce-maximum-buffer-size
     description: 'LOG-014 Enforce maximum buffer size. OpaNet scenario(s): PAR-OBS-16.'
-    tags: [LOG-014, p0, PAR-OBS-16, process, ci-only, scope-gated, out]
+    tags: [LOG-014, p0, PAR-OBS-16, process, ci-only, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server with reporting.buffer_type "event" and buffer_size_limit_events 3, and a log service answering
           500
@@ -196,7 +196,7 @@ tests:
         action: core.noop
   - name: log-015-report-dropped-events
     description: 'LOG-015 Report dropped events. OpaNet scenario(s): PAR-OBS-16.'
-    tags: [LOG-015, p1, PAR-OBS-16, process, ci-only, scope-gated, out]
+    tags: [LOG-015, p1, PAR-OBS-16, process, ci-only, scope-gated, out, pending]
     steps:
       - given: the LOG-014 setup with status.service pointing at a loopback status service
         action: core.skip
@@ -208,7 +208,7 @@ tests:
         action: core.noop
   - name: log-016-mask-sensitive-input-fields
     description: 'LOG-016 Mask sensitive input fields. OpaNet scenario(s): PAR-OBS-07.'
-    tags: [LOG-016, p0, PAR-OBS-07, process, ci-only, planned, out]
+    tags: [LOG-016, p0, PAR-OBS-07, process, ci-only, planned, out, pending]
     steps:
       - given: a system.log.mask policy that removes /input/password and upserts /input/ssn
         action: core.skip
@@ -220,7 +220,7 @@ tests:
         action: core.noop
   - name: log-017-mask-sensitive-output-fields
     description: 'LOG-017 Mask sensitive output fields. OpaNet scenario(s): PAR-OBS-07, PAR-OBS-17.'
-    tags: [LOG-017, p0, PAR-OBS-07, PAR-OBS-17, process, ci-only, scope-gated, out]
+    tags: [LOG-017, p0, PAR-OBS-07, PAR-OBS-17, process, ci-only, scope-gated, out, pending]
     steps:
       - given: 'data.x.r = {"secret": "s", "user": {"ssn": "123", "name": "a"}} and a system.log.mask policy removing /result/secret
           and upserting /result/user/ssn to "***"'
@@ -235,7 +235,7 @@ tests:
         action: core.noop
   - name: log-018-drop-events-using-filtering-policy
     description: 'LOG-018 Drop events using filtering policy. OpaNet scenario(s): PAR-OBS-07.'
-    tags: [LOG-018, p0, PAR-OBS-07, process, ci-only, planned, out]
+    tags: [LOG-018, p0, PAR-OBS-07, process, ci-only, planned, out, pending]
     steps:
       - given: a system.log.drop policy that drops decisions on one path
         action: core.skip
@@ -247,7 +247,7 @@ tests:
         action: core.noop
   - name: log-019-console-decision-logging
     description: 'LOG-019 Console decision logging. OpaNet scenario(s): PAR-OBS-06.'
-    tags: [LOG-019, p1, PAR-OBS-06, process, ci-only, planned, out]
+    tags: [LOG-019, p1, PAR-OBS-06, process, ci-only, planned, out, pending]
     steps:
       - given: OpaNet.Server with --set decision_logs.console=true
         action: core.skip
@@ -259,7 +259,7 @@ tests:
         action: core.noop
   - name: log-020-custom-decision-log-plugin
     description: 'LOG-020 Custom decision-log plugin. OpaNet scenario(s): PAR-EXT-01.'
-    tags: [LOG-020, p1, PAR-EXT-01, in-process, gate, scope-gated, out]
+    tags: [LOG-020, p1, PAR-EXT-01, in-process, gate, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server hosted through WebApplicationFactory with a DI-registered IDecisionLogSink "test_sink" and decision_logs.plugin
           = "test_sink"
@@ -278,7 +278,7 @@ tests:
         action: core.noop
   - name: log-021-oversized-decision-event
     description: 'LOG-021 Oversized decision event. OpaNet scenario(s): PAR-OBS-18.'
-    tags: [LOG-021, p1, PAR-OBS-18, process, ci-only, scope-gated, out]
+    tags: [LOG-021, p1, PAR-OBS-18, process, ci-only, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server with decision_logs.reporting.upload_size_limit_bytes 4096 and a loopback log service
         action: core.skip
@@ -293,7 +293,7 @@ tests:
         action: core.noop
   - name: log-022-high-volume-decision-logging
     description: 'LOG-022 High-volume decision logging. OpaNet scenario(s): PAR-PERF-03.'
-    tags: [LOG-022, p1, PAR-PERF-03, process, ci-only, scope-gated, out]
+    tags: [LOG-022, p1, PAR-PERF-03, process, ci-only, scope-gated, out, pending]
     steps:
       - given: a loopback log service accepting every upload and default buffer settings
         action: core.skip

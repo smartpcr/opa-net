@@ -17,7 +17,7 @@ afterEach:
 tests:
   - name: wasm-001-compile-rego-policy-to-wasm
     description: 'WASM-001 Compile Rego policy to Wasm. OpaNet scenario(s): PAR-CMP-05, PAR-CLI-23.'
-    tags: [WASM-001, p0, PAR-CMP-05, PAR-CLI-23, process, ci-only, planned, scope-gated, out]
+    tags: [WASM-001, p0, PAR-CMP-05, PAR-CLI-23, process, ci-only, planned, scope-gated, out, pending]
     steps:
       - given: a corpus policy and the packed opanet tool in the parity-process CI job
         action: core.skip
@@ -31,7 +31,7 @@ tests:
         action: core.noop
   - name: wasm-002-load-compiled-module
     description: 'WASM-002 Load compiled module. OpaNet scenario(s): PAR-CMP-05.'
-    tags: [WASM-002, p0, PAR-CMP-05, process, ci-only, planned, scope-gated, out]
+    tags: [WASM-002, p0, PAR-CMP-05, process, ci-only, planned, scope-gated, out, pending]
     steps:
       - given: the Wasm build of the corpus policies
         action: core.skip
@@ -43,7 +43,7 @@ tests:
         action: core.noop
   - name: wasm-003-initialize-wasm-runtime
     description: 'WASM-003 Initialize Wasm runtime. OpaNet scenario(s): PAR-CMP-05.'
-    tags: [WASM-003, p0, PAR-CMP-05, process, ci-only, planned, scope-gated, out]
+    tags: [WASM-003, p0, PAR-CMP-05, process, ci-only, planned, scope-gated, out, pending]
     steps:
       - given: a loaded corpus module
         action: core.skip
@@ -55,7 +55,7 @@ tests:
         action: core.noop
   - name: wasm-004-evaluate-boolean-decision
     description: 'WASM-004 Evaluate boolean decision. OpaNet scenario(s): PAR-CMP-05.'
-    tags: [WASM-004, p0, PAR-CMP-05, process, ci-only, planned, scope-gated, out]
+    tags: [WASM-004, p0, PAR-CMP-05, process, ci-only, planned, scope-gated, out, pending]
     steps:
       - given: the Wasm build of corpus cases whose expected result is a boolean
         action: core.skip
@@ -67,7 +67,7 @@ tests:
         action: core.noop
   - name: wasm-005-evaluate-structured-decision
     description: 'WASM-005 Evaluate structured decision. OpaNet scenario(s): PAR-CMP-05.'
-    tags: [WASM-005, p0, PAR-CMP-05, process, ci-only, planned, scope-gated, out]
+    tags: [WASM-005, p0, PAR-CMP-05, process, ci-only, planned, scope-gated, out, pending]
     steps:
       - given: the Wasm build of corpus cases whose expected result is an object, array or set
         action: core.skip
@@ -79,7 +79,7 @@ tests:
         action: core.noop
   - name: wasm-006-evaluate-undefined-decision
     description: 'WASM-006 Evaluate undefined decision. OpaNet scenario(s): PAR-CMP-05.'
-    tags: [WASM-006, p0, PAR-CMP-05, process, ci-only, planned, scope-gated, out]
+    tags: [WASM-006, p0, PAR-CMP-05, process, ci-only, planned, scope-gated, out, pending]
     steps:
       - given: the Wasm build of corpus cases whose expected result is empty
         action: core.skip
@@ -91,7 +91,7 @@ tests:
         action: core.noop
   - name: wasm-007-load-input-and-data-documents
     description: 'WASM-007 Load input and data documents. OpaNet scenario(s): PAR-CMP-05.'
-    tags: [WASM-007, p0, PAR-CMP-05, process, ci-only, planned, scope-gated, out]
+    tags: [WASM-007, p0, PAR-CMP-05, process, ci-only, planned, scope-gated, out, pending]
     steps:
       - given: the Wasm build of corpus cases that set "input" and "data"
         action: core.skip
@@ -103,7 +103,7 @@ tests:
         action: core.noop
   - name: wasm-008-update-data-in-running-wasm-instance
     description: 'WASM-008 Update data in running Wasm instance. OpaNet scenario(s): PAR-CMP-08.'
-    tags: [WASM-008, p0, PAR-CMP-08, in-process, gate, scope-gated, out]
+    tags: [WASM-008, p0, PAR-CMP-08, in-process, gate, scope-gated, out, pending]
     steps:
       - given: instance A of "x/allow" (allow if input.user in data.admins) with data {"admins":["ann"]}
         action: core.skip
@@ -117,7 +117,7 @@ tests:
         action: core.noop
   - name: wasm-009-execute-supported-built-in-functions
     description: 'WASM-009 Execute supported built-in functions. OpaNet scenario(s): PAR-CMP-05.'
-    tags: [WASM-009, p0, PAR-CMP-05, process, ci-only, planned, scope-gated, out]
+    tags: [WASM-009, p0, PAR-CMP-05, process, ci-only, planned, scope-gated, out, pending]
     steps:
       - given: the Wasm build of corpus cases that call builtins implemented inside the Wasm runtime
         action: core.skip
@@ -129,7 +129,7 @@ tests:
         action: core.noop
   - name: wasm-010-execute-host-provided-built-in-functions
     description: 'WASM-010 Execute host-provided built-in functions. OpaNet scenario(s): PAR-CMP-09.'
-    tags: [WASM-010, p0, PAR-CMP-09, in-process, gate, scope-gated, out]
+    tags: [WASM-010, p0, PAR-CMP-09, in-process, gate, scope-gated, out, pending]
     steps:
       - given: a Wasm build of "allow if time.now_ns() > 0" and a host with EvalOptions.Now 2026-01-01T00:00:00Z
         action: core.skip
@@ -143,7 +143,7 @@ tests:
         action: core.noop
   - name: wasm-011-handle-unsupported-built-in-functions
     description: 'WASM-011 Handle unsupported built-in functions. OpaNet scenario(s): PAR-CMP-09.'
-    tags: [WASM-011, p0, PAR-CMP-09, in-process, gate, scope-gated, out]
+    tags: [WASM-011, p0, PAR-CMP-09, in-process, gate, scope-gated, out, pending]
     steps:
       - given: a Wasm build of a module calling "acme.unknown(1)" that the host does not implement
         action: core.skip
@@ -157,7 +157,7 @@ tests:
         action: core.noop
   - name: wasm-012-evaluate-multiple-entry-points
     description: 'WASM-012 Evaluate multiple entry points. OpaNet scenario(s): PAR-CMP-10.'
-    tags: [WASM-012, p0, PAR-CMP-10, local-fs, gate, scope-gated, out]
+    tags: [WASM-012, p0, PAR-CMP-10, local-fs, gate, scope-gated, out, pending]
     steps:
       - given: '"opanet build -t wasm -e x/allow -e x/deny" output in TempDirFixture'
         action: core.skip
@@ -176,7 +176,7 @@ tests:
       WASM-013 Compare Wasm and native evaluation results. OpaNet scenario(s): PAR-CMP-05, PAR-ENG-01. Scope-gated (D6, PD-4):
       opanet has no Wasm target, so the packed tool's Wasm build fails until one exists. The Wasm leg runs one corpus directory
       through the packed tool; running every corpus case through a Wasm target needs a conformance.run target parameter (15.proposals.md).
-    tags: [WASM-013, p0, PAR-CMP-05, PAR-ENG-01, process, ci-only, planned, scope-gated, cover]
+    tags: [WASM-013, p0, PAR-CMP-05, PAR-ENG-01, process, ci-only, planned, scope-gated, cover, pending, stage-pg-32]
     steps:
       - given: the vendored v1 corpus
         action: fixture.copy
@@ -218,7 +218,7 @@ tests:
             contains: policy.wasm
   - name: wasm-014-handle-invalid-wasm-module
     description: 'WASM-014 Handle invalid Wasm module. OpaNet scenario(s): PAR-CMP-11.'
-    tags: [WASM-014, p0, PAR-CMP-11, in-process, gate, scope-gated, out]
+    tags: [WASM-014, p0, PAR-CMP-11, in-process, gate, scope-gated, out, pending]
     steps:
       - given: the first 100 bytes of a valid "policy.wasm"
         action: core.skip
@@ -230,7 +230,7 @@ tests:
         action: core.noop
   - name: wasm-015-handle-wasm-abi-incompatibility
     description: 'WASM-015 Handle Wasm ABI incompatibility. OpaNet scenario(s): PAR-CMP-11.'
-    tags: [WASM-015, p0, PAR-CMP-11, in-process, gate, scope-gated, out]
+    tags: [WASM-015, p0, PAR-CMP-11, in-process, gate, scope-gated, out, pending]
     steps:
       - given: a module whose "opa_wasm_abi_version" global is 2
         action: core.skip
@@ -242,7 +242,7 @@ tests:
         action: core.noop
   - name: wasm-016-handle-runtime-memory-exhaustion
     description: 'WASM-016 Handle runtime memory exhaustion. OpaNet scenario(s): PAR-CMP-11.'
-    tags: [WASM-016, p1, PAR-CMP-11, in-process, gate, scope-gated, out]
+    tags: [WASM-016, p1, PAR-CMP-11, in-process, gate, scope-gated, out, pending]
     steps:
       - given: a valid module loaded with a maximum memory of 2 pages
         action: core.skip
@@ -256,7 +256,7 @@ tests:
         action: core.noop
   - name: wasm-017-concurrent-wasm-instances
     description: 'WASM-017 Concurrent Wasm instances. OpaNet scenario(s): PAR-CMP-08.'
-    tags: [WASM-017, p0, PAR-CMP-08, in-process, gate, scope-gated, out]
+    tags: [WASM-017, p0, PAR-CMP-08, in-process, gate, scope-gated, out, pending]
     steps:
       - given: instances A and B of "x/allow" with different data
         action: core.skip
@@ -268,7 +268,7 @@ tests:
         action: core.noop
   - name: wasm-018-wasm-instance-isolation
     description: 'WASM-018 Wasm instance isolation. OpaNet scenario(s): PAR-CMP-08.'
-    tags: [WASM-018, p0, PAR-CMP-08, in-process, gate, scope-gated, out]
+    tags: [WASM-018, p0, PAR-CMP-08, in-process, gate, scope-gated, out, pending]
     steps:
       - given: instance A with data {"admins":["ann"]} and instance B with data {"admins":["bob"]}
         action: core.skip
@@ -280,7 +280,7 @@ tests:
         action: core.noop
   - name: wasm-019-wasm-memory-lifecycle
     description: 'WASM-019 Wasm memory lifecycle. OpaNet scenario(s): PAR-CMP-08.'
-    tags: [WASM-019, p1, PAR-CMP-08, in-process, gate, scope-gated, out]
+    tags: [WASM-019, p1, PAR-CMP-08, in-process, gate, scope-gated, out, pending]
     steps:
       - given: one instance of "x/allow"
         action: core.skip
@@ -294,7 +294,7 @@ tests:
         action: core.noop
   - name: wasm-020-wasm-evaluation-performance
     description: 'WASM-020 Wasm evaluation performance. OpaNet scenario(s): PAR-PERF-05.'
-    tags: [WASM-020, p1, PAR-PERF-05, in-process, off-gate, scope-gated, out]
+    tags: [WASM-020, p1, PAR-PERF-05, in-process, off-gate, scope-gated, out, pending]
     steps:
       - given: the PAR-ENG-05 REST-authz workload built natively and as Wasm
         action: core.skip

@@ -21,7 +21,7 @@ tests:
       CPT-001 Linux AMD64. OpaNet scenario(s): E2E-P9-01, E2E-P4-16, E2E-P9-10, PAR-CLI-17. The full dotnet test run is the
       CI leg itself; inside it the case checks the workflow leg, the conformance counts, test hygiene and the offline tool
       install.
-    tags: [CPT-001, p0, E2E-P9-01, E2E-P4-16, E2E-P9-10, PAR-CLI-17, in-process, gate, existing, cover]
+    tags: [CPT-001, p0, E2E-P9-01, E2E-P4-16, E2E-P9-10, PAR-CLI-17, in-process, gate, existing, cover, pending, stage-h5]
     steps:
       - given: the build.yml leg on ubuntu-latest (x64), Debug and Release, with no docker, no opa on PATH and no network
           after restore
@@ -86,7 +86,7 @@ tests:
       CPT-002 Linux ARM64. OpaNet scenario(s): PAR-COMPAT-01. The x64 leg's counts are not readable from another leg (proposal
       ci.legCounts, 25.proposals.md); the case checks this leg's excluded count against the committed exclusions.json every
       leg shares, zero unsupported and a non-zero pass count.
-    tags: [CPT-002, p0, PAR-COMPAT-01, in-process, ci-only, new, defer]
+    tags: [CPT-002, p0, PAR-COMPAT-01, in-process, ci-only, new, defer, pending]
     examples:
       - leg: ubuntu-24.04-arm
         arch: Arm64
@@ -154,7 +154,7 @@ tests:
         toolPath: ${capture.tool.toolPath}
   - name: cpt-003-windows-amd64
     description: 'CPT-003 Windows AMD64. OpaNet scenario(s): E2E-P9-01, E2E-P1-01, E2E-P4-16.'
-    tags: [CPT-003, p0, E2E-P9-01, E2E-P1-01, E2E-P4-16, in-process, gate, existing, cover]
+    tags: [CPT-003, p0, E2E-P9-01, E2E-P1-01, E2E-P4-16, in-process, gate, existing, cover, pending, stage-h5]
     steps:
       - given: the build.yml leg on windows-latest (x64), Debug and Release
         action: repo.check
@@ -196,7 +196,7 @@ tests:
       CPT-004 macOS AMD64. OpaNet scenario(s): PAR-COMPAT-01. The x64 leg's counts are not readable from another leg (proposal
       ci.legCounts, 25.proposals.md); the case checks this leg's excluded count against the committed exclusions.json every
       leg shares, zero unsupported and a non-zero pass count.
-    tags: [CPT-004, p1, PAR-COMPAT-01, in-process, ci-only, new, defer]
+    tags: [CPT-004, p1, PAR-COMPAT-01, in-process, ci-only, new, defer, pending]
     examples:
       - leg: Intel macOS image
         arch: X64
@@ -259,7 +259,7 @@ tests:
       CPT-005 macOS ARM64. OpaNet scenario(s): PAR-COMPAT-01. The x64 leg's counts are not readable from another leg (proposal
       ci.legCounts, 25.proposals.md); the case checks this leg's excluded count against the committed exclusions.json every
       leg shares, zero unsupported and a non-zero pass count.
-    tags: [CPT-005, p1, PAR-COMPAT-01, in-process, ci-only, new, defer]
+    tags: [CPT-005, p1, PAR-COMPAT-01, in-process, ci-only, new, defer, pending]
     examples:
       - leg: macos-latest
         arch: Arm64
@@ -320,7 +320,7 @@ tests:
   - name: cpt-008-rego-v1-policies
     description: >-
       CPT-008 Rego v1 policies. OpaNet scenario(s): E2E-P4-06, E2E-P5-08, E2E-P5-01, E2E-P4-16, PAR-CLI-21, PAR-ENG-01.
-    tags: [CPT-008, p0, E2E-P4-06, E2E-P5-08, E2E-P5-01, E2E-P4-16, PAR-CLI-21, PAR-ENG-01, in-process, gate, existing, cover]
+    tags: [CPT-008, p0, E2E-P4-06, E2E-P5-08, E2E-P5-01, E2E-P4-16, PAR-CLI-21, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-h3]
     examples:
       - baseline: 1
         input: '{"user":{}}'
@@ -390,7 +390,7 @@ tests:
       CPT-009 Mixed-version policy modules. OpaNet scenario(s): E2E-P3-07, E2E-P5-01, PAR-CLI-21. The effective version is
       observed through behaviour: the module holds r if not count(input.user.roles) > 0, which is true for {"user":{}} at
       V2 and undefined at V1.
-    tags: [CPT-009, p1, E2E-P3-07, E2E-P5-01, PAR-CLI-21, in-process, gate, existing, cover]
+    tags: [CPT-009, p1, E2E-P3-07, E2E-P5-01, PAR-CLI-21, in-process, gate, existing, cover, pending, stage-h3]
     examples:
       - manifest: '{"rego_version":1,"file_rego_versions":{"v2/*.rego":2}}'
         path: v2/a.rego
@@ -483,7 +483,7 @@ tests:
       CPT-010 Previous-version policy bundles. OpaNet scenario(s): PAR-COMPAT-02, E2E-P5-01, E2E-P5-02, PAR-BND-05. The two
       opa-built bundles are committed fixtures built by opa build 1.23.0 (PAR-COMPAT-02); the v0 bundles are written by the
       test. Each row's args are split on spaces. The golden comparison runs only when stdout is JSON.
-    tags: [CPT-010, p0, PAR-COMPAT-02, E2E-P5-01, E2E-P5-02, PAR-BND-05, local-fs, golden, gate, new, cover]
+    tags: [CPT-010, p0, PAR-COMPAT-02, E2E-P5-01, E2E-P5-02, PAR-BND-05, local-fs, golden, gate, new, cover, pending, stage-pg-21]
     examples:
       - bundle: opa-built-same.tar.gz (opa build 1.23.0)
         flags: none
@@ -601,7 +601,7 @@ tests:
             isTrue: true
   - name: cpt-011-rest-api-backward-compatibility
     description: 'CPT-011 REST API backward compatibility. OpaNet scenario(s): PAR-SRV-01, PAR-SRV-03.'
-    tags: [CPT-011, p0, PAR-SRV-01, PAR-SRV-03, process, ci-only, planned, scope-gated, out]
+    tags: [CPT-011, p0, PAR-SRV-01, PAR-SRV-03, process, ci-only, planned, scope-gated, out, pending]
     steps:
       - given: opanet run --server on 127.0.0.1:0 with a policy and data (only after PD-3 lifts the server)
         action: core.skip
@@ -616,7 +616,7 @@ tests:
     description: >-
       CPT-012 Go SDK backward compatibility. OpaNet scenario(s): PAR-EMB-13, PAR-EMB-01. The removed, changed and added member
       cases are simulated by the apiBaseline check against a copy of the snapshots; nothing in the repository is edited.
-    tags: [CPT-012, p0, PAR-EMB-13, PAR-EMB-01, in-process, gate, new, cover]
+    tags: [CPT-012, p0, PAR-EMB-13, PAR-EMB-01, in-process, gate, new, cover, pending, stage-pg-40]
     setup:
       - action: fixture.workspace
     steps:
@@ -686,7 +686,7 @@ tests:
             isTrue: true
   - name: cpt-013-wasm-abi-compatibility
     description: 'CPT-013 Wasm ABI compatibility. OpaNet scenario(s): PAR-CMP-12, PAR-CMP-05.'
-    tags: [CPT-013, p0, PAR-CMP-12, PAR-CMP-05, process, ci-only, scope-gated, out]
+    tags: [CPT-013, p0, PAR-CMP-12, PAR-CMP-05, process, ci-only, scope-gated, out, pending]
     steps:
       - given: PD-3 has lifted Wasm and opanet build -t wasm -e x/allow has built the authz fixture
         action: core.skip
@@ -704,7 +704,7 @@ tests:
       PAR-BI-01, PAR-BND-07, PAR-CLI-13. v1.0.0.json is the vendored upstream capabilities/v1.0.0.json (PAR-COMPAT-03). The
       golden is compared with stdout, or with stderr for the usage error.
     tags: [CPT-014, p1, PAR-COMPAT-03, E2E-P1-05, E2E-P3-02, E2E-P4-03, E2E-P5-07, PAR-BI-01, PAR-BND-07, PAR-CLI-13, golden,
-      gate, new, cover]
+      gate, new, cover, pending, stage-pg-21]
     examples:
       - module: 'package p
 
@@ -803,7 +803,7 @@ tests:
   - name: cpt-015-configuration-compatibility-across-upgrades
     description: >-
       CPT-015 Configuration compatibility across upgrades. OpaNet scenario(s): PAR-CP-24, PAR-CP-09.
-    tags: [CPT-015, p0, PAR-CP-24, PAR-CP-09, process, ci-only, scope-gated, out]
+    tags: [CPT-015, p0, PAR-CP-24, PAR-CP-09, process, ci-only, scope-gated, out, pending]
     examples:
       - config: 'legacy singular bundle: section'
         log: the log contains upstream's deprecation warning for bundle
@@ -826,7 +826,7 @@ tests:
     description: >-
       CPT-016 JSON and YAML interoperability. OpaNet scenario(s): PAR-CLI-27, E2E-P5-04, E2E-P1-13, PAR-BI-02, PAR-CLI-11.
       The data files are written as text so the 20-digit integer reaches the loader unrounded.
-    tags: [CPT-016, p0, PAR-CLI-27, E2E-P5-04, E2E-P1-13, PAR-BI-02, PAR-CLI-11, local-fs, golden, gate, new, cover]
+    tags: [CPT-016, p0, PAR-CLI-27, E2E-P5-04, E2E-P1-13, PAR-BI-02, PAR-CLI-11, local-fs, golden, gate, new, cover, pending, stage-pg-22]
     setup:
       - action: fixture.workspace
       - action: fixture.writeFiles
@@ -925,7 +925,7 @@ tests:
       CPT-017 Cross-platform path handling. OpaNet scenario(s): PAR-COMPAT-04, E2E-P5-05, E2E-P7-12, PAR-CLI-17, PAR-CLI-16.
       The archive digest is compared with the committed value as a golden. The Windows-only "policy\" argument run is not
       expressed: the suite has no platform condition (proposal in 25.proposals.md).
-    tags: [CPT-017, p1, PAR-COMPAT-04, E2E-P5-05, E2E-P7-12, PAR-CLI-17, PAR-CLI-16, local-fs, gate, new, cover]
+    tags: [CPT-017, p1, PAR-COMPAT-04, E2E-P5-05, E2E-P7-12, PAR-CLI-17, PAR-CLI-16, local-fs, gate, new, cover, pending, stage-pg-21]
     setup:
       - action: fixture.workspace
       - action: fixture.writeFiles
@@ -1025,7 +1025,7 @@ tests:
   - name: cpt-018-utf-8-and-unicode-interoperability
     description: >-
       CPT-018 UTF-8 and Unicode interoperability. OpaNet scenario(s): E2E-P1-13, E2E-P2-09, E2E-P4-14, E2E-P4-18, E2E-P2-10.
-    tags: [CPT-018, p1, E2E-P1-13, E2E-P2-09, E2E-P4-14, E2E-P4-18, E2E-P2-10, in-process, gate, existing, cover]
+    tags: [CPT-018, p1, E2E-P1-13, E2E-P2-09, E2E-P4-14, E2E-P4-18, E2E-P2-10, in-process, gate, existing, cover, pending, stage-h4]
     setup:
       - action: fixture.workspace
       - action: fixture.copy

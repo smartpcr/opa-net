@@ -15,7 +15,7 @@ afterEach:
 tests:
   - name: scl-001-policy-rules
     description: 'SCL-001 Policy rules. OpaNet scenario(s): PAR-PERF-19, E2E-P3-14.'
-    tags: [SCL-001, p1, PAR-PERF-19, E2E-P3-14, in-process, off-gate, new, out]
+    tags: [SCL-001, p1, PAR-PERF-19, E2E-P3-14, in-process, off-gate, new, out, pending]
     examples:
       - rules: '10'
       - rules: '100'
@@ -35,7 +35,7 @@ tests:
         action: core.noop
   - name: scl-002-policy-modules
     description: 'SCL-002 Policy modules. OpaNet scenario(s): PAR-PERF-19.'
-    tags: [SCL-002, p1, PAR-PERF-19, in-process, off-gate, new, out]
+    tags: [SCL-002, p1, PAR-PERF-19, in-process, off-gate, new, out, pending]
     examples:
       - modules: '1'
       - modules: '10'
@@ -54,7 +54,7 @@ tests:
         action: core.noop
   - name: scl-003-data-document-size
     description: 'SCL-003 Data document size. OpaNet scenario(s): PAR-PERF-20.'
-    tags: [SCL-003, p1, PAR-PERF-20, in-process, off-gate, new, out]
+    tags: [SCL-003, p1, PAR-PERF-20, in-process, off-gate, new, out, pending]
     examples:
       - size: 1 KiB
       - size: 1 MiB
@@ -73,7 +73,7 @@ tests:
         action: core.noop
   - name: scl-004-input-size
     description: 'SCL-004 Input size. OpaNet scenario(s): PAR-PERF-20, E2E-P7-09.'
-    tags: [SCL-004, p1, PAR-PERF-20, E2E-P7-09, in-process, designer-host, off-gate, new, out]
+    tags: [SCL-004, p1, PAR-PERF-20, E2E-P7-09, in-process, designer-host, off-gate, new, out, pending]
     steps:
       - given: inputs of 1 KiB, 64 KiB, about 1 MiB and 10 MiB generated from seed 42
         action: core.skip
@@ -90,7 +90,7 @@ tests:
         action: core.noop
   - name: scl-005-concurrent-clients
     description: 'SCL-005 Concurrent clients. OpaNet scenario(s): PAR-PERF-21, E2E-P4-05, E2E-P7-07.'
-    tags: [SCL-005, p1, PAR-PERF-21, E2E-P4-05, E2E-P7-07, in-process, designer-host, off-gate, new, out]
+    tags: [SCL-005, p1, PAR-PERF-21, E2E-P4-05, E2E-P7-07, in-process, designer-host, off-gate, new, out, pending]
     steps:
       - given: one shared PreparedQuery for data.authz.allow and a designer host on loopback
         action: core.skip
@@ -107,7 +107,7 @@ tests:
         action: core.noop
   - name: scl-006-target-request-rate
     description: 'SCL-006 Target request rate. OpaNet scenario(s): PAR-PERF-21.'
-    tags: [SCL-006, p1, PAR-PERF-21, in-process, off-gate, new, out]
+    tags: [SCL-006, p1, PAR-PERF-21, in-process, off-gate, new, out, pending]
     examples:
       - rate: '1000'
       - rate: '10000'
@@ -125,7 +125,7 @@ tests:
         action: core.noop
   - name: scl-007-bundle-size
     description: 'SCL-007 Bundle size. OpaNet scenario(s): PAR-PERF-22.'
-    tags: [SCL-007, p1, PAR-PERF-22, local-fs, off-gate, new, out]
+    tags: [SCL-007, p1, PAR-PERF-22, local-fs, off-gate, new, out, pending]
     examples:
       - size: 1 MiB
       - size: 10 MiB
@@ -143,7 +143,7 @@ tests:
         action: core.noop
   - name: scl-008-bundles-per-instance
     description: 'SCL-008 Bundles per instance. OpaNet scenario(s): PAR-PERF-22, E2E-P5-12.'
-    tags: [SCL-008, p1, PAR-PERF-22, E2E-P5-12, local-fs, off-gate, new, out]
+    tags: [SCL-008, p1, PAR-PERF-22, E2E-P5-12, local-fs, off-gate, new, out, pending]
     examples:
       - count: '1'
       - count: '10'
@@ -162,7 +162,7 @@ tests:
         action: core.noop
   - name: scl-009-opa-replicas
     description: 'SCL-009 OPA replicas. OpaNet scenario(s): PAR-PERF-23, PAR-SRV-10.'
-    tags: [SCL-009, p1, PAR-PERF-23, PAR-SRV-10, process, off-gate, scope-gated, out]
+    tags: [SCL-009, p1, PAR-PERF-23, PAR-SRV-10, process, off-gate, scope-gated, out, pending]
     examples:
       - replicas: '1'
       - replicas: '2'
@@ -181,7 +181,7 @@ tests:
         action: core.noop
   - name: scl-010-managed-opa-agents
     description: 'SCL-010 Managed OPA agents. OpaNet scenario(s): PAR-PERF-23.'
-    tags: [SCL-010, p1, PAR-PERF-23, process, off-gate, scope-gated, out]
+    tags: [SCL-010, p1, PAR-PERF-23, process, off-gate, scope-gated, out, pending]
     examples:
       - agents: '1'
       - agents: '10'
@@ -199,7 +199,7 @@ tests:
         action: core.noop
   - name: scl-011-policy-update-frequency
     description: 'SCL-011 Policy update frequency. OpaNet scenario(s): PAR-PERF-19, E2E-P6-03.'
-    tags: [SCL-011, p1, PAR-PERF-19, E2E-P6-03, in-process, off-gate, new, out]
+    tags: [SCL-011, p1, PAR-PERF-19, E2E-P6-03, in-process, off-gate, new, out, pending]
     examples:
       - rate: '1'
       - rate: '10'
@@ -217,7 +217,7 @@ tests:
         action: core.noop
   - name: scl-012-decision-log-event-rate
     description: 'SCL-012 Decision-log event rate. OpaNet scenario(s): PAR-PERF-23.'
-    tags: [SCL-012, p1, PAR-PERF-23, process, off-gate, scope-gated, out]
+    tags: [SCL-012, p1, PAR-PERF-23, process, off-gate, scope-gated, out, pending]
     examples:
       - rate: '100'
       - rate: '1000'
@@ -235,7 +235,7 @@ tests:
         action: core.noop
   - name: scl-013-available-cpu-cores
     description: 'SCL-013 Available CPU cores. OpaNet scenario(s): PAR-PERF-24.'
-    tags: [SCL-013, p1, PAR-PERF-24, process, off-gate, new, out]
+    tags: [SCL-013, p1, PAR-PERF-24, process, off-gate, new, out, pending]
     examples:
       - cores: '1'
       - cores: '2'
@@ -254,7 +254,7 @@ tests:
         action: core.noop
   - name: scl-014-available-memory
     description: 'SCL-014 Available memory. OpaNet scenario(s): PAR-PERF-24.'
-    tags: [SCL-014, p1, PAR-PERF-24, process, off-gate, new, out]
+    tags: [SCL-014, p1, PAR-PERF-24, process, off-gate, new, out, pending]
     examples:
       - limit: 64 MiB
       - limit: 128 MiB
@@ -274,7 +274,7 @@ tests:
         action: core.noop
   - name: scl-015-continuous-load-duration
     description: 'SCL-015 Continuous load duration. OpaNet scenario(s): PAR-PERF-25.'
-    tags: [SCL-015, p1, PAR-PERF-25, process, off-gate, new, out]
+    tags: [SCL-015, p1, PAR-PERF-25, process, off-gate, new, out, pending]
     examples:
       - duration: 1 hour
       - duration: 8 hours

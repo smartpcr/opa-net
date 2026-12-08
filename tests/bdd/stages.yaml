@@ -1,0 +1,238 @@
+# Machine-readable mirror of docs/test-scenarios/implementation.md section 7 (AD-7): one entry per harness stage
+# (stage-h0 to stage-h7) and per product stage of section 7.2. Read and rewritten by the ledger verb of the
+# acceptance CLI (`suiterun ledger apply|check|report`, tests/bdd/README.md); only `owes` is rewritten by the tool.
+#
+#   id        stage tag value
+#   kind      harness | product
+#   status    open | closed; closed only after the closing rule (source plan 5.1) passed
+#   closedIn  pr-<number> of the closing PR, set in that PR when status becomes closed; null while open
+#   needs     stages that must be closed first (source plan 5.2; for product stages, the harness stages of 7.2)
+#   owes      Cover/Merge cases carrying this stage tag (filled by `ledger apply`, checked by `ledger check`)
+#   provides  actions whose handler the stage makes real (HC-26); `group.*` covers a whole action group
+#   fixtures  harness stages only: repository paths the stage vendors; a case that references one belongs no
+#             earlier than the stage (H6 provides no action, only the integration fixtures)
+#   cases     product stages only: the catalog ids the stage switches on (source plan 7.2)
+stages:
+  - id: stage-h0
+    kind: harness
+    status: open
+    closedIn: null
+    needs: []
+    owes: 0
+    provides: [core.*, wait, case.begin, case.end]
+  - id: stage-h1
+    kind: harness
+    status: open
+    closedIn: null
+    needs: [stage-h0]
+    owes: 29
+    provides: [fixture.workspace, fixture.writeFiles, fixture.copy, fixture.generate, fs.read, fs.list, fs.mutate,
+      engine.build, engine.eval, engine.inspect, engine.dispose, compile.check, syntax.parse, syntax.format]
+  - id: stage-h2
+    kind: harness
+    status: open
+    closedIn: null
+    needs: [stage-h1]
+    owes: 58
+    provides: [conformance.run, golden.compare]
+  - id: stage-h3
+    kind: harness
+    status: open
+    closedIn: null
+    needs: [stage-h1]
+    owes: 39
+    provides: [cli.run, bundle.write, bundle.read, bundle.sign, bundle.applyDelta, fixture.keys, fixture.certificates,
+      fixture.jwt, fixture.patchJson]
+  - id: stage-h4
+    kind: harness
+    status: open
+    closedIn: null
+    needs: [stage-h1]
+    owes: 40
+    provides: [httpstub.start, httpstub.requests, httpstub.update, host.start, host.request, host.lsp, host.stop,
+      telemetry.listen, telemetry.collect, engine.evalMany, store.create, store.transact, store.contend]
+  - id: stage-h5
+    kind: harness
+    status: open
+    closedIn: null
+    needs: [stage-h3]
+    owes: 14
+    provides: [tool.install, tool.run, tool.uninstall, cli.start, cli.output, cli.stop, fuzz.run, repo.check, bench.run]
+  - id: stage-h6
+    kind: harness
+    status: open
+    closedIn: null
+    needs: [stage-h1]
+    owes: 10
+    provides: []
+    fixtures: [testdata/integration/]
+  - id: stage-h7
+    kind: harness
+    status: open
+    closedIn: null
+    needs: [stage-h0]
+    owes: 0
+    provides: []
+  - id: stage-pg-04
+    kind: product
+    status: open
+    closedIn: null
+    needs: [stage-h1, stage-h2]
+    owes: 2
+    cases: [BLT-015, BLT-017]
+  - id: stage-pg-05
+    kind: product
+    status: open
+    closedIn: null
+    needs: [stage-h1, stage-h2, stage-h5]
+    owes: 4
+    cases: [BLT-034, BLT-035, BLT-036, FUZ-012]
+  - id: stage-pg-06
+    kind: product
+    status: open
+    closedIn: null
+    needs: [stage-h2, stage-h5]
+    owes: 3
+    cases: [BLT-010, BLT-011, FUZ-009]
+  - id: stage-pg-07
+    kind: product
+    status: open
+    closedIn: null
+    needs: [stage-h2]
+    owes: 3
+    cases: [BLT-031, BLT-032, BLT-033]
+  - id: stage-pg-08
+    kind: product
+    status: open
+    closedIn: null
+    needs: [stage-h1, stage-h2, stage-h6]
+    owes: 4
+    cases: [AUTH-017, BLT-024, BLT-025, BLT-026]
+  - id: stage-pg-09
+    kind: product
+    status: open
+    closedIn: null
+    needs: [stage-h2, stage-h3]
+    owes: 3
+    cases: [BLT-018, BLT-019, BLT-020]
+  - id: stage-pg-10
+    kind: product
+    status: open
+    closedIn: null
+    needs: [stage-h2, stage-h3, stage-h5, stage-h6]
+    owes: 10
+    cases: [AUTH-021, BLT-021, BLT-022, BLT-023, FUZ-010, FUZ-011, REL-022, SEC-016, SEC-017, SEC-018]
+  - id: stage-pg-11
+    kind: product
+    status: open
+    closedIn: null
+    needs: [stage-h1, stage-h2, stage-h6]
+    owes: 4
+    cases: [AUTH-019, BLT-027, BLT-028, BLT-029]
+  - id: stage-pg-12
+    kind: product
+    status: open
+    closedIn: null
+    needs: [stage-h1, stage-h4, stage-h6]
+    owes: 11
+    cases: [AUTH-028, BLT-030, BLT-037, REL-008, REL-009, REL-010, REL-011, REL-021, REL-023, SEC-014, SEC-020]
+  - id: stage-pg-13
+    kind: product
+    status: open
+    closedIn: null
+    needs: [stage-h1, stage-h2, stage-h5]
+    owes: 3
+    cases: [BLT-038, BLT-040, FUZ-013]
+  - id: stage-pg-14
+    kind: product
+    status: open
+    closedIn: null
+    needs: [stage-h2, stage-h3, stage-h4]
+    owes: 5
+    cases: [CMP-005, CMP-015, EVA-015, REGO-012, REGO-028]
+  - id: stage-pg-17
+    kind: product
+    status: open
+    closedIn: null
+    needs: [stage-h1, stage-h2, stage-h3, stage-h4]
+    owes: 12
+    cases: [BLT-042, BLT-043, CON-009, EVA-016, EVA-017, EVA-023, EVA-024, EVA-025, PLG-015, REL-012, REL-013, SDK-011]
+  - id: stage-pg-18
+    kind: product
+    status: open
+    closedIn: null
+    needs: [stage-h1, stage-h3]
+    owes: 7
+    cases: [CLI-017, CLI-019, CLI-020, CMP-013, EVA-018, EVA-028, OBS-020]
+  - id: stage-pg-19
+    kind: product
+    status: open
+    closedIn: null
+    needs: [stage-h3]
+    owes: 21
+    cases: [CLI-004, TST-001, TST-002, TST-003, TST-004, TST-005, TST-006, TST-007, TST-008, TST-009, TST-010, TST-011,
+      TST-012, TST-013, TST-014, TST-015, TST-016, TST-017, TST-018, TST-019, TST-022]
+  - id: stage-pg-20
+    kind: product
+    status: open
+    closedIn: null
+    needs: [stage-h2, stage-h3, stage-h4]
+    owes: 12
+    cases: [BND-035, CLI-009, CLI-011, CLI-012, CLI-013, CLI-015, CLI-016, CMP-011, PAR-003, PAR-011, PAR-012, REGO-040]
+  - id: stage-pg-21
+    kind: product
+    status: open
+    closedIn: null
+    needs: [stage-h3, stage-h5]
+    owes: 13
+    cases: [BND-006, BND-009, BND-013, BND-022, BND-023, BND-024, BND-025, BND-027, CPT-010, CPT-014, CPT-017, FUZ-007,
+      FUZ-008]
+  - id: stage-pg-22
+    kind: product
+    status: open
+    closedIn: null
+    needs: [stage-h3]
+    owes: 1
+    cases: [CPT-016]
+  - id: stage-pg-25
+    kind: product
+    status: open
+    closedIn: null
+    needs: [stage-h1, stage-h3, stage-h4, stage-h5]
+    owes: 11
+    cases: [DAT-017, OBS-019, POL-001, POL-002, POL-004, POL-005, POL-006, POL-007, POL-010, POL-011, POL-012]
+  - id: stage-pg-28
+    kind: product
+    status: open
+    closedIn: null
+    needs: [stage-h1]
+    owes: 1
+    cases: [SDK-014]
+  - id: stage-pg-29
+    kind: product
+    status: open
+    closedIn: null
+    needs: [stage-h3, stage-h5, stage-h6]
+    owes: 4
+    cases: [BND-010, BND-026, DEP-016, SEC-015]
+  - id: stage-pg-32
+    kind: product
+    status: open
+    closedIn: null
+    needs: [stage-h3, stage-h5]
+    owes: 2
+    cases: [CMP-024, WASM-013]
+  - id: stage-pg-37
+    kind: product
+    status: open
+    closedIn: null
+    needs: [stage-h4]
+    owes: 3
+    cases: [API-031, OBS-004, STS-011]
+  - id: stage-pg-40
+    kind: product
+    status: open
+    closedIn: null
+    needs: [stage-h5]
+    owes: 3
+    cases: [CPT-012, DEP-001, SEC-029]

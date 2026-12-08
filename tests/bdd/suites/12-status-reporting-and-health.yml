@@ -15,7 +15,7 @@ afterEach:
 tests:
   - name: sts-001-report-instance-status
     description: 'STS-001 Report instance status. OpaNet scenario(s): PAR-OBS-10.'
-    tags: [STS-001, p0, PAR-OBS-10, process, ci-only, planned, out]
+    tags: [STS-001, p0, PAR-OBS-10, process, ci-only, planned, out, pending]
     steps:
       - given: a loopback status service and OpaNet.Server with status.service, status.console = true and bundle "main"
         action: core.skip
@@ -27,7 +27,7 @@ tests:
         action: core.noop
   - name: sts-002-report-successful-bundle-activation
     description: 'STS-002 Report successful bundle activation. OpaNet scenario(s): PAR-OBS-10.'
-    tags: [STS-002, p0, PAR-OBS-10, process, ci-only, planned, out]
+    tags: [STS-002, p0, PAR-OBS-10, process, ci-only, planned, out, pending]
     steps:
       - given: the STS-001 setup
         action: core.skip
@@ -39,7 +39,7 @@ tests:
         action: core.noop
   - name: sts-003-report-failed-bundle-activation
     description: 'STS-003 Report failed bundle activation. OpaNet scenario(s): PAR-CP-05, PAR-OBS-19.'
-    tags: [STS-003, p0, PAR-CP-05, PAR-OBS-19, process, ci-only, scope-gated, out]
+    tags: [STS-003, p0, PAR-CP-05, PAR-OBS-19, process, ci-only, scope-gated, out, pending]
     steps:
       - given: the STS-001 setup with "main" revision r1 active
         action: core.skip
@@ -54,7 +54,7 @@ tests:
         action: core.noop
   - name: sts-004-report-active-policy-revision
     description: 'STS-004 Report active policy revision. OpaNet scenario(s): PAR-OBS-10.'
-    tags: [STS-004, p0, PAR-OBS-10, process, ci-only, planned, out]
+    tags: [STS-004, p0, PAR-OBS-10, process, ci-only, planned, out, pending]
     steps:
       - given: the STS-001 setup with bundle revision "r1"
         action: core.skip
@@ -66,7 +66,7 @@ tests:
         action: core.noop
   - name: sts-005-report-plugin-state
     description: 'STS-005 Report plugin state. OpaNet scenario(s): PAR-OBS-10.'
-    tags: [STS-005, p1, PAR-OBS-10, process, ci-only, planned, out]
+    tags: [STS-005, p1, PAR-OBS-10, process, ci-only, planned, out, pending]
     steps:
       - given: the STS-001 setup
         action: core.skip
@@ -78,7 +78,7 @@ tests:
         action: core.noop
   - name: sts-006-report-discovery-failure
     description: 'STS-006 Report discovery failure. OpaNet scenario(s): PAR-OBS-20.'
-    tags: [STS-006, p1, PAR-OBS-20, process, ci-only, scope-gated, out]
+    tags: [STS-006, p1, PAR-OBS-20, process, ci-only, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server with discovery, a loopback status service and an applied discovery revision
         action: core.skip
@@ -92,7 +92,7 @@ tests:
         action: core.noop
   - name: sts-007-report-decision-log-delivery-failure
     description: 'STS-007 Report decision-log delivery failure. OpaNet scenario(s): PAR-OBS-20.'
-    tags: [STS-007, p1, PAR-OBS-20, process, ci-only, scope-gated, out]
+    tags: [STS-007, p1, PAR-OBS-20, process, ci-only, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server with a loopback log service answering 500 and a loopback status service
         action: core.skip
@@ -106,7 +106,7 @@ tests:
         action: core.noop
   - name: sts-008-status-server-unavailable
     description: 'STS-008 Status server unavailable. OpaNet scenario(s): PAR-REL-02.'
-    tags: [STS-008, p1, PAR-REL-02, process, ci-only, scope-gated, out]
+    tags: [STS-008, p1, PAR-REL-02, process, ci-only, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server whose status.service points at a 127.0.0.1 port with nothing listening
         action: core.skip
@@ -121,7 +121,7 @@ tests:
   - name: sts-009-startup-readiness-before-bundle-activation
     description: >-
       STS-009 Startup readiness before bundle activation. OpaNet scenario(s): PAR-SRV-06, PAR-CP-01.
-    tags: [STS-009, p0, PAR-SRV-06, PAR-CP-01, process, ci-only, planned, out]
+    tags: [STS-009, p0, PAR-SRV-06, PAR-CP-01, process, ci-only, planned, out, pending]
     steps:
       - given: OpaNet.Server configured with bundle "main" from a loopback service that delays its first response
         action: core.skip
@@ -133,7 +133,7 @@ tests:
         action: core.noop
   - name: sts-010-readiness-after-bundle-activation
     description: 'STS-010 Readiness after bundle activation. OpaNet scenario(s): PAR-SRV-06, PAR-CP-01.'
-    tags: [STS-010, p0, PAR-SRV-06, PAR-CP-01, process, ci-only, planned, out]
+    tags: [STS-010, p0, PAR-SRV-06, PAR-CP-01, process, ci-only, planned, out, pending]
     steps:
       - given: the STS-009 setup
         action: core.skip
@@ -150,7 +150,7 @@ tests:
       each state as scalar columns: flags (a JSON object whose keys switch on the steps that set the state up, through ifCapture)
       and the two Designer switches. The blocked eval is cancelled before /healthz is sent, because host.request cannot yet
       run in the background (12.proposals.md).
-    tags: [STS-011, p0, E2E-P7-01, PAR-SRV-06, PAR-DES-03, designer-host, gate, new, cover]
+    tags: [STS-011, p0, E2E-P7-01, PAR-SRV-06, PAR-DES-03, designer-host, gate, new, cover, pending, stage-pg-37]
     examples:
       - state: idle
         flags: '{}'
@@ -395,7 +395,7 @@ tests:
       - action: host.stop
   - name: sts-012-health-check-using-custom-rego-policy
     description: 'STS-012 Health check using custom Rego policy. OpaNet scenario(s): PAR-SRV-06.'
-    tags: [STS-012, p1, PAR-SRV-06, process, ci-only, planned, out]
+    tags: [STS-012, p1, PAR-SRV-06, process, ci-only, planned, out, pending]
     steps:
       - given: OpaNet.Server with a system.health.live policy that reads a data flag
         action: core.skip
@@ -407,7 +407,7 @@ tests:
         action: core.noop
   - name: sts-013-exclude-selected-plugins-from-health-check
     description: 'STS-013 Exclude selected plugins from health check. OpaNet scenario(s): PAR-SRV-06.'
-    tags: [STS-013, p1, PAR-SRV-06, process, ci-only, planned, out]
+    tags: [STS-013, p1, PAR-SRV-06, process, ci-only, planned, out, pending]
     steps:
       - given: OpaNet.Server whose decision_logs plugin is not OK
         action: core.skip
@@ -419,7 +419,7 @@ tests:
         action: core.noop
   - name: sts-014-recover-from-unhealthy-plugin-state
     description: 'STS-014 Recover from unhealthy plugin state. OpaNet scenario(s): PAR-REL-03.'
-    tags: [STS-014, p1, PAR-REL-03, in-process, gate, scope-gated, out]
+    tags: [STS-014, p1, PAR-REL-03, in-process, gate, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server hosted through WebApplicationFactory with a DI-registered test plugin "probe"
         action: core.skip

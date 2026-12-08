@@ -15,7 +15,7 @@ afterEach:
 tests:
   - name: dat-001-create-data-document
     description: 'DAT-001 Create data document. OpaNet scenario(s): PAR-SRV-02.'
-    tags: [DAT-001, p0, PAR-SRV-02, process, ci-only, planned, scope-gated, out]
+    tags: [DAT-001, p0, PAR-SRV-02, process, ci-only, planned, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server running on 127.0.0.1:0 with no document at /example
         action: core.skip
@@ -29,7 +29,7 @@ tests:
         action: core.noop
   - name: dat-002-retrieve-data-document
     description: 'DAT-002 Retrieve data document. OpaNet scenario(s): PAR-SRV-01.'
-    tags: [DAT-002, p0, PAR-SRV-01, process, ci-only, planned, scope-gated, out]
+    tags: [DAT-002, p0, PAR-SRV-01, process, ci-only, planned, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server started with a data file holding /example = {"a":1,"items":[1,2]}
         action: core.skip
@@ -41,7 +41,7 @@ tests:
         action: core.noop
   - name: dat-003-replace-data-document
     description: 'DAT-003 Replace data document. OpaNet scenario(s): PAR-SRV-16.'
-    tags: [DAT-003, p0, PAR-SRV-16, process, ci-only, scope-gated, out]
+    tags: [DAT-003, p0, PAR-SRV-16, process, ci-only, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server with /example = {"a":1,"items":[1,2]}
         action: core.skip
@@ -55,7 +55,7 @@ tests:
         action: core.noop
   - name: dat-004-delete-data-document
     description: 'DAT-004 Delete data document. OpaNet scenario(s): PAR-SRV-02.'
-    tags: [DAT-004, p0, PAR-SRV-02, process, ci-only, planned, scope-gated, out]
+    tags: [DAT-004, p0, PAR-SRV-02, process, ci-only, planned, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server with /example = {"a":1,"items":[1,2]}
         action: core.skip
@@ -69,7 +69,7 @@ tests:
         action: core.noop
   - name: dat-005-patch-data-using-json-patch
     description: 'DAT-005 Patch data using JSON Patch. OpaNet scenario(s): PAR-SRV-02.'
-    tags: [DAT-005, p0, PAR-SRV-02, process, ci-only, planned, scope-gated, out]
+    tags: [DAT-005, p0, PAR-SRV-02, process, ci-only, planned, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server with /example = {"a":1,"items":[1,2]}
         action: core.skip
@@ -83,7 +83,7 @@ tests:
         action: core.noop
   - name: dat-006-add-nested-object
     description: 'DAT-006 Add nested object. OpaNet scenario(s): PAR-SRV-16.'
-    tags: [DAT-006, p0, PAR-SRV-16, process, ci-only, scope-gated, out]
+    tags: [DAT-006, p0, PAR-SRV-16, process, ci-only, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server with /example = {"a":1,"items":[1,2]}
         action: core.skip
@@ -95,7 +95,7 @@ tests:
         action: core.noop
   - name: dat-007-update-nested-array
     description: 'DAT-007 Update nested array. OpaNet scenario(s): PAR-SRV-16.'
-    tags: [DAT-007, p0, PAR-SRV-16, process, ci-only, scope-gated, out]
+    tags: [DAT-007, p0, PAR-SRV-16, process, ci-only, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server with /example = {"a":1,"items":[1,2]}
         action: core.skip
@@ -107,7 +107,7 @@ tests:
         action: core.noop
   - name: dat-008-remove-nested-value
     description: 'DAT-008 Remove nested value. OpaNet scenario(s): PAR-SRV-16.'
-    tags: [DAT-008, p0, PAR-SRV-16, process, ci-only, scope-gated, out]
+    tags: [DAT-008, p0, PAR-SRV-16, process, ci-only, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server with /example = {"a":1,"items":[1,2],"nested":{"k":"v","j":"w"}}
         action: core.skip
@@ -119,7 +119,7 @@ tests:
         action: core.noop
   - name: dat-009-handle-nonexistent-data-path
     description: 'DAT-009 Handle nonexistent data path. OpaNet scenario(s): PAR-SRV-01.'
-    tags: [DAT-009, p0, PAR-SRV-01, process, ci-only, planned, scope-gated, out]
+    tags: [DAT-009, p0, PAR-SRV-01, process, ci-only, planned, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server with /example = {"a":1,"items":[1,2]}
         action: core.skip
@@ -131,7 +131,7 @@ tests:
         action: core.noop
   - name: dat-010-reject-invalid-json
     description: 'DAT-010 Reject invalid JSON. OpaNet scenario(s): PAR-SRV-17.'
-    tags: [DAT-010, p0, PAR-SRV-17, process, ci-only, scope-gated, out]
+    tags: [DAT-010, p0, PAR-SRV-17, process, ci-only, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server with /example = {"a":1,"items":[1,2]}
         action: core.skip
@@ -145,7 +145,7 @@ tests:
         action: core.noop
   - name: dat-011-reject-invalid-patch-operation
     description: 'DAT-011 Reject invalid patch operation. OpaNet scenario(s): PAR-SRV-17.'
-    tags: [DAT-011, p0, PAR-SRV-17, process, ci-only, scope-gated, out]
+    tags: [DAT-011, p0, PAR-SRV-17, process, ci-only, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server with /example = {"a":1,"items":[1,2]}
         action: core.skip
@@ -159,7 +159,7 @@ tests:
         action: core.noop
   - name: dat-012-atomic-multi-operation-patch
     description: 'DAT-012 Atomic multi-operation patch. OpaNet scenario(s): PAR-SRV-17.'
-    tags: [DAT-012, p0, PAR-SRV-17, process, ci-only, scope-gated, out]
+    tags: [DAT-012, p0, PAR-SRV-17, process, ci-only, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server with /example = {"a":1,"items":[1,2]}
         action: core.skip
@@ -173,7 +173,7 @@ tests:
         action: core.noop
   - name: dat-013-roll-back-failed-update
     description: 'DAT-013 Roll back failed update. OpaNet scenario(s): PAR-SRV-17.'
-    tags: [DAT-013, p0, PAR-SRV-17, process, ci-only, scope-gated, out]
+    tags: [DAT-013, p0, PAR-SRV-17, process, ci-only, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server with /example = {"a":1,"items":[1,2]} and policy "a := data.example.a" in package x
         action: core.skip
@@ -187,7 +187,7 @@ tests:
         action: core.noop
   - name: dat-014-prevent-conflicts-with-virtual-documents
     description: 'DAT-014 Prevent conflicts with virtual documents. OpaNet scenario(s): PAR-SRV-18.'
-    tags: [DAT-014, p0, PAR-SRV-18, process, ci-only, scope-gated, out]
+    tags: [DAT-014, p0, PAR-SRV-18, process, ci-only, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server with policy "package example.rules" and "allow := true"
         action: core.skip
@@ -202,7 +202,7 @@ tests:
   - name: dat-015-prevent-modification-of-bundle-owned-data
     description: >-
       DAT-015 Prevent modification of bundle-owned data. OpaNet scenario(s): PAR-SRV-02, E2E-P5-03.
-    tags: [DAT-015, p0, PAR-SRV-02, E2E-P5-03, process, ci-only, planned, scope-gated, out]
+    tags: [DAT-015, p0, PAR-SRV-02, E2E-P5-03, process, ci-only, planned, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server serving a bundle with roots ["app"]
         action: core.skip
@@ -216,7 +216,7 @@ tests:
         action: core.noop
   - name: dat-016-load-large-data-document
     description: 'DAT-016 Load large data document. OpaNet scenario(s): PAR-STO-02.'
-    tags: [DAT-016, p1, PAR-STO-02, local-fs, gate, new, cover]
+    tags: [DAT-016, p1, PAR-STO-02, local-fs, gate, new, cover, pending, stage-h5]
     steps:
       - given: 'a data.json with 100,000 users {"id": "u<i>", "roles": ["r<i mod 10>"]} in TempDirFixture and the same data
           as a bundle'
@@ -315,7 +315,7 @@ tests:
             isTrue: true
   - name: dat-017-evaluate-updated-data-immediately
     description: 'DAT-017 Evaluate updated data immediately. OpaNet scenario(s): PAR-EMB-07, PAR-SRV-02.'
-    tags: [DAT-017, p0, PAR-EMB-07, PAR-SRV-02, local-fs, gate, new, cover]
+    tags: [DAT-017, p0, PAR-EMB-07, PAR-SRV-02, local-fs, gate, new, cover, pending, stage-pg-25]
     steps:
       - given: 'engine E1 built with data {"example": {"a": 1}} and module "allow if data.example.a == 2", and its prepared
           query Q1'
@@ -407,7 +407,7 @@ tests:
             isTrue: true
   - name: dat-018-read-consistency-during-data-update
     description: 'DAT-018 Read consistency during data update. OpaNet scenario(s): PAR-SRV-19, E2E-P1-14.'
-    tags: [DAT-018, p0, PAR-SRV-19, E2E-P1-14, process, ci-only, scope-gated, out]
+    tags: [DAT-018, p0, PAR-SRV-19, E2E-P1-14, process, ci-only, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server with /example = {"v":0,"items":[0,0]} and policy "consistent if data.example.items == [data.example.v,
           data.example.v]"

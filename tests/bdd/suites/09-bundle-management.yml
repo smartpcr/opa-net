@@ -15,7 +15,7 @@ afterEach:
 tests:
   - name: bnd-001-load-local-bundle
     description: 'BND-001 Load local bundle. OpaNet scenario(s): E2E-P5-05, E2E-P5-12.'
-    tags: [BND-001, p0, E2E-P5-05, E2E-P5-12, local-fs, gate, existing, cover]
+    tags: [BND-001, p0, E2E-P5-05, E2E-P5-12, local-fs, gate, existing, cover, pending, stage-h3]
     steps:
       - given: a TempDirFixture with bundle directory "policy/" and the same bundle written as "bundle.tar.gz"
         action: fixture.workspace
@@ -111,7 +111,7 @@ tests:
             equals: ${capture.cliBundle.stdout}
   - name: bnd-002-download-remote-bundle
     description: 'BND-002 Download remote bundle. OpaNet scenario(s): PAR-CP-01.'
-    tags: [BND-002, p0, PAR-CP-01, loopback-http, process, ci-only, planned, scope-gated, out]
+    tags: [BND-002, p0, PAR-CP-01, loopback-http, process, ci-only, planned, scope-gated, out, pending]
     steps:
       - given: a bundle built by "opanet build" served by a loopback bundle service on 127.0.0.1:0
         action: core.skip
@@ -127,7 +127,7 @@ tests:
         action: core.noop
   - name: bnd-003-load-policy-only-bundle
     description: 'BND-003 Load policy-only bundle. OpaNet scenario(s): E2E-P5-12.'
-    tags: [BND-003, p0, E2E-P5-12, local-fs, gate, existing, cover]
+    tags: [BND-003, p0, E2E-P5-12, local-fs, gate, existing, cover, pending, stage-h3]
     steps:
       - given: a TempDirFixture with "policy/authz.rego" and no data file
         action: fixture.workspace
@@ -180,7 +180,7 @@ tests:
             equals: ${capture.evalBundle.stdout}
   - name: bnd-004-load-data-only-bundle
     description: 'BND-004 Load data-only bundle. OpaNet scenario(s): E2E-P5-04.'
-    tags: [BND-004, p0, E2E-P5-04, in-process, gate, existing, cover]
+    tags: [BND-004, p0, E2E-P5-04, in-process, gate, existing, cover, pending, stage-h3]
     steps:
       - given: 'an in-memory bundle with only "authz/data.yaml" containing "admins: [alice]"'
         action: fixture.workspace
@@ -215,7 +215,7 @@ tests:
             equals: alice
   - name: bnd-005-load-combined-policy-and-data-bundle
     description: 'BND-005 Load combined policy and data bundle. OpaNet scenario(s): E2E-P5-02, E2E-P5-05.'
-    tags: [BND-005, p0, E2E-P5-02, E2E-P5-05, in-process, gate, existing, cover]
+    tags: [BND-005, p0, E2E-P5-02, E2E-P5-05, in-process, gate, existing, cover, pending, stage-h3]
     steps:
       - given: a bundle with "authz.rego", data.json {"admins":["alice"]} at "/authz" and manifest {"revision":"r1","roots":["authz"],"rego_version":2}
         action: fixture.workspace
@@ -301,7 +301,7 @@ tests:
             equals: ${capture.firstBytes.content}
   - name: bnd-006-load-multiple-independent-bundles
     description: 'BND-006 Load multiple independent bundles. OpaNet scenario(s): PAR-BND-06, PAR-BND-08.'
-    tags: [BND-006, p0, PAR-BND-06, PAR-BND-08, in-process, local-fs, gate, new, cover]
+    tags: [BND-006, p0, PAR-BND-06, PAR-BND-08, in-process, local-fs, gate, new, cover, pending, stage-pg-21]
     steps:
       - given: 'bundle "a/" with roots ["a"], "package a", "allow if data.a.x == 1" and data {"x": 1}'
         action: fixture.workspace
@@ -373,7 +373,7 @@ tests:
             isTrue: true
   - name: bnd-007-validate-bundle-manifest
     description: 'BND-007 Validate bundle manifest. OpaNet scenario(s): E2E-P5-01, PAR-BND-09.'
-    tags: [BND-007, p0, E2E-P5-01, PAR-BND-09, in-process, gate, new, cover]
+    tags: [BND-007, p0, E2E-P5-01, PAR-BND-09, in-process, gate, new, cover, pending, stage-h3]
     steps:
       - given: a manifest {"revision":"r1","roots":["x"],"rego_version":1,"metadata":{"k":"v"}}
         action: fixture.workspace
@@ -462,7 +462,7 @@ tests:
             contains: .manifest is invalid
   - name: bnd-008-validate-bundle-roots
     description: 'BND-008 Validate bundle roots. OpaNet scenario(s): E2E-P5-03.'
-    tags: [BND-008, p0, E2E-P5-03, in-process, gate, existing, cover]
+    tags: [BND-008, p0, E2E-P5-03, in-process, gate, existing, cover, pending, stage-h3]
     steps:
       - given: a manifest with roots ["authz"] and a data.json placed at "/other"
         action: fixture.workspace
@@ -493,7 +493,7 @@ tests:
             contains: authz
   - name: bnd-009-reject-overlapping-bundle-roots
     description: 'BND-009 Reject overlapping bundle roots. OpaNet scenario(s): PAR-BND-08.'
-    tags: [BND-009, p0, PAR-BND-08, in-process, local-fs, gate, new, cover]
+    tags: [BND-009, p0, PAR-BND-08, in-process, local-fs, gate, new, cover, pending, stage-pg-21]
     steps:
       - given: bundle "a/" with roots ["a"]
         action: fixture.workspace
@@ -596,7 +596,7 @@ tests:
       PG-25, PG-29): OpaNet.Server does not exist yet, so server.start fails with "not implemented". The stub serves the archive
       through a route bodyFile key (08/09 proposals: httpstub route bodyFile).
     tags: [BND-010, p0, E2E-P5-02, PAR-CP-02, PAR-OBS-10, PAR-BND-06, loopback-http, process, ci-only, planned, scope-gated,
-      cover]
+      cover, pending, stage-pg-29]
     steps:
       - given: '"opanet run --server" polling a loopback bundle service with status.console=true, active revision "r1"'
         action: fixture.workspace
@@ -727,7 +727,7 @@ tests:
         signal: interrupt
   - name: bnd-011-activate-updated-bundle-atomically
     description: 'BND-011 Activate updated bundle atomically. OpaNet scenario(s): PAR-CON-02.'
-    tags: [BND-011, p0, PAR-CON-02, in-process, gate, new, cover]
+    tags: [BND-011, p0, PAR-CON-02, in-process, gate, new, cover, pending, stage-h4]
     steps:
       - given: 'bundle r1 with revision "r1", "decision := {\"rev\": \"r1\", \"v\": data.app.v}" and data {"app": {"v": "r1"}}'
         action: fixture.workspace
@@ -816,7 +816,7 @@ tests:
             equals: 0
   - name: bnd-012-reject-corrupt-archive
     description: 'BND-012 Reject corrupt archive. OpaNet scenario(s): PAR-BND-09.'
-    tags: [BND-012, p0, PAR-BND-09, in-process, local-fs, gate, new, cover]
+    tags: [BND-012, p0, PAR-BND-09, in-process, local-fs, gate, new, cover, pending, stage-h3]
     steps:
       - given: an engine R1 built from a valid bundle whose "data.x.allow" is true
         action: fixture.workspace
@@ -941,7 +941,7 @@ tests:
             isTrue: true
   - name: bnd-013-reject-invalid-rego-in-bundle
     description: 'BND-013 Reject invalid Rego in bundle. OpaNet scenario(s): PAR-BND-06, PAR-BND-09.'
-    tags: [BND-013, p0, PAR-BND-06, PAR-BND-09, in-process, local-fs, gate, new, cover]
+    tags: [BND-013, p0, PAR-BND-06, PAR-BND-09, in-process, local-fs, gate, new, cover, pending, stage-pg-21]
     steps:
       - given: a bundle whose "x/policy.rego" is "package x" followed by "allow if {"
         action: fixture.workspace
@@ -1042,7 +1042,7 @@ tests:
             isTrue: true
   - name: bnd-014-preserve-last-valid-bundle-after-failure
     description: 'BND-014 Preserve last valid bundle after failure. OpaNet scenario(s): PAR-CP-05.'
-    tags: [BND-014, p0, PAR-CP-05, loopback-http, process, ci-only, planned, scope-gated, out]
+    tags: [BND-014, p0, PAR-CP-05, loopback-http, process, ci-only, planned, scope-gated, out, pending]
     steps:
       - given: '"opanet run --server" with signing.keyid and a public key, polling a loopback bundle service'
         action: core.skip
@@ -1056,7 +1056,7 @@ tests:
         action: core.noop
   - name: bnd-015-download-timeout
     description: 'BND-015 Download timeout. OpaNet scenario(s): PAR-CP-10.'
-    tags: [BND-015, p1, PAR-CP-10, loopback-http, process, ci-only, scope-gated, out]
+    tags: [BND-015, p1, PAR-CP-10, loopback-http, process, ci-only, scope-gated, out, pending]
     steps:
       - given: '"opanet run --server" with services.s.response_header_timeout_seconds=1 and revision r1 active'
         action: core.skip
@@ -1070,7 +1070,7 @@ tests:
         action: core.noop
   - name: bnd-016-retry-failed-download
     description: 'BND-016 Retry failed download. OpaNet scenario(s): PAR-CP-10.'
-    tags: [BND-016, p1, PAR-CP-10, loopback-http, process, ci-only, scope-gated, out]
+    tags: [BND-016, p1, PAR-CP-10, loopback-http, process, ci-only, scope-gated, out, pending]
     steps:
       - given: '"opanet run --server" polling with min_delay_seconds=1 and max_delay_seconds=2, revision r1 active'
         action: core.skip
@@ -1084,7 +1084,7 @@ tests:
         action: core.noop
   - name: bnd-017-bundle-server-unavailable
     description: 'BND-017 Bundle server unavailable. OpaNet scenario(s): PAR-CP-10.'
-    tags: [BND-017, p0, PAR-CP-10, loopback-http, process, ci-only, scope-gated, out]
+    tags: [BND-017, p0, PAR-CP-10, loopback-http, process, ci-only, scope-gated, out, pending]
     steps:
       - given: '"opanet run --server" with revision r1 active from a loopback bundle service'
         action: core.skip
@@ -1098,7 +1098,7 @@ tests:
         action: core.noop
   - name: bnd-018-handle-http-304-and-etag
     description: 'BND-018 Handle HTTP 304 and ETag. OpaNet scenario(s): PAR-CP-02.'
-    tags: [BND-018, p1, PAR-CP-02, loopback-http, process, ci-only, planned, scope-gated, out]
+    tags: [BND-018, p1, PAR-CP-02, loopback-http, process, ci-only, planned, scope-gated, out, pending]
     steps:
       - given: '"opanet run --server" polling a loopback bundle service with min_delay_seconds=1 and max_delay_seconds=2'
         action: core.skip
@@ -1112,7 +1112,7 @@ tests:
         action: core.noop
   - name: bnd-019-polling-interval-correctness
     description: 'BND-019 Polling interval correctness. OpaNet scenario(s): PAR-CP-02, PAR-CP-10.'
-    tags: [BND-019, p1, PAR-CP-02, PAR-CP-10, loopback-http, process, ci-only, scope-gated, out]
+    tags: [BND-019, p1, PAR-CP-02, PAR-CP-10, loopback-http, process, ci-only, scope-gated, out, pending]
     steps:
       - given: '"opanet run --server" polling with min_delay_seconds=1 and max_delay_seconds=2'
         action: core.skip
@@ -1124,7 +1124,7 @@ tests:
         action: core.noop
   - name: bnd-020-long-polling-behavior
     description: 'BND-020 Long-polling behavior. OpaNet scenario(s): PAR-CP-02.'
-    tags: [BND-020, p1, PAR-CP-02, loopback-http, process, ci-only, planned, scope-gated, out]
+    tags: [BND-020, p1, PAR-CP-02, loopback-http, process, ci-only, planned, scope-gated, out, pending]
     steps:
       - given: '"opanet run --server" with long_polling_timeout_seconds=10'
         action: core.skip
@@ -1138,7 +1138,7 @@ tests:
         action: core.noop
   - name: bnd-021-snapshot-bundle-activation
     description: 'BND-021 Snapshot bundle activation. OpaNet scenario(s): PAR-CP-01, PAR-CP-11.'
-    tags: [BND-021, p0, PAR-CP-01, PAR-CP-11, loopback-http, process, ci-only, scope-gated, out]
+    tags: [BND-021, p0, PAR-CP-01, PAR-CP-11, loopback-http, process, ci-only, scope-gated, out, pending]
     steps:
       - given: '"opanet run --server" with r1 active (roots ["app"], data {"app": {"a": 1, "b": 2}}) and {"z": 9} written
           to /v1/data/other'
@@ -1153,7 +1153,7 @@ tests:
         action: core.noop
   - name: bnd-022-delta-bundle-activation
     description: 'BND-022 Delta bundle activation. OpaNet scenario(s): PAR-BND-04.'
-    tags: [BND-022, p0, PAR-BND-04, in-process, gate, planned, cover]
+    tags: [BND-022, p0, PAR-BND-04, in-process, gate, planned, cover, pending, stage-pg-21]
     steps:
       - given: a base bundle and a delta bundle whose patch.json adds, replaces and removes values under the roots
         action: fixture.workspace
@@ -1212,7 +1212,7 @@ tests:
     description: >-
       BND-023 Reject invalid delta bundle. OpaNet scenario(s): PAR-BND-04, PAR-BND-10. OPA's error texts for the four rejected
       deltas come from goldens of opa 1.23.0 (kind error).
-    tags: [BND-023, p0, PAR-BND-04, PAR-BND-10, in-process, gate, new, cover]
+    tags: [BND-023, p0, PAR-BND-04, PAR-BND-10, in-process, gate, new, cover, pending, stage-pg-21]
     steps:
       - given: 'base bundle r1 with roots ["app"] and data {"app": {"a": 1, "list": [1, 2]}}'
         action: fixture.workspace
@@ -1358,7 +1358,7 @@ tests:
             equals: 2
   - name: bnd-024-bundle-signature-verification
     description: 'BND-024 Bundle signature verification. OpaNet scenario(s): PAR-BND-01.'
-    tags: [BND-024, p0, PAR-BND-01, local-fs, golden, gate, planned, cover]
+    tags: [BND-024, p0, PAR-BND-01, local-fs, golden, gate, planned, cover, pending, stage-pg-21]
     steps:
       - given: a bundle directory and an RSA key pair generated at test time
         action: fixture.workspace
@@ -1441,7 +1441,7 @@ tests:
             isTrue: true
   - name: bnd-025-reject-unsigned-bundle-when-signing-required
     description: 'BND-025 Reject unsigned bundle when signing required. OpaNet scenario(s): PAR-BND-03.'
-    tags: [BND-025, p0, PAR-BND-03, in-process, gate, planned, cover]
+    tags: [BND-025, p0, PAR-BND-03, in-process, gate, planned, cover, pending, stage-pg-21]
     steps:
       - given: a verification configuration with only a "signing" block
         action: fixture.workspace
@@ -1495,7 +1495,7 @@ tests:
             contains: bundle missing .signatures.json file
   - name: bnd-026-reject-tampered-signed-bundle
     description: 'BND-026 Reject tampered signed bundle. OpaNet scenario(s): PAR-BND-01, PAR-CP-05.'
-    tags: [BND-026, p0, PAR-BND-01, PAR-CP-05, local-fs, golden, gate, planned, cover]
+    tags: [BND-026, p0, PAR-BND-01, PAR-CP-05, local-fs, golden, gate, planned, cover, pending, stage-pg-29]
     steps:
       - given: a bundle signed with "opanet sign" and its public key
         action: fixture.workspace
@@ -1575,7 +1575,7 @@ tests:
             notContains: result
   - name: bnd-027-bundle-signing-key-rotation
     description: 'BND-027 Bundle signing key rotation. OpaNet scenario(s): PAR-BND-01, PAR-BND-11.'
-    tags: [BND-027, p1, PAR-BND-01, PAR-BND-11, local-fs, gate, new, cover]
+    tags: [BND-027, p1, PAR-BND-01, PAR-BND-11, local-fs, gate, new, cover, pending, stage-pg-21]
     steps:
       - given: RSA key pairs k1 and k2 generated at test time, bundle r1 signed with k1 and claims {"keyid":"k1"}, and r2
           signed with k2 and {"keyid":"k2"}
@@ -1709,7 +1709,7 @@ tests:
             isTrue: true
   - name: bnd-028-persist-downloaded-bundle-to-disk
     description: 'BND-028 Persist downloaded bundle to disk. OpaNet scenario(s): PAR-CP-04.'
-    tags: [BND-028, p0, PAR-CP-04, loopback-http, process, ci-only, planned, scope-gated, out]
+    tags: [BND-028, p0, PAR-CP-04, loopback-http, process, ci-only, planned, scope-gated, out, pending]
     steps:
       - given: '"opanet run --server" with bundles.b.persist=true and a persistence_directory'
         action: core.skip
@@ -1721,7 +1721,7 @@ tests:
         action: core.noop
   - name: bnd-029-restore-persisted-bundle-after-restart
     description: 'BND-029 Restore persisted bundle after restart. OpaNet scenario(s): PAR-CP-04.'
-    tags: [BND-029, p0, PAR-CP-04, loopback-http, process, ci-only, planned, scope-gated, out]
+    tags: [BND-029, p0, PAR-CP-04, loopback-http, process, ci-only, planned, scope-gated, out, pending]
     steps:
       - given: the server from BND-028 with the bundle persisted
         action: core.skip
@@ -1733,7 +1733,7 @@ tests:
         action: core.noop
   - name: bnd-030-activate-previous-revision-for-rollback
     description: 'BND-030 Activate previous revision for rollback. OpaNet scenario(s): PAR-CP-11.'
-    tags: [BND-030, p0, PAR-CP-11, loopback-http, process, ci-only, scope-gated, out]
+    tags: [BND-030, p0, PAR-CP-11, loopback-http, process, ci-only, scope-gated, out, pending]
     steps:
       - given: '"opanet run --server" that activated r1 and then r2 from a loopback bundle service'
         action: core.skip
@@ -1747,7 +1747,7 @@ tests:
         action: core.noop
   - name: bnd-031-large-bundle-download-and-activation
     description: 'BND-031 Large bundle download and activation. OpaNet scenario(s): PAR-CP-01, PAR-PERF-02.'
-    tags: [BND-031, p1, PAR-CP-01, PAR-PERF-02, in-process, local-fs, ci-only, new, out]
+    tags: [BND-031, p1, PAR-CP-01, PAR-PERF-02, in-process, local-fs, ci-only, new, out, pending]
     steps:
       - given: a deterministic bundle with 2,000 modules and a 50 MB data.json written to TempDirFixture as "large.tar.gz"
         action: core.skip
@@ -1764,7 +1764,7 @@ tests:
       BND-032 Bundle activation during continuous queries. OpaNet scenario(s): PAR-CON-02. evalMany swaps half-way rather
       than after exactly 2,000 evaluations; "both revisions observed" reads the versionsSeen count the evalMany binding reports
       (09.proposals.md).
-    tags: [BND-032, p0, PAR-CON-02, in-process, gate, new, cover]
+    tags: [BND-032, p0, PAR-CON-02, in-process, gate, new, cover, pending, stage-h4]
     steps:
       - given: 8 tasks evaluating "data.app.decision" continuously through a shared reference to the r1 engine
         action: engine.build
@@ -1835,7 +1835,7 @@ tests:
     description: >-
       BND-033 Malicious archive paths. OpaNet scenario(s): PAR-SEC-01. The write through a pre-existing link is planted but
       not attempted: bundle.write has no failure result to assert on yet (09.proposals.md: bundle.write ok/error captures).
-    tags: [BND-033, p0, PAR-SEC-01, local-fs, gate, new, cover]
+    tags: [BND-033, p0, PAR-SEC-01, local-fs, gate, new, cover, pending, stage-h3]
     steps:
       - given: archives built at test time with entries "../evil.rego", "a/../../evil.rego", "C:/evil.rego", "..\evil.rego"
           and "policy.rego:stream"
@@ -1975,7 +1975,7 @@ tests:
             equals: keep.txt
   - name: bnd-034-webassembly-bundle-activation
     description: 'BND-034 WebAssembly bundle activation. OpaNet scenario(s): PAR-CMP-05.'
-    tags: [BND-034, p0, PAR-CMP-05, process, ci-only, planned, scope-gated, out]
+    tags: [BND-034, p0, PAR-CMP-05, process, ci-only, planned, scope-gated, out, pending]
     steps:
       - given: a Wasm build of the corpus policies
         action: core.skip
@@ -1988,7 +1988,7 @@ tests:
   - name: bnd-035-mixed-rego-version-bundle-compatibility
     description: >-
       BND-035 Mixed Rego version bundle compatibility. OpaNet scenario(s): E2E-P5-01, PAR-CLI-21.
-    tags: [BND-035, p1, E2E-P5-01, PAR-CLI-21, in-process, local-fs, gate, planned, cover]
+    tags: [BND-035, p1, E2E-P5-01, PAR-CLI-21, in-process, local-fs, gate, planned, cover, pending, stage-pg-20]
     steps:
       - given: a bundle with manifest {"rego_version":1,"file_rego_versions":{"v2/*.rego":2}} and the same "not" policy in
           "v2/a.rego" and "b.rego"

@@ -15,7 +15,7 @@ afterEach:
 tests:
   - name: tst-001-discover-test-rules-with-test-prefix
     description: 'TST-001 Discover test rules with test_ prefix. OpaNet scenario(s): PAR-CLI-09.'
-    tags: [TST-001, p0, PAR-CLI-09, in-process, local-fs, golden, gate, planned, cover]
+    tags: [TST-001, p0, PAR-CLI-09, in-process, local-fs, golden, gate, planned, cover, pending, stage-pg-19]
     setup:
       - action: fixture.workspace
     steps:
@@ -68,7 +68,7 @@ tests:
             notContains: data.x_test.check
   - name: tst-002-passing-test
     description: 'TST-002 Passing test. OpaNet scenario(s): PAR-CLI-09.'
-    tags: [TST-002, p0, PAR-CLI-09, in-process, local-fs, golden, gate, planned, cover]
+    tags: [TST-002, p0, PAR-CLI-09, in-process, local-fs, golden, gate, planned, cover, pending, stage-pg-19]
     setup:
       - action: fixture.workspace
     steps:
@@ -99,7 +99,7 @@ tests:
             isTrue: true
   - name: tst-003-failing-test
     description: 'TST-003 Failing test. OpaNet scenario(s): PAR-CLI-09.'
-    tags: [TST-003, p0, PAR-CLI-09, in-process, local-fs, golden, gate, planned, cover]
+    tags: [TST-003, p0, PAR-CLI-09, in-process, local-fs, golden, gate, planned, cover, pending, stage-pg-19]
     setup:
       - action: fixture.workspace
     steps:
@@ -139,7 +139,7 @@ tests:
     description: >-
       TST-004 Test returning undefined. OpaNet scenario(s): PAR-CLI-09, PAR-TST-01. The background x_test.rego is not written
       here, so that the summary counts only u_test.rego.
-    tags: [TST-004, p0, PAR-CLI-09, PAR-TST-01, in-process, local-fs, golden, gate, new, cover]
+    tags: [TST-004, p0, PAR-CLI-09, PAR-TST-01, in-process, local-fs, golden, gate, new, cover, pending, stage-pg-19]
     setup:
       - action: fixture.workspace
     steps:
@@ -207,7 +207,7 @@ tests:
             equals: 2
   - name: tst-005-test-producing-runtime-error
     description: 'TST-005 Test producing runtime error. OpaNet scenario(s): PAR-CLI-09.'
-    tags: [TST-005, p0, PAR-CLI-09, in-process, local-fs, golden, gate, planned, cover]
+    tags: [TST-005, p0, PAR-CLI-09, in-process, local-fs, golden, gate, planned, cover, pending, stage-pg-19]
     setup:
       - action: fixture.workspace
     steps:
@@ -239,7 +239,7 @@ tests:
             equals: 2
   - name: tst-006-skip-test-using-todo
     description: 'TST-006 Skip test using todo_. OpaNet scenario(s): PAR-CLI-09.'
-    tags: [TST-006, p1, PAR-CLI-09, in-process, local-fs, golden, gate, planned, cover]
+    tags: [TST-006, p1, PAR-CLI-09, in-process, local-fs, golden, gate, planned, cover, pending, stage-pg-19]
     setup:
       - action: fixture.workspace
     steps:
@@ -280,7 +280,7 @@ tests:
             equals: 0
   - name: tst-007-filter-tests-using-name-patterns
     description: 'TST-007 Filter tests using name patterns. OpaNet scenario(s): PAR-CLI-09.'
-    tags: [TST-007, p1, PAR-CLI-09, in-process, local-fs, golden, gate, planned, cover]
+    tags: [TST-007, p1, PAR-CLI-09, in-process, local-fs, golden, gate, planned, cover, pending, stage-pg-19]
     setup:
       - action: fixture.workspace
     steps:
@@ -322,7 +322,7 @@ tests:
             notEquals: 0
   - name: tst-008-run-parameterized-tests
     description: 'TST-008 Run parameterized tests. OpaNet scenario(s): PAR-CLI-09.'
-    tags: [TST-008, p0, PAR-CLI-09, in-process, local-fs, golden, gate, planned, cover]
+    tags: [TST-008, p0, PAR-CLI-09, in-process, local-fs, golden, gate, planned, cover, pending, stage-pg-19]
     setup:
       - action: fixture.workspace
     steps:
@@ -361,7 +361,7 @@ tests:
             isTrue: true
   - name: tst-009-run-data-driven-tests
     description: 'TST-009 Run data-driven tests. OpaNet scenario(s): PAR-TST-02.'
-    tags: [TST-009, p0, PAR-TST-02, in-process, local-fs, golden, gate, new, cover]
+    tags: [TST-009, p0, PAR-TST-02, in-process, local-fs, golden, gate, new, cover, pending, stage-pg-19]
     setup:
       - action: fixture.workspace
     steps:
@@ -447,7 +447,7 @@ tests:
     description: >-
       TST-010 Mock input. OpaNet scenario(s): PAR-ENG-01, PAR-TST-03. The copy without the with clause is prepared in copy/
       before the run.
-    tags: [TST-010, p0, PAR-ENG-01, PAR-TST-03, in-process, local-fs, golden, gate, new, cover]
+    tags: [TST-010, p0, PAR-ENG-01, PAR-TST-03, in-process, local-fs, golden, gate, new, cover, pending, stage-pg-19]
     setup:
       - action: fixture.workspace
       - action: fixture.writeFiles
@@ -537,7 +537,7 @@ tests:
     description: >-
       TST-011 Mock data. OpaNet scenario(s): PAR-ENG-01, PAR-TST-03. Uses the TST-010 policy (allow if is_admin(input.user),
       data.admins = ["alice"]); the copy without the data mock is prepared in copy/.
-    tags: [TST-011, p0, PAR-ENG-01, PAR-TST-03, in-process, local-fs, golden, gate, new, cover]
+    tags: [TST-011, p0, PAR-ENG-01, PAR-TST-03, in-process, local-fs, golden, gate, new, cover, pending, stage-pg-19]
     setup:
       - action: fixture.workspace
       - action: fixture.writeFiles
@@ -616,7 +616,7 @@ tests:
     description: >-
       TST-012 Mock built-in functions. OpaNet scenario(s): PAR-ENG-01, PAR-TST-03. nomock/ holds the same tests without the
       count mocks; arity/ mocks count with a two-argument function.
-    tags: [TST-012, p0, PAR-ENG-01, PAR-TST-03, in-process, local-fs, golden, gate, new, cover]
+    tags: [TST-012, p0, PAR-ENG-01, PAR-TST-03, in-process, local-fs, golden, gate, new, cover, pending, stage-pg-19]
     setup:
       - action: fixture.workspace
       - action: fixture.writeFiles
@@ -729,7 +729,7 @@ tests:
     description: >-
       TST-013 Mock user-defined functions. OpaNet scenario(s): PAR-ENG-01, PAR-TST-03. Uses the TST-010 policy; nomock/ holds
       the same test without the function mock.
-    tags: [TST-013, p0, PAR-ENG-01, PAR-TST-03, in-process, local-fs, golden, gate, new, cover]
+    tags: [TST-013, p0, PAR-ENG-01, PAR-TST-03, in-process, local-fs, golden, gate, new, cover, pending, stage-pg-19]
     setup:
       - action: fixture.workspace
       - action: fixture.writeFiles
@@ -818,7 +818,7 @@ tests:
             contains: 'data.authz_test.test_user_fn: FAIL'
   - name: tst-014-generate-coverage-report
     description: 'TST-014 Generate coverage report. OpaNet scenario(s): PAR-CLI-10.'
-    tags: [TST-014, p1, PAR-CLI-10, in-process, golden, gate, planned, cover]
+    tags: [TST-014, p1, PAR-CLI-10, in-process, golden, gate, planned, cover, pending, stage-pg-19]
     setup:
       - action: fixture.workspace
     steps:
@@ -868,7 +868,7 @@ tests:
             isTrue: true
   - name: tst-015-enforce-coverage-threshold
     description: 'TST-015 Enforce coverage threshold. OpaNet scenario(s): PAR-CLI-10.'
-    tags: [TST-015, p1, PAR-CLI-10, in-process, golden, gate, planned, cover]
+    tags: [TST-015, p1, PAR-CLI-10, in-process, golden, gate, planned, cover, pending, stage-pg-19]
     setup:
       - action: fixture.workspace
     steps:
@@ -917,7 +917,7 @@ tests:
             equals: 2
   - name: tst-016-generate-json-test-report
     description: 'TST-016 Generate JSON test report. OpaNet scenario(s): PAR-CLI-09.'
-    tags: [TST-016, p1, PAR-CLI-09, in-process, local-fs, golden, gate, planned, cover]
+    tags: [TST-016, p1, PAR-CLI-09, in-process, local-fs, golden, gate, planned, cover, pending, stage-pg-19]
     setup:
       - action: fixture.workspace
     steps:
@@ -946,7 +946,7 @@ tests:
             isTrue: true
   - name: tst-017-generate-failure-diagnostics
     description: 'TST-017 Generate failure diagnostics. OpaNet scenario(s): PAR-CLI-09.'
-    tags: [TST-017, p1, PAR-CLI-09, in-process, local-fs, golden, gate, planned, cover]
+    tags: [TST-017, p1, PAR-CLI-09, in-process, local-fs, golden, gate, planned, cover, pending, stage-pg-19]
     setup:
       - action: fixture.workspace
     steps:
@@ -995,7 +995,7 @@ tests:
             contains: data.x_test.test_fail
   - name: tst-018-test-timeout
     description: 'TST-018 Test timeout. OpaNet scenario(s): PAR-CLI-09, PAR-TST-04.'
-    tags: [TST-018, p0, PAR-CLI-09, PAR-TST-04, in-process, gate, new, cover]
+    tags: [TST-018, p0, PAR-CLI-09, PAR-TST-04, in-process, gate, new, cover, pending, stage-pg-19]
     steps:
       - given: a workspace for the tests
         action: fixture.workspace
@@ -1048,7 +1048,7 @@ tests:
     description: >-
       TST-019 Test execution with bundles. OpaNet scenario(s): PAR-TST-02. badbundle/ declares roots ["authz"] but carries
       data.admins outside them.
-    tags: [TST-019, p0, PAR-TST-02, in-process, local-fs, golden, gate, new, cover]
+    tags: [TST-019, p0, PAR-TST-02, in-process, local-fs, golden, gate, new, cover, pending, stage-pg-19]
     setup:
       - action: fixture.workspace
       - action: fixture.writeFiles
@@ -1137,7 +1137,7 @@ tests:
             notContains: PASS
   - name: tst-020-test-execution-in-watch-mode
     description: 'TST-020 Test execution in watch mode. OpaNet scenario(s): PAR-CLI-12.'
-    tags: [TST-020, p1, PAR-CLI-12, local-fs, gate, planned, defer]
+    tags: [TST-020, p1, PAR-CLI-12, local-fs, gate, planned, defer, pending]
     steps:
       - given: a workspace with one passing test
         action: fixture.workspace
@@ -1256,7 +1256,7 @@ tests:
     description: >-
       TST-021 Benchmark individual policies. OpaNet scenario(s): PAR-CLI-11. Timings are never asserted (NG-8); only the report
       keys and the failure.
-    tags: [TST-021, p1, PAR-CLI-11, in-process, gate, planned, defer]
+    tags: [TST-021, p1, PAR-CLI-11, in-process, gate, planned, defer, pending]
     setup:
       - action: fixture.workspace
       - action: fixture.writeFiles
@@ -1295,7 +1295,7 @@ tests:
             equals: 2
   - name: tst-022-test-isolation
     description: 'TST-022 Test isolation. OpaNet scenario(s): PAR-TST-05.'
-    tags: [TST-022, p0, PAR-TST-05, in-process, local-fs, gate, new, cover]
+    tags: [TST-022, p0, PAR-TST-05, in-process, local-fs, gate, new, cover, pending, stage-pg-19]
     setup:
       - action: fixture.workspace
     steps:

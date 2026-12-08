@@ -15,7 +15,7 @@ afterEach:
 tests:
   - name: perf-001-single-simple-policy-evaluation
     description: 'PERF-001 Single simple policy evaluation. OpaNet scenario(s): PAR-PERF-08, E2E-P9-12.'
-    tags: [PERF-001, p1, PAR-PERF-08, E2E-P9-12, in-process, ci-only, new, out]
+    tags: [PERF-001, p1, PAR-PERF-08, E2E-P9-12, in-process, ci-only, new, out, pending]
     steps:
       - given: the benchmark AuthzAdminAllowed over "allow if input.user.admin or not (input.user.suspended or input.user.locked)"
         action: core.skip
@@ -31,7 +31,7 @@ tests:
         action: core.noop
   - name: perf-002-complex-policy-evaluation
     description: 'PERF-002 Complex policy evaluation. OpaNet scenario(s): PAR-PERF-09, E2E-P9-12.'
-    tags: [PERF-002, p1, PAR-PERF-09, E2E-P9-12, in-process, ci-only, new, out]
+    tags: [PERF-002, p1, PAR-PERF-09, E2E-P9-12, in-process, ci-only, new, out, pending]
     steps:
       - given: the benchmark RestAuthzWorkload over the PAR-ENG-05 REST-authz policy and its 6 input profiles
         action: core.skip
@@ -45,7 +45,7 @@ tests:
         action: core.noop
   - name: perf-003-prepared-versus-unprepared-query
     description: 'PERF-003 Prepared versus unprepared query. OpaNet scenario(s): PAR-PERF-09.'
-    tags: [PERF-003, p1, PAR-PERF-09, in-process, ci-only, new, out]
+    tags: [PERF-003, p1, PAR-PERF-09, in-process, ci-only, new, out, pending]
     steps:
       - given: the benchmarks PrepareAndEvaluate (Prepare("data.authz.allow") plus one evaluation per operation) and AuthzAdminAllowed
           (prepared once)
@@ -60,7 +60,7 @@ tests:
         action: core.noop
   - name: perf-004-indexed-versus-unindexed-rules
     description: 'PERF-004 Indexed versus unindexed rules. OpaNet scenario(s): PAR-PERF-09, E2E-P3-14.'
-    tags: [PERF-004, p1, PAR-PERF-09, E2E-P3-14, in-process, ci-only, new, out]
+    tags: [PERF-004, p1, PAR-PERF-09, E2E-P3-14, in-process, ci-only, new, out, pending]
     steps:
       - given: Indexed1000 with 1,000 rules "allow if input.id == \"<n>\"" and Unindexed1000 with 1,000 rules "allow if lower(input.id)
           == \"<n>\""
@@ -76,7 +76,7 @@ tests:
         action: core.noop
   - name: perf-005-native-versus-wasm-evaluation
     description: 'PERF-005 Native versus Wasm evaluation. OpaNet scenario(s): PAR-PERF-10.'
-    tags: [PERF-005, p1, PAR-PERF-10, process, ci-only, scope-gated, out]
+    tags: [PERF-005, p1, PAR-PERF-10, process, ci-only, scope-gated, out, pending]
     steps:
       - given: a Wasm target exists only if PD-4 is reversed and PG-32 is delivered
         action: core.skip
@@ -90,7 +90,7 @@ tests:
         action: core.noop
   - name: perf-006-rest-versus-embedded-go-sdk
     description: 'PERF-006 REST versus embedded Go SDK. OpaNet scenario(s): PAR-PERF-10, PAR-SRV-12.'
-    tags: [PERF-006, p1, PAR-PERF-10, PAR-SRV-12, process, ci-only, scope-gated, out]
+    tags: [PERF-006, p1, PAR-PERF-10, PAR-SRV-12, process, ci-only, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server on 127.0.0.1:0 and an in-process PreparedQuery for data.authz.allow (the embedded equivalent
           of the Go SDK)
@@ -105,7 +105,7 @@ tests:
         action: core.noop
   - name: perf-007-cold-startup
     description: 'PERF-007 Cold startup. OpaNet scenario(s): PAR-PERF-11.'
-    tags: [PERF-007, p1, PAR-PERF-11, process, ci-only, new, out]
+    tags: [PERF-007, p1, PAR-PERF-11, process, ci-only, new, out, pending]
     steps:
       - given: the packed opanet tool installed offline and the published designer host
         action: core.skip
@@ -120,7 +120,7 @@ tests:
         action: core.noop
   - name: perf-008-first-query-after-startup
     description: 'PERF-008 First query after startup. OpaNet scenario(s): PAR-PERF-11.'
-    tags: [PERF-008, p1, PAR-PERF-11, process, ci-only, new, out]
+    tags: [PERF-008, p1, PAR-PERF-11, process, ci-only, new, out, pending]
     steps:
       - given: the benchmarks ColdBuildAndFirstEval and SecondEval under RunStrategy.ColdStart with 10 launches
         action: core.skip
@@ -134,7 +134,7 @@ tests:
         action: core.noop
   - name: perf-009-warm-query-execution
     description: 'PERF-009 Warm query execution. OpaNet scenario(s): PAR-PERF-08, E2E-P9-12.'
-    tags: [PERF-009, p1, PAR-PERF-08, E2E-P9-12, in-process, ci-only, new, out]
+    tags: [PERF-009, p1, PAR-PERF-08, E2E-P9-12, in-process, ci-only, new, out, pending]
     steps:
       - given: AuthzAdminAllowed, AuthzSuspendedUndefined, RbacGrantAllowed and InventoryPackage, each compiled in [GlobalSetup]
         action: core.skip
@@ -148,7 +148,7 @@ tests:
         action: core.noop
   - name: perf-010-policy-compilation
     description: 'PERF-010 Policy compilation. OpaNet scenario(s): PAR-PERF-08, E2E-P9-12.'
-    tags: [PERF-010, p1, PAR-PERF-08, E2E-P9-12, in-process, ci-only, new, out]
+    tags: [PERF-010, p1, PAR-PERF-08, E2E-P9-12, in-process, ci-only, new, out, pending]
     steps:
       - given: the benchmark CompilePolicySet, which parses, compiles and type-checks the authz, rbac and inventory modules
           with their data
@@ -163,7 +163,7 @@ tests:
         action: core.noop
   - name: perf-011-partial-evaluation
     description: 'PERF-011 Partial evaluation. OpaNet scenario(s): PAR-PERF-10.'
-    tags: [PERF-011, p1, PAR-PERF-10, process, ci-only, scope-gated, out]
+    tags: [PERF-011, p1, PAR-PERF-10, process, ci-only, scope-gated, out, pending]
     steps:
       - given: partial evaluation is available (PG-24)
         action: core.skip
@@ -177,7 +177,7 @@ tests:
         action: core.noop
   - name: perf-012-bundle-download
     description: 'PERF-012 Bundle download. OpaNet scenario(s): PAR-PERF-10.'
-    tags: [PERF-012, p1, PAR-PERF-10, process, ci-only, scope-gated, out]
+    tags: [PERF-012, p1, PAR-PERF-10, process, ci-only, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server polling a loopback bundle service (PG-29)
         action: core.skip
@@ -191,7 +191,7 @@ tests:
         action: core.noop
   - name: perf-013-bundle-activation
     description: 'PERF-013 Bundle activation. OpaNet scenario(s): PAR-PERF-12.'
-    tags: [PERF-013, p1, PAR-PERF-12, in-process, ci-only, new, out]
+    tags: [PERF-013, p1, PAR-PERF-12, in-process, ci-only, new, out, pending]
     steps:
       - given: bundles generated from seed 42 with 1 MiB and 10 MiB of data and 10 or 100 modules, written by BundleWriter
         action: core.skip
@@ -203,7 +203,7 @@ tests:
         action: core.noop
   - name: perf-014-large-data-loading
     description: 'PERF-014 Large data loading. OpaNet scenario(s): PAR-PERF-12.'
-    tags: [PERF-014, p1, PAR-PERF-12, in-process, ci-only, new, out]
+    tags: [PERF-014, p1, PAR-PERF-12, in-process, ci-only, new, out, pending]
     steps:
       - given: data documents of 1 MiB and 10 MiB generated from seed 42
         action: core.skip
@@ -217,7 +217,7 @@ tests:
         action: core.noop
   - name: perf-015-high-frequency-policy-updates
     description: 'PERF-015 High-frequency policy updates. OpaNet scenario(s): PAR-PERF-13, E2E-P6-03.'
-    tags: [PERF-015, p1, PAR-PERF-13, E2E-P6-03, in-process, ci-only, new, out]
+    tags: [PERF-015, p1, PAR-PERF-13, E2E-P6-03, in-process, ci-only, new, out, pending]
     steps:
       - given: a policy set of 100 modules, updated by rebuilding and swapping the engine
         action: core.skip
@@ -233,7 +233,7 @@ tests:
         action: core.noop
   - name: perf-016-high-frequency-data-updates
     description: 'PERF-016 High-frequency data updates. OpaNet scenario(s): PAR-PERF-13.'
-    tags: [PERF-016, p1, PAR-PERF-13, in-process, ci-only, new, out]
+    tags: [PERF-016, p1, PAR-PERF-13, in-process, ci-only, new, out, pending]
     steps:
       - given: 10 MiB of data, updated by rebuilding and swapping the engine
         action: core.skip
@@ -247,7 +247,7 @@ tests:
         action: core.noop
   - name: perf-017-concurrent-query-load
     description: 'PERF-017 Concurrent query load. OpaNet scenario(s): PAR-PERF-14, E2E-P4-05.'
-    tags: [PERF-017, p1, PAR-PERF-14, E2E-P4-05, in-process, ci-only, new, out]
+    tags: [PERF-017, p1, PAR-PERF-14, E2E-P4-05, in-process, ci-only, new, out, pending]
     examples:
       - parallelism: '1'
       - parallelism: '8'
@@ -265,7 +265,7 @@ tests:
         action: core.noop
   - name: perf-018-decision-logging-overhead
     description: 'PERF-018 Decision logging overhead. OpaNet scenario(s): PAR-PERF-10.'
-    tags: [PERF-018, p1, PAR-PERF-10, process, ci-only, scope-gated, out]
+    tags: [PERF-018, p1, PAR-PERF-10, process, ci-only, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server with decision logs off, console, and remote to a loopback service (PG-28)
         action: core.skip
@@ -279,7 +279,7 @@ tests:
         action: core.noop
   - name: perf-019-opentelemetry-overhead
     description: 'PERF-019 OpenTelemetry overhead. OpaNet scenario(s): PAR-PERF-15, E2E-P4-19.'
-    tags: [PERF-019, p1, PAR-PERF-15, E2E-P4-19, in-process, ci-only, new, out]
+    tags: [PERF-019, p1, PAR-PERF-15, E2E-P4-19, in-process, ci-only, new, out, pending]
     steps:
       - given: AuthzAdminAllowed with no listener, with an ActivityListener plus MeterListener, and with the OpenTelemetry
           .NET SDK and an in-memory exporter in the benchmark project only
@@ -294,7 +294,7 @@ tests:
         action: core.noop
   - name: perf-020-prometheus-metrics-overhead
     description: 'PERF-020 Prometheus metrics overhead. OpaNet scenario(s): PAR-PERF-10.'
-    tags: [PERF-020, p1, PAR-PERF-10, process, ci-only, scope-gated, out]
+    tags: [PERF-020, p1, PAR-PERF-10, process, ci-only, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server with /metrics (PG-27)
         action: core.skip
@@ -308,7 +308,7 @@ tests:
         action: core.noop
   - name: perf-021-external-http-built-in-calls
     description: 'PERF-021 External HTTP built-in calls. OpaNet scenario(s): PAR-PERF-16.'
-    tags: [PERF-021, p1, PAR-PERF-16, loopback-http, ci-only, new, out]
+    tags: [PERF-021, p1, PAR-PERF-16, loopback-http, ci-only, new, out, pending]
     steps:
       - given: AddNetBuiltins() with a stub handler and LoopbackHttpFixture on 127.0.0.1:0, both returning the same 1 KiB
           JSON
@@ -323,7 +323,7 @@ tests:
         action: core.noop
   - name: perf-022-cache-hit-versus-cache-miss
     description: 'PERF-022 Cache hit versus cache miss. OpaNet scenario(s): PAR-PERF-16.'
-    tags: [PERF-022, p1, PAR-PERF-16, loopback-http, ci-only, new, out]
+    tags: [PERF-022, p1, PAR-PERF-16, loopback-http, ci-only, new, out, pending]
     steps:
       - given: 'the fixture of PERF-021 with "Cache-Control: max-age=600" and an inter-query cache warmed in [GlobalSetup]'
         action: core.skip
@@ -337,7 +337,7 @@ tests:
         action: core.noop
   - name: perf-023-garbage-collection-pressure
     description: 'PERF-023 Garbage collection pressure. OpaNet scenario(s): PAR-PERF-17, E2E-P9-12.'
-    tags: [PERF-023, p1, PAR-PERF-17, E2E-P9-12, in-process, ci-only, new, out]
+    tags: [PERF-023, p1, PAR-PERF-17, E2E-P9-12, in-process, ci-only, new, out, pending]
     steps:
       - given: the PolicyBenchmarks with [MemoryDiagnoser] under workstation GC and under server GC
         action: core.skip
@@ -352,7 +352,7 @@ tests:
         action: core.noop
   - name: perf-024-cpu-and-memory-constrained-runtime
     description: 'PERF-024 CPU and memory constrained runtime. OpaNet scenario(s): PAR-PERF-17.'
-    tags: [PERF-024, p1, PAR-PERF-17, in-process, ci-only, new, out]
+    tags: [PERF-024, p1, PAR-PERF-17, in-process, ci-only, new, out, pending]
     steps:
       - given: a BenchmarkDotNet job with DOTNET_GCHeapHardLimit=0x4000000 and DOTNET_PROCESSOR_COUNT=1
         action: core.skip
@@ -366,7 +366,7 @@ tests:
         action: core.noop
   - name: perf-025-long-running-memory-stability
     description: 'PERF-025 Long-running memory stability. OpaNet scenario(s): PAR-PERF-18.'
-    tags: [PERF-025, p1, PAR-PERF-18, in-process, off-gate, new, out]
+    tags: [PERF-025, p1, PAR-PERF-18, in-process, off-gate, new, out, pending]
     steps:
       - given: the benchmark project's soak mode "--soak 1h", evaluating the five policy-set queries from ProcessorCount tasks
           and swapping the engine every 10,000 evaluations
