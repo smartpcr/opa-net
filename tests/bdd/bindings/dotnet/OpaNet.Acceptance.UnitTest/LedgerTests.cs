@@ -292,6 +292,31 @@ public sealed class LedgerTests
     }
 
     [TestMethod]
+    public void Check_ReportsActionsAndCatalogIdsClaimedByTwoStages()
+    {
+        const string SecondProduct = """
+
+              - id: stage-pg-20
+                kind: product
+                status: open
+                closedIn: null
+                needs: [stage-h3]
+                owes: 0
+                cases: [CLI-009, TST-001]
+            """;
+        var stages = Stages
+            .Replace("engine.build, engine.eval, engine.inspect]", "engine.*]", StringComparison.Ordinal)
+            .Replace("provides: [host.start, host.request]", "provides: [host.start, host.request, engine.evalMany]", StringComparison.Ordinal)
+            + SecondProduct;
+
+        LedgerReport.Check([], StageLedger.Parse(Stages)).Should().BeEmpty();
+        LedgerReport.Check([], StageLedger.Parse(stages)).Should().BeEquivalentTo([
+            "stages.yaml: 'engine.evalMany' is provided by both stage-h1 and stage-h4; HC-26 needs one provider stage per action",
+            "stages.yaml: TST-001 is listed under more than one product stage: stage-pg-19, stage-pg-20",
+        ]);
+    }
+
+    [TestMethod]
     public void Command_ReportAssumeClosed_ExitsWithTheViolations()
     {
         var directory = Directory.CreateTempSubdirectory("opanet-ledger-");

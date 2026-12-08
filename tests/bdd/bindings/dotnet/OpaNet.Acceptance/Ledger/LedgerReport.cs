@@ -155,7 +155,8 @@ public static class LedgerReport
     /// <summary>
     /// The consistency rules of the ledger, for local use before the guard: well-formed tag sets with their switch and
     /// stage tags, each stage tag equal to the derived stage and present in the ledger, <c>active</c> only under a
-    /// closed stage, <c>owes</c> equal to the tagged count, and no closed stage needing an open one.
+    /// closed stage, <c>owes</c> equal to the tagged count, no closed stage needing an open one, one provider stage per
+    /// action (HC-26) and one product stage per catalog id.
     /// </summary>
     /// <param name="suites">The suites.</param>
     /// <param name="ledger">The stage ledger.</param>
@@ -214,6 +215,16 @@ public static class LedgerReport
             {
                 errors.Add($"stages.yaml: {stage.Id} needs unknown stage {need}");
             }
+        }
+
+        foreach (var (action, first, second) in ledger.SharedActions())
+        {
+            errors.Add($"stages.yaml: '{action}' is provided by both {first} and {second}; HC-26 needs one provider stage per action");
+        }
+
+        foreach (var (catalogId, stages) in ledger.SharedCatalogIds())
+        {
+            errors.Add($"stages.yaml: {catalogId} is listed under more than one product stage: {string.Join(", ", stages)}");
         }
 
         return errors;

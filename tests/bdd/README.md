@@ -79,7 +79,8 @@ each case and the `owes` scalars, so every other byte (comments, line ends, wrap
 ```powershell
 $suiterun = 'tests/bdd/bindings/dotnet/OpaNet.Acceptance.Cli/bin/Debug/net10.0/suiterun.exe'   # from the repository root
 & $suiterun ledger apply                                  # add pending + derived stage tags (idempotent), refill owes
-& $suiterun ledger check                                  # tag counts, stage == derived stage, active => closed, owes
+& $suiterun ledger check                                  # tag counts, stage == derived stage, active => closed, owes,
+                                                          # one provider stage per action, one product stage per id
 & $suiterun ledger report                                 # per-suite / per-stage table in the layout of table 7.1
 & $suiterun ledger report --stage stage-h4 --assume-closed  # HC-26 preflight before the closing candidate
 & $suiterun ledger report --stage stage-h4                  # the full HC-26 check against the committed stages.yaml

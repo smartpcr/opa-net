@@ -147,14 +147,58 @@ public sealed class StageLedger
 
     /// <summary>Returns the stage that provides <paramref name="action"/>, or null when no stage does.</summary>
     /// <param name="action">An action name.</param>
-    /// <returns>The providing stage (the earliest, when several list it).</returns>
+    /// <returns>
+    /// The providing stage (the earliest, when several list it; <see cref="SharedActions"/> reports that case, which
+    /// HC-26 forbids).
+    /// </returns>
     public StageEntry? ProviderOf(string action) => this.Stages.FirstOrDefault(s => s.ProvidesAction(action));
 
     /// <summary>Returns the product stage that lists <paramref name="catalogId"/> among its cases, or null.</summary>
     /// <param name="catalogId">A catalog id.</param>
-    /// <returns>The product stage or null.</returns>
+    /// <returns>The product stage (the earliest, when several list it; <see cref="SharedCatalogIds"/> reports that case).</returns>
     public StageEntry? ProductStageOf(string catalogId) =>
         this.Stages.FirstOrDefault(s => !s.IsHarness && s.Cases.Contains(catalogId, StringComparer.Ordinal));
+
+    /// <summary>
+    /// Returns every action, or <c>group.*</c> pattern, that the <c>provides</c> of two stages both cover, such as
+    /// <c>engine.evalMany</c> under one stage's <c>engine.*</c> and another's <c>engine.evalMany</c>. HC-26 needs exactly
+    /// one provider per action, and any action two stages provide is covered by an overlapping pair of entries, so
+    /// checking the entries checks every action.
+    /// </summary>
+    /// <returns>One (action, earlier stage, later stage) per overlapping pair, in file order.</returns>
+    public IReadOnlyList<(string Action, string First, string Second)> SharedActions()
+    {
+        var result = new List<(string, string, string)>();
+        for (var i = 0; i < this.Stages.Count; i++)
+        {
+            for (var j = i + 1; j < this.Stages.Count; j++)
+            {
+                foreach (var p in this.Stages[i].Provides)
+                {
+                    foreach (var q in this.Stages[j].Provides)
+                    {
+                        if (Overlap(p, q) is { } action && !result.Contains((action, this.Stages[i].Id, this.Stages[j].Id)))
+                        {
+                            result.Add((action, this.Stages[i].Id, this.Stages[j].Id));
+                        }
+                    }
+                }
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>Returns every catalog id that more than one product stage lists among its cases.</summary>
+    /// <returns>One (catalog id, product stages in file order) per shared id, ordered by id.</returns>
+    public IReadOnlyList<(string CatalogId, IReadOnlyList<string> Stages)> SharedCatalogIds() =>
+        this.Stages.Where(s => !s.IsHarness)
+            .SelectMany(s => s.Cases.Distinct(StringComparer.Ordinal).Select(c => (CatalogId: c, Stage: s.Id)))
+            .GroupBy(e => e.CatalogId, StringComparer.Ordinal)
+            .Where(g => g.Count() > 1)
+            .OrderBy(g => g.Key, StringComparer.Ordinal)
+            .Select(g => (g.Key, (IReadOnlyList<string>)g.Select(e => e.Stage).ToArray()))
+            .ToArray();
 
     /// <summary>Returns the harness stage with the given number, or null.</summary>
     /// <param name="rank">The harness stage number.</param>
@@ -191,6 +235,20 @@ public sealed class StageLedger
         }
 
         return text;
+    }
+
+    // Returns the more specific of two provides entries when some action matches both, or null.
+    private static string? Overlap(string p, string q)
+    {
+        var pGroup = p.EndsWith(".*", StringComparison.Ordinal);
+        var qGroup = q.EndsWith(".*", StringComparison.Ordinal);
+        return (pGroup, qGroup) switch
+        {
+            (false, false) => string.Equals(p, q, StringComparison.Ordinal) ? p : null,
+            (true, false) => q.StartsWith(p[..^1], StringComparison.Ordinal) ? q : null,
+            (false, true) => p.StartsWith(q[..^1], StringComparison.Ordinal) ? p : null,
+            _ => p.StartsWith(q[..^1], StringComparison.Ordinal) ? p : q.StartsWith(p[..^1], StringComparison.Ordinal) ? q : null,
+        };
     }
 
     private static string[] Strings(OrderedMap map, string key) =>
