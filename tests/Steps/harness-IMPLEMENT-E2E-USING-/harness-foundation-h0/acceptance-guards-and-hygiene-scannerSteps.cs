@@ -38,6 +38,7 @@ public sealed class AcceptanceGuardsAndHygieneScannerSteps
     private const string GuardRulesType = "OpaNet.Acceptance.UnitTest.GuardRules";
     private const string GeneratedClass = "OpaNet.Acceptance.Suites.Suite_Expected";
     private const string ProbeFile = "HygieneProbe.cs";
+    private const string HeadShaType = "OpaNet.Acceptance.Cli.Ledger.HeadSha";
 
     private readonly List<IDisposable> disposables = [];
 
@@ -62,6 +63,17 @@ public sealed class AcceptanceGuardsAndHygieneScannerSteps
     private readonly List<(string TestClass, string DisplayName, string[] Categories)> methods = [];
     private readonly Dictionary<string, object> expected = new(StringComparer.Ordinal);
 
+    // HeadSha (D-12).
+    private readonly Dictionary<string, string> headEnv = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> headFiles = new(StringComparer.Ordinal);
+    private readonly List<(string Run, Dictionary<string, string> Env, string? GitHead)> headRuns = [];
+    private readonly Dictionary<string, string?> headResults = new(StringComparer.Ordinal);
+    private readonly List<string> fileReads = [];
+    private readonly List<string> gitHeadCalls = [];
+    private string? gitHeadValue;
+    private string? headResult;
+    private Exception? headError;
+
     // Committed tree.
     private (string Name, string Text)[] repoSuites = [];
     private string? repoStagesText;
@@ -69,6 +81,7 @@ public sealed class AcceptanceGuardsAndHygieneScannerSteps
     private string? repoSchemaText;
     private List<TestOutcome> guardOutcomes = [];
     private RecordingTestContext? guardContext;
+    private string? manifestHeadSha;
 
     // Hygiene.
     private string? hygienePath;
@@ -388,6 +401,113 @@ public sealed class AcceptanceGuardsAndHygieneScannerSteps
         Strings(Get(set, "Mismatches")).Should().BeEmpty();
     }
 
+    // ---------------- HeadSha (D-12) ----------------
+
+    [Given("the injected environment variables:")]
+    public void GivenTheInjectedEnvironmentVariables(DataTable table)
+    {
+        foreach (var row in table.Rows)
+        {
+            this.headEnv[row["name"]] = row["value"];
+        }
+    }
+
+    [Given("an injected file reader returning for {string}:")]
+    public void GivenAnInjectedFileReader(string path, string text) => this.headFiles[path] = text;
+
+    [Given("an injected gitHead returning {string}")]
+    public void GivenAnInjectedGitHead(string sha) => this.gitHeadValue = sha;
+
+    [When("HeadSha.Resolve runs")]
+    public void WhenHeadShaResolveRuns() => this.ResolveHead();
+
+    [When("the injected file reader returns {string} for {string} and HeadSha.Resolve runs again")]
+    public void WhenTheReaderReturnsAndResolveRunsAgain(string text, string path)
+    {
+        this.headFiles[path] = text;
+        this.ResolveHead();
+    }
+
+    [Then("it returns {string}")]
+    public void ThenItReturns(string sha)
+    {
+        this.headError.Should().BeNull();
+        this.headResult.Should().Be(sha, "on a pull_request run headSha is pull_request.head.sha, not GITHUB_SHA (the merge commit)");
+    }
+
+    [Then("the file reader was called only for {string} and gitHead was never called")]
+    public void ThenTheReaderWasCalledOnlyFor(string path)
+    {
+        this.fileReads.Should().NotBeEmpty().And.OnlyContain(p => p == path);
+        this.gitHeadCalls.Should().BeEmpty("on a pull_request run the checkout is the merge commit");
+    }
+
+    [Then("it throws an InvalidOperationException naming {string} instead of returning {string}")]
+    public void ThenItThrowsNaming(string path, string mergeCommit)
+    {
+        this.headResult.Should().NotBe(mergeCommit, "D-12 never falls back to the merge commit");
+        this.headError.Should().BeOfType<InvalidOperationException>()
+            .Which.Message.Should().Contain(path);
+    }
+
+    [Then("gitHead was never called")]
+    public void ThenGitHeadWasNeverCalled() => this.gitHeadCalls.Should().BeEmpty();
+
+    [Given("the injected runs:")]
+    public void GivenTheInjectedRuns(DataTable table)
+    {
+        foreach (var row in table.Rows)
+        {
+            var env = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var name in new[] { "GITHUB_EVENT_NAME", "GITHUB_SHA", "GITHUB_EVENT_PATH" })
+            {
+                if (!string.IsNullOrWhiteSpace(row[name]))
+                {
+                    env[name] = row[name].Trim();
+                }
+            }
+
+            this.headRuns.Add((row["run"], env, string.IsNullOrWhiteSpace(row["gitHead"]) ? null : row["gitHead"].Trim()));
+        }
+    }
+
+    [When("HeadSha.Resolve runs for each of them with a recording file reader and gitHead")]
+    public void WhenHeadShaResolveRunsForEach()
+    {
+        foreach (var (run, env, gitHead) in this.headRuns)
+        {
+            this.headEnv.Clear();
+            foreach (var (name, value) in env)
+            {
+                this.headEnv[name] = value;
+            }
+
+            this.headFiles["/e.json"] = "{\"pull_request\":{\"head\":{\"sha\":\"eee444\"}}}";
+            this.gitHeadValue = gitHead;
+            this.ResolveHead(run);
+            this.headError.Should().BeNull("run {0} resolves without error", run);
+            this.headResults[run] = this.headResult;
+        }
+    }
+
+    [Then("they resolve:")]
+    public void ThenTheyResolve(DataTable table)
+    {
+        foreach (var row in table.Rows)
+        {
+            var expectedSha = row["headSha"] == "<null>" ? null : row["headSha"];
+            this.headResults.Should().ContainKey(row["run"]).WhoseValue.Should().Be(expectedSha, "run {0}", row["run"]);
+        }
+    }
+
+    [Then("the event file reader is never called")]
+    public void ThenTheEventFileReaderIsNeverCalled() =>
+        this.fileReads.Should().BeEmpty("only a pull_request run reads GITHUB_EVENT_PATH");
+
+    [Then("gitHead is called on {string} and {string} only")]
+    public void ThenGitHeadIsCalledOn(string first, string second) =>
+        this.gitHeadCalls.Should().BeEquivalentTo([first, second], "gitHead is consulted only when GITHUB_SHA is unset");
+
     // ---------------- Committed tree ----------------
 
     [Given(@"^the checked-out catalog ""([^""]+)"", schema ""([^""]+)"", suites ""([^""]+)"" and stage ledger ""([^""]+)""$")]
@@ -483,6 +603,18 @@ public sealed class AcceptanceGuardsAndHygieneScannerSteps
             .SelectMany(s => Objects(Get(Harness.CallStaticIn("OpaNet.Acceptance", "OpaNet.Acceptance.Ledger.LedgerSuite", "Parse", s.Name, s.Text)!, "Cases")))
             .Count(c => Strings(Get(Get(c, "Tags")!, "Switches")).Contains("active") && (string?)Get(Get(c, "Tags")!, "Gating") == selection);
         root.GetProperty("ledgerCases").GetInt32().Should().Be(selected, "ledgerCases counts the committed cases tagged active and {0}", selection);
+        this.manifestHeadSha = root.GetProperty("headSha").ValueKind == JsonValueKind.Null ? null : root.GetProperty("headSha").GetString();
+    }
+
+    [Then(@"^the attached manifest's headSha is HeadSha\.FromProcess\(\) of this run, never GITHUB_SHA on a pull_request run$")]
+    public void ThenTheManifestHeadShaIsFromProcess()
+    {
+        var resolved = (string?)Harness.CallStaticIn("suiterun", HeadShaType, "FromProcess");
+        this.manifestHeadSha.Should().Be(resolved, "AcceptanceGuardTests stamps headSha with HeadSha.FromProcess() (D-12)");
+        if (Environment.GetEnvironmentVariable("GITHUB_EVENT_NAME") == "pull_request")
+        {
+            this.manifestHeadSha.Should().NotBe(Environment.GetEnvironmentVariable("GITHUB_SHA"), "GITHUB_SHA is the merge commit on a pull_request run");
+        }
     }
 
     // ---------------- Hygiene ----------------
@@ -734,6 +866,32 @@ public sealed class AcceptanceGuardsAndHygieneScannerSteps
         }
 
         return workspace;
+    }
+
+    /// <summary>Runs <c>HeadSha.Resolve</c> over the injected environment, a recording file reader and a recording gitHead.</summary>
+    private void ResolveHead(string label = "pull_request")
+    {
+        this.headResult = null;
+        this.headError = null;
+        Func<string, string?> getEnv = name => this.headEnv.TryGetValue(name, out var value) ? value : null;
+        Func<string, string?> readFile = path =>
+        {
+            this.fileReads.Add(path);
+            return this.headFiles.TryGetValue(path, out var text) ? text : null;
+        };
+        Func<string?> gitHead = () =>
+        {
+            this.gitHeadCalls.Add(label);
+            return this.gitHeadValue;
+        };
+        try
+        {
+            this.headResult = (string?)Harness.CallStaticIn("suiterun", HeadShaType, "Resolve", getEnv, readFile, gitHead);
+        }
+        catch (Exception exception) when (exception is not MissingMethodException and not InvalidCastException)
+        {
+            this.headError = exception;
+        }
     }
 
     /// <summary>Runs <c>GuardRules.Evaluate</c> over the in-memory documents as they stand now.</summary>

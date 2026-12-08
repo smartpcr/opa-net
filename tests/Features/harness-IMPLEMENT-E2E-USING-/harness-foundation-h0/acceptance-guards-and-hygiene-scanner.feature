@@ -5,7 +5,8 @@ Feature: harness_foundation_h0_acceptance_guards_and_hygiene_scanner
     suites and stages.yaml consistent: no active case reaches a stub, belongs to an open stage or uses an action whose
     provider stage is open (HC-26), copies a missing testdata/ fixture, or is left pending in a closed stage; no suite has
     a suite-level teardown (AD-2); every *IntegrationTests class stays ci-only. AcceptanceExpected projects the expected
-    test sets of one selection with ONE predicate (active plus the selection tag). HygieneScanner (OpaNet.TestFixtures,
+    test sets of one selection with ONE predicate (active plus the selection tag), and HeadSha.Resolve (D-12) stamps its
+    headSha with the PR head commit, never GitHub's merge commit. HygieneScanner (OpaNet.TestFixtures,
     AD-9) keeps the real clock, unseeded randomness, DNS and fixed ports out of every test project.
     Gate provisioning: no docker and no service. The in-memory scenarios build their documents as strings. The built
     OpaNet.Acceptance.UnitTest (GuardRules, AcceptanceGuardTests) and suiterun (AcceptanceExpected) are loaded from
@@ -146,6 +147,41 @@ Feature: harness_foundation_h0_acceptance_guards_and_hygiene_scanner
         And "EXP-010" has the rows 0, 1, 2, 3, 4 and "EXP-011" one row without an examples index
         And the "gate" selection has 6 expectedTrxTests and no mismatch
 
+    @in-process @gate @D-12
+    Scenario: headSha is the PR head on a pull_request run
+        Given the injected environment variables:
+            | name              | value        |
+            | GITHUB_EVENT_NAME | pull_request |
+            | GITHUB_SHA        | mmm000       |
+            | GITHUB_EVENT_PATH | /e.json      |
+        And an injected file reader returning for "/e.json":
+            """
+            {"pull_request":{"head":{"sha":"hhh111"}}}
+            """
+        And an injected gitHead returning "mmm000"
+        When HeadSha.Resolve runs
+        Then it returns "hhh111"
+        And the file reader was called only for "/e.json" and gitHead was never called
+        When the injected file reader returns "{}" for "/e.json" and HeadSha.Resolve runs again
+        Then it throws an InvalidOperationException naming "/e.json" instead of returning "mmm000"
+        And gitHead was never called
+
+    @in-process @gate @D-12
+    Scenario: headSha falls back on push and on a workstation
+        Given the injected runs:
+            | run         | GITHUB_EVENT_NAME | GITHUB_SHA | GITHUB_EVENT_PATH | gitHead |
+            | push        | push              | ppp222     | /e.json           | ggg999  |
+            | workstation |                   |            |                   | www333  |
+            | neither     |                   |            |                   |         |
+        When HeadSha.Resolve runs for each of them with a recording file reader and gitHead
+        Then they resolve:
+            | run         | headSha |
+            | push        | ppp222  |
+            | workstation | www333  |
+            | neither     | <null>  |
+        And the event file reader is never called
+        And gitHead is called on "workstation" and "neither" only
+
     @service:repo-tree @gate @ES-1.12 @ES-1.14
     Scenario: Guards pass over the committed tree
         Given the checked-out catalog "tests/bdd/schema/actions.catalog.yaml", schema "tests/bdd/schema/suite.schema.json", suites "tests/bdd/suites/*.yml" and stage ledger "tests/bdd/stages.yaml"
@@ -156,6 +192,7 @@ Feature: harness_foundation_h0_acceptance_guards_and_hygiene_scanner
         And the AcceptanceGuardTests log reports lint with the C# binding check clean over every suite file
         And the AcceptanceGuardTests log has a line for every stage of the stage ledger with its pending count
         And AcceptanceGuardTests attaches "acceptance-expected.json" for the "gate" selection with one expected TRX test per expected case row
+        And the attached manifest's headSha is HeadSha.FromProcess() of this run, never GITHUB_SHA on a pull_request run
 
     @in-process @gate @ES-1.15
     Scenario: Hygiene scanner flags the real clock
