@@ -70,6 +70,9 @@ Feature: harness_foundation_h0_per_case_lifecycle_actions
         When "case.begin" runs a second time for examples row 1
         Then it throws ActionException.Failed whose message contains "has already begun"
         And AcceptanceRun.Cases still holds 3 cases
+        When "case.end" runs for case "never-begun"
+        Then "case.end" throws ActionException.Failed whose message names "no active case"
+        And AcceptanceRun.Cases still holds 3 cases
         When each row calls "case.end" through the afterEach hook
         Then AcceptanceRun.Cases is empty
 
