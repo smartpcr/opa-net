@@ -764,8 +764,10 @@ tests:
       - then: the collector receives <spans> server spans
         action: core.noop
   - name: obs-019-query-explanation-output
-    description: 'OBS-019 Query explanation output. OpaNet scenario(s): PAR-CLI-03, PAR-SRV-07.'
-    tags: [OBS-019, p1, PAR-CLI-03, PAR-SRV-07, golden, gate, planned, cover, pending, stage-pg-25]
+    description: >-
+      OBS-019 Query explanation output. OpaNet scenario(s): PAR-CLI-03. Split under ID-10: the OPA server explain output
+      (PAR-SRV-07) is the out case obs-019-query-explanation-output-scope-gated.
+    tags: [OBS-019, p1, PAR-CLI-03, golden, gate, planned, cover, pending, stage-h3]
     examples:
       - explain: full
         varValues: 'false'
@@ -858,6 +860,20 @@ tests:
         asserts:
           - var: golden.match
             isTrue: true
+  - name: obs-019-query-explanation-output-scope-gated
+    description: >-
+      OBS-019 Query explanation output, the part split off under ID-10: the OPA server explain output. OpaNet scenario(s):
+      PAR-SRV-07. The in-scope remainder is obs-019-query-explanation-output.
+    tags: [OBS-019, p1, PAR-SRV-07, process, ci-only, scope-gated, out, pending]
+    steps:
+      - given: the OPA server runs with explain.rego
+        action: core.skip
+        message: 'out of scope: split from OBS-019 under ID-10 (docs/test-scenarios/implementation.md); the coverage vote recommends
+          Out for PAR-SRV-07 (OPA server PG-25, excluded area D6; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: GET /v1/data/explain is sent with ?explain=full and with ?explain=notes
+        action: core.noop
+      - then: each response carries the upstream-shaped explanation field
+        action: core.noop
   - name: obs-020-evaluation-profiling
     description: 'OBS-020 Evaluation profiling. OpaNet scenario(s): PAR-CLI-04.'
     tags: [OBS-020, p1, PAR-CLI-04, in-process, gate, planned, cover, pending, stage-pg-18]

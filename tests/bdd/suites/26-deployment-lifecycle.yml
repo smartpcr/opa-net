@@ -441,10 +441,11 @@ tests:
         toolPath: ${capture.after.toolPath}
   - name: dep-016-upgrade-policy-independently-of-opa
     description: >-
-      DEP-016 Upgrade policy independently of OPA. OpaNet scenario(s): PAR-EMB-14, PAR-CP-02. engine.evalMany cannot build
+      DEP-016 Upgrade policy independently of OPA. OpaNet scenario(s): PAR-EMB-14. engine.evalMany cannot build
       a second engine half-way through its run without swapping, so B is built between two batches of A's evaluations (proposal
-      engine.evalMany buildDuring, 26.proposals.md).
-    tags: [DEP-016, p0, PAR-EMB-14, PAR-CP-02, local-fs, gate, new, merge, pending, stage-pg-29]
+      engine.evalMany buildDuring, 26.proposals.md). Split under ID-10: discovery and bundle plugin activation (PAR-CP-02,
+      PG-29) is the out case dep-016-upgrade-policy-independently-of-opa-scope-gated.
+    tags: [DEP-016, p0, PAR-EMB-14, local-fs, gate, new, merge, pending, stage-h4]
     setup:
       - action: fixture.workspace
     steps:
@@ -548,6 +549,20 @@ tests:
             equals: 0
           - var: cliBob.json.result.0.expressions.0.value
             isTrue: true
+  - name: dep-016-upgrade-policy-independently-of-opa-scope-gated
+    description: >-
+      DEP-016 Upgrade policy independently of OPA, the part split off under ID-10: discovery and bundle plugin activation
+      (PG-29). OpaNet scenario(s): PAR-CP-02. The in-scope remainder is dep-016-upgrade-policy-independently-of-opa.
+    tags: [DEP-016, p0, PAR-CP-02, loopback-http, process, ci-only, scope-gated, out, pending]
+    steps:
+      - given: a running OPA server whose bundle plugin polls a loopback service serving revision "v1"
+        action: core.skip
+        message: 'out of scope: split from DEP-016 under ID-10 (docs/test-scenarios/implementation.md); the coverage vote recommends
+          Out for PAR-CP-02 (bundle and discovery plugins PG-29, excluded area D6; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: the service publishes revision "v2" without restarting the server
+        action: core.noop
+      - then: the plugin activates "v2" on the next poll and decisions follow it
+        action: core.noop
   - name: dep-017-roll-back-policy-independently-of-opa
     description: 'DEP-017 Roll back policy independently of OPA. OpaNet scenario(s): PAR-EMB-14.'
     tags: [DEP-017, p0, PAR-EMB-14, local-fs, gate, new, merge, pending, stage-h3]

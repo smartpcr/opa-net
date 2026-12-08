@@ -6,7 +6,7 @@ is the same layout and tooling the Update Service uses for its BVTs. Every step 
 actions are declared in one catalog and implemented in C#.
 
 **Status: specified, not implemented.** The plan to make them run, stage by stage, with every test passing before a
-stage closes, is [docs/test-scenarios/implementation.md](../../docs/test-scenarios/implementation.md). The 691 cases are authored and lint clean. Apart from
+stage closes, is [docs/test-scenarios/implementation.md](../../docs/test-scenarios/implementation.md). The 709 cases are authored and lint clean. Apart from
 the per-case lifecycle (`case.begin`, `case.end`), every C# action handler is a stub that throws
 `NotImplementedException`, so a real run fails at the first OpaNet step of every case. Lint,
 list and `--dry-run` work today.
@@ -97,35 +97,35 @@ H6 when it reads `testdata/integration/`. `report --stage` lists every action a 
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | [01-rego-language.yml](suites/01-rego-language.yml) | 40 | 183 | 40 | 0 | 0 | 0 | 0 |
 | [02-parser.yml](suites/02-parser.yml) | 14 | 103 | 13 | 1 | 0 | 0 | 1 |
-| [03-compiler.yml](suites/03-compiler.yml) | 24 | 166 | 17 | 0 | 0 | 7 | 0 |
+| [03-compiler.yml](suites/03-compiler.yml) | 25 | 169 | 17 | 0 | 0 | 8 | 0 |
 | [04-built-in-functions.yml](suites/04-built-in-functions.yml) | 43 | 202 | 43 | 0 | 0 | 0 | 0 |
 | [05-policy-evaluation-engine.yml](suites/05-policy-evaluation-engine.yml) | 30 | 187 | 27 | 0 | 2 | 1 | 0 |
-| [06-policy-management.yml](suites/06-policy-management.yml) | 15 | 95 | 11 | 0 | 1 | 3 | 0 |
-| [07-data-management.yml](suites/07-data-management.yml) | 18 | 77 | 2 | 0 | 0 | 16 | 0 |
+| [06-policy-management.yml](suites/06-policy-management.yml) | 24 | 123 | 11 | 0 | 1 | 12 | 0 |
+| [07-data-management.yml](suites/07-data-management.yml) | 19 | 80 | 2 | 0 | 0 | 17 | 0 |
 | [08-rest-api.yml](suites/08-rest-api.yml) | 33 | 119 | 1 | 0 | 0 | 32 | 0 |
-| [09-bundle-management.yml](suites/09-bundle-management.yml) | 35 | 231 | 21 | 0 | 0 | 14 | 0 |
+| [09-bundle-management.yml](suites/09-bundle-management.yml) | 37 | 233 | 21 | 0 | 0 | 16 | 0 |
 | [10-discovery.yml](suites/10-discovery.yml) | 15 | 55 | 0 | 0 | 0 | 15 | 0 |
 | [11-decision-logging.yml](suites/11-decision-logging.yml) | 22 | 76 | 0 | 0 | 0 | 22 | 0 |
 | [12-status-reporting-and-health.yml](suites/12-status-reporting-and-health.yml) | 14 | 69 | 1 | 0 | 0 | 13 | 0 |
 | [13-storage-and-transactions.yml](suites/13-storage-and-transactions.yml) | 20 | 90 | 8 | 3 | 0 | 9 | 0 |
-| [14-go-sdk.yml](suites/14-go-sdk.yml) | 20 | 110 | 15 | 0 | 2 | 3 | 0 |
-| [15-webassembly.yml](suites/15-webassembly.yml) | 20 | 72 | 1 | 0 | 0 | 19 | 2 |
+| [14-go-sdk.yml](suites/14-go-sdk.yml) | 21 | 113 | 15 | 0 | 2 | 4 | 0 |
+| [15-webassembly.yml](suites/15-webassembly.yml) | 21 | 74 | 1 | 0 | 0 | 20 | 2 |
 | [16-command-line-interface.yml](suites/16-command-line-interface.yml) | 26 | 181 | 19 | 3 | 0 | 4 | 0 |
 | [17-policy-testing-framework.yml](suites/17-policy-testing-framework.yml) | 22 | 159 | 20 | 2 | 0 | 0 | 0 |
-| [18-security.yml](suites/18-security.yml) | 29 | 199 | 13 | 0 | 1 | 15 | 1 |
+| [18-security.yml](suites/18-security.yml) | 30 | 202 | 13 | 0 | 1 | 16 | 1 |
 | [19-concurrency.yml](suites/19-concurrency.yml) | 14 | 75 | 3 | 0 | 6 | 5 | 1 |
 | [20-reliability-and-fault-injection.yml](suites/20-reliability-and-fault-injection.yml) | 25 | 184 | 10 | 7 | 0 | 8 | 0 |
 | [21-high-availability.yml](suites/21-high-availability.yml) | 14 | 70 | 4 | 0 | 0 | 10 | 2 |
 | [22-performance.yml](suites/22-performance.yml) | 25 | 99 | 0 | 0 | 0 | 25 | 0 |
 | [23-scalability.yml](suites/23-scalability.yml) | 15 | 62 | 0 | 0 | 0 | 15 | 0 |
-| [24-observability.yml](suites/24-observability.yml) | 21 | 118 | 4 | 6 | 0 | 11 | 1 |
+| [24-observability.yml](suites/24-observability.yml) | 22 | 121 | 4 | 6 | 0 | 12 | 1 |
 | [25-compatibility.yml](suites/25-compatibility.yml) | 16 | 123 | 10 | 3 | 0 | 3 | 2 |
-| [26-deployment-lifecycle.yml](suites/26-deployment-lifecycle.yml) | 20 | 101 | 3 | 3 | 2 | 12 | 0 |
+| [26-deployment-lifecycle.yml](suites/26-deployment-lifecycle.yml) | 21 | 104 | 3 | 3 | 2 | 13 | 0 |
 | [27-kubernetes-integration.yml](suites/27-kubernetes-integration.yml) | 30 | 228 | 2 | 23 | 0 | 5 | 0 |
 | [28-application-and-authorization-integration.yml](suites/28-application-and-authorization-integration.yml) | 33 | 252 | 12 | 18 | 0 | 3 | 2 |
 | [29-extensibility-and-plugins.yml](suites/29-extensibility-and-plugins.yml) | 18 | 83 | 2 | 1 | 0 | 15 | 0 |
 | [30-fuzz-and-regression-testing.yml](suites/30-fuzz-and-regression-testing.yml) | 20 | 124 | 16 | 2 | 0 | 2 | 0 |
-| **Total** | **691** | **3893** | **318** | **72** | **14** | **287** | **12** |
+| **Total** | **709** | **3943** | **318** | **72** | **14** | **305** | **12** |
 
 ## Authoring in VS Code
 

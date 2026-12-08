@@ -81,6 +81,9 @@ public sealed class LedgerTests
 
     private const string TotalRow = "Total";
 
+    /// <summary>The name suffix of the out case that holds the gated part of a split case (ID-10).</summary>
+    private const string SplitOutSuffix = "-scope-gated";
+
     /// <summary>
     /// The cases whose rule-derived stage corrected the first version of table 7.1 in H0 (A-6), as (case ids, stage).
     /// The table now records the corrected stages; these pin each correction to its cause.
@@ -94,6 +97,23 @@ public sealed class LedgerTests
 
     private static readonly IReadOnlySet<string> AllImplemented =
         new HashSet<string>(["case.begin", "case.end", "host.start", "cli.run", "conformance.run"], StringComparer.Ordinal);
+
+    /// <summary>
+    /// The 18 Cover/Merge cases split in H0 (ID-10, IS-H0-5, PF-4.0) and the stage each in-scope remainder owes
+    /// (tech-spec 3.3): the harness stage its remaining actions derive, or PG-21 for the two signing remainders.
+    /// </summary>
+    private static readonly (string Id, string Stage)[] SplitCases =
+    [
+        ("POL-006", "stage-h1"), ("POL-007", "stage-h1"), ("POL-012", "stage-h1"), ("SDK-014", "stage-h1"),
+        ("DAT-017", "stage-h3"), ("OBS-019", "stage-h3"), ("CMP-024", "stage-h3"),
+        ("POL-001", "stage-h4"), ("POL-002", "stage-h4"), ("POL-004", "stage-h4"), ("POL-005", "stage-h4"),
+        ("POL-010", "stage-h4"), ("POL-011", "stage-h4"), ("DEP-016", "stage-h4"), ("BND-010", "stage-h4"),
+        ("WASM-013", "stage-h5"),
+        ("BND-026", "stage-pg-21"), ("SEC-015", "stage-pg-21"),
+    ];
+
+    /// <summary>The scope-gated product stages whose cases were split; they owe and switch on nothing after H0.</summary>
+    private static readonly string[] SplitProductStages = ["stage-pg-25", "stage-pg-28", "stage-pg-29", "stage-pg-32"];
 
     [TestMethod]
     public void TagSet_ClassifiesByVocabularyNotPosition()
@@ -365,7 +385,7 @@ public sealed class LedgerTests
         var (suites, ledger) = LoadRepository();
 
         suites.Should().HaveCount(30);
-        suites.Sum(s => s.Cases.Count).Should().Be(691);
+        suites.Sum(s => s.Cases.Count).Should().Be(709);
         foreach (var testCase in suites.SelectMany(s => s.Cases))
         {
             var tags = testCase.Tags;
@@ -375,6 +395,67 @@ public sealed class LedgerTests
         }
 
         LedgerReport.Check(suites, ledger).Should().BeEmpty("ledger check passes on the committed tree");
+    }
+
+    [TestMethod]
+    public void SplitRemainders_UseNoOutOfScopeActionAndOweTheirStage()
+    {
+        var (suites, ledger) = LoadRepository();
+        var all = suites.SelectMany(s => s.Cases).ToArray();
+
+        foreach (var (id, stage) in SplitCases)
+        {
+            var remainder = all.Should().ContainSingle(c => c.Tags.CatalogId == id && !c.Name.EndsWith(SplitOutSuffix, StringComparison.Ordinal), id)
+                .Subject;
+            remainder.Tags.Vote.Should().BeOneOf(["cover", "merge"], $"{id}'s remainder keeps its vote");
+            remainder.AllActions.Should().NotContain(a => IsOutOfScopeAction(a), $"{id}'s remainder holds no gated step (IS-H0-5)");
+            remainder.Tags.Coverage.Should().NotContain("scope-gated", $"{id}'s gated part moved to its out case");
+            remainder.Tags.Stages.Should().Equal([stage], $"{id}'s remainder carries exactly the tech-spec 3.3 stage");
+            LedgerRules.Derive(remainder, ledger).StageId.Should().Be(stage, $"{id}'s stage is the rule-derived one");
+        }
+
+        ledger.Stages.Where(s => SplitProductStages.Contains(s.Id)).Should()
+            .HaveCount(SplitProductStages.Length).And
+            .OnlyContain(s => s.Owes == 0 && s.Cases.Count == 0, "the scope-gated product stages own no remainder");
+        ledger.Stages.Single(s => s.Id == "stage-pg-21").Cases.Should().Contain(["BND-026", "SEC-015"]);
+    }
+
+    [TestMethod]
+    public void SplitOutCases_AreOutUnstagedPendingAndSkipFirst()
+    {
+        var (suites, _) = LoadRepository();
+        var all = suites.SelectMany(s => s.Cases).ToArray();
+        var created = all.Where(c => c.Name.EndsWith(SplitOutSuffix, StringComparison.Ordinal)).ToArray();
+
+        created.Select(c => c.Tags.CatalogId).Should().BeEquivalentTo(SplitCases.Select(s => s.Id), "the split created one out case per split id");
+        foreach (var gated in created)
+        {
+            var remainderName = gated.Name[..^SplitOutSuffix.Length];
+            all.Should().ContainSingle(c => c.Name == remainderName && c.Suite == gated.Suite, $"{gated.Name} follows its remainder");
+            gated.Tags.Vote.Should().Be(LedgerReport.Out, gated.Name);
+            gated.Tags.Stages.Should().BeEmpty($"{gated.Name} is owed by no stage");
+            gated.Tags.Switches.Should().Equal([TagSet.Pending], gated.Name);
+            gated.Tags.Coverage.Should().Contain("scope-gated", gated.Name);
+            gated.Actions.Should().NotBeEmpty().And.StartWith(["core.skip"], $"{gated.Name} skips first, citing ID-10");
+            gated.Actions.Should().OnlyContain(a => a.StartsWith("core.", StringComparison.Ordinal), $"{gated.Name} only skips and narrates");
+        }
+    }
+
+    [TestMethod]
+    public void SplitLedgerTotals_MatchStagesYaml()
+    {
+        var (suites, ledger) = LoadRepository();
+        var counts = LedgerReport.StageCounts(suites);
+        var votes = suites.SelectMany(s => s.Cases).GroupBy(c => c.Tags.Vote).ToDictionary(g => g.Key!, g => g.Count());
+
+        var harness = ledger.Stages.Where(s => s.IsHarness).ToArray();
+        harness.Sum(s => s.Owes).Should().Be(206, "the harness stages owe 206 cases after the split (tech-spec 3.3)");
+        harness.Sum(s => counts.GetValueOrDefault(s.Id)).Should().Be(206, "206 cases carry a harness stage tag");
+        ledger.Stages.Where(s => !s.IsHarness).Sum(s => s.Owes).Should().Be(126, "the product stages owe 126 cases");
+        ledger.Stages.Should().OnlyContain(s => s.Owes == counts.GetValueOrDefault(s.Id), "every stage owes its tag count");
+        votes.GetValueOrDefault(LedgerReport.Defer).Should().Be(72);
+        votes.GetValueOrDefault(LedgerReport.Out).Should().Be(305, "287 Out cases plus the 18 split-off parts");
+        LedgerReport.Check(suites, ledger).Should().BeEmpty("ledger check passes after the split");
     }
 
     [TestMethod]
@@ -454,6 +535,11 @@ public sealed class LedgerTests
         rows.Should().OnlyContain(r => r.Item2.Length == 10, "each 7.1 row has nine count columns and a total");
         return rows;
     }
+
+    private static bool IsOutOfScopeAction(string action) =>
+        action.StartsWith("server.", StringComparison.Ordinal)
+        || action.StartsWith("container.", StringComparison.Ordinal)
+        || string.Equals(action, "load.run", StringComparison.Ordinal);
 
     private static string? Derive(StageLedger ledger, string vote, string gating, params string[] actions) =>
         LedgerRules.Derive(Case("STO-001", vote, gating, actions), ledger).StageId;

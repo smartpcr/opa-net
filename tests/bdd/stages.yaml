@@ -25,7 +25,7 @@ stages:
     status: open
     closedIn: null
     needs: [stage-h0]
-    owes: 29
+    owes: 33
     provides: [fixture.workspace, fixture.writeFiles, fixture.copy, fixture.generate, fs.read, fs.list, fs.mutate,
       engine.build, engine.eval, engine.inspect, engine.dispose, compile.check, syntax.parse, syntax.format]
   - id: stage-h2
@@ -40,7 +40,7 @@ stages:
     status: open
     closedIn: null
     needs: [stage-h1]
-    owes: 39
+    owes: 42
     provides: [cli.run, bundle.write, bundle.read, bundle.sign, bundle.applyDelta, fixture.keys, fixture.certificates,
       fixture.jwt, fixture.patchJson]
   - id: stage-h4
@@ -48,7 +48,7 @@ stages:
     status: open
     closedIn: null
     needs: [stage-h1]
-    owes: 40
+    owes: 48
     provides: [httpstub.start, httpstub.requests, httpstub.update, host.start, host.request, host.lsp, host.stop,
       telemetry.listen, telemetry.collect, engine.evalMany, store.create, store.transact, store.contend]
   - id: stage-h5
@@ -56,7 +56,7 @@ stages:
     status: open
     closedIn: null
     needs: [stage-h3]
-    owes: 14
+    owes: 15
     provides: [tool.install, tool.run, tool.uninstall, cli.start, cli.output, cli.stop, fuzz.run, repo.check, bench.run]
   - id: stage-h6
     kind: harness
@@ -184,9 +184,9 @@ stages:
     status: open
     closedIn: null
     needs: [stage-h3, stage-h5]
-    owes: 13
-    cases: [BND-006, BND-009, BND-013, BND-022, BND-023, BND-024, BND-025, BND-027, CPT-010, CPT-014, CPT-017, FUZ-007,
-      FUZ-008]
+    owes: 15
+    cases: [BND-006, BND-009, BND-013, BND-022, BND-023, BND-024, BND-025, BND-026, BND-027, CPT-010, CPT-014, CPT-017,
+      FUZ-007, FUZ-008, SEC-015]
   - id: stage-pg-22
     kind: product
     status: open
@@ -194,34 +194,36 @@ stages:
     needs: [stage-h3]
     owes: 1
     cases: [CPT-016]
+  # PG-25, PG-28, PG-29 and PG-32 are scope-gated: their 18 cases were split in H0 (ID-10). Each gated part is an out
+  # case; each remainder belongs to the harness stage it derives, except BND-026 and SEC-015, which moved to PG-21.
   - id: stage-pg-25
     kind: product
     status: open
     closedIn: null
     needs: [stage-h1, stage-h3, stage-h4, stage-h5]
-    owes: 11
-    cases: [DAT-017, OBS-019, POL-001, POL-002, POL-004, POL-005, POL-006, POL-007, POL-010, POL-011, POL-012]
+    owes: 0
+    cases: []
   - id: stage-pg-28
     kind: product
     status: open
     closedIn: null
     needs: [stage-h1]
-    owes: 1
-    cases: [SDK-014]
+    owes: 0
+    cases: []
   - id: stage-pg-29
     kind: product
     status: open
     closedIn: null
     needs: [stage-h3, stage-h5, stage-h6]
-    owes: 4
-    cases: [BND-010, BND-026, DEP-016, SEC-015]
+    owes: 0
+    cases: []
   - id: stage-pg-32
     kind: product
     status: open
     closedIn: null
     needs: [stage-h3, stage-h5]
-    owes: 2
-    cases: [CMP-024, WASM-013]
+    owes: 0
+    cases: []
   - id: stage-pg-37
     kind: product
     status: open

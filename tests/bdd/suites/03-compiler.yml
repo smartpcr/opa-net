@@ -1459,10 +1459,12 @@ tests:
         action: core.noop
   - name: cmp-024-evaluation-equivalence-before-and-after-optimization
     description: >-
-      CMP-024 Evaluation equivalence before and after optimization. OpaNet scenario(s): PAR-LANG-17, PAR-CLI-23, PAR-BI-05.
+      CMP-024 Evaluation equivalence before and after optimization. OpaNet scenario(s): PAR-LANG-17, PAR-BI-05.
       conformance.run cannot yet disable the optimisations, so the corpus half compares against the corpus expectations and
-      the differential half compares two engines directly (proposal: conformance.run evalOptions).
-    tags: [CMP-024, p0, PAR-LANG-17, PAR-CLI-23, PAR-BI-05, in-process, gate, new, cover, pending, stage-pg-32]
+      the differential half compares two engines directly (proposal: conformance.run evalOptions). Split under ID-10: the
+      Wasm compile target and -O bundles (PAR-CLI-23, PG-32) are the out case
+      cmp-024-evaluation-equivalence-before-and-after-optimization-scope-gated.
+    tags: [CMP-024, p0, PAR-LANG-17, PAR-BI-05, in-process, gate, new, cover, pending, stage-h3]
     setup:
       - action: fixture.workspace
       - action: fixture.copy
@@ -1590,3 +1592,18 @@ tests:
             equals: 0
           - var: noopt.stdout
             equals: ${capture.plain.stdout}
+  - name: cmp-024-evaluation-equivalence-before-and-after-optimization-scope-gated
+    description: >-
+      CMP-024 Evaluation equivalence before and after optimization, the part split off under ID-10: the Wasm compile target
+      and -O bundles. OpaNet scenario(s): PAR-CLI-23. The in-scope remainder is
+      cmp-024-evaluation-equivalence-before-and-after-optimization.
+    tags: [CMP-024, p0, PAR-CLI-23, local-fs, golden, gate, scope-gated, out, pending]
+    steps:
+      - given: authz.rego with entrypoint annotations
+        action: core.skip
+        message: 'out of scope: split from CMP-024 under ID-10 (docs/test-scenarios/implementation.md); the coverage vote recommends
+          Out for PAR-CLI-23 (Wasm target PG-32, excluded area PD-4; docs/parity/upstream-e2e-scenarios.md section 3)'
+      - when: opanet build -O 1, -O 2 and -t wasm run and opanet eval -b evaluates each bundle
+        action: core.noop
+      - then: every optimised and Wasm bundle gives the same decision as the unoptimised build
+        action: core.noop
