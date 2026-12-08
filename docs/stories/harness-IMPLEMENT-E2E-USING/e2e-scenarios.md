@@ -58,9 +58,9 @@ Every scenario is one bullet:
 | stage tag | `stage-h1`..`stage-h6` or `stage-pg-<nn>`, the stage that owes the case (`stages.yaml`, `owes`). Split-out halves of the 18 scope-gated cases carry **no** stage tag (they are `out`, IS-H0-5). |
 | runner tag | `gate`, `ci-only` or `off-gate` (architecture 9.3). |
 | vote tag | The existing Cover / Merge / Defer / Out coverage vote; a case has exactly one (AD-6). |
-| `opanet-acceptance ledger` | The verb in `OpaNet.Acceptance.Cli` with the `apply` (including `--activate <stage>`), `check` and `report` sub-verbs; it is the only writer of tags. |
-| `opanet-acceptance expected` | The **top-level** verb in `OpaNet.Acceptance.Cli` (implementation-plan Stage 6.7): `opanet-acceptance expected --selection gate\|ci-only\|off-gate --assembly <OpaNet.Acceptance.MsTest.dll> --out <file>`. It calls `AcceptanceExpected.Build(selection)`. It is not a `ledger` sub-verb. |
-| `acceptance-expected.json` | Schema `opanet-acceptance-expected/v1` with `selection`, `headSha`, `ledgerCases`, `expectedCaseRows` and `expectedTrxTests`. On the gate, `AcceptanceGuardTests` builds it with selection `gate` and attaches it. For `ci-only` and `off-gate`, `run-acceptance-selection.ps1` writes it with `opanet-acceptance expected`. |
+| `suiterun ledger` | The verb in `OpaNet.Acceptance.Cli` with the `apply` (including `--activate <stage>`), `check` and `report` sub-verbs; it is the only writer of tags. |
+| `suiterun expected` | The **top-level** verb in `OpaNet.Acceptance.Cli` (implementation-plan Stage 6.7): `suiterun expected --selection gate\|ci-only\|off-gate --assembly <OpaNet.Acceptance.MsTest.dll> --out <file>`. It calls `AcceptanceExpected.Build(selection)`. It is not a `ledger` sub-verb. |
+| `acceptance-expected.json` | Schema `opanet-acceptance-expected/v1` with `selection`, `headSha`, `ledgerCases`, `expectedCaseRows` and `expectedTrxTests`. On the gate, `AcceptanceGuardTests` builds it with selection `gate` and attaches it. For `ci-only` and `off-gate`, `run-acceptance-selection.ps1` writes it with `suiterun expected`. |
 | journal | `ExecutionJournal`, one JSON line per `case.begin`, written to the path in `OPANET_ACCEPTANCE_JOURNAL`. |
 | stub | A handler that still throws `NotImplementedException`; `OpaNetActions.Implemented` lists the ones that do not. |
 | provider stage | The stage whose PR made an action's handler real (`provides:` in `stages.yaml`, HC-26). |
@@ -255,7 +255,7 @@ split of the 18 scope-gated cases (implementation-plan Phase 1, Stages 1.1..1.4)
 
 - **Scenario:** ES-1.08 `ledger apply` rewrites only tag spans
   - Given the committed suites 01..30 before H0
-  - When `opanet-acceptance ledger apply` runs over a copy of those suites in a `TempDirFixture` and the copy is diffed against the originals
+  - When `suiterun ledger apply` runs over a copy of those suites in a `TempDirFixture` and the copy is diffed against the originals
   - Then every changed line is a `tags:` line, the five wrapped flow-tag suites (API-023, BND-010, CLI-003, SEC-024, CPT-014) keep their wrapping byte for byte, and a second `apply` produces no diff (idempotent)
   - Proof: service:local-fs [`TempDirFixture` holding a copy of the committed suites]; Runner: gate
   - Refs: AC-06, AD-6, Stage 1.3
@@ -273,7 +273,7 @@ split of the 18 scope-gated cases (implementation-plan Phase 1, Stages 1.1..1.4)
   - Refs: S-4, split-case-ownership, Stage 1.4
 - **Scenario:** ES-1.11 A hand-edited tag is caught
   - Given an in-memory suite document in which one case's `pending` is hand-changed to `active` while its stage is still `open`, and the same edit applied to a copy of the suites in a `TempDirFixture`
-  - When `GuardRules` evaluates the document and `opanet-acceptance ledger check` runs over the copy
+  - When `GuardRules` evaluates the document and `suiterun ledger check` runs over the copy
   - Then both fail, naming the case and "active case owned by an open stage"
   - Proof: in-process [`GuardRules` over the in-memory document]; Runner: gate; Checks: the document fails with the rule
   - Proof: service:local-fs [`TempDirFixture` holding the edited copy]; Runner: gate; Checks: `ledger check` fails with the rule
@@ -351,7 +351,7 @@ split of the 18 scope-gated cases (implementation-plan Phase 1, Stages 1.1..1.4)
 - **Scenario:** ES-1.22 The switch-on rule cannot silently disappear
   - Given the checked-out `.github/PULL_REQUEST_TEMPLATE.md` and `CLAUDE.md` after H0
   - When `ProcessTextGuardTests` (a rule in `AcceptanceGuardTests`) runs, and is then re-run against an in-memory copy of the template with the rule paragraph deleted
-  - Then the committed files pass because both contain the `stage-pg-NN` switch-on rule: a PR completing a stage flips every case of that stage to `active` with `opanet-acceptance ledger`, closes the stage in the same PR and merges only with the gate green. The edited copy fails, naming the file.
+  - Then the committed files pass because both contain the `stage-pg-NN` switch-on rule: a PR completing a stage flips every case of that stage to `active` with `suiterun ledger`, closes the stage in the same PR and merges only with the gate green. The edited copy fails, naming the file.
   - Proof: service:repo-tree [`actions/checkout` working tree, read-only]; Runner: gate; Checks: the committed template and `CLAUDE.md` pass
   - Proof: in-process [in-memory copy of the template with the paragraph deleted]; Runner: gate; Checks: the edited copy fails naming the file
   - Refs: HD-10, AC-05, Stage 1.7
@@ -481,14 +481,14 @@ POL-006, POL-007, POL-012 and SDK-014 (implementation-plan Stages 2.1..2.4).
   - Refs: AC-01, AC-04, S-2, Stage 2.4
 - **Scenario:** ES-2.15 Activation is one ledger command in the closing PR
   - Given the rehearsal runs of suites 01..06, 13, 14 and 18 with `--filter "TestCategory=stage-h1&TestCategory=gate"`, all passing while the cases are still `pending`
-  - When `opanet-acceptance ledger apply --activate stage-h1` runs in the closing PR
+  - When `suiterun ledger apply --activate stage-h1` runs in the closing PR
   - Then the diff changes only `pending` to `active` on `stage-h1` cases, `stages.yaml` sets `stage-h1` closed with `closedIn: pr-<n>` in the same commit, and no case of another stage changes
   - Proof: service:repo-tree [`AcceptanceGuardTests` and `LedgerTests` over the `actions/checkout` working tree]; Runner: gate; Checks: `stage-h1` closed with `closedIn: pr-<n>` and its cases active, guards green
   - Proof: review [the closing PR diff]; Runner: review; Checks: the diff changes only `stage-h1` switch tags and `stages.yaml`, in one commit
   - Refs: AC-06, HC-16, HC-24
 - **Scenario:** ES-2.16 Preflight refuses activation when a provider is open
   - Given a copy of the suites and `stages.yaml` in a `TempDirFixture` where an owed case uses an action whose provider stage is not closed and not the stage itself
-  - When `opanet-acceptance ledger report --stage stage-h1 --assume-closed` runs over that copy
+  - When `suiterun ledger report --stage stage-h1 --assume-closed` runs over that copy
   - Then it exits non-zero, naming the case, the action and the open provider stage
   - Proof: service:local-fs [`TempDirFixture` holding the edited copy]; Runner: gate
   - Refs: HC-26, Stage 2.4

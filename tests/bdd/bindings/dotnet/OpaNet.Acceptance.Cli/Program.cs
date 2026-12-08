@@ -8,8 +8,9 @@ using Bdd.Suite.Run;
 using OpaNet.Acceptance;
 using OpaNet.Acceptance.Ledger;
 
-// The ledger verb (AD-6) edits and reports the case tags and tests/bdd/stages.yaml; it is checked before the
-// runtime so lint, list, run and the other runtime verbs behave as before.
+// The ledger verb (AD-6), invoked as `suiterun ledger ...` (this assembly is `suiterun`), edits and reports the
+// case tags and tests/bdd/stages.yaml; it is checked before the runtime so lint, list, run and the other runtime
+// verbs behave as before.
 if (args.Length > 0 && args[0] == "ledger")
 {
     return LedgerCommand.Run(args[1..], Console.Out, Console.Error);
