@@ -1,13 +1,16 @@
 # E2E for story harness:IMPLEMENT-E2E-USING-, Phase 1 "Harness Foundation H0", Stages 1.1 Acceptance Test Host Project,
 # 1.2 Per Case Lifecycle Actions, 1.3 Ledger Tool and Case Tagging, 1.4 Scope Gated Case Split, 1.5 Acceptance
-# Guards and Hygiene Scanner and 1.8 Ledger Case Activation.
+# Guards and Hygiene Scanner, 1.6 Gate Execution Identity Check and 1.8 Ledger Case Activation.
 # Setup (docs/stories/harness-IMPLEMENT-E2E-USING/e2e-scenarios.md, Phase 1): Type compose, but no CI job runs docker or
 # the compose file; every dependency self-provisions in the test process (Stage 1.2's journal and lifecycle scenarios and
 # Stage 1.3's ledger CLI runs write under a TempDirFixture in the OS temp dir; Stage 1.3's repo-tree scenarios read the
 # checked-out tests/bdd read-only; Stage 1.4 also lints them, and a broken copy in a TempDirFixture, with the suiterun.dll
 # built in the same job, run as a child process; Stage 1.5 runs the guard and hygiene tests in-process over the
-# checked-out tree and builds its other documents in memory; Stage 1.8's apply --activate runs write a minimal synthetic
-# repository to a TempDirFixture). GitHub-hosted runners only, no secrets, nothing here publishes packages.
+# checked-out tree and builds its other documents in memory; Stage 1.6 runs scripts/verify-acceptance-run.ps1 and its
+# Pester 5 tests over synthetic TRX and journal files in a TempDirFixture, evaluates the gate identity rule on mutated
+# in-memory copies of build.yml, and runs a nested dotnet test of the two acceptance projects built in the same job with
+# OPANET_ACCEPTANCE_JOURNAL in a TempDirFixture; Stage 1.8's apply --activate runs write a minimal synthetic repository
+# to a TempDirFixture). GitHub-hosted runners only, no secrets, nothing here publishes packages.
 #   - e2e: the Reqnroll scenarios of tests/Features/harness-IMPLEMENT-E2E-USING-/harness-foundation-h0 on both OSes,
 #          Debug and Release.
 # The plain solution gate and its acceptance TRX check (ES-1.02/ES-1.03, service:vstest-trx) run once, in the
@@ -42,6 +45,14 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
+
+      # Stage 1.6 drives scripts/verify-acceptance-run.ps1 and its Pester 5 tests through pwsh.
+      - name: Ensure Pester 5
+        shell: pwsh
+        run: |
+          if (-not (Get-Module -ListAvailable Pester | Where-Object { $_.Version.Major -ge 5 })) {
+            Install-Module Pester -MinimumVersion 5.0 -Scope CurrentUser -Force -SkipPublisherCheck
+          }
 
       - name: Run e2e scenarios
         run: dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj --configuration ${{ matrix.configuration }} --filter "Category=e2e&TestCategory=phase-harness-foundation-h0" --logger trx --results-directory TestResults
