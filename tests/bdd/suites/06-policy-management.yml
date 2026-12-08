@@ -658,9 +658,11 @@ tests:
   - name: pol-011-update-policy-while-queries-are-running
     description: >-
       POL-011 Update policy while queries are running. OpaNet scenario(s): E2E-P4-05, PAR-CON-01. The swap point is evalMany's
-      half-way swap, not exactly after 2,000 evaluations, and the designer PUT and eval run after the eval batches rather
-      than concurrently (gaps recorded in 06.proposals.md). Split under ID-10: the concurrent designer load (load.run) is
-      the out case pol-011-update-policy-while-queries-are-running-scope-gated.
+      half-way swap, not exactly after 2,000 evaluations. The designer tail is a sequential update (PUT r1, eval, PUT r2
+      with If-Match E1, eval), so it proves the update and the complete r2 decision but not evals overlapping the PUT
+      (gaps recorded in 06.proposals.md). Split under ID-10 (tech-spec section 3.3): the concurrent designer load needs
+      load.run, which stays an out-of-scope stub under NG-8, and is the out case
+      pol-011-update-policy-while-queries-are-running-scope-gated.
     tags: [POL-011, p0, E2E-P4-05, PAR-CON-01, in-process, designer-host, gate, new, merge, pending, stage-h4]
     steps:
       - given: 'engine A from "package d" with "decision := {\"rev\": \"r1\", \"v\": data.cfg.v}" and data {"cfg": {"v": "r1"}}'
@@ -745,7 +747,7 @@ tests:
         asserts:
           - var: host.started
             isTrue: true
-      - and: a PUT writes "d.rego" with the r1 decision in workspace "{ws}"
+      - and: a PUT writes "d.rego" with the r1 decision in workspace "{ws}", giving etag E1
         action: host.request
         method: PUT
         path: /api/v1/workspaces/ws1/files/d.rego
@@ -755,25 +757,60 @@ tests:
           decision := {"rev": "r1", "v": "r1"}
 
           '
-        captureAs: put
+        captureAs: put1
         asserts:
-          - var: put.status
+          - var: put1.status
             equals: 201
-      - and: a designer eval of "data.d.decision" with workspaceId "{ws}" returns 200 with a complete decision
+          - var: put1.json.etag
+            isNotNull: true
+      - and: a designer eval of "data.d.decision" with workspaceId "{ws}" returns the complete r1 decision
         action: host.request
         method: POST
         path: /api/v1/eval
         json:
           workspaceId: ws1
           query: data.d.decision
-        captureAs: ev
+        captureAs: ev1
         asserts:
-          - var: ev.status
+          - var: ev1.status
             equals: 200
-          - var: ev.json.results.0.rev
+          - var: ev1.json.results.0.rev
             equals: r1
-          - var: ev.json.results.0.v
+          - var: ev1.json.results.0.v
             equals: r1
+      - and: a PUT with If-Match E1 replaces "d.rego" with the r2 decision, giving a new etag E2
+        action: host.request
+        method: PUT
+        path: /api/v1/workspaces/ws1/files/d.rego
+        headers:
+          If-Match: ${capture.put1.json.etag}
+        body: 'package d
+
+
+          decision := {"rev": "r2", "v": "r2"}
+
+          '
+        captureAs: put2
+        asserts:
+          - var: put2.status
+            equals: 200
+          - var: put2.json.etag
+            notEquals: ${capture.put1.json.etag}
+      - and: the next designer eval returns the complete r2 decision, with no field left from r1
+        action: host.request
+        method: POST
+        path: /api/v1/eval
+        json:
+          workspaceId: ws1
+          query: data.d.decision
+        captureAs: ev2
+        asserts:
+          - var: ev2.status
+            equals: 200
+          - var: ev2.json.results.0.rev
+            equals: r2
+          - var: ev2.json.results.0.v
+            equals: r2
     cleanup:
       - action: host.stop
   - name: pol-011-update-policy-while-queries-are-running-scope-gated
