@@ -6,7 +6,7 @@ is the same layout and tooling the Update Service uses for its BVTs. Every step 
 actions are declared in one catalog and implemented in C#.
 
 **Status: specified, not implemented.** The plan to make them run, stage by stage, with every test passing before a
-stage closes, is [docs/test-scenarios/implementation.md](../../docs/test-scenarios/implementation.md). The 709 cases are authored and lint clean. Apart from
+stage closes, is [docs/test-scenarios/implementation.md](../../docs/test-scenarios/implementation.md). The 708 cases are authored and lint clean. Apart from
 the per-case lifecycle (`case.begin`, `case.end`), every C# action handler is a stub that throws
 `NotImplementedException`, so a real run fails at the first OpaNet step of every case. Lint,
 list and `--dry-run` work today.
@@ -109,7 +109,7 @@ H6 when it reads `testdata/integration/`. `report --stage` lists every action a 
 | [12-status-reporting-and-health.yml](suites/12-status-reporting-and-health.yml) | 14 | 69 | 1 | 0 | 0 | 13 | 0 |
 | [13-storage-and-transactions.yml](suites/13-storage-and-transactions.yml) | 20 | 90 | 8 | 3 | 0 | 9 | 0 |
 | [14-go-sdk.yml](suites/14-go-sdk.yml) | 21 | 113 | 15 | 0 | 2 | 4 | 0 |
-| [15-webassembly.yml](suites/15-webassembly.yml) | 21 | 74 | 1 | 0 | 0 | 20 | 2 |
+| [15-webassembly.yml](suites/15-webassembly.yml) | 20 | 69 | 0 | 0 | 0 | 20 | 2 |
 | [16-command-line-interface.yml](suites/16-command-line-interface.yml) | 26 | 181 | 19 | 3 | 0 | 4 | 0 |
 | [17-policy-testing-framework.yml](suites/17-policy-testing-framework.yml) | 22 | 159 | 20 | 2 | 0 | 0 | 0 |
 | [18-security.yml](suites/18-security.yml) | 30 | 202 | 13 | 0 | 1 | 16 | 1 |
@@ -125,7 +125,7 @@ H6 when it reads `testdata/integration/`. `report --stage` lists every action a 
 | [28-application-and-authorization-integration.yml](suites/28-application-and-authorization-integration.yml) | 33 | 252 | 12 | 18 | 0 | 3 | 2 |
 | [29-extensibility-and-plugins.yml](suites/29-extensibility-and-plugins.yml) | 18 | 83 | 2 | 1 | 0 | 15 | 0 |
 | [30-fuzz-and-regression-testing.yml](suites/30-fuzz-and-regression-testing.yml) | 20 | 124 | 16 | 2 | 0 | 2 | 0 |
-| **Total** | **709** | **3939** | **318** | **72** | **14** | **305** | **12** |
+| **Total** | **708** | **3934** | **317** | **72** | **14** | **305** | **12** |
 
 ## Authoring in VS Code
 

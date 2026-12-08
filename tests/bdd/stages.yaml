@@ -56,7 +56,7 @@ stages:
     status: open
     closedIn: null
     needs: [stage-h3]
-    owes: 15
+    owes: 14
     provides: [tool.install, tool.run, tool.uninstall, cli.start, cli.output, cli.stop, fuzz.run, repo.check, bench.run]
   - id: stage-h6
     kind: harness
@@ -194,8 +194,9 @@ stages:
     needs: [stage-h3]
     owes: 1
     cases: [CPT-016]
-  # PG-25, PG-28, PG-29 and PG-32 are scope-gated: their 18 cases were split in H0 (ID-10). Each gated part is an out
-  # case; each remainder belongs to the harness stage it derives, except BND-026 and SEC-015, which moved to PG-21.
+  # PG-25, PG-28, PG-29 and PG-32 are scope-gated: 17 of their 18 cases were split in H0 (ID-10). Each gated part is an
+  # out case; each remainder belongs to the harness stage it derives, except BND-026 and SEC-015, which moved to PG-21.
+  # WASM-013 had nothing in scope left, so it went back to the vote and is out as a whole.
   # The four stages stay with owes: 0 and cases: [] (D-9): the source plan still names them, and a later product PR
   # may add cases to them.
   - id: stage-pg-25

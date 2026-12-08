@@ -99,8 +99,9 @@ public sealed class LedgerTests
         new HashSet<string>(["case.begin", "case.end", "host.start", "cli.run", "conformance.run"], StringComparer.Ordinal);
 
     /// <summary>
-    /// The 18 Cover/Merge cases split in H0 (ID-10, IS-H0-5, PF-4.0) and the stage each in-scope remainder owes
+    /// The 17 Cover/Merge cases split in H0 (ID-10, IS-H0-5, PF-4.0) and the stage each in-scope remainder owes
     /// (tech-spec 3.3): the harness stage its remaining actions derive, or PG-21 for the two signing remainders.
+    /// WASM-013, the 18th mixed case, had nothing in scope left and went back to the vote as one out case.
     /// </summary>
     private static readonly (string Id, string Stage)[] SplitCases =
     [
@@ -108,7 +109,6 @@ public sealed class LedgerTests
         ("DAT-017", "stage-h3"), ("OBS-019", "stage-h3"), ("CMP-024", "stage-h3"), ("BND-010", "stage-h3"),
         ("POL-001", "stage-h4"), ("POL-002", "stage-h4"), ("POL-004", "stage-h4"), ("POL-005", "stage-h4"),
         ("POL-010", "stage-h4"), ("POL-011", "stage-h4"), ("DEP-016", "stage-h4"),
-        ("WASM-013", "stage-h5"),
         ("BND-026", "stage-pg-21"), ("SEC-015", "stage-pg-21"),
     ];
 
@@ -385,7 +385,7 @@ public sealed class LedgerTests
         var (suites, ledger) = LoadRepository();
 
         suites.Should().HaveCount(30);
-        suites.Sum(s => s.Cases.Count).Should().Be(709);
+        suites.Sum(s => s.Cases.Count).Should().Be(708);
         foreach (var testCase in suites.SelectMany(s => s.Cases))
         {
             var tags = testCase.Tags;
@@ -449,12 +449,16 @@ public sealed class LedgerTests
         var votes = suites.SelectMany(s => s.Cases).GroupBy(c => c.Tags.Vote).ToDictionary(g => g.Key!, g => g.Count());
 
         var harness = ledger.Stages.Where(s => s.IsHarness).ToArray();
-        harness.Sum(s => s.Owes).Should().Be(206, "the harness stages owe 206 cases after the split (tech-spec 3.3)");
-        harness.Sum(s => counts.GetValueOrDefault(s.Id)).Should().Be(206, "206 cases carry a harness stage tag");
+        harness.Sum(s => s.Owes).Should().Be(205, "the harness stages owe 205 cases after the split (tech-spec 3.3)");
+        harness.Sum(s => counts.GetValueOrDefault(s.Id)).Should().Be(205, "205 cases carry a harness stage tag");
         ledger.Stages.Where(s => !s.IsHarness).Sum(s => s.Owes).Should().Be(126, "the product stages owe 126 cases");
         ledger.Stages.Should().OnlyContain(s => s.Owes == counts.GetValueOrDefault(s.Id), "every stage owes its tag count");
         votes.GetValueOrDefault(LedgerReport.Defer).Should().Be(72);
-        votes.GetValueOrDefault(LedgerReport.Out).Should().Be(305, "287 Out cases plus the 18 split-off parts");
+        votes.GetValueOrDefault(LedgerReport.Out).Should().Be(305, "287 Out cases, the 17 split-off parts and WASM-013");
+        var wasm013 = suites.SelectMany(s => s.Cases).Where(c => c.Tags.CatalogId == "WASM-013").Should()
+            .ContainSingle("WASM-013 is not split: nothing in scope remains (ID-10)").Subject;
+        wasm013.Tags.Vote.Should().Be(LedgerReport.Out, "WASM-013 went back to the vote as out");
+        wasm013.Tags.Stages.Should().BeEmpty("no stage owes WASM-013");
         LedgerReport.Check(suites, ledger).Should().BeEmpty("ledger check passes after the split");
     }
 

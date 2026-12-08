@@ -435,7 +435,7 @@ public sealed class LedgerToolAndCaseTaggingSteps
 
         var totals = Enumerable.Range(1, 6).ToDictionary(h => $"stage-h{h}", h => this.stageCounts!.GetValueOrDefault($"stage-h{h}"));
         this.Reconcile(plan, totals, remainders);
-        remainders.Rows.SelectMany(r => SplitList(r["cases"])).Should().OnlyHaveUniqueItems().And.HaveCount(18, "ID-10 splits 18 cases");
+        remainders.Rows.SelectMany(r => SplitList(r["cases"])).Should().OnlyHaveUniqueItems().And.HaveCount(17, "ID-10 splits 17 of the 18 mixed cases; WASM-013 went back to the vote");
         foreach (var id in remainders.Rows.SelectMany(r => SplitList(r["cases"])))
         {
             var prefix = $"{id.ToLowerInvariant()}-";
