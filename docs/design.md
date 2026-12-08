@@ -14,6 +14,9 @@ canvas. This page is an index; the design itself lives in the story documents be
 | [Implementation plan](stories/harness-PORT-OPA-TO-.NET/implementation-plan.md) | Phases and stages; see [implementation.md](implementation.md) |
 | [Designer host runbook](runbooks/designer-host.md) | Telemetry, SLIs/SLOs, kill switches and restart recovery |
 | [Story close-out](stories/harness-PORT-OPA-TO-.NET/close-out.md) | Final conformance counts, exclusions audit, packaging and benchmark status |
+| [Feature parity](parity/feature-parity.md) | Every upstream OPA v1.23.0 feature compared with OpaNet, and the staged plan (`PG-*`) that closes each gap |
+| [Upstream E2E scenarios](parity/upstream-e2e-scenarios.md) | Every upstream e2e and CLI test suite mapped to an OpaNet scenario (`PAR-*`), and the scenarios themselves |
+| [Test scenarios](test-scenarios/README.md) | Imported OPA test catalog (30 categories), its coverage map, OpaNet feature files per category, and catalog-derived scenarios |
 
 ## Where to start
 

@@ -7,6 +7,33 @@ default, v1 supported), an `opanet` command line, and a web policy designer that
 Scaffolded from the [smartpcr/csharp-template](https://github.com/smartpcr/csharp-template) repository template.
 Design and implementation notes: [docs/design.md](docs/design.md), [docs/implementation.md](docs/implementation.md).
 
+## Upstream and feature parity
+
+OpaNet ports the Go implementation in
+[open-policy-agent/opa](https://github.com/open-policy-agent/opa), pinned to tag
+[`v1.23.0`](https://github.com/open-policy-agent/opa/tree/v1.23.0) (commit `7c0ba9de`; see
+[`testdata/opa-1.23.0/SOURCE.txt`](testdata/opa-1.23.0/SOURCE.txt)). Upstream is the reference for correct behavior:
+its conformance corpus, `capabilities.json` and goldens produced by the real `opa` 1.23.0 binary are vendored under
+`testdata/opa-1.23.0/`, and OpaNet ports builtin behavior instead of re-interpreting it. Moving to a newer upstream
+tag is one reviewed change that re-vendors the corpus and goldens.
+
+| Area | Parity today (from the 2026-12-05 close-out) |
+| --- | --- |
+| Rego language (v1 and v2), parser, formatter, AST JSON | Close to parity; `fmt` and `parse` output are byte-equal to `opa` |
+| Conformance corpus (2,538 cases) | 1,400 pass, 0 fail, 5 excluded, 1,133 need a builtin not ported yet |
+| Builtins | 71 of the 196 non-deprecated builtins |
+| CLI | `eval`, `fmt`, `check`, `parse`, `build`; `test`, `bench`, `sign`, `inspect` and other commands are planned |
+| Bundles | Directory and `.tar.gz`, manifest, roots, data merge; signing and delta bundles are planned |
+| OPA server, REST API, plugins, decision logs, partial evaluation, Wasm, disk store | Not included (excluded by design decision D6) |
+
+- [docs/parity/feature-parity.md](docs/parity/feature-parity.md): every upstream feature, its OpaNet status, and the
+  plan that closes each gap.
+- [docs/parity/upstream-e2e-scenarios.md](docs/parity/upstream-e2e-scenarios.md): every upstream e2e and CLI test
+  suite mapped to an OpaNet scenario, with the scenarios that prove parity.
+- [docs/test-scenarios/](docs/test-scenarios/README.md): an imported OPA test catalog (703 scenarios in 30
+  categories, from Rego language to security, reliability and Kubernetes integration), its coverage map onto OpaNet,
+  OpaNet feature files grouped by the same categories, and the scenarios added to close the gaps.
+
 ## Projects
 
 | Project | Kind | Package |
