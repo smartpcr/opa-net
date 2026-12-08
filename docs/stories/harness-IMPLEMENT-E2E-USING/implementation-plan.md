@@ -86,7 +86,11 @@ D-11.
   adds `apply --activate <stage> --closed-in pr-<number>`, with preflight, check-before-write and its own tests. It
   sits in Phase 1, so every later phase waits for it through the phase dependency on `phase-harness-foundation-h0`,
   and Stage 1.7 (whose PR template text names the command) depends on it directly. Stage 1.3 is merged and is not
-  edited.
+  edited. Rerun contract (plan review, iteration 7): `Activate` is idempotent, and `WithClosed` returns the text
+  unchanged for a repeat of the same `closedIn` and refuses a different one. So a rerun of the same command exits 0
+  and writes only what changed, and a conflicting `--closed-in` exits 1 with nothing written. Stage 1.8's permanent
+  tests use a `TempDirFixture` and an injected implemented-action set. They never assert which handlers the live
+  checkout has implemented, so they stay green as H1 to H6 land. The real-checkout dry run is one-time PR evidence.
 
 # Phase 1: Harness Foundation H0
 
