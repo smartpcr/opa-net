@@ -15,8 +15,9 @@
     <!--
       A plain `dotnet test OpaNet.sln` never runs ci-only tests. A command-line filter arrives as the global property
       VSTestTestCaseFilter; TreatAsLocalProperty lets ..\AcceptanceTestCaseFilter.targets compose it with the default:
-      a filter with a TestCategory predicate replaces it (acceptance-process: TestCategory=ci-only), and any other
-      filter (a gate's FullyQualifiedName or Name selection) is ANDed with it, so it can never pull ci-only tests in.
+      a filter with a positive TestCategory predicate (= or ~) replaces it (acceptance-process: TestCategory=ci-only),
+      and any other filter (a gate's FullyQualifiedName or Name selection, or a category exclusion such as
+      TestCategory!=slow) is ANDed with it, so it can never pull ci-only tests in.
       CiOnlyFilterCanaryTests fails if the default ever stops applying.
     -->
     <AcceptanceDefaultTestCaseFilter>TestCategory!=ci-only</AcceptanceDefaultTestCaseFilter>

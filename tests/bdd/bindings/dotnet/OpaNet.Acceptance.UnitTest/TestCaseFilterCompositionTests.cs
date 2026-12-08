@@ -13,8 +13,8 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 /// <summary>
 /// Evaluates <c>VSTestTestCaseFilter</c> of both acceptance projects the way <c>dotnet test --filter</c> sets it (a
 /// global property), against the rules of <c>tests/bdd/bindings/dotnet/AcceptanceTestCaseFilter.targets</c>: no filter
-/// gives the default, a filter with a <c>TestCategory</c> predicate replaces it, and any other filter is ANDed with
-/// it. Runs on the gate: the only prerequisite is the <c>dotnet</c> host already running the tests (not ci-only, HC-9).
+/// gives the default, a filter with a positive <c>TestCategory</c> predicate (<c>=</c> or <c>~</c>) replaces it, and
+/// any other filter, including a category exclusion (<c>!=</c> or <c>!~</c>), is ANDed with it. Runs on the gate: the only prerequisite is the <c>dotnet</c> host already running the tests (not ci-only, HC-9).
 /// </summary>
 [TestClass]
 public sealed class TestCaseFilterCompositionTests
@@ -42,6 +42,10 @@ public sealed class TestCaseFilterCompositionTests
     [DataRow(MsTestProject, "FullyQualifiedName!~TestCategory", "(FullyQualifiedName!~TestCategory)&" + MsTestDefault)]
     [DataRow(UnitTestProject, @"Name=a\|TestCategory=ci-only", @"(Name=a\|TestCategory=ci-only)&" + UnitTestDefault)]
     [DataRow(UnitTestProject, "Name~TestCategory|Name~Other", "(Name~TestCategory|Name~Other)&" + UnitTestDefault)]
+    [DataRow(UnitTestProject, "FullyQualifiedName~Driver&TestCategory!=slow", "(FullyQualifiedName~Driver&TestCategory!=slow)&" + UnitTestDefault)]
+    [DataRow(UnitTestProject, "TestCategory!=Integration", "(TestCategory!=Integration)&" + UnitTestDefault)]
+    [DataRow(MsTestProject, "TestCategory!=slow", "(TestCategory!=slow)&" + MsTestDefault)]
+    [DataRow(MsTestProject, "TestCategory !~ slow|(testcategory!=x)", "(TestCategory !~ slow|(testcategory!=x))&" + MsTestDefault)]
     public async Task FilterWithoutCategoryPredicate_IsAndedWithTheDefault(string project, string filter, string expected)
     {
         (await EvaluateFilterAsync(project, filter)).Should().Be(expected);
@@ -51,7 +55,7 @@ public sealed class TestCaseFilterCompositionTests
     [DataRow(UnitTestProject, "TestCategory=ci-only")]
     [DataRow(UnitTestProject, "testcategory=ci-only")]
     [DataRow(UnitTestProject, "(TestCategory=ci-only)")]
-    [DataRow(UnitTestProject, "FullyQualifiedName~Driver&TestCategory!=slow")]
+    [DataRow(UnitTestProject, "TestCategory=ci-only&TestCategory!=slow")]
     [DataRow(MsTestProject, "TestCategory=active&TestCategory=ci-only")]
     [DataRow(MsTestProject, "TestCategory=active&TestCategory=off-gate")]
     [DataRow(MsTestProject, "TestCategory=stage-h1&TestCategory=gate")]

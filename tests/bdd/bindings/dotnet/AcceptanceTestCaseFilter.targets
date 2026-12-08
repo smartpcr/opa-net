@@ -6,16 +6,17 @@
     element (`dotnet test` passes the filter as that global property) and sets AcceptanceDefaultTestCaseFilter.
 
     - No filter: the default applies.
-    - A filter with a TestCategory predicate (a clause that starts with TestCategory followed by =, !=, ~ or !~)
+    - A filter with a positive TestCategory predicate (a clause that starts with TestCategory followed by = or ~)
       replaces the default: acceptance-process, off-gate and stage rehearsal select by category on purpose.
-    - Any other filter is ANDed with the default, so a FullyQualifiedName or Name selection can narrow the default
-      but never widen it. "TestCategory" inside a value (FullyQualifiedName!~TestCategory) or after an escaped
-      separator (Name=a\|TestCategory=x) is not a predicate.
+    - Any other filter, including one whose only TestCategory predicates are negated (!= or !~), is ANDed with the
+      default, so a FullyQualifiedName, Name or category-exclusion filter can narrow the default but never widen it.
+      "TestCategory" inside a value (FullyQualifiedName!~TestCategory) or after an escaped separator
+      (Name=a\|TestCategory=x) is not a predicate.
 
     TestCaseFilterCompositionTests in OpaNet.Acceptance.UnitTest evaluates both projects against these rules.
   -->
   <PropertyGroup>
-    <AcceptanceCategoryPredicatePattern>(?i)(?:^|(?&lt;!\\)[(&amp;|])\s*TestCategory\s*!?[=~]</AcceptanceCategoryPredicatePattern>
+    <AcceptanceCategoryPredicatePattern>(?i)(?:^|(?&lt;!\\)[(&amp;|])\s*TestCategory\s*[=~]</AcceptanceCategoryPredicatePattern>
     <AcceptanceFilterHasCategoryPredicate>$([System.Text.RegularExpressions.Regex]::IsMatch($(VSTestTestCaseFilter), $(AcceptanceCategoryPredicatePattern)))</AcceptanceFilterHasCategoryPredicate>
   </PropertyGroup>
 
