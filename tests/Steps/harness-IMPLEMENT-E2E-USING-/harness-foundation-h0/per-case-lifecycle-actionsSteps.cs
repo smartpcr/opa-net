@@ -87,6 +87,12 @@ public sealed class PerCaseLifecycleActionsSteps
         this.Push(name, new FakeResource(name, this.disposalLog), stillRunning: () => true);
     }
 
+    [Given("the fake resource {string} is registered and its DisposeAsync throws {string}")]
+    public void GivenTheThrowingFakeResourceIsRegistered(string name, string message)
+    {
+        this.Push(name, new FakeResource(name, this.disposalLog, new InvalidOperationException(message)), stillRunning: null);
+    }
+
     [When("{string} runs for case {string}")]
     public void WhenTheActionRunsForCase(string action, string caseName)
     {
@@ -479,7 +485,8 @@ public sealed class PerCaseLifecycleActionsSteps
         return Acceptance.CallStatic("Bdd.Suite.Execution.SuiteSession", "Open", $"in-memory/{Suite}.yml", suite, Acceptance.EmptySchema(), runContext)!;
     }
 
-    private sealed class FakeResource(string name, List<string> log) : IAsyncDisposable
+    /// <summary>Logs its name when disposed; with <paramref name="fault"/>, its disposal then faults with it.</summary>
+    private sealed class FakeResource(string name, List<string> log, Exception? fault = null) : IAsyncDisposable
     {
         public ValueTask DisposeAsync()
         {
@@ -488,7 +495,7 @@ public sealed class PerCaseLifecycleActionsSteps
                 log.Add(name);
             }
 
-            return ValueTask.CompletedTask;
+            return fault is null ? ValueTask.CompletedTask : ValueTask.FromException(fault);
         }
     }
 

@@ -22,6 +22,17 @@ Feature: harness_foundation_h0_per_case_lifecycle_actions
         And AcceptanceRun.Cases is empty
 
     @in-process @gate @ES-1.05
+    Scenario: case.end fails the case when a resource's DisposeAsync throws and still disposes the rest
+        Given an AcceptanceCase begun by "case.begin" for case "failing-dispose"
+        And the fake resources "A" are registered on its resource stack in that order
+        And the fake resource "disk B" is registered and its DisposeAsync throws "detach failed"
+        When "case.end" runs for case "failing-dispose"
+        Then "case.end" throws ActionException.Failed whose message names "disk B (InvalidOperationException: detach failed)"
+        And the failure's capture is disposed 1 with leaks "disk B"
+        And the disposal log is "disk B, A"
+        And AcceptanceRun.Cases is empty
+
+    @in-process @gate @ES-1.05
     Scenario: case.end fails the case when a resource is still running
         Given an AcceptanceCase begun by "case.begin" for case "leaky"
         And the fake resources "A" are registered on its resource stack in that order
