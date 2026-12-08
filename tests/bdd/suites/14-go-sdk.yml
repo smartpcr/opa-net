@@ -16,7 +16,7 @@ afterEach:
 tests:
   - name: sdk-001-initialize-embedded-opa-instance
     description: 'SDK-001 Initialize embedded OPA instance. OpaNet scenario(s): E2E-P4-01.'
-    tags: [SDK-001, p0, E2E-P4-01, in-process, gate, existing, cover]
+    tags: [SDK-001, p0, E2E-P4-01, in-process, gate, existing, cover, pending, stage-h1]
     steps:
       - given: a RegoEngineBuilder with default options (Rego v2, Capabilities.Supported)
         action: core.set
@@ -59,7 +59,7 @@ tests:
             isTrue: true
   - name: sdk-002-load-policy-programmatically
     description: 'SDK-002 Load policy programmatically. OpaNet scenario(s): E2E-P4-01.'
-    tags: [SDK-002, p0, E2E-P4-01, in-process, gate, existing, cover]
+    tags: [SDK-002, p0, E2E-P4-01, in-process, gate, existing, cover, pending, stage-h1]
     steps:
       - given: a RegoEngineBuilder
         action: core.set
@@ -104,7 +104,7 @@ tests:
       SDK-003 Load data programmatically. OpaNet scenario(s): E2E-P4-07, PAR-EMB-08. The three AddData calls go through engine.build
       options.addData (an ordered list of { value, path }) because engine.build data mounts only at the root (08/14 proposals:
       engine.build dataMounts).
-    tags: [SDK-003, p0, E2E-P4-07, PAR-EMB-08, in-process, gate, new, cover]
+    tags: [SDK-003, p0, E2E-P4-07, PAR-EMB-08, in-process, gate, new, cover, pending, stage-h1]
     steps:
       - given: 'AddData({"a": {"x": 1}}), AddData({"y": 2}, "a") and AddData({"z": 3}, "b/c"), each JsonDocument disposed
           after the call'
@@ -186,7 +186,7 @@ tests:
             equals: 'Data conflict: data.a.x is already defined.'
   - name: sdk-004-evaluate-policy-through-rego-package
     description: 'SDK-004 Evaluate policy through rego package. OpaNet scenario(s): E2E-P4-01.'
-    tags: [SDK-004, p0, E2E-P4-01, in-process, gate, existing, cover]
+    tags: [SDK-004, p0, E2E-P4-01, in-process, gate, existing, cover, pending, stage-h1]
     steps:
       - given: an engine built from "authz.rego"
         action: engine.build
@@ -221,7 +221,7 @@ tests:
             equals: 0
   - name: sdk-005-evaluate-decision-through-sdk
     description: 'SDK-005 Evaluate decision through SDK. OpaNet scenario(s): PAR-EMB-02.'
-    tags: [SDK-005, p0, PAR-EMB-02, in-process, gate, planned, scope-gated, out]
+    tags: [SDK-005, p0, PAR-EMB-02, in-process, gate, planned, scope-gated, out, pending]
     steps:
       - given: an OpaNet SDK object configured with a bundle on disk and console decision logging
         action: core.skip
@@ -235,7 +235,7 @@ tests:
         action: core.noop
   - name: sdk-006-prepare-query
     description: 'SDK-006 Prepare query. OpaNet scenario(s): E2E-P4-01, E2E-P4-02.'
-    tags: [SDK-006, p0, E2E-P4-01, E2E-P4-02, in-process, gate, existing, cover]
+    tags: [SDK-006, p0, E2E-P4-01, E2E-P4-02, in-process, gate, existing, cover, pending, stage-h1]
     steps:
       - given: an engine built from "authz.rego"
         action: engine.build
@@ -287,7 +287,7 @@ tests:
     description: >-
       SDK-007 Reuse prepared query with different inputs. OpaNet scenario(s): E2E-P4-05. An expected value of null in engine.evalMany
       expect stands for an undefined result.
-    tags: [SDK-007, p0, E2E-P4-05, in-process, gate, existing, cover]
+    tags: [SDK-007, p0, E2E-P4-05, in-process, gate, existing, cover, pending, stage-h4]
     steps:
       - given: one PreparedQuery for "data.authz.allow"
         action: engine.build
@@ -332,7 +332,7 @@ tests:
     description: >-
       SDK-008 Execute prepared query concurrently. OpaNet scenario(s): E2E-P4-05. An expected value of null in engine.evalMany
       expect stands for an undefined result.
-    tags: [SDK-008, p0, E2E-P4-05, in-process, gate, existing, cover]
+    tags: [SDK-008, p0, E2E-P4-05, in-process, gate, existing, cover, pending, stage-h4]
     steps:
       - given: one PreparedQuery for "data.authz.allow"
         action: engine.build
@@ -377,7 +377,7 @@ tests:
             equals: 0
   - name: sdk-009-cancel-evaluation-using-go-context
     description: 'SDK-009 Cancel evaluation using Go context. OpaNet scenario(s): E2E-P4-11, PAR-EMB-04.'
-    tags: [SDK-009, p0, E2E-P4-11, PAR-EMB-04, in-process, gate, new, cover]
+    tags: [SDK-009, p0, E2E-P4-11, PAR-EMB-04, in-process, gate, new, cover, pending, stage-h4]
     steps:
       - given: the test-only builtin "test.block()" that waits on BuiltinContext.CancellationToken, declared through a custom
           capabilities file
@@ -458,7 +458,7 @@ tests:
             equals: cancelled
   - name: sdk-010-configure-evaluation-timeout
     description: 'SDK-010 Configure evaluation timeout. OpaNet scenario(s): E2E-P4-11.'
-    tags: [SDK-010, p0, E2E-P4-11, in-process, gate, existing, cover]
+    tags: [SDK-010, p0, E2E-P4-11, in-process, gate, existing, cover, pending, stage-h4]
     steps:
       - given: the test-only builtin "test.block()" and EvalOptions.Timeout = 100 ms driven by a fake TimeProvider
         action: engine.build
@@ -509,7 +509,7 @@ tests:
             equals: cancelled
   - name: sdk-011-register-custom-built-in-function
     description: 'SDK-011 Register custom built-in function. OpaNet scenario(s): E2E-P4-08, PAR-LANG-06.'
-    tags: [SDK-011, p1, E2E-P4-08, PAR-LANG-06, in-process, gate, planned, cover]
+    tags: [SDK-011, p1, E2E-P4-08, PAR-LANG-06, in-process, gate, planned, cover, pending, stage-pg-17]
     steps:
       - given: a builder that declares "acme.lookup(string) => string" with an implementation, without a capabilities file
         action: engine.build
@@ -590,7 +590,7 @@ tests:
             contains: 'unsafe built-in function calls in expression: http.send'
   - name: sdk-012-supply-custom-storage-implementation
     description: 'SDK-012 Supply custom storage implementation. OpaNet scenario(s): PAR-STO-11.'
-    tags: [SDK-012, p1, PAR-STO-11, in-process, gate, scope-gated, out]
+    tags: [SDK-012, p1, PAR-STO-11, in-process, gate, scope-gated, out, pending]
     steps:
       - given: 'a builder configured with a caller-supplied store (PG-31 seam) serving "/users/alice" = {"role": "admin"}
           and recording transactions'
@@ -605,7 +605,7 @@ tests:
         action: core.noop
   - name: sdk-013-supply-custom-plugin
     description: 'SDK-013 Supply custom plugin. OpaNet scenario(s): PAR-EXT-02.'
-    tags: [SDK-013, p1, PAR-EXT-02, in-process, gate, scope-gated, out]
+    tags: [SDK-013, p1, PAR-EXT-02, in-process, gate, scope-gated, out, pending]
     steps:
       - given: the PG-28 plugin manager with a registered factory "test_plugin" requiring a "greeting"
         action: core.skip
@@ -619,7 +619,7 @@ tests:
         action: core.noop
   - name: sdk-014-reconfigure-embedded-instance
     description: 'SDK-014 Reconfigure embedded instance. OpaNet scenario(s): PAR-EMB-02, PAR-EMB-10.'
-    tags: [SDK-014, p0, PAR-EMB-02, PAR-EMB-10, in-process, gate, new, merge]
+    tags: [SDK-014, p0, PAR-EMB-02, PAR-EMB-10, in-process, gate, new, merge, pending, stage-pg-28]
     steps:
       - given: 'engine A built with data {"cfg": {"mode": "a"}} and its prepared query "data.cfg.mode"'
         action: engine.build
@@ -661,7 +661,7 @@ tests:
     description: >-
       SDK-015 Initialize multiple isolated instances. OpaNet scenario(s): PAR-EMB-10. An expected value of null in engine.evalMany
       expect stands for an undefined result.
-    tags: [SDK-015, p0, PAR-EMB-10, in-process, gate, new, merge]
+    tags: [SDK-015, p0, PAR-EMB-10, in-process, gate, new, merge, pending, stage-h4]
     steps:
       - given: engine A (default v2, "negation.rego", data mode "a")
         action: engine.build
@@ -799,7 +799,7 @@ tests:
             isTrue: true
   - name: sdk-016-shut-down-embedded-instance
     description: 'SDK-016 Shut down embedded instance. OpaNet scenario(s): PAR-EMB-11.'
-    tags: [SDK-016, p0, PAR-EMB-11, in-process, gate, new, cover]
+    tags: [SDK-016, p0, PAR-EMB-11, in-process, gate, new, cover, pending, stage-h5]
     steps:
       - given: an engine and prepared query created in a non-inlined helper that runs 100 evaluations and returns only weak
           references
@@ -855,7 +855,7 @@ tests:
             equals: 0
   - name: sdk-017-verify-goroutine-cleanup
     description: 'SDK-017 Verify goroutine cleanup. OpaNet scenario(s): PAR-EMB-11.'
-    tags: [SDK-017, p1, PAR-EMB-11, in-process, gate, new, cover]
+    tags: [SDK-017, p1, PAR-EMB-11, in-process, gate, new, cover, pending, stage-h4]
     steps:
       - given: an ActivityListener on "OpaNet.Rego"
         action: telemetry.listen
@@ -923,7 +923,7 @@ tests:
   - name: sdk-018-verify-resource-cleanup-after-initialization-failure
     description: >-
       SDK-018 Verify resource cleanup after initialization failure. OpaNet scenario(s): PAR-REL-04.
-    tags: [SDK-018, p1, PAR-REL-04, local-fs, gate, new, cover]
+    tags: [SDK-018, p1, PAR-REL-04, local-fs, gate, new, cover, pending, stage-h4]
     steps:
       - given: a TempDirFixture with "corrupt.tar.gz" holding the ASCII bytes "not a gzip" and a bundle directory "bad/" with
           an unparsable "p.rego"
@@ -1003,7 +1003,7 @@ tests:
   - name: sdk-019-propagate-metrics-and-tracing
     description: >-
       SDK-019 Propagate metrics and tracing. OpaNet scenario(s): E2E-P4-19, E2E-P7-15, E2E-P7-08.
-    tags: [SDK-019, p1, E2E-P4-19, E2E-P7-15, E2E-P7-08, in-process, designer-host, gate, existing, cover]
+    tags: [SDK-019, p1, E2E-P4-19, E2E-P7-15, E2E-P7-08, in-process, designer-host, gate, existing, cover, pending, stage-h4]
     steps:
       - given: an ActivityListener and a MeterListener subscribed to "OpaNet.Rego"
         action: telemetry.listen
@@ -1127,7 +1127,7 @@ tests:
   - name: sdk-020-handle-evaluation-errors-programmatically
     description: >-
       SDK-020 Handle evaluation errors programmatically. OpaNet scenario(s): E2E-P4-02, E2E-P4-10.
-    tags: [SDK-020, p0, E2E-P4-02, E2E-P4-10, in-process, gate, existing, cover]
+    tags: [SDK-020, p0, E2E-P4-02, E2E-P4-10, in-process, gate, existing, cover, pending, stage-h1]
     steps:
       - given: the module "p := 1 if true" and "p := 2 if true" in package x
         action: engine.build

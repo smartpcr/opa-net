@@ -16,7 +16,7 @@ tests:
   - name: rego-001-boolean-values-and-expressions
     description: >-
       REGO-001 Boolean values and expressions. OpaNet scenario(s): E2E-P4-16, E2E-P1-12, PAR-ENG-01.
-    tags: [REGO-001, p0, E2E-P4-16, E2E-P1-12, PAR-ENG-01, in-process, gate, existing, cover]
+    tags: [REGO-001, p0, E2E-P4-16, E2E-P1-12, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: the conformance gate with the default supported profile
         action: engine.build
@@ -53,7 +53,7 @@ tests:
   - name: rego-002-integer-and-floating-point-values
     description: >-
       REGO-002 Integer and floating-point values. OpaNet scenario(s): E2E-P4-16, E2E-P1-13, E2E-P4-18, PAR-ENG-01.
-    tags: [REGO-002, p0, E2E-P4-16, E2E-P1-13, E2E-P4-18, PAR-ENG-01, in-process, gate, existing, cover]
+    tags: [REGO-002, p0, E2E-P4-16, E2E-P1-13, E2E-P4-18, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-h3]
     setup:
       - action: fixture.workspace
       - action: fixture.copy
@@ -112,7 +112,7 @@ tests:
   - name: rego-003-string-and-unicode-values
     description: >-
       REGO-003 String and Unicode values. OpaNet scenario(s): E2E-P4-16, E2E-P1-13, E2E-P4-14, E2E-P4-18, PAR-ENG-01.
-    tags: [REGO-003, p0, E2E-P4-16, E2E-P1-13, E2E-P4-14, E2E-P4-18, PAR-ENG-01, in-process, gate, existing, cover]
+    tags: [REGO-003, p0, E2E-P4-16, E2E-P1-13, E2E-P4-14, E2E-P4-18, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-h3]
     setup:
       - action: fixture.workspace
       - action: fixture.copy
@@ -172,7 +172,7 @@ tests:
             isTrue: true
   - name: rego-004-null-values
     description: 'REGO-004 Null values. OpaNet scenario(s): E2E-P4-16, E2E-P1-12, PAR-ENG-01.'
-    tags: [REGO-004, p0, E2E-P4-16, E2E-P1-12, PAR-ENG-01, in-process, gate, existing, cover]
+    tags: [REGO-004, p0, E2E-P4-16, E2E-P1-12, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: corpus directories "completedoc", "virtualdocs" and "undos"
         action: engine.build
@@ -223,7 +223,7 @@ tests:
             equals: 0
   - name: rego-005-array-declaration-and-manipulation
     description: 'REGO-005 Array declaration and manipulation. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01.'
-    tags: [REGO-005, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover]
+    tags: [REGO-005, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: corpus cases "compositereferences/array" and "indirectreferences/array"
         action: engine.build
@@ -278,7 +278,7 @@ tests:
   - name: rego-006-object-declaration-and-manipulation
     description: >-
       REGO-006 Object declaration and manipulation. OpaNet scenario(s): E2E-P4-16, E2E-P4-14, PAR-ENG-01.
-    tags: [REGO-006, p0, E2E-P4-16, E2E-P4-14, PAR-ENG-01, in-process, gate, existing, cover]
+    tags: [REGO-006, p0, E2E-P4-16, E2E-P4-14, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: corpus directories "compositereferences", "objectget" and "objectunion"
         action: engine.build
@@ -313,7 +313,7 @@ tests:
             equals: 3
   - name: rego-007-set-declaration-and-manipulation
     description: 'REGO-007 Set declaration and manipulation. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01.'
-    tags: [REGO-007, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover]
+    tags: [REGO-007, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: corpus directories "sets", "union", "intersection" and "aggregates"
         action: engine.build
@@ -355,7 +355,7 @@ tests:
             equals: 3
   - name: rego-008-nested-data-structures
     description: 'REGO-008 Nested data structures. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01.'
-    tags: [REGO-008, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover]
+    tags: [REGO-008, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: corpus case "nestedreferences/ground ref" with data a = [1, 2, 3, 4] and h[0][0] = 1
         action: engine.build
@@ -403,7 +403,7 @@ tests:
   - name: rego-009-variable-assignment-using
     description: >-
       REGO-009 Variable assignment using :=. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01, PAR-ENG-03.
-    tags: [REGO-009, p0, E2E-P4-16, PAR-ENG-01, PAR-ENG-03, in-process, gate, existing, cover]
+    tags: [REGO-009, p0, E2E-P4-16, PAR-ENG-01, PAR-ENG-03, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: corpus directories "assignments" and "logic_operators"
         action: engine.build
@@ -441,7 +441,7 @@ tests:
             contains: var y is unsafe
   - name: rego-010-unification-using
     description: 'REGO-010 Unification using =. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01.'
-    tags: [REGO-010, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover]
+    tags: [REGO-010, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: corpus directories "eqexpr" and "inputvalues"
         action: engine.build
@@ -476,7 +476,7 @@ tests:
             equals: 1
   - name: rego-011-equality-using
     description: 'REGO-011 Equality using ==. OpaNet scenario(s): E2E-P4-16, E2E-P1-13, PAR-ENG-01.'
-    tags: [REGO-011, p0, E2E-P4-16, E2E-P1-13, PAR-ENG-01, in-process, gate, existing, cover]
+    tags: [REGO-011, p0, E2E-P4-16, E2E-P1-13, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: corpus directory "comparisonexpr" including "test-comparisonexpr-decimals" and "test-comparisonexpr-type-order"
         action: engine.build
@@ -518,7 +518,7 @@ tests:
     description: >-
       REGO-012 Arithmetic expressions. OpaNet scenario(s): PAR-LANG-09, E2E-P4-16, E2E-P4-18, PAR-ENG-01. lang_precedence.rego
       and its eval golden are added to testdata/opa-1.23.0/differential by PAR-LANG-09.
-    tags: [REGO-012, p0, PAR-LANG-09, E2E-P4-16, E2E-P4-18, PAR-ENG-01, golden, gate, new, cover]
+    tags: [REGO-012, p0, PAR-LANG-09, E2E-P4-16, E2E-P4-18, PAR-ENG-01, golden, gate, new, cover, pending, stage-pg-14]
     setup:
       - action: fixture.workspace
       - action: fixture.copy
@@ -570,7 +570,7 @@ tests:
             isTrue: true
   - name: rego-013-comparison-operators
     description: 'REGO-013 Comparison operators. OpaNet scenario(s): E2E-P4-16, E2E-P1-12, PAR-ENG-01.'
-    tags: [REGO-013, p0, E2E-P4-16, E2E-P1-12, PAR-ENG-01, in-process, gate, existing, cover]
+    tags: [REGO-013, p0, E2E-P4-16, E2E-P1-12, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: corpus cases "comparisonexpr/0608" to "comparisonexpr/0620"
         action: engine.build
@@ -620,7 +620,7 @@ tests:
     description: >-
       REGO-014 Logical AND and OR semantics. OpaNet scenario(s): E2E-P4-08, E2E-P4-09, E2E-P2-04, E2E-P4-07, E2E-P4-16, PAR-ENG-01.
       The single Exit event is checked by matching the trace text; a per-op trace count is proposed (engine.eval traceCounts).
-    tags: [REGO-014, p0, E2E-P4-08, E2E-P4-09, E2E-P2-04, E2E-P4-07, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover]
+    tags: [REGO-014, p0, E2E-P4-08, E2E-P4-09, E2E-P2-04, E2E-P4-07, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-h2]
     setup:
       - action: engine.build
         name: short
@@ -708,7 +708,7 @@ tests:
   - name: rego-015-negation-using-not
     description: >-
       REGO-015 Negation using not. OpaNet scenario(s): E2E-P4-06, E2E-P3-07, E2E-P5-08, E2E-P4-16, PAR-ENG-01.
-    tags: [REGO-015, p0, E2E-P4-06, E2E-P3-07, E2E-P5-08, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover]
+    tags: [REGO-015, p0, E2E-P4-06, E2E-P3-07, E2E-P5-08, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: negation.rego built once with WithRegoVersion(V2)
         action: engine.build
@@ -776,7 +776,7 @@ tests:
             equals: 0
   - name: rego-016-membership-using-in
     description: 'REGO-016 Membership using in. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01.'
-    tags: [REGO-016, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover]
+    tags: [REGO-016, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: corpus cases "keywordrefs/test-keyword-in", "indexing/membership-var-member" and the aggregates membership
           cases
@@ -839,7 +839,7 @@ tests:
             contains: internal.member_3
   - name: rego-017-iteration-using-some
     description: 'REGO-017 Iteration using some. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01.'
-    tags: [REGO-017, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover]
+    tags: [REGO-017, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: corpus cases that use "some x in" in "comparisonexpr", "logic_operators/iteration", "refheads" and "indexing"
         action: engine.build
@@ -863,7 +863,7 @@ tests:
             equals: 2
   - name: rego-018-universal-quantification-using-every
     description: 'REGO-018 Universal quantification using every. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01.'
-    tags: [REGO-018, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover]
+    tags: [REGO-018, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: corpus directory "every" (35 cases)
         action: engine.build
@@ -915,7 +915,7 @@ tests:
             equals: 4
   - name: rego-019-default-rules
     description: 'REGO-019 Default rules. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01.'
-    tags: [REGO-019, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover]
+    tags: [REGO-019, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: corpus case "defaultkeyword/undefined" with p := 1 if false, default p := 0 and p := 2 if false
         action: engine.build
@@ -948,7 +948,7 @@ tests:
             equals: 3
   - name: rego-020-complete-rules
     description: 'REGO-020 Complete rules. OpaNet scenario(s): E2E-P4-16, E2E-P4-01, PAR-ENG-01.'
-    tags: [REGO-020, p0, E2E-P4-16, E2E-P4-01, PAR-ENG-01, in-process, gate, existing, cover]
+    tags: [REGO-020, p0, E2E-P4-16, E2E-P4-01, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: authz.rego added with RegoEngineBuilder.AddModule and input {"user":{"admin":true}}
         action: engine.build
@@ -995,7 +995,7 @@ tests:
             equals: 0
   - name: rego-021-partial-set-rules
     description: 'REGO-021 Partial set rules. OpaNet scenario(s): E2E-P4-16, E2E-P4-09, PAR-ENG-01.'
-    tags: [REGO-021, p0, E2E-P4-16, E2E-P4-09, PAR-ENG-01, in-process, gate, existing, cover]
+    tags: [REGO-021, p0, E2E-P4-16, E2E-P4-09, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: corpus case "partialsetdoc/array values" with p contains x if data.a[i] = x and data a = ["1", "2", "3", "4"]
         action: engine.build
@@ -1039,7 +1039,7 @@ tests:
             equals: 0
   - name: rego-022-partial-object-rules
     description: 'REGO-022 Partial object rules. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01, PAR-ENG-06.'
-    tags: [REGO-022, p0, E2E-P4-16, PAR-ENG-01, PAR-ENG-06, in-process, gate, existing, cover]
+    tags: [REGO-022, p0, E2E-P4-16, PAR-ENG-01, PAR-ENG-06, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: corpus case "partialobjectdoc/identity" with p[k] := v if data.b[k] = v
         action: engine.build
@@ -1077,7 +1077,7 @@ tests:
     description: >-
       REGO-023 Multiple rule definitions. OpaNet scenario(s): E2E-P4-16, E2E-P3-14, PAR-ENG-01. The candidate count is read
       from the Index trace event; engine.inspect ruleIndex takes no input yet (proposal).
-    tags: [REGO-023, p0, E2E-P4-16, E2E-P3-14, PAR-ENG-01, in-process, gate, existing, cover]
+    tags: [REGO-023, p0, E2E-P4-16, E2E-P3-14, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-h2]
     setup:
       - action: fixture.workspace
       - action: fixture.generate
@@ -1131,7 +1131,7 @@ tests:
             equals: 0
   - name: rego-024-rule-evaluation-using-else
     description: 'REGO-024 Rule evaluation using else. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01.'
-    tags: [REGO-024, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover]
+    tags: [REGO-024, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: corpus directory "elsekeyword" and "logic_operators/default_and_else"
         action: engine.build
@@ -1172,7 +1172,7 @@ tests:
             equals: 0
   - name: rego-025-user-defined-functions
     description: 'REGO-025 User-defined functions. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01.'
-    tags: [REGO-025, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover]
+    tags: [REGO-025, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: corpus directory "functions" (25 files, including default functions and nested packages)
         action: engine.build
@@ -1200,7 +1200,7 @@ tests:
             equals: 0
   - name: rego-026-function-arguments-and-return-values
     description: 'REGO-026 Function arguments and return values. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01.'
-    tags: [REGO-026, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover]
+    tags: [REGO-026, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: corpus case "functions/basic call" calling data.test.foo("how do you do?", y) in output-argument form
         action: engine.build
@@ -1238,7 +1238,7 @@ tests:
             equals: function data.test1.p produced conflicting values for the same inputs
   - name: rego-027-array-comprehension
     description: 'REGO-027 Array comprehension. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01, PAR-ENG-06.'
-    tags: [REGO-027, p0, E2E-P4-16, PAR-ENG-01, PAR-ENG-06, in-process, gate, existing, cover]
+    tags: [REGO-027, p0, E2E-P4-16, PAR-ENG-01, PAR-ENG-06, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: corpus cases "comprehensions/array closure" and "test-comprehensions-0782"
         action: engine.build
@@ -1273,7 +1273,7 @@ tests:
     description: >-
       REGO-028 Object comprehension. OpaNet scenario(s): PAR-LANG-09, E2E-P4-16, PAR-ENG-01. lang_objkeys.rego and its eval
       golden are added to testdata/opa-1.23.0/differential by PAR-LANG-09.
-    tags: [REGO-028, p0, PAR-LANG-09, E2E-P4-16, PAR-ENG-01, golden, gate, new, cover]
+    tags: [REGO-028, p0, PAR-LANG-09, E2E-P4-16, PAR-ENG-01, golden, gate, new, cover, pending, stage-pg-14]
     setup:
       - action: fixture.workspace
       - action: fixture.copy
@@ -1313,7 +1313,7 @@ tests:
             isTrue: true
   - name: rego-029-set-comprehension
     description: 'REGO-029 Set comprehension. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01.'
-    tags: [REGO-029, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover]
+    tags: [REGO-029, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: corpus cases "comprehensions/set closure" and "test-comprehensions-0798" ({z | z = data.a[_]})
         action: engine.build
@@ -1348,7 +1348,7 @@ tests:
             contains: 2
   - name: rego-030-nested-comprehensions
     description: 'REGO-030 Nested comprehensions. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01.'
-    tags: [REGO-030, p1, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover]
+    tags: [REGO-030, p1, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: corpus cases "test-comprehensions-0782", "0787", "0790", "0795", "0796" and "0803" that nest array, set and
           object comprehensions
@@ -1378,7 +1378,7 @@ tests:
   - name: rego-031-package-declaration
     description: >-
       REGO-031 Package declaration. OpaNet scenario(s): E2E-P4-01, E2E-P4-16, E2E-P2-10, PAR-ENG-01.
-    tags: [REGO-031, p0, E2E-P4-01, E2E-P4-16, E2E-P2-10, PAR-ENG-01, in-process, gate, existing, cover]
+    tags: [REGO-031, p0, E2E-P4-01, E2E-P4-16, E2E-P2-10, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: authz.rego declaring "package authz"
         action: engine.build
@@ -1430,7 +1430,7 @@ tests:
             isTrue: true
   - name: rego-032-cross-package-imports
     description: 'REGO-032 Cross-package imports. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01, PAR-ENG-03.'
-    tags: [REGO-032, p0, E2E-P4-16, PAR-ENG-01, PAR-ENG-03, in-process, gate, existing, cover]
+    tags: [REGO-032, p0, E2E-P4-16, PAR-ENG-01, PAR-ENG-03, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: the keywordrefs modules "package foo.as" (bar := 42) and "package foo" importing data.foo.as
         action: engine.build
@@ -1470,7 +1470,7 @@ tests:
             count: 0
   - name: rego-033-import-aliases
     description: 'REGO-033 Import aliases. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01.'
-    tags: [REGO-033, p1, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover]
+    tags: [REGO-033, p1, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: corpus case "keywordrefs/as keyword in package, import alias" with "import data.foo.as as my_if"
         action: engine.build
@@ -1502,7 +1502,7 @@ tests:
             isTrue: true
   - name: rego-034-input-document-references
     description: 'REGO-034 Input document references. OpaNet scenario(s): E2E-P4-01, E2E-P4-16, PAR-ENG-01.'
-    tags: [REGO-034, p0, E2E-P4-01, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover]
+    tags: [REGO-034, p0, E2E-P4-01, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: authz.rego and input {"user":{"locked":true}}
         action: engine.build
@@ -1550,7 +1550,7 @@ tests:
   - name: rego-035-base-and-virtual-data-references
     description: >-
       REGO-035 Base and virtual data references. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01, PAR-ENG-06.
-    tags: [REGO-035, p0, E2E-P4-16, PAR-ENG-01, PAR-ENG-06, in-process, gate, existing, cover]
+    tags: [REGO-035, p0, E2E-P4-16, PAR-ENG-01, PAR-ENG-06, in-process, gate, existing, cover, pending, stage-h5]
     steps:
       - given: corpus directories "virtualdocs" (76 files) and "baseandvirtualdocs"
         action: engine.build
@@ -1581,7 +1581,7 @@ tests:
             isTrue: true
   - name: rego-036-dynamic-references
     description: 'REGO-036 Dynamic references. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01.'
-    tags: [REGO-036, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover]
+    tags: [REGO-036, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: corpus directories "varreferences", "indirectreferences", "nestedreferences" and "topdowndynamicdispatch"
         action: engine.build
@@ -1607,7 +1607,7 @@ tests:
             equals: 0
   - name: rego-037-undefined-values
     description: 'REGO-037 Undefined values. OpaNet scenario(s): E2E-P4-01, E2E-P4-16, PAR-ENG-01.'
-    tags: [REGO-037, p0, E2E-P4-01, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover]
+    tags: [REGO-037, p0, E2E-P4-01, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-h1]
     steps:
       - given: authz.rego and input {"user":{"admin":false,"suspended":true}}
         action: engine.build
@@ -1654,7 +1654,7 @@ tests:
     description: >-
       REGO-038 Variable scoping and shadowing. OpaNet scenario(s): PAR-LANG-09, E2E-P3-08, E2E-P3-09, E2E-P4-16. lang_scope.rego
       and its eval golden are added to testdata/opa-1.23.0/differential by PAR-LANG-09.
-    tags: [REGO-038, p0, PAR-LANG-09, E2E-P3-08, E2E-P3-09, E2E-P4-16, golden, gate, new, cover]
+    tags: [REGO-038, p0, PAR-LANG-09, E2E-P3-08, E2E-P3-09, E2E-P4-16, golden, gate, new, cover, pending, stage-h3]
     setup:
       - action: fixture.workspace
       - action: fixture.copy
@@ -1707,7 +1707,7 @@ tests:
   - name: rego-039-data-and-function-replacement-using-with
     description: >-
       REGO-039 Data and function replacement using with. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01.
-    tags: [REGO-039, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover]
+    tags: [REGO-039, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: corpus directory "withkeyword" (45 files)
         action: engine.build
@@ -1739,7 +1739,7 @@ tests:
   - name: rego-040-rule-metadata-and-annotations
     description: >-
       REGO-040 Rule metadata and annotations. OpaNet scenario(s): PAR-LANG-03, PAR-LANG-04, E2E-P3-11.
-    tags: [REGO-040, p1, PAR-LANG-03, PAR-LANG-04, E2E-P3-11, in-process, gate, planned, cover]
+    tags: [REGO-040, p1, PAR-LANG-03, PAR-LANG-04, E2E-P3-11, in-process, gate, planned, cover, pending, stage-pg-20]
     steps:
       - given: the full profile and the annotated corpus modules "regometadatarule" and "regometadatachain"
         action: engine.build

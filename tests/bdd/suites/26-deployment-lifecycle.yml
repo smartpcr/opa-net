@@ -18,7 +18,7 @@ tests:
       DEP-001 Install standalone binary. OpaNet scenario(s): PAR-DEP-01, E2E-P9-09, E2E-P9-10, E2E-P8-21, PAR-CLI-14, PAR-CLI-17.
       The lifecycle feeds feed-1 (0.0.1-lifecycle.1) and feed-2 (0.0.1-lifecycle.2) are packed by the CI job; tool.install
       uses an offline nuget.config that lists only the given folder.
-    tags: [DEP-001, p0, PAR-DEP-01, E2E-P9-09, E2E-P9-10, E2E-P8-21, PAR-CLI-14, PAR-CLI-17, process, ci-only, new, cover]
+    tags: [DEP-001, p0, PAR-DEP-01, E2E-P9-09, E2E-P9-10, E2E-P8-21, PAR-CLI-14, PAR-CLI-17, process, ci-only, new, cover, pending, stage-pg-40]
     steps:
       - given: OpaNet.Cli packed as 0.0.1-lifecycle.1 into a local feed whose nuget.config lists no other source
         action: repo.check
@@ -67,7 +67,7 @@ tests:
         toolPath: ${capture.tool.toolPath}
   - name: dep-002-deploy-container-image
     description: 'DEP-002 Deploy container image. OpaNet scenario(s): PAR-DEP-02.'
-    tags: [DEP-002, p0, PAR-DEP-02, container, ci-only, scope-gated, out]
+    tags: [DEP-002, p0, PAR-DEP-02, container, ci-only, scope-gated, out, pending]
     steps:
       - given: the image opanet-server:test-a and a bundle mounted read-only at /bundles
         action: core.skip
@@ -81,7 +81,7 @@ tests:
         action: core.noop
   - name: dep-003-deploy-non-root-container
     description: 'DEP-003 Deploy non-root container. OpaNet scenario(s): PAR-DEP-02.'
-    tags: [DEP-003, p0, PAR-DEP-02, container, ci-only, scope-gated, out]
+    tags: [DEP-003, p0, PAR-DEP-02, container, ci-only, scope-gated, out, pending]
     steps:
       - given: the container from DEP-002 started with "--user 65532:65532"
         action: core.skip
@@ -93,7 +93,7 @@ tests:
         action: core.noop
   - name: dep-004-deploy-with-read-only-filesystem
     description: 'DEP-004 Deploy with read-only filesystem. OpaNet scenario(s): PAR-DEP-02.'
-    tags: [DEP-004, p1, PAR-DEP-02, container, ci-only, scope-gated, out]
+    tags: [DEP-004, p1, PAR-DEP-02, container, ci-only, scope-gated, out, pending]
     steps:
       - given: the container from DEP-002 started with "--read-only"
         action: core.skip
@@ -107,7 +107,7 @@ tests:
         action: core.noop
   - name: dep-005-deploy-as-sidecar
     description: 'DEP-005 Deploy as sidecar. OpaNet scenario(s): PAR-DEP-03, PAR-SRV-01.'
-    tags: [DEP-005, p0, PAR-DEP-03, PAR-SRV-01, container, ci-only, scope-gated, out]
+    tags: [DEP-005, p0, PAR-DEP-03, PAR-SRV-01, container, ci-only, scope-gated, out, pending]
     steps:
       - given: a kind cluster and a Pod with an app container and the OpaNet.Server sidecar serving the bundle from a ConfigMap
         action: core.skip
@@ -121,7 +121,7 @@ tests:
         action: core.noop
   - name: dep-006-deploy-as-independent-service
     description: 'DEP-006 Deploy as independent service. OpaNet scenario(s): PAR-SRV-01, PAR-SRV-06.'
-    tags: [DEP-006, p0, PAR-SRV-01, PAR-SRV-06, process, ci-only, planned, scope-gated, out]
+    tags: [DEP-006, p0, PAR-SRV-01, PAR-SRV-06, process, ci-only, planned, scope-gated, out, pending]
     steps:
       - given: the published OpaNet.Server started as its own process with "--addr 127.0.0.1:0" and a policy and data file
         action: core.skip
@@ -133,7 +133,7 @@ tests:
         action: core.noop
   - name: dep-007-deploy-on-kubernetes
     description: 'DEP-007 Deploy on Kubernetes. OpaNet scenario(s): PAR-DEP-03, PAR-SRV-01.'
-    tags: [DEP-007, p0, PAR-DEP-03, PAR-SRV-01, container, ci-only, scope-gated, out]
+    tags: [DEP-007, p0, PAR-DEP-03, PAR-SRV-01, container, ci-only, scope-gated, out, pending]
     steps:
       - given: a kind cluster with a 2-replica OpaNet.Server Deployment and a ClusterIP Service with readiness probes on /health
         action: core.skip
@@ -147,7 +147,7 @@ tests:
         action: core.noop
   - name: dep-008-deploy-as-windows-service-using-service-wrapper
     description: 'DEP-008 Deploy as Windows service using service wrapper. OpaNet scenario(s): PAR-DEP-04.'
-    tags: [DEP-008, p1, PAR-DEP-04, process, ci-only, scope-gated, out]
+    tags: [DEP-008, p1, PAR-DEP-04, process, ci-only, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server published on windows-latest and registered with "sc.exe create opanet-parity"
         action: core.skip
@@ -161,7 +161,7 @@ tests:
         action: core.noop
   - name: dep-009-deploy-without-internet-access
     description: 'DEP-009 Deploy without internet access. OpaNet scenario(s): E2E-P9-10, E2E-P9-02.'
-    tags: [DEP-009, p1, E2E-P9-10, E2E-P9-02, local-fs, ci-only, existing, cover]
+    tags: [DEP-009, p1, E2E-P9-10, E2E-P9-02, local-fs, ci-only, existing, cover, pending, stage-h5]
     steps:
       - given: a nuget.config whose only source is ./packages
         action: repo.check
@@ -209,7 +209,7 @@ tests:
     description: >-
       DEP-010 Bootstrap using local policy. OpaNet scenario(s): E2E-P5-05, E2E-P5-12, E2E-P4-01. The brief's sample table
       (E2E-P4-01): admin, non-admin, suspended, locked and empty inputs.
-    tags: [DEP-010, p0, E2E-P5-05, E2E-P5-12, E2E-P4-01, local-fs, gate, existing, cover]
+    tags: [DEP-010, p0, E2E-P5-05, E2E-P5-12, E2E-P4-01, local-fs, gate, existing, cover, pending, stage-h3]
     setup:
       - action: fixture.workspace
       - action: fixture.writeFiles
@@ -310,7 +310,7 @@ tests:
             equals: true
   - name: dep-011-bootstrap-using-remote-bundle
     description: 'DEP-011 Bootstrap using remote bundle. OpaNet scenario(s): PAR-CP-01.'
-    tags: [DEP-011, p0, PAR-CP-01, loopback-http, ci-only, planned, scope-gated, out]
+    tags: [DEP-011, p0, PAR-CP-01, loopback-http, ci-only, planned, scope-gated, out, pending]
     steps:
       - given: a bundle built by "opanet build" served by a loopback bundle service, and OpaNet.Server configured with services.s.url
           and bundles.b.resource
@@ -324,7 +324,7 @@ tests:
         action: core.noop
   - name: dep-012-configure-persistent-bundle-storage
     description: 'DEP-012 Configure persistent bundle storage. OpaNet scenario(s): PAR-CP-04.'
-    tags: [DEP-012, p0, PAR-CP-04, loopback-http, ci-only, planned, scope-gated, out]
+    tags: [DEP-012, p0, PAR-CP-04, loopback-http, ci-only, planned, scope-gated, out, pending]
     steps:
       - given: 'OpaNet.Server with "persist: true" and a persistence_directory, after the bundle has activated'
         action: core.skip
@@ -338,7 +338,7 @@ tests:
     description: >-
       DEP-013 Upgrade OPA binary. OpaNet scenario(s): PAR-DEP-01. Updating a tool in place is tool.install into the same tool
       path from the other feed (proposal tool.update with allowDowngrade, 26.proposals.md).
-    tags: [DEP-013, p0, PAR-DEP-01, process, ci-only, new, defer]
+    tags: [DEP-013, p0, PAR-DEP-01, process, ci-only, new, defer, pending]
     steps:
       - given: opanet 0.0.1-lifecycle.1 installed in a tool path, and 0.0.1-lifecycle.2 in a second local feed
         action: tool.install
@@ -382,7 +382,7 @@ tests:
         toolPath: ${capture.after.toolPath}
   - name: dep-014-upgrade-container-image
     description: 'DEP-014 Upgrade container image. OpaNet scenario(s): PAR-DEP-02.'
-    tags: [DEP-014, p0, PAR-DEP-02, container, ci-only, scope-gated, out]
+    tags: [DEP-014, p0, PAR-DEP-02, container, ci-only, scope-gated, out, pending]
     steps:
       - given: the DEP-002 container running opanet-server:test-a
         action: core.skip
@@ -396,7 +396,7 @@ tests:
     description: >-
       DEP-015 Roll back OPA version. OpaNet scenario(s): PAR-DEP-01. Updating a tool in place is tool.install into the same
       tool path from the other feed (proposal tool.update with allowDowngrade, 26.proposals.md).
-    tags: [DEP-015, p0, PAR-DEP-01, process, ci-only, new, defer]
+    tags: [DEP-015, p0, PAR-DEP-01, process, ci-only, new, defer, pending]
     steps:
       - given: opanet 0.0.1-lifecycle.2 installed in a tool path
         action: tool.install
@@ -444,7 +444,7 @@ tests:
       DEP-016 Upgrade policy independently of OPA. OpaNet scenario(s): PAR-EMB-14, PAR-CP-02. engine.evalMany cannot build
       a second engine half-way through its run without swapping, so B is built between two batches of A's evaluations (proposal
       engine.evalMany buildDuring, 26.proposals.md).
-    tags: [DEP-016, p0, PAR-EMB-14, PAR-CP-02, local-fs, gate, new, merge]
+    tags: [DEP-016, p0, PAR-EMB-14, PAR-CP-02, local-fs, gate, new, merge, pending, stage-pg-29]
     setup:
       - action: fixture.workspace
     steps:
@@ -550,7 +550,7 @@ tests:
             isTrue: true
   - name: dep-017-roll-back-policy-independently-of-opa
     description: 'DEP-017 Roll back policy independently of OPA. OpaNet scenario(s): PAR-EMB-14.'
-    tags: [DEP-017, p0, PAR-EMB-14, local-fs, gate, new, merge]
+    tags: [DEP-017, p0, PAR-EMB-14, local-fs, gate, new, merge, pending, stage-h3]
     setup:
       - action: fixture.workspace
       - action: bundle.write
@@ -661,7 +661,7 @@ tests:
             equals: r1
   - name: dep-018-rotate-configuration-and-secrets
     description: 'DEP-018 Rotate configuration and secrets. OpaNet scenario(s): PAR-CP-07, PAR-NET-01.'
-    tags: [DEP-018, p0, PAR-CP-07, PAR-NET-01, process, ci-only, planned, scope-gated, out]
+    tags: [DEP-018, p0, PAR-CP-07, PAR-NET-01, process, ci-only, planned, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server downloading a bundle with a bearer token read from token_path, and serving HTTPS with --tls-cert-refresh-period
           100ms
@@ -674,7 +674,7 @@ tests:
         action: core.noop
   - name: dep-019-configure-cpu-and-memory-limits
     description: 'DEP-019 Configure CPU and memory limits. OpaNet scenario(s): PAR-DEP-02.'
-    tags: [DEP-019, p1, PAR-DEP-02, container, ci-only, scope-gated, out]
+    tags: [DEP-019, p1, PAR-DEP-02, container, ci-only, scope-gated, out, pending]
     steps:
       - given: the DEP-002 container started with "--memory 256m --cpus 0.5"
         action: core.skip
@@ -686,7 +686,7 @@ tests:
         action: core.noop
   - name: dep-020-uninstall-and-clean-up-resources
     description: 'DEP-020 Uninstall and clean up resources. OpaNet scenario(s): PAR-DEP-01.'
-    tags: [DEP-020, p1, PAR-DEP-01, process, ci-only, new, defer]
+    tags: [DEP-020, p1, PAR-DEP-01, process, ci-only, new, defer, pending]
     steps:
       - given: opanet installed in a tool path from a local feed
         action: tool.install

@@ -20,7 +20,7 @@ tests:
       OBS-001 Structured JSON logging. OpaNet scenario(s): PAR-SRV-11, PAR-DES-05. The host's stdout is read from the file
       the process-mode host.start records (proposal host.start stdoutPath capture, or host.logs); a per-line JSON check needs
       the proposed host.logs events.
-    tags: [OBS-001, p1, PAR-SRV-11, PAR-DES-05, process, ci-only, new, defer]
+    tags: [OBS-001, p1, PAR-SRV-11, PAR-DES-05, process, ci-only, new, defer, pending]
     steps:
       - given: the published designer host started with --urls http://127.0.0.1:0 --Logging:Console:FormatterName json and
           no Workspace:Root
@@ -79,7 +79,7 @@ tests:
     description: >-
       OBS-002 Log severity filtering. OpaNet scenario(s): PAR-SRV-09, PAR-SRV-11, PAR-DES-05. The host's stdout is read from
       the file the process-mode host.start records (proposal host.start stdoutPath capture, or host.logs).
-    tags: [OBS-002, p1, PAR-SRV-09, PAR-SRV-11, PAR-DES-05, process, ci-only, new, defer]
+    tags: [OBS-002, p1, PAR-SRV-09, PAR-SRV-11, PAR-DES-05, process, ci-only, new, defer, pending]
     steps:
       - given: the published designer host started as in OBS-001 plus --Logging:LogLevel:OpaNet Error
         action: host.start
@@ -126,7 +126,7 @@ tests:
       - action: host.stop
   - name: obs-003-prometheus-metrics-endpoint
     description: 'OBS-003 Prometheus metrics endpoint. OpaNet scenario(s): PAR-OBS-01.'
-    tags: [OBS-003, p1, PAR-OBS-01, process, ci-only, planned, out]
+    tags: [OBS-003, p1, PAR-OBS-01, process, ci-only, planned, out, pending]
     steps:
       - given: OpaNet.Server after PUT /v1/policies/x and POST /v1/data/x
         action: core.skip
@@ -140,7 +140,7 @@ tests:
     description: >-
       OBS-004 HTTP request counter. OpaNet scenario(s): PAR-OBS-01, PAR-DES-06. Span tags are matched as text in the span's
       tag object, because tag names such as http.route contain dots.
-    tags: [OBS-004, p1, PAR-OBS-01, PAR-DES-06, designer-host, gate, new, cover]
+    tags: [OBS-004, p1, PAR-OBS-01, PAR-DES-06, designer-host, gate, new, cover, pending, stage-pg-37]
     examples:
       - config: ''
         request: the E2E-P7-08 request
@@ -225,7 +225,7 @@ tests:
       - action: host.stop
   - name: obs-005-http-request-latency-histogram
     description: 'OBS-005 HTTP request latency histogram. OpaNet scenario(s): PAR-OBS-01.'
-    tags: [OBS-005, p1, PAR-OBS-01, process, ci-only, planned, out]
+    tags: [OBS-005, p1, PAR-OBS-01, process, ci-only, planned, out, pending]
     steps:
       - given: OpaNet.Server with configured histogram buckets
         action: core.skip
@@ -237,7 +237,7 @@ tests:
         action: core.noop
   - name: obs-007-process-cpu-and-memory-metrics
     description: 'OBS-007 Process CPU and memory metrics. OpaNet scenario(s): PAR-OBS-22.'
-    tags: [OBS-007, p1, PAR-OBS-22, process, ci-only, scope-gated, out]
+    tags: [OBS-007, p1, PAR-OBS-22, process, ci-only, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server after 10 POST /v1/data/x/allow requests
         action: core.skip
@@ -253,7 +253,7 @@ tests:
   - name: obs-008-policy-evaluation-timing
     description: >-
       OBS-008 Policy evaluation timing. OpaNet scenario(s): E2E-P4-19, E2E-P4-11, E2E-P7-08, PAR-CLI-04, PAR-OBS-02.
-    tags: [OBS-008, p1, E2E-P4-19, E2E-P4-11, E2E-P7-08, PAR-CLI-04, PAR-OBS-02, in-process, gate, existing, cover]
+    tags: [OBS-008, p1, E2E-P4-19, E2E-P4-11, E2E-P7-08, PAR-CLI-04, PAR-OBS-02, in-process, gate, existing, cover, pending, stage-h4]
     steps:
       - given: a MeterListener subscribed to "OpaNet.Rego"
         action: telemetry.listen
@@ -365,7 +365,7 @@ tests:
       - action: host.stop
   - name: obs-009-policy-compilation-timing
     description: 'OBS-009 Policy compilation timing. OpaNet scenario(s): E2E-P4-19, PAR-OBS-02.'
-    tags: [OBS-009, p1, E2E-P4-19, PAR-OBS-02, in-process, gate, existing, out]
+    tags: [OBS-009, p1, E2E-P4-19, PAR-OBS-02, in-process, gate, existing, out, pending]
     steps:
       - given: an ActivityListener and a MeterListener subscribed to "OpaNet.Rego"
         action: core.skip
@@ -380,7 +380,7 @@ tests:
   - name: obs-010-bundle-download-and-activation-metrics
     description: >-
       OBS-010 Bundle download and activation metrics. OpaNet scenario(s): PAR-OBS-10, PAR-OBS-23.
-    tags: [OBS-010, p1, PAR-OBS-10, PAR-OBS-23, process, ci-only, scope-gated, out]
+    tags: [OBS-010, p1, PAR-OBS-10, PAR-OBS-23, process, ci-only, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server with status.prometheus true and bundle "main" whose r1 activates and whose r2 has a parse error
         action: core.skip
@@ -394,7 +394,7 @@ tests:
         action: core.noop
   - name: obs-011-decision-log-delivery-metrics
     description: 'OBS-011 Decision-log delivery metrics. OpaNet scenario(s): PAR-OBS-24.'
-    tags: [OBS-011, p1, PAR-OBS-24, process, ci-only, scope-gated, out]
+    tags: [OBS-011, p1, PAR-OBS-24, process, ci-only, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server with a log service answering 500 then 204, status.service and status.prometheus true
         action: core.skip
@@ -409,7 +409,7 @@ tests:
         action: core.noop
   - name: obs-012-decision-log-dropped-event-metrics
     description: 'OBS-012 Decision-log dropped-event metrics. OpaNet scenario(s): PAR-OBS-25.'
-    tags: [OBS-012, p1, PAR-OBS-25, process, ci-only, scope-gated, out]
+    tags: [OBS-012, p1, PAR-OBS-25, process, ci-only, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server with reporting.buffer_type "event", buffer_size_limit_events 2 and a log service that always
           answers 500
@@ -425,7 +425,7 @@ tests:
       OBS-013 OpenTelemetry trace export. OpaNet scenario(s): E2E-P7-15, PAR-OBS-03, PAR-OBS-04, PAR-DES-07. Stopping the
       host disposes the TracerProvider and MeterProvider, which force-flushes them (proposal host.flushTelemetry for an explicit
       flush on a running host).
-    tags: [OBS-013, p1, E2E-P7-15, PAR-OBS-03, PAR-OBS-04, PAR-DES-07, loopback-http, gate, new, defer]
+    tags: [OBS-013, p1, E2E-P7-15, PAR-OBS-03, PAR-OBS-04, PAR-DES-07, loopback-http, gate, new, defer, pending]
     steps:
       - given: a fake OTLP/HTTP collector on 127.0.0.1:0 and a DesignerHostFactory host with Telemetry:OtlpEndpoint pointing
           at it and OTEL_EXPORTER_OTLP_PROTOCOL http/protobuf
@@ -580,7 +580,7 @@ tests:
       - action: host.stop
   - name: obs-014-incoming-trace-context-propagation
     description: 'OBS-014 Incoming trace-context propagation. OpaNet scenario(s): E2E-P7-15, PAR-OBS-04.'
-    tags: [OBS-014, p1, E2E-P7-15, PAR-OBS-04, designer-host, gate, existing, out]
+    tags: [OBS-014, p1, E2E-P7-15, PAR-OBS-04, designer-host, gate, existing, out, pending]
     steps:
       - given: a DesignerHostFactory host and an ActivityListener on "OpaNet.Rego"
         action: core.skip
@@ -594,7 +594,7 @@ tests:
     description: >-
       OBS-015 Outgoing HTTP trace propagation. OpaNet scenario(s): PAR-OBS-04, PAR-OBS-26. The trace id T is the one the rego.eval
       activity carries; engine.eval cannot start inside a caller-supplied parent activity (proposal engine.eval traceparent).
-    tags: [OBS-015, p1, PAR-OBS-04, PAR-OBS-26, loopback-http, gate, new, defer]
+    tags: [OBS-015, p1, PAR-OBS-04, PAR-OBS-26, loopback-http, gate, new, defer, pending]
     steps:
       - given: an engine with AddNetBuiltins() using a real SocketsHttpHandler and a loopback stub that records headers
         action: httpstub.start
@@ -650,7 +650,7 @@ tests:
             equals: ${capture.evalSpan.spans.0.traceId}
   - name: obs-016-correlate-traces-with-decision-id
     description: 'OBS-016 Correlate traces with decision ID. OpaNet scenario(s): PAR-OBS-05.'
-    tags: [OBS-016, p1, PAR-OBS-05, process, ci-only, planned, out]
+    tags: [OBS-016, p1, PAR-OBS-05, process, ci-only, planned, out, pending]
     steps:
       - given: OpaNet.Server exporting spans to an in-test collector with console decision logs and a system.authz policy
           denying one path
@@ -667,7 +667,7 @@ tests:
     description: >-
       OBS-017 OTLP collector unavailable. OpaNet scenario(s): PAR-REL-15. The ForceFlush calls run when the host stops; the
       absence of OpaNet.* Error log entries is not asserted, since the catalog cannot read the host's log (proposal host.logs).
-    tags: [OBS-017, p1, PAR-REL-15, loopback-http, gate, new, defer]
+    tags: [OBS-017, p1, PAR-REL-15, loopback-http, gate, new, defer, pending]
     steps:
       - given: a DesignerHostFactory host with Telemetry:OtlpEndpoint pointing at a 127.0.0.1 port with nothing listening
         action: host.start
@@ -748,7 +748,7 @@ tests:
       - action: host.stop
   - name: obs-018-trace-sampling-configuration
     description: 'OBS-018 Trace sampling configuration. OpaNet scenario(s): PAR-OBS-27.'
-    tags: [OBS-018, p1, PAR-OBS-27, process, ci-only, scope-gated, out]
+    tags: [OBS-018, p1, PAR-OBS-27, process, ci-only, scope-gated, out, pending]
     examples:
       - percent: '0'
         spans: '1'
@@ -765,7 +765,7 @@ tests:
         action: core.noop
   - name: obs-019-query-explanation-output
     description: 'OBS-019 Query explanation output. OpaNet scenario(s): PAR-CLI-03, PAR-SRV-07.'
-    tags: [OBS-019, p1, PAR-CLI-03, PAR-SRV-07, golden, gate, planned, cover]
+    tags: [OBS-019, p1, PAR-CLI-03, PAR-SRV-07, golden, gate, planned, cover, pending, stage-pg-25]
     examples:
       - explain: full
         varValues: 'false'
@@ -860,7 +860,7 @@ tests:
             isTrue: true
   - name: obs-020-evaluation-profiling
     description: 'OBS-020 Evaluation profiling. OpaNet scenario(s): PAR-CLI-04.'
-    tags: [OBS-020, p1, PAR-CLI-04, in-process, gate, planned, cover]
+    tags: [OBS-020, p1, PAR-CLI-04, in-process, gate, planned, cover, pending, stage-pg-18]
     steps:
       - given: a policy with 3 rules
         action: fixture.workspace
@@ -919,7 +919,7 @@ tests:
     description: >-
       OBS-021 Metric cardinality under load. OpaNet scenario(s): PAR-OBS-28. Distinct tag sets and tag values are read from
       the proposed telemetry.collect tagSetCount and tagValues captures.
-    tags: [OBS-021, p1, PAR-OBS-28, in-process, gate, new, defer]
+    tags: [OBS-021, p1, PAR-OBS-28, in-process, gate, new, defer, pending]
     steps:
       - given: a MeterListener on "OpaNet.Rego" and "OpaNet.Rego.LanguageServer" recording every tag set
         action: telemetry.listen
@@ -2362,7 +2362,7 @@ tests:
       - action: host.stop
   - name: obs-022-telemetry-resource-consumption
     description: 'OBS-022 Telemetry resource consumption. OpaNet scenario(s): PAR-PERF-26.'
-    tags: [OBS-022, p1, PAR-PERF-26, in-process, ci-only, new, out]
+    tags: [OBS-022, p1, PAR-PERF-26, in-process, ci-only, new, out, pending]
     steps:
       - given: the benchmark TelemetryOverheadBenchmarks evaluating the E2E-P4-01 query with and without telemetry listeners
         action: core.skip

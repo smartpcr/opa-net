@@ -45,7 +45,7 @@ documents.
 | AD-3 | The per-case context type is **`AcceptanceCase`** (namespace `OpaNet.Acceptance.Hosting`). Source-plan prose that says `CaseContext` means this type. | ID-4 | F-3. |
 | AD-4 | Run-scoped state is an `AcceptanceRun` returned from `OpaNetExtension.Start(...)` as `RunState.State` and read from `ActionRequest.State`. H0 step 8 verifies the runtime hands that object to every handler; fallback is a process-static `AcceptanceRun.Current` set in `Start`. | ID-4 | F-2. No static mutable state in handlers. |
 | AD-5 | A case is identified by **`CaseKey(Suite, Case, ExamplesRow)`** taken from `ActionRequest.Ref`. | ID-4 | Examples rows are separate tests; they must not share engines or workspaces. |
-| AD-6 | Tags are parsed **by vocabulary, not position**, and are rewritten only by `opanet-acceptance ledger` (a verb in `OpaNet.Acceptance.Cli`) that locates each `tags` node with `SuiteDocument.At(pointer)` and rewrites that span alone, leaving every other byte of the suite unchanged. The "vote is the last tag" rule in `tests/bdd/README.md` becomes "exactly one vote tag". | ID-2, HD-02 | F-8. Two new tags (stage, switch) are appended after the vote. |
+| AD-6 | Tags are parsed **by vocabulary, not position**, and are rewritten only by `suiterun ledger` (a verb in `OpaNet.Acceptance.Cli`) that locates each `tags` node with `SuiteDocument.At(pointer)` and rewrites that span alone, leaving every other byte of the suite unchanged. The "vote is the last tag" rule in `tests/bdd/README.md` becomes "exactly one vote tag". | ID-2, HD-02 | F-8. Two new tags (stage, switch) are appended after the vote. |
 | AD-7 | Stage status lives in a committed, machine-readable **`tests/bdd/stages.yaml`** (3.2). A stage closes by flipping `status: closed` and setting `closedIn: pr-<number>` (known before merge) in the PR that satisfies the closing rule; the merge commit and the post-merge `main` gate run are recorded afterwards in the evidence record (3.6), never committed. | HD-03, ID-9 | "Every active case's stage is closed" needs a source of truth a test can read. |
 | AD-8 | The CI job `acceptance-process` runs `TestCategory=active&TestCategory=ci-only` (all ci-only cases, process or not). **Operator-pinned (`off-gate-runner`)**: `off-gate` cases (today only FUZ-019) are run manually by the stage owner with `TestCategory=active&TestCategory=off-gate`, and the TRX is attached to the stage's evidence record (AC-08); no scheduled job, no re-tagging. | ID-2, ID-3, HD-12 | F-9. |
 | AD-9 | A `HygieneScanner` in `OpaNet.TestFixtures` implements the C-43 scan; `TestHygieneTests` (in `tests/OpaNet.Syntax.Tests`, beside `WorkflowGuardTests`) runs it over every test project on the gate, and `repo.check check: testHygiene` returns its findings. | ID-6 | F-6. |
@@ -738,7 +738,7 @@ job acceptance-process (ubuntu-latest, windows-latest; Release)
 ```
 developer: implement the handler(s) the case reaches; add them to OpaNetActions.Implemented
            dotnet test <MsTest> --filter "Name=<case>"        (runs even while pending)
-           opanet-acceptance ledger activate <CATALOG-ID>      (pending -> active, position-based edit)
+           suiterun ledger activate <CATALOG-ID>      (pending -> active, position-based edit)
 PR:        gate runs it (active & gate) + AcceptanceGuardTests
              - action reached but not in Implemented        -> guard fails
              - stage tag's stage still open in stages.yaml  -> guard fails
@@ -843,7 +843,7 @@ and H1 first; H2/H3/H4/H6 independent of each other; H5 after H3. Every stage cl
 ## 8. Alignment notes for sibling documents
 
 1. **Naming**: `AcceptanceCase` (not `CaseContext`), `AcceptanceRun`, `CaseKey`, drivers in
-   `OpaNet.Acceptance.Drivers`, `stages.yaml`, `opanet-acceptance ledger` verb. Use these names in the tech spec and
+   `OpaNet.Acceptance.Drivers`, `stages.yaml`, `suiterun ledger` verb. Use these names in the tech spec and
    the implementation plan.
 2. **CI filter**: `acceptance-process` selects `active&ci-only`, not `active&ci-only&process` (AD-8; SEC-029 and
    DEP-009 are `local-fs, ci-only`). `e2e-scenarios.md` should include a scenario proving a non-process `ci-only`

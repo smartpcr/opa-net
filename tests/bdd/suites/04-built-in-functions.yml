@@ -15,7 +15,7 @@ afterEach:
 tests:
   - name: blt-001-arithmetic
     description: 'BLT-001 Arithmetic. OpaNet scenario(s): E2E-P4-16.'
-    tags: [BLT-001, p0, E2E-P4-16, in-process, gate, existing, cover]
+    tags: [BLT-001, p0, E2E-P4-16, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: a default RegoEngineBuilder and the conformance corpus directory "arithmetic"
         action: engine.build
@@ -56,7 +56,7 @@ tests:
             equals: 2147483648
   - name: blt-002-aggregation
     description: 'BLT-002 Aggregation. OpaNet scenario(s): E2E-P4-16.'
-    tags: [BLT-002, p0, E2E-P4-16, in-process, gate, existing, cover]
+    tags: [BLT-002, p0, E2E-P4-16, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: a default RegoEngineBuilder and the conformance corpus directory "aggregates"
         action: engine.build
@@ -95,7 +95,7 @@ tests:
             equals: 6
   - name: blt-003-array-operations
     description: 'BLT-003 Array operations. OpaNet scenario(s): E2E-P4-16.'
-    tags: [BLT-003, p0, E2E-P4-16, in-process, gate, existing, cover]
+    tags: [BLT-003, p0, E2E-P4-16, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: a default RegoEngineBuilder and the array.concat cases of corpus directory "array"
         action: engine.build
@@ -128,7 +128,7 @@ tests:
             equals: 0
   - name: blt-004-set-operations
     description: 'BLT-004 Set operations. OpaNet scenario(s): E2E-P4-16.'
-    tags: [BLT-004, p0, E2E-P4-16, in-process, gate, existing, cover]
+    tags: [BLT-004, p0, E2E-P4-16, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: a default RegoEngineBuilder and the corpus directory "intersection"
         action: engine.build
@@ -165,7 +165,7 @@ tests:
             isTrue: true
   - name: blt-005-object-operations
     description: 'BLT-005 Object operations. OpaNet scenario(s): E2E-P4-16, E2E-P4-14.'
-    tags: [BLT-005, p0, E2E-P4-16, E2E-P4-14, in-process, gate, existing, cover]
+    tags: [BLT-005, p0, E2E-P4-16, E2E-P4-14, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: a default RegoEngineBuilder and the corpus directory "objectget"
         action: engine.build
@@ -199,7 +199,7 @@ tests:
             equals: 0
   - name: blt-006-string-concatenation
     description: 'BLT-006 String concatenation. OpaNet scenario(s): E2E-P4-16.'
-    tags: [BLT-006, p0, E2E-P4-16, in-process, gate, existing, cover]
+    tags: [BLT-006, p0, E2E-P4-16, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: a default RegoEngineBuilder
         action: engine.build
@@ -228,7 +228,7 @@ tests:
             equals: 5
   - name: blt-007-string-matching
     description: 'BLT-007 String matching. OpaNet scenario(s): E2E-P4-16.'
-    tags: [BLT-007, p0, E2E-P4-16, in-process, gate, existing, cover]
+    tags: [BLT-007, p0, E2E-P4-16, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: a default RegoEngineBuilder
         action: engine.build
@@ -262,7 +262,7 @@ tests:
             equals: 2
   - name: blt-008-string-transformation
     description: 'BLT-008 String transformation. OpaNet scenario(s): E2E-P4-16.'
-    tags: [BLT-008, p0, E2E-P4-16, in-process, gate, existing, cover]
+    tags: [BLT-008, p0, E2E-P4-16, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: a default RegoEngineBuilder
         action: engine.build
@@ -288,7 +288,7 @@ tests:
             equals: 1
   - name: blt-009-string-splitting
     description: 'BLT-009 String splitting. OpaNet scenario(s): E2E-P4-16.'
-    tags: [BLT-009, p0, E2E-P4-16, in-process, gate, existing, cover]
+    tags: [BLT-009, p0, E2E-P4-16, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: a default RegoEngineBuilder
         action: engine.build
@@ -321,7 +321,7 @@ tests:
             equals: 5
   - name: blt-010-regular-expressions
     description: 'BLT-010 Regular expressions. OpaNet scenario(s): PAR-BI-04.'
-    tags: [BLT-010, p0, PAR-BI-04, in-process, gate, planned, cover]
+    tags: [BLT-010, p0, PAR-BI-04, in-process, gate, planned, cover, pending, stage-pg-06]
     steps:
       - given: the full profile with the regex builtins of PG-06
         action: engine.build
@@ -368,7 +368,7 @@ tests:
             isFalse: true
   - name: blt-011-glob-matching
     description: 'BLT-011 Glob matching. OpaNet scenario(s): PAR-BI-04.'
-    tags: [BLT-011, p0, PAR-BI-04, in-process, gate, planned, cover]
+    tags: [BLT-011, p0, PAR-BI-04, in-process, gate, planned, cover, pending, stage-pg-06]
     steps:
       - given: the full profile with glob.match from PG-06
         action: engine.build
@@ -394,7 +394,7 @@ tests:
             equals: 0
   - name: blt-012-type-checking
     description: 'BLT-012 Type checking. OpaNet scenario(s): E2E-P4-16.'
-    tags: [BLT-012, p0, E2E-P4-16, in-process, gate, existing, cover]
+    tags: [BLT-012, p0, E2E-P4-16, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: a default RegoEngineBuilder and the corpus directory "typebuiltin"
         action: engine.build
@@ -430,7 +430,7 @@ tests:
             equals: 0
   - name: blt-013-type-conversion
     description: 'BLT-013 Type conversion. OpaNet scenario(s): E2E-P4-16.'
-    tags: [BLT-013, p0, E2E-P4-16, in-process, gate, existing, cover]
+    tags: [BLT-013, p0, E2E-P4-16, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: a default RegoEngineBuilder and the corpus directory "casts"
         action: engine.build
@@ -467,7 +467,7 @@ tests:
             equals: 0
   - name: blt-014-json-encoding-and-decoding
     description: 'BLT-014 JSON encoding and decoding. OpaNet scenario(s): E2E-P4-14, E2E-P4-16.'
-    tags: [BLT-014, p0, E2E-P4-14, E2E-P4-16, in-process, gate, existing, cover]
+    tags: [BLT-014, p0, E2E-P4-14, E2E-P4-16, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: a default RegoEngineBuilder
         action: engine.build
@@ -507,7 +507,7 @@ tests:
             equals: 7
   - name: blt-015-yaml-encoding-and-decoding
     description: 'BLT-015 YAML encoding and decoding. OpaNet scenario(s): PAR-BI-02.'
-    tags: [BLT-015, p0, PAR-BI-02, in-process, gate, planned, cover]
+    tags: [BLT-015, p0, PAR-BI-02, in-process, gate, planned, cover, pending, stage-pg-04]
     steps:
       - given: the full profile with the yaml builtins of PG-04
         action: engine.build
@@ -538,7 +538,7 @@ tests:
             isTrue: true
   - name: blt-016-base64-encoding
     description: 'BLT-016 Base64 encoding. OpaNet scenario(s): E2E-P4-16.'
-    tags: [BLT-016, p0, E2E-P4-16, in-process, gate, existing, cover]
+    tags: [BLT-016, p0, E2E-P4-16, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: a default RegoEngineBuilder
         action: engine.build
@@ -568,7 +568,7 @@ tests:
             equals: 6
   - name: blt-017-url-encoding
     description: 'BLT-017 URL encoding. OpaNet scenario(s): PAR-BI-02.'
-    tags: [BLT-017, p0, PAR-BI-02, in-process, gate, planned, cover]
+    tags: [BLT-017, p0, PAR-BI-02, in-process, gate, planned, cover, pending, stage-pg-04]
     steps:
       - given: the full profile with the urlquery builtins of PG-04
         action: engine.build
@@ -596,7 +596,7 @@ tests:
             equals: ${capture.run.caseCount}
   - name: blt-018-hashing
     description: 'BLT-018 Hashing. OpaNet scenario(s): PAR-BI-08.'
-    tags: [BLT-018, p0, PAR-BI-08, in-process, gate, planned, cover]
+    tags: [BLT-018, p0, PAR-BI-08, in-process, gate, planned, cover, pending, stage-pg-09]
     steps:
       - given: a RegoEngineBuilder with AddCryptoBuiltins() (PG-09)
         action: engine.build
@@ -626,7 +626,7 @@ tests:
             equals: 0
   - name: blt-019-hmac-validation
     description: 'BLT-019 HMAC validation. OpaNet scenario(s): PAR-BI-08.'
-    tags: [BLT-019, p0, PAR-BI-08, in-process, gate, planned, cover]
+    tags: [BLT-019, p0, PAR-BI-08, in-process, gate, planned, cover, pending, stage-pg-09]
     steps:
       - given: a RegoEngineBuilder with AddCryptoBuiltins() (PG-09)
         action: engine.build
@@ -667,7 +667,7 @@ tests:
             isFalse: true
   - name: blt-020-x-509-certificate-parsing
     description: 'BLT-020 X.509 certificate parsing. OpaNet scenario(s): PAR-BI-08.'
-    tags: [BLT-020, p0, PAR-BI-08, in-process, gate, planned, cover]
+    tags: [BLT-020, p0, PAR-BI-08, in-process, gate, planned, cover, pending, stage-pg-09]
     steps:
       - given: a RegoEngineBuilder with AddCryptoBuiltins() (PG-09)
         action: engine.build
@@ -734,7 +734,7 @@ tests:
             equals: ${capture.run.caseCount}
   - name: blt-021-jwt-decoding
     description: 'BLT-021 JWT decoding. OpaNet scenario(s): PAR-BI-09.'
-    tags: [BLT-021, p0, PAR-BI-09, in-process, gate, planned, cover]
+    tags: [BLT-021, p0, PAR-BI-09, in-process, gate, planned, cover, pending, stage-pg-10]
     steps:
       - given: a RegoEngineBuilder with AddCryptoBuiltins() (PG-10)
         action: engine.build
@@ -769,7 +769,7 @@ tests:
             equals: 49f94ac7044948c78a285d904f87f0a4c7897f7e8f3a4eb2255fda750b2cc397
   - name: blt-022-jwt-signature-verification
     description: 'BLT-022 JWT signature verification. OpaNet scenario(s): PAR-BI-09.'
-    tags: [BLT-022, p0, PAR-BI-09, in-process, gate, planned, cover]
+    tags: [BLT-022, p0, PAR-BI-09, in-process, gate, planned, cover, pending, stage-pg-10]
     steps:
       - given: a RegoEngineBuilder with AddCryptoBuiltins() (PG-10)
         action: engine.build
@@ -803,7 +803,7 @@ tests:
             isFalse: true
   - name: blt-023-jwt-verification-constraints
     description: 'BLT-023 JWT verification constraints. OpaNet scenario(s): PAR-BI-09.'
-    tags: [BLT-023, p0, PAR-BI-09, in-process, gate, planned, cover]
+    tags: [BLT-023, p0, PAR-BI-09, in-process, gate, planned, cover, pending, stage-pg-10]
     steps:
       - given: a RegoEngineBuilder with AddCryptoBuiltins() and EvalOptions.Now fixed per corpus case
         action: engine.build
@@ -836,7 +836,7 @@ tests:
             isTrue: true
   - name: blt-024-timestamp-parsing
     description: 'BLT-024 Timestamp parsing. OpaNet scenario(s): PAR-BI-07.'
-    tags: [BLT-024, p0, PAR-BI-07, in-process, gate, planned, cover]
+    tags: [BLT-024, p0, PAR-BI-07, in-process, gate, planned, cover, pending, stage-pg-08]
     steps:
       - given: the full profile with the time builtins of PG-08
         action: engine.build
@@ -865,7 +865,7 @@ tests:
             equals: 0
   - name: blt-025-time-calculations
     description: 'BLT-025 Time calculations. OpaNet scenario(s): PAR-BI-07.'
-    tags: [BLT-025, p0, PAR-BI-07, in-process, gate, planned, cover]
+    tags: [BLT-025, p0, PAR-BI-07, in-process, gate, planned, cover, pending, stage-pg-08]
     steps:
       - given: the full profile with the time builtins of PG-08
         action: engine.build
@@ -883,7 +883,7 @@ tests:
     description: >-
       BLT-026 Time zones. OpaNet scenario(s): PAR-BI-07. The suite runs on the Linux and Windows CI legs, so the DST assertions
       hold on both.
-    tags: [BLT-026, p0, PAR-BI-07, in-process, gate, planned, cover]
+    tags: [BLT-026, p0, PAR-BI-07, in-process, gate, planned, cover, pending, stage-pg-08]
     steps:
       - given: the full profile with the time builtins of PG-08
         action: engine.build
@@ -918,7 +918,7 @@ tests:
             isNull: true
   - name: blt-027-network-cidr-containment
     description: 'BLT-027 Network CIDR containment. OpaNet scenario(s): PAR-BI-10.'
-    tags: [BLT-027, p0, PAR-BI-10, in-process, gate, planned, cover]
+    tags: [BLT-027, p0, PAR-BI-10, in-process, gate, planned, cover, pending, stage-pg-11]
     steps:
       - given: a RegoEngineBuilder with AddNetBuiltins() (PG-11)
         action: engine.build
@@ -947,7 +947,7 @@ tests:
             equals: ${capture.run.caseCount}
   - name: blt-028-network-cidr-overlap
     description: 'BLT-028 Network CIDR overlap. OpaNet scenario(s): PAR-BI-10.'
-    tags: [BLT-028, p0, PAR-BI-10, in-process, gate, planned, cover]
+    tags: [BLT-028, p0, PAR-BI-10, in-process, gate, planned, cover, pending, stage-pg-11]
     steps:
       - given: a RegoEngineBuilder with AddNetBuiltins() (PG-11)
         action: engine.build
@@ -976,7 +976,7 @@ tests:
             equals: ${capture.run.caseCount}
   - name: blt-029-dns-resolution
     description: 'BLT-029 DNS resolution. OpaNet scenario(s): PAR-BI-10.'
-    tags: [BLT-029, p0, PAR-BI-10, in-process, gate, planned, cover]
+    tags: [BLT-029, p0, PAR-BI-10, in-process, gate, planned, cover, pending, stage-pg-11]
     steps:
       - given: AddNetBuiltins() with a fake IDnsResolver mapping "svc.example.test" to 10.0.0.1 and fd00::1
         why: The fake resolver answers only the mapped name and fails every other lookup.
@@ -1017,7 +1017,7 @@ tests:
             equals: eval_builtin_error
   - name: blt-030-external-http-calls
     description: 'BLT-030 External HTTP calls. OpaNet scenario(s): PAR-BI-17.'
-    tags: [BLT-030, p0, PAR-BI-17, loopback-http, gate, new, cover]
+    tags: [BLT-030, p0, PAR-BI-17, loopback-http, gate, new, cover, pending, stage-pg-12]
     steps:
       - given: AddNetBuiltins() and a LoopbackHttpFixture on 127.0.0.1:0 serving GET /items as 200 application/json {"items":[1,2]}
         action: httpstub.start
@@ -1079,7 +1079,7 @@ tests:
             matches: ^OpaNet/\d+\.\d+
   - name: blt-031-graph-reachability
     description: 'BLT-031 Graph reachability. OpaNet scenario(s): PAR-BI-06.'
-    tags: [BLT-031, p0, PAR-BI-06, in-process, gate, planned, cover]
+    tags: [BLT-031, p0, PAR-BI-06, in-process, gate, planned, cover, pending, stage-pg-07]
     steps:
       - given: the full profile with graph.reachable from PG-07
         action: engine.build
@@ -1109,7 +1109,7 @@ tests:
             equals: ${capture.run.caseCount}
   - name: blt-032-semantic-version-comparison
     description: 'BLT-032 Semantic version comparison. OpaNet scenario(s): PAR-BI-06.'
-    tags: [BLT-032, p0, PAR-BI-06, in-process, gate, planned, cover]
+    tags: [BLT-032, p0, PAR-BI-06, in-process, gate, planned, cover, pending, stage-pg-07]
     steps:
       - given: the full profile with the semver builtins of PG-07
         action: engine.build
@@ -1135,7 +1135,7 @@ tests:
             equals: ${capture.run.caseCount}
   - name: blt-033-units-parsing
     description: 'BLT-033 Units parsing. OpaNet scenario(s): PAR-BI-06.'
-    tags: [BLT-033, p0, PAR-BI-06, in-process, gate, planned, cover]
+    tags: [BLT-033, p0, PAR-BI-06, in-process, gate, planned, cover, pending, stage-pg-07]
     steps:
       - given: the full profile with the units builtins of PG-07
         action: engine.build
@@ -1161,7 +1161,7 @@ tests:
             equals: 0
   - name: blt-034-json-filtering-and-removal
     description: 'BLT-034 JSON filtering and removal. OpaNet scenario(s): PAR-BI-03.'
-    tags: [BLT-034, p0, PAR-BI-03, in-process, gate, planned, cover]
+    tags: [BLT-034, p0, PAR-BI-03, in-process, gate, planned, cover, pending, stage-pg-05]
     steps:
       - given: the full profile with json.remove and json.filter from PG-05
         action: engine.build
@@ -1189,7 +1189,7 @@ tests:
             equals: ${capture.run.caseCount}
   - name: blt-035-json-patch-operations
     description: 'BLT-035 JSON patch operations. OpaNet scenario(s): PAR-BI-03.'
-    tags: [BLT-035, p0, PAR-BI-03, in-process, gate, planned, cover]
+    tags: [BLT-035, p0, PAR-BI-03, in-process, gate, planned, cover, pending, stage-pg-05]
     steps:
       - given: the full profile with json.patch from PG-05
         action: engine.build
@@ -1218,7 +1218,7 @@ tests:
             equals: 0
   - name: blt-036-bitwise-operations
     description: 'BLT-036 Bitwise operations. OpaNet scenario(s): PAR-BI-03.'
-    tags: [BLT-036, p0, PAR-BI-03, in-process, gate, planned, cover]
+    tags: [BLT-036, p0, PAR-BI-03, in-process, gate, planned, cover, pending, stage-pg-05]
     steps:
       - given: the full profile with the bits builtins of PG-05
         action: engine.build
@@ -1241,7 +1241,7 @@ tests:
             equals: '1267650600228229401496703205376'
   - name: blt-037-random-and-nondeterministic-functions
     description: 'BLT-037 Random and nondeterministic functions. OpaNet scenario(s): PAR-BI-18.'
-    tags: [BLT-037, p0, PAR-BI-18, in-process, gate, new, cover]
+    tags: [BLT-037, p0, PAR-BI-18, in-process, gate, new, cover, pending, stage-pg-12]
     steps:
       - given: the full profile with rand.intn from PG-12 and EvalOptions.Seed = 7
         action: engine.build
@@ -1286,7 +1286,7 @@ tests:
             isTrue: true
   - name: blt-038-runtime-information
     description: 'BLT-038 Runtime information. OpaNet scenario(s): PAR-BI-13.'
-    tags: [BLT-038, p0, PAR-BI-13, in-process, gate, planned, cover]
+    tags: [BLT-038, p0, PAR-BI-13, in-process, gate, planned, cover, pending, stage-pg-13]
     steps:
       - given: the full profile with opa.runtime from PG-13
         action: engine.build
@@ -1315,7 +1315,7 @@ tests:
             notEquals: 1.23.0
   - name: blt-039-debugging
     description: 'BLT-039 Debugging. OpaNet scenario(s): PAR-BI-19.'
-    tags: [BLT-039, p0, PAR-BI-19, in-process, gate, new, cover]
+    tags: [BLT-039, p0, PAR-BI-19, in-process, gate, new, cover, pending, stage-h1]
     steps:
       - given: a default RegoEngineBuilder with module "p if { trace(\"marker\"); true }"
         action: engine.build
@@ -1370,7 +1370,7 @@ tests:
             isNull: true
   - name: blt-040-json-schema-matching
     description: 'BLT-040 JSON Schema matching. OpaNet scenario(s): PAR-BI-13.'
-    tags: [BLT-040, p0, PAR-BI-13, in-process, gate, planned, cover]
+    tags: [BLT-040, p0, PAR-BI-13, in-process, gate, planned, cover, pending, stage-pg-13]
     steps:
       - given: a RegoEngineBuilder with AddJsonSchemaBuiltins() (PG-13)
         action: engine.build
@@ -1414,7 +1414,7 @@ tests:
             equals: 0
   - name: blt-041-built-in-error-handling
     description: 'BLT-041 Built-in error handling. OpaNet scenario(s): PAR-BI-20, E2E-P4-16.'
-    tags: [BLT-041, p0, PAR-BI-20, E2E-P4-16, in-process, gate, new, cover]
+    tags: [BLT-041, p0, PAR-BI-20, E2E-P4-16, in-process, gate, new, cover, pending, stage-h1]
     steps:
       - given: a default RegoEngineBuilder
         action: engine.build
@@ -1445,7 +1445,7 @@ tests:
             endsWith: invalid syntax
   - name: blt-042-built-in-caching
     description: 'BLT-042 Built-in caching. OpaNet scenario(s): PAR-BI-11, PAR-BI-12, PAR-LANG-05.'
-    tags: [BLT-042, p0, PAR-BI-11, PAR-BI-12, PAR-LANG-05, in-process, gate, planned, cover]
+    tags: [BLT-042, p0, PAR-BI-11, PAR-BI-12, PAR-LANG-05, in-process, gate, planned, cover, pending, stage-pg-17]
     steps:
       - given: 'AddNetBuiltins() with a stub HttpMessageHandler returning "Cache-Control: max-age=60" and an inter-query cache'
         action: httpstub.start
@@ -1522,7 +1522,7 @@ tests:
             equals: 2
   - name: blt-043-custom-built-in-functions
     description: 'BLT-043 Custom built-in functions. OpaNet scenario(s): PAR-LANG-06, E2E-P4-08.'
-    tags: [BLT-043, p0, PAR-LANG-06, E2E-P4-08, in-process, gate, planned, cover]
+    tags: [BLT-043, p0, PAR-LANG-06, E2E-P4-08, in-process, gate, planned, cover, pending, stage-pg-17]
     steps:
       - given: a RegoEngineBuilder that declares "acme.double(number) => number" with an implementation returning 2 * x (PG-17)
         action: engine.build

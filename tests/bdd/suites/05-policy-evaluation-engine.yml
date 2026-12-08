@@ -15,7 +15,7 @@ afterEach:
 tests:
   - name: eva-001-evaluate-policy-returning-true
     description: 'EVA-001 Evaluate policy returning true. OpaNet scenario(s): E2E-P4-01.'
-    tags: [EVA-001, p0, E2E-P4-01, in-process, gate, existing, cover]
+    tags: [EVA-001, p0, E2E-P4-01, in-process, gate, existing, cover, pending, stage-h1]
     steps:
       - given: a default RegoEngineBuilder with authz.rego and a prepared query "data.authz.allow"
         action: engine.build
@@ -50,7 +50,7 @@ tests:
             equals: 1
   - name: eva-002-evaluate-policy-returning-false
     description: 'EVA-002 Evaluate policy returning false. OpaNet scenario(s): E2E-P4-16.'
-    tags: [EVA-002, p0, E2E-P4-16, in-process, gate, existing, cover]
+    tags: [EVA-002, p0, E2E-P4-16, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: the runnable corpus directory "completedoc" run through FacadeConformanceTarget
         action: conformance.run
@@ -96,7 +96,7 @@ tests:
             equals: ${capture.dir.caseCount}
   - name: eva-003-evaluate-undefined-decision
     description: 'EVA-003 Evaluate undefined decision. OpaNet scenario(s): E2E-P4-01.'
-    tags: [EVA-003, p0, E2E-P4-01, in-process, gate, existing, cover]
+    tags: [EVA-003, p0, E2E-P4-01, in-process, gate, existing, cover, pending, stage-h1]
     steps:
       - given: a default RegoEngineBuilder with authz.rego and a prepared query "data.authz.allow"
         action: engine.build
@@ -135,7 +135,7 @@ tests:
             isNull: true
   - name: eva-004-evaluate-scalar-result
     description: 'EVA-004 Evaluate scalar result. OpaNet scenario(s): E2E-P4-14, E2E-P4-16.'
-    tags: [EVA-004, p0, E2E-P4-14, E2E-P4-16, in-process, gate, existing, cover]
+    tags: [EVA-004, p0, E2E-P4-14, E2E-P4-16, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: an empty policy
         action: engine.build
@@ -180,7 +180,7 @@ tests:
   - name: eva-005-evaluate-structured-json-result
     description: >-
       EVA-005 Evaluate structured JSON result. OpaNet scenario(s): E2E-P4-14, E2E-P4-18, E2E-P5-06.
-    tags: [EVA-005, p0, E2E-P4-14, E2E-P4-18, E2E-P5-06, in-process, gate, existing, cover]
+    tags: [EVA-005, p0, E2E-P4-14, E2E-P4-18, E2E-P5-06, in-process, gate, existing, cover, pending, stage-h3]
     steps:
       - given: an empty policy
         action: engine.build
@@ -312,7 +312,7 @@ tests:
         and: strings matches its golden
   - name: eva-006-evaluate-multiple-matching-rules
     description: 'EVA-006 Evaluate multiple matching rules. OpaNet scenario(s): E2E-P4-16.'
-    tags: [EVA-006, p0, E2E-P4-16, in-process, gate, existing, cover]
+    tags: [EVA-006, p0, E2E-P4-16, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: the runnable corpus directories "partialsetdoc", "partialobjectdoc" and "example"
         action: engine.build
@@ -385,7 +385,7 @@ tests:
             equals: s4
   - name: eva-007-evaluate-conflicting-rule-results
     description: 'EVA-007 Evaluate conflicting rule results. OpaNet scenario(s): E2E-P4-10.'
-    tags: [EVA-007, p0, E2E-P4-10, in-process, gate, existing, cover]
+    tags: [EVA-007, p0, E2E-P4-10, in-process, gate, existing, cover, pending, stage-h1]
     steps:
       - given: the module "p := 1 if true" and "p := 2 if true"
         action: engine.build
@@ -415,7 +415,7 @@ tests:
             equals: complete rules must not produce multiple outputs
   - name: eva-008-evaluate-missing-input
     description: 'EVA-008 Evaluate missing input. OpaNet scenario(s): PAR-EMB-03.'
-    tags: [EVA-008, p0, PAR-EMB-03, in-process, gate, new, cover]
+    tags: [EVA-008, p0, PAR-EMB-03, in-process, gate, new, cover, pending, stage-h3]
     steps:
       - given: module "kind := type_name(input)" and "missing if not input" in package x
         action: engine.build
@@ -479,7 +479,7 @@ tests:
             isTrue: true
   - name: eva-009-evaluate-null-input
     description: 'EVA-009 Evaluate null input. OpaNet scenario(s): PAR-EMB-03.'
-    tags: [EVA-009, p0, PAR-EMB-03, in-process, gate, new, cover]
+    tags: [EVA-009, p0, PAR-EMB-03, in-process, gate, new, cover, pending, stage-h1]
     steps:
       - given: module "kind := type_name(input)" and "missing if not input" in package x
         action: engine.build
@@ -517,7 +517,7 @@ tests:
             isNull: true
   - name: eva-010-evaluate-malformed-input
     description: 'EVA-010 Evaluate malformed input. OpaNet scenario(s): PAR-CLI-24.'
-    tags: [EVA-010, p0, PAR-CLI-24, local-fs, gate, new, cover]
+    tags: [EVA-010, p0, PAR-CLI-24, local-fs, gate, new, cover, pending, stage-h3]
     steps:
       - given: 'TempDirFixture with policy.rego and bad.json containing the truncated text {"user":'
         action: fixture.workspace
@@ -560,7 +560,7 @@ tests:
             matches: bad\.json.*\d+
   - name: eva-011-evaluate-large-input-document
     description: 'EVA-011 Evaluate large input document. OpaNet scenario(s): PAR-ENG-07, E2E-P7-09.'
-    tags: [EVA-011, p1, PAR-ENG-07, E2E-P7-09, in-process, gate, new, cover]
+    tags: [EVA-011, p1, PAR-ENG-07, E2E-P7-09, in-process, gate, new, cover, pending, stage-h4]
     steps:
       - given: 'module "n := count(input.items)" and an input of 100,000 items {"id": i, "role": "r<i mod 10>"}'
         action: engine.build
@@ -633,7 +633,7 @@ tests:
       - action: host.stop
   - name: eva-012-evaluate-deeply-nested-input
     description: 'EVA-012 Evaluate deeply nested input. OpaNet scenario(s): PAR-ENG-07.'
-    tags: [EVA-012, p1, PAR-ENG-07, in-process, gate, new, cover]
+    tags: [EVA-012, p1, PAR-ENG-07, in-process, gate, new, cover, pending, stage-h3]
     steps:
       - given: module "deepest := max({count(p) | walk(input, [p, _])})" and an input nested 500 levels deep
         action: engine.build
@@ -695,7 +695,7 @@ tests:
             contains: '512'
   - name: eva-013-evaluate-cross-package-dependencies
     description: 'EVA-013 Evaluate cross-package dependencies. OpaNet scenario(s): E2E-P4-16.'
-    tags: [EVA-013, p0, E2E-P4-16, in-process, gate, existing, cover]
+    tags: [EVA-013, p0, E2E-P4-16, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: corpus case keywordrefs/test-keyword-import with package foo importing data.foo.import.bar
         action: engine.build
@@ -743,7 +743,7 @@ tests:
             equals: 0
   - name: eva-014-evaluate-with-overridden-data
     description: 'EVA-014 Evaluate with overridden data. OpaNet scenario(s): E2E-P4-16.'
-    tags: [EVA-014, p0, E2E-P4-16, in-process, gate, existing, cover]
+    tags: [EVA-014, p0, E2E-P4-16, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: the "with data.*" cases of corpus directory "withkeyword" (test-withkeyword-1022, 1023, 1025, 1030, 1031)
         action: engine.build
@@ -782,7 +782,7 @@ tests:
             equals: 1
   - name: eva-015-evaluate-with-mocked-functions
     description: 'EVA-015 Evaluate with mocked functions. OpaNet scenario(s): PAR-ENG-01, E2E-P4-16.'
-    tags: [EVA-015, p0, PAR-ENG-01, E2E-P4-16, in-process, gate, planned, cover]
+    tags: [EVA-015, p0, PAR-ENG-01, E2E-P4-16, in-process, gate, planned, cover, pending, stage-pg-14]
     steps:
       - given: corpus file withkeyword/test-with-builtin-mock.yaml and the full profile including http.send (PG-12)
         action: httpstub.start
@@ -845,7 +845,7 @@ tests:
             equals: 0
   - name: eva-016-evaluate-indexed-rules
     description: 'EVA-016 Evaluate indexed rules. OpaNet scenario(s): PAR-ENG-08, E2E-P3-14.'
-    tags: [EVA-016, p1, PAR-ENG-08, E2E-P3-14, in-process, gate, new, cover]
+    tags: [EVA-016, p1, PAR-ENG-08, E2E-P3-14, in-process, gate, new, cover, pending, stage-pg-17]
     steps:
       - given: 100 rules "allow if input.method == \"<M_i>\"" and EvalOptions with rule indexing on (default)
         why: M_0 is "GET" and M_1 to M_99 are "M1" to "M99".
@@ -1181,7 +1181,7 @@ tests:
             equals: 0
   - name: eva-017-evaluate-unindexed-rules
     description: 'EVA-017 Evaluate unindexed rules. OpaNet scenario(s): PAR-ENG-08, PAR-BI-05.'
-    tags: [EVA-017, p1, PAR-ENG-08, PAR-BI-05, in-process, gate, new, cover]
+    tags: [EVA-017, p1, PAR-ENG-08, PAR-BI-05, in-process, gate, new, cover, pending, stage-pg-17]
     steps:
       - given: the same 100 rules and EvalOptions with rule indexing disabled (PG-17)
         action: engine.build
@@ -1518,7 +1518,7 @@ tests:
             equals: 27
   - name: eva-018-early-exit-optimization
     description: 'EVA-018 Early-exit optimization. OpaNet scenario(s): PAR-ENG-08, PAR-CLI-04.'
-    tags: [EVA-018, p1, PAR-ENG-08, PAR-CLI-04, in-process, gate, new, cover]
+    tags: [EVA-018, p1, PAR-ENG-08, PAR-CLI-04, in-process, gate, new, cover, pending, stage-pg-18]
     steps:
       - given: three rules "p := true if input.a", "p := true if input.b", "p := true if input.c" and all three inputs true
         action: engine.build
@@ -1590,7 +1590,7 @@ tests:
             matches: \(matched 3 rules\)
   - name: eva-019-query-cancellation
     description: 'EVA-019 Query cancellation. OpaNet scenario(s): PAR-EMB-04, E2E-P4-11.'
-    tags: [EVA-019, p0, PAR-EMB-04, E2E-P4-11, in-process, gate, new, cover]
+    tags: [EVA-019, p0, PAR-EMB-04, E2E-P4-11, in-process, gate, new, cover, pending, stage-h4]
     steps:
       - given: a test builtin test.block() that waits on BuiltinContext.CancellationToken
         action: telemetry.listen
@@ -1643,7 +1643,7 @@ tests:
             equals: cancelled
   - name: eva-020-query-timeout
     description: 'EVA-020 Query timeout. OpaNet scenario(s): E2E-P4-11, E2E-P7-10, E2E-P7-16.'
-    tags: [EVA-020, p0, E2E-P4-11, E2E-P7-10, E2E-P7-16, in-process, gate, existing, cover]
+    tags: [EVA-020, p0, E2E-P4-11, E2E-P7-10, E2E-P7-16, in-process, gate, existing, cover, pending, stage-h4]
     steps:
       - given: test.block() and EvalOptions.Timeout = 100 ms driven by a fake TimeProvider
         why: The fake clock reads T0 until the builtin is entered, then T0 + 100 ms.
@@ -1713,7 +1713,7 @@ tests:
       - action: host.stop
   - name: eva-021-built-in-execution-failure
     description: 'EVA-021 Built-in execution failure. OpaNet scenario(s): PAR-ENG-09, E2E-P4-10.'
-    tags: [EVA-021, p0, PAR-ENG-09, E2E-P4-10, in-process, gate, new, merge]
+    tags: [EVA-021, p0, PAR-ENG-09, E2E-P4-10, in-process, gate, new, merge, pending, stage-h1]
     steps:
       - given: module "default allow := false", "allow if to_number(input.limit) > 10" and "other := 1"
         action: engine.build
@@ -1761,7 +1761,7 @@ tests:
             endsWith: invalid syntax
   - name: eva-022-reuse-prepared-query
     description: 'EVA-022 Reuse prepared query. OpaNet scenario(s): E2E-P4-05, E2E-P4-01.'
-    tags: [EVA-022, p0, E2E-P4-05, E2E-P4-01, in-process, gate, existing, cover]
+    tags: [EVA-022, p0, E2E-P4-05, E2E-P4-01, in-process, gate, existing, cover, pending, stage-h4]
     steps:
       - given: one PreparedQuery for "data.authz.allow"
         action: engine.build
@@ -1839,7 +1839,7 @@ tests:
             equals: 0
   - name: eva-023-inter-query-caching
     description: 'EVA-023 Inter-query caching. OpaNet scenario(s): PAR-LANG-05.'
-    tags: [EVA-023, p1, PAR-LANG-05, in-process, gate, planned, cover]
+    tags: [EVA-023, p1, PAR-LANG-05, in-process, gate, planned, cover, pending, stage-pg-17]
     steps:
       - given: an engine with an inter-query builtin cache of max_size_bytes 1024 and a stub HTTP handler (PG-17)
         why: Each cached response is under 1024 bytes on its own and the two together are over it.
@@ -1904,7 +1904,7 @@ tests:
             equals: 2
   - name: eva-024-cache-invalidation
     description: 'EVA-024 Cache invalidation. OpaNet scenario(s): PAR-EMB-05.'
-    tags: [EVA-024, p0, PAR-EMB-05, in-process, gate, new, merge]
+    tags: [EVA-024, p0, PAR-EMB-05, in-process, gate, new, merge, pending, stage-pg-17]
     steps:
       - given: 'a stub handler answering {"v": 1} with "Cache-Control: max-age=60" and an inter-query cache'
         action: httpstub.start
@@ -1981,7 +1981,7 @@ tests:
             equals: 2
   - name: eva-025-nondeterministic-built-in-evaluation
     description: 'EVA-025 Nondeterministic built-in evaluation. OpaNet scenario(s): PAR-BI-14.'
-    tags: [EVA-025, p1, PAR-BI-14, in-process, gate, planned, cover]
+    tags: [EVA-025, p1, PAR-BI-14, in-process, gate, planned, cover, pending, stage-pg-17]
     steps:
       - given: EvalOptions.Seed = 42 and an ND builtin cache
         action: engine.build
@@ -2025,7 +2025,7 @@ tests:
             notEquals: ${capture.first.value.0}
   - name: eva-026-partial-evaluation-equivalence
     description: 'EVA-026 Partial evaluation equivalence. OpaNet scenario(s): PAR-CMP-07.'
-    tags: [EVA-026, p0, PAR-CMP-07, in-process, gate, scope-gated, out]
+    tags: [EVA-026, p0, PAR-CMP-07, in-process, gate, scope-gated, out, pending]
     steps:
       - given: a policy with three allow rules, unknowns ["input"] and 20 inputs (PG-24, excluded by D6)
         action: core.skip
@@ -2037,7 +2037,7 @@ tests:
         action: core.noop
   - name: eva-027-evaluation-tracing
     description: 'EVA-027 Evaluation tracing. OpaNet scenario(s): E2E-P4-09, E2E-P4-12, E2E-P4-13.'
-    tags: [EVA-027, p1, E2E-P4-09, E2E-P4-12, E2E-P4-13, in-process, gate, existing, cover]
+    tags: [EVA-027, p1, E2E-P4-09, E2E-P4-12, E2E-P4-13, in-process, gate, existing, cover, pending, stage-h1]
     steps:
       - given: '"s contains 1 if input.a or input.b" at v2 and input {"a":true,"b":true}'
         action: engine.build
@@ -2087,7 +2087,7 @@ tests:
             count: 50000
   - name: eva-028-evaluation-profiling
     description: 'EVA-028 Evaluation profiling. OpaNet scenario(s): PAR-CLI-04.'
-    tags: [EVA-028, p1, PAR-CLI-04, in-process, gate, planned, cover]
+    tags: [EVA-028, p1, PAR-CLI-04, in-process, gate, planned, cover, pending, stage-pg-18]
     steps:
       - given: a policy with 3 rules
         action: fixture.workspace
@@ -2139,7 +2139,7 @@ tests:
             isNotNull: true
   - name: eva-029-input-isolation-between-concurrent-queries
     description: 'EVA-029 Input isolation between concurrent queries. OpaNet scenario(s): E2E-P4-05.'
-    tags: [EVA-029, p0, E2E-P4-05, in-process, gate, existing, cover]
+    tags: [EVA-029, p0, E2E-P4-05, in-process, gate, existing, cover, pending, stage-h4]
     steps:
       - given: one PreparedQuery for "data.authz.allow"
         action: engine.build
@@ -2185,7 +2185,7 @@ tests:
   - name: eva-030-deterministic-results-for-deterministic-policies
     description: >-
       EVA-030 Deterministic results for deterministic policies. OpaNet scenario(s): E2E-P4-05, E2E-P4-18, E2E-P1-12.
-    tags: [EVA-030, p0, E2E-P4-05, E2E-P4-18, E2E-P1-12, in-process, gate, existing, cover]
+    tags: [EVA-030, p0, E2E-P4-05, E2E-P4-18, E2E-P1-12, in-process, gate, existing, cover, pending, stage-h4]
     steps:
       - given: every policy in testdata/opa-1.23.0/differential and one shared PreparedQuery
         action: fixture.workspace

@@ -16,8 +16,9 @@ list and `--dry-run` work today.
 | `schema/actions.catalog.yaml` | OpaNet's 56 actions: parameters, capture shapes, bindings (`csharp`). Imports the core actions (`core.*`, `wait`) by name (`bdd-suite:core`). |
 | `schema/suite.schema.json`, `suite.schema.md` | Generated from the catalog by the extension's `Build-Schema.ps1`; `suite.schema.md` lists every action with its parameters and captures. Do not edit. |
 | `suites/NN-<category>.yml` | One suite per category of the [OPA test catalog](../../docs/test-scenarios/README.md), one case per catalog id |
+| `stages.yaml` | The stage ledger: every harness and product stage, its status, prerequisites, owed case count and provided actions (see "The ledger") |
 | `bindings/dotnet/OpaNet.Acceptance` | The C# extension: `OpaNetExtension` (one registration line per action), `OpaNetActions.<Family>.cs` (one handler per action, a stub until implemented) and `Hosting/` (the run and per-case state) |
-| `bindings/dotnet/OpaNet.Acceptance.Cli` | `suiterun` = the runtime (`Smartpcr.BddSuite`, namespace `Bdd.Suite`) + OpaNet's extension |
+| `bindings/dotnet/OpaNet.Acceptance.Cli` | `suiterun` = the runtime (`Smartpcr.BddSuite`, namespace `Bdd.Suite`) + OpaNet's extension, plus the `ledger` verb (`OpaNet.Acceptance/Ledger/`) |
 | `bindings/dotnet/OpaNet.Acceptance.MsTest` | The suites as MSTest tests: `Smartpcr.BddSuite.Testing` generates them from `bddsuite.tests.yaml` at every build, and the project rewrites two MSTest 4-only constructs so they compile on MSTest 3.6.4 (see below) |
 | `bindings/dotnet/OpaNet.Acceptance.UnitTest` | Unit tests of the harness (guard, drivers, handlers); `ci-only` classes run only in the `acceptance-process` job |
 | `bindings/dotnet/AcceptanceTestCaseFilter.targets` | Composes a command-line `--filter` with each acceptance project's default filter (see "Running the suites as tests") |
@@ -47,19 +48,50 @@ the catalog category (as upstream tags its features), the group is one of `rego`
 ## Case tags
 
 ```yaml
-tags: [BLT-030, p0, PAR-BI-17, loopback-http, gate, new, cover]
+tags: [BLT-030, p0, PAR-BI-17, loopback-http, gate, new, cover, pending, stage-pg-12]
 ```
 
-| Position | Values |
-| --- | --- |
-| Catalog id, priority | `BLT-030`, `p0` / `p1` / `p2` |
-| OpaNet scenario(s) | `PAR-*` ([upstream-e2e-scenarios.md](../../docs/parity/upstream-e2e-scenarios.md), [catalog-scenarios.md](../../docs/test-scenarios/catalog-scenarios.md)) and `E2E-P*` (story scenarios) |
-| Tier | `in-process`, `golden`, `local-fs`, `loopback-http`, `designer-host`, `process`, `container` |
-| Gating | `gate`, `ci-only`, `off-gate` |
-| Coverage | `existing`, `planned`, `new`, `scope-gated` |
-| **Vote (last tag)** | `cover`, `defer`, `merge`, `out`: the recommendation of the [coverage vote](../../docs/parity/upstream-e2e-scenarios.md#3-coverage-vote) for the case's scenarios (the best one when there are several). Update it when the vote closes. |
+Tags are read by vocabulary, not by position: each field below is recognised by its values, and the counts are
+checked by `ledger check`. Authored tags come first; `ledger apply` appends the switch and stage tags after the vote.
+
+| Field | Values | Count |
+| --- | --- | --- |
+| Catalog id | `BLT-030`: the prefix of the case name | exactly 1 |
+| Priority | `p0` / `p1` / `p2` | exactly 1 |
+| OpaNet scenario(s) | `PAR-*` ([upstream-e2e-scenarios.md](../../docs/parity/upstream-e2e-scenarios.md), [catalog-scenarios.md](../../docs/test-scenarios/catalog-scenarios.md)) and `E2E-P*` (story scenarios) | 0 or more |
+| Tier | `in-process`, `golden`, `local-fs`, `loopback-http`, `designer-host`, `process`, `container` | 1 or more |
+| Gating | `gate`, `ci-only`, `off-gate` | exactly 1 |
+| Coverage | `existing`, `planned`, `new`, `scope-gated` | 1 or 2 |
+| **Vote** | `cover`, `defer`, `merge`, `out`: the recommendation of the [coverage vote](../../docs/parity/upstream-e2e-scenarios.md#3-coverage-vote) for the case's scenarios (the best one when there are several). Update it when the vote closes. | exactly one vote tag |
+| **Stage** | `stage-h1` ... `stage-h6`, `stage-pg-NN`: the stage that owes the case ([implementation.md section 7](../../docs/test-scenarios/implementation.md#7-case-ledger)), derived by `ledger apply` | exactly 1 for `cover`/`merge`; none for `defer`/`out` |
+| **Switch** | `pending` until the case is switched on, then `active` (only once its stage is `closed` in `stages.yaml`; `defer`/`out` cases stay `pending`) | exactly 1 |
 
 Select what to run with tags, for example `--tags cover,gate`.
+
+### The ledger (`stages.yaml` and `suiterun ledger`)
+
+`stages.yaml` mirrors section 7 of the implementation plan: one entry per harness stage (`stage-h0` to `stage-h7`)
+and per product stage (`stage-pg-NN`), with `status`, `closedIn`, `needs`, `owes` (the Cover/Merge cases carrying
+the stage tag), `provides` (the actions whose handler the stage makes real), and, for product stages, the catalog ids
+they switch on. The `ledger` verb of `suiterun` keeps the suites and the file in step; it edits only the `tags` span of
+each case and the `owes` scalars, so every other byte (comments, line ends, wrapped flow sequences) is kept.
+
+```powershell
+$suiterun = 'tests/bdd/bindings/dotnet/OpaNet.Acceptance.Cli/bin/Debug/net10.0/suiterun.exe'   # from the repository root
+& $suiterun ledger apply                                  # add pending + derived stage tags (idempotent), refill owes
+& $suiterun ledger check                                  # tag counts, stage == derived stage, active => closed, owes,
+                                                          # one provider stage per action, one product stage per id
+& $suiterun ledger report                                 # per-suite / per-stage table in the layout of table 7.1
+& $suiterun ledger report --stage stage-h4 --assume-closed  # HC-26 preflight before the closing candidate
+& $suiterun ledger report --stage stage-h4                  # the full HC-26 check against the committed stages.yaml
+```
+
+A Cover/Merge case's stage is the product stage that lists its catalog id; otherwise the latest provider stage of the
+actions it uses, counting the suite's `setup`, `beforeEach`, `afterEach` and `teardown` steps and the steps of the meta
+steps it uses (`core.*`, `wait` and `case.*` are H0), no earlier than H5 for a `ci-only` case and no earlier than
+H6 when it reads `testdata/integration/`. `report --stage` lists every action a case of that stage uses that neither
+`OpaNetActions.Implemented` nor the runtime (`core.*`, `wait`) implements, and every provider stage that is not
+`closed`; `--assume-closed` exempts the stage under closure alone. Exit codes: 0 clean, 1 violations, 2 usage.
 
 | Suite | Cases | Steps | cover | defer | merge | out | n/a (not cases) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |

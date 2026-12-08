@@ -6,7 +6,7 @@
 | Operator prompt | "follow docs\test-scenarios\implementation.md" (the **source plan**) |
 | This document | The QA scenario catalogue. It lists the Feature / Scenario / Given-When-Then checks that QA runs to accept each stage of the story, grouped by the phases of `implementation-plan.md`. |
 | Sibling documents | `architecture.md` (components, AD-1..AD-13, the Test and Environment Contract in section 9 with proof labels C1a..C17b), `tech-spec.md` (S-1..S-13, PF-* proof rows, HC-1..HC-26, rollback in section 9), `implementation-plan.md` (Phase 1..8, Stage n.m checklists) |
-| Scope | Harness stages H0..H6 plus HD-10 and HD-12 of the source plan. The story owes **206** cases: 190 base-ledger harness cases (H1 29, H2 60, H3 37, H4 40, H5 15, H6 9) plus 16 provisional split remainders (tech-spec 3.3), giving H1 33, H2 60, H3 40, H4 48, H5 16, H6 9. |
+| Scope | Harness stages H0..H6 plus HD-10 and HD-12 of the source plan. The story owes **206** cases: 190 base-ledger harness cases (H1 29, H2 58, H3 39, H4 40, H5 14, H6 10, after the four H0 reconciliation moves recorded under source plan 7.1) plus 16 provisional split remainders (tech-spec 3.3), giving H1 33, H2 58, H3 42, H4 48, H5 15, H6 10. |
 | Out of scope | Every `PG-*` product stage, H7, `Defer` and `Out` cases, and the `server.*` (4), `container.*` (2) and `load.run` handlers, which stay `NotImplementedException` stubs. |
 
 The scenarios in this document check **behaviour that the harness must have**. They do not repeat the
@@ -58,9 +58,9 @@ Every scenario is one bullet:
 | stage tag | `stage-h1`..`stage-h6` or `stage-pg-<nn>`, the stage that owes the case (`stages.yaml`, `owes`). Split-out halves of the 18 scope-gated cases carry **no** stage tag (they are `out`, IS-H0-5). |
 | runner tag | `gate`, `ci-only` or `off-gate` (architecture 9.3). |
 | vote tag | The existing Cover / Merge / Defer / Out coverage vote; a case has exactly one (AD-6). |
-| `opanet-acceptance ledger` | The verb in `OpaNet.Acceptance.Cli` with the `apply` (including `--activate <stage>`), `check` and `report` sub-verbs; it is the only writer of tags. |
-| `opanet-acceptance expected` | The **top-level** verb in `OpaNet.Acceptance.Cli` (implementation-plan Stage 6.7): `opanet-acceptance expected --selection gate\|ci-only\|off-gate --assembly <OpaNet.Acceptance.MsTest.dll> --out <file>`. It calls `AcceptanceExpected.Build(selection)`. It is not a `ledger` sub-verb. |
-| `acceptance-expected.json` | Schema `opanet-acceptance-expected/v1` with `selection`, `headSha`, `ledgerCases`, `expectedCaseRows` and `expectedTrxTests`. On the gate, `AcceptanceGuardTests` builds it with selection `gate` and attaches it. For `ci-only` and `off-gate`, `run-acceptance-selection.ps1` writes it with `opanet-acceptance expected`. |
+| `suiterun ledger` | The verb in `OpaNet.Acceptance.Cli` with the `apply` (including `--activate <stage>`), `check` and `report` sub-verbs; it is the only writer of tags. |
+| `suiterun expected` | The **top-level** verb in `OpaNet.Acceptance.Cli` (implementation-plan Stage 6.7): `suiterun expected --selection gate\|ci-only\|off-gate --assembly <OpaNet.Acceptance.MsTest.dll> --out <file>`. It calls `AcceptanceExpected.Build(selection)`. It is not a `ledger` sub-verb. |
+| `acceptance-expected.json` | Schema `opanet-acceptance-expected/v1` with `selection`, `headSha`, `ledgerCases`, `expectedCaseRows` and `expectedTrxTests`. On the gate, `AcceptanceGuardTests` builds it with selection `gate` and attaches it. For `ci-only` and `off-gate`, `run-acceptance-selection.ps1` writes it with `suiterun expected`. |
 | journal | `ExecutionJournal`, one JSON line per `case.begin`, written to the path in `OPANET_ACCEPTANCE_JOURNAL`. |
 | stub | A handler that still throws `NotImplementedException`; `OpaNetActions.Implemented` lists the ones that do not. |
 | provider stage | The stage whose PR made an action's handler real (`provides:` in `stages.yaml`, HC-26). |
@@ -147,11 +147,11 @@ these names. Loopback services always bind `127.0.0.1:0` and report the OS-assig
 | --- | --- | --- | --- | --- |
 | 1 | H0 | Harness Foundation | 0 (activates nothing) | - |
 | 2 | H1 | Engine and Fixture Actions | 33 | H0 |
-| 3 | H2 | Corpus and Golden Actions | 60 | H1 |
-| 4 | H3 | CLI, Bundle and Key Actions | 40 | H1 |
+| 3 | H2 | Corpus and Golden Actions | 58 | H1 |
+| 4 | H3 | CLI, Bundle and Key Actions | 42 | H1 |
 | 5 | H4 | Network, Host, Telemetry and Store Actions | 48 | H1 |
-| 6 | H5 | Packed Tool, Fuzz and Repository Actions | 16 | H3 |
-| 7 | H6 | Integration Fixtures | 9 | H1 |
+| 6 | H5 | Packed Tool, Fuzz and Repository Actions | 15 | H3 |
+| 7 | H6 | Integration Fixtures | 10 | H1 |
 | 8 | - | Story Close-Out | 206 total | H0..H6 |
 
 ### 1.6 Traceability to the source plan
@@ -255,7 +255,7 @@ split of the 18 scope-gated cases (implementation-plan Phase 1, Stages 1.1..1.4)
 
 - **Scenario:** ES-1.08 `ledger apply` rewrites only tag spans
   - Given the committed suites 01..30 before H0
-  - When `opanet-acceptance ledger apply` runs over a copy of those suites in a `TempDirFixture` and the copy is diffed against the originals
+  - When `suiterun ledger apply` runs over a copy of those suites in a `TempDirFixture` and the copy is diffed against the originals
   - Then every changed line is a `tags:` line, the five wrapped flow-tag suites (API-023, BND-010, CLI-003, SEC-024, CPT-014) keep their wrapping byte for byte, and a second `apply` produces no diff (idempotent)
   - Proof: service:local-fs [`TempDirFixture` holding a copy of the committed suites]; Runner: gate
   - Refs: AC-06, AD-6, Stage 1.3
@@ -268,12 +268,12 @@ split of the 18 scope-gated cases (implementation-plan Phase 1, Stages 1.1..1.4)
 - **Scenario:** ES-1.10 The H0 split produces 709 cases with 206 owed by the harness
   - Given the 18 scope-gated cases listed in tech-spec 3.3
   - When the split is applied and `ledger report` runs
-  - Then the ledger totals 709 cases (206 harness, 126 product, 72 Defer, 305 Out), the harness `owes` are H1 33, H2 60, H3 40, H4 48, H5 16, H6 9, and BND-026 and SEC-015, in-scope remainders that still need bundle signing, stay owed by `stage-pg-21`. Every split-out half is a separate case with vote `out`, switch `pending`, a first step `core.skip` and no stage tag, so no harness or `PG-*` stage owes it.
+  - Then the ledger totals 709 cases (206 harness, 126 product, 72 Defer, 305 Out), the harness `owes` are H1 33, H2 58, H3 42, H4 48, H5 15, H6 10, and BND-026 and SEC-015, in-scope remainders that still need bundle signing, stay owed by `stage-pg-21`. Every split-out half is a separate case with vote `out`, switch `pending`, a first step `core.skip` and no stage tag, so no harness or `PG-*` stage owes it.
   - Proof: service:repo-tree [`actions/checkout` working tree, read-only]; Runner: gate
   - Refs: S-4, split-case-ownership, Stage 1.4
 - **Scenario:** ES-1.11 A hand-edited tag is caught
   - Given an in-memory suite document in which one case's `pending` is hand-changed to `active` while its stage is still `open`, and the same edit applied to a copy of the suites in a `TempDirFixture`
-  - When `GuardRules` evaluates the document and `opanet-acceptance ledger check` runs over the copy
+  - When `GuardRules` evaluates the document and `suiterun ledger check` runs over the copy
   - Then both fail, naming the case and "active case owned by an open stage"
   - Proof: in-process [`GuardRules` over the in-memory document]; Runner: gate; Checks: the document fails with the rule
   - Proof: service:local-fs [`TempDirFixture` holding the edited copy]; Runner: gate; Checks: `ledger check` fails with the rule
@@ -351,7 +351,7 @@ split of the 18 scope-gated cases (implementation-plan Phase 1, Stages 1.1..1.4)
 - **Scenario:** ES-1.22 The switch-on rule cannot silently disappear
   - Given the checked-out `.github/PULL_REQUEST_TEMPLATE.md` and `CLAUDE.md` after H0
   - When `ProcessTextGuardTests` (a rule in `AcceptanceGuardTests`) runs, and is then re-run against an in-memory copy of the template with the rule paragraph deleted
-  - Then the committed files pass because both contain the `stage-pg-NN` switch-on rule: a PR completing a stage flips every case of that stage to `active` with `opanet-acceptance ledger`, closes the stage in the same PR and merges only with the gate green. The edited copy fails, naming the file.
+  - Then the committed files pass because both contain the `stage-pg-NN` switch-on rule: a PR completing a stage flips every case of that stage to `active` with `suiterun ledger`, closes the stage in the same PR and merges only with the gate green. The edited copy fails, naming the file.
   - Proof: service:repo-tree [`actions/checkout` working tree, read-only]; Runner: gate; Checks: the committed template and `CLAUDE.md` pass
   - Proof: in-process [in-memory copy of the template with the paragraph deleted]; Runner: gate; Checks: the edited copy fails naming the file
   - Refs: HD-10, AC-05, Stage 1.7
@@ -481,14 +481,14 @@ POL-006, POL-007, POL-012 and SDK-014 (implementation-plan Stages 2.1..2.4).
   - Refs: AC-01, AC-04, S-2, Stage 2.4
 - **Scenario:** ES-2.15 Activation is one ledger command in the closing PR
   - Given the rehearsal runs of suites 01..06, 13, 14 and 18 with `--filter "TestCategory=stage-h1&TestCategory=gate"`, all passing while the cases are still `pending`
-  - When `opanet-acceptance ledger apply --activate stage-h1` runs in the closing PR
+  - When `suiterun ledger apply --activate stage-h1` runs in the closing PR
   - Then the diff changes only `pending` to `active` on `stage-h1` cases, `stages.yaml` sets `stage-h1` closed with `closedIn: pr-<n>` in the same commit, and no case of another stage changes
   - Proof: service:repo-tree [`AcceptanceGuardTests` and `LedgerTests` over the `actions/checkout` working tree]; Runner: gate; Checks: `stage-h1` closed with `closedIn: pr-<n>` and its cases active, guards green
   - Proof: review [the closing PR diff]; Runner: review; Checks: the diff changes only `stage-h1` switch tags and `stages.yaml`, in one commit
   - Refs: AC-06, HC-16, HC-24
 - **Scenario:** ES-2.16 Preflight refuses activation when a provider is open
   - Given a copy of the suites and `stages.yaml` in a `TempDirFixture` where an owed case uses an action whose provider stage is not closed and not the stage itself
-  - When `opanet-acceptance ledger report --stage stage-h1 --assume-closed` runs over that copy
+  - When `suiterun ledger report --stage stage-h1 --assume-closed` runs over that copy
   - Then it exits non-zero, naming the case, the action and the open provider stage
   - Proof: service:local-fs [`TempDirFixture` holding the edited copy]; Runner: gate
   - Refs: HC-26, Stage 2.4
@@ -504,7 +504,7 @@ POL-006, POL-007, POL-012 and SDK-014 (implementation-plan Stages 2.1..2.4).
 # Phase 3: Corpus and Golden Actions H2
 
 H2 moves the conformance runner into `OpaNet.Conformance.Core` behind preservation baselines. It adds `conformance.run` and
-`golden.compare`, vendors `compilecases` and `scheduler`, commits the missing goldens and switches on the 60 owed cases
+`golden.compare`, vendors `compilecases` and `scheduler`, commits the missing goldens and switches on the 58 owed cases
 (implementation-plan Stages 3.1..3.5).
 
 ### Setup
@@ -592,7 +592,7 @@ H2 moves the conformance runner into `OpaNet.Conformance.Core` behind preservati
   - Proof: review [H2 evidence record `goldenRegenLog` and the golden diff]; Runner: review
   - Refs: AC-08, HC-12
 
-**Feature:** H2 closes with exactly its 60 owed cases added to the active set.
+**Feature:** H2 closes with exactly its 58 owed cases added to the active set.
 
 - **Scenario:** ES-3.12 Vendored sources load
   - Given `ConformanceCorpus.Load(ConformanceSource.Scheduler)` and `Load(ConformanceSource.CompileCases)`
@@ -614,7 +614,7 @@ H2 moves the conformance runner into `OpaNet.Conformance.Core` behind preservati
 
 H3 adds the only planned product change: the additive `CliApp.Run(args, CliRunContext)` overload in `OpaNet.Rego.Cli`.
 It adds `cli.run` over that overload, `bundle.write/read/sign/applyDelta` over `OpaNet.Bundles`, and
-`fixture.keys/certificates/jwt/patchJson`. It then switches on the 40 owed cases, which include the split remainders DAT-017, OBS-019 and CMP-024
+`fixture.keys/certificates/jwt/patchJson`. It then switches on the 42 owed cases, which include the split remainders DAT-017, OBS-019 and CMP-024
 (implementation-plan Stages 4.1..4.4).
 
 ### Setup
@@ -712,7 +712,7 @@ It adds `cli.run` over that overload, `bundle.write/read/sign/applyDelta` over `
 - **Scenario:** ES-4.12 Cumulative identity after H3
   - Given H1, H2 and H3 closed in the H3 closing candidate
   - When `verify-acceptance-run.ps1` runs on all four legs
-  - Then `ledgerCases` equals the H1 + H2 + H3 `owes` minus recorded moves, every list is empty, and the evidence record lists `casesActivated[]` (40 provisional) and `gateDurations[]`
+  - Then `ledgerCases` equals the H1 + H2 + H3 `owes` minus recorded moves, every list is empty, and the evidence record lists `casesActivated[]` (42 provisional) and `gateDurations[]`
   - Proof: service:vstest-trx [gate TRX and journal, read by `verify-acceptance-run.ps1`]; Runner: gate; Checks: `ledgerCases` equals the H1..H3 `owes` minus moves, lists empty
   - Proof: review [H3 evidence record]; Runner: review; Checks: `casesActivated[]` and `gateDurations[]` present
   - Refs: AC-01, AC-04, AC-08, Stage 4.4
@@ -854,7 +854,7 @@ POL-011, DEP-016 and BND-010 (implementation-plan Stages 5.1..5.6).
 H5 completes the background CLI (`cli.start/output/stop` with `CliRunContext.Cancellation`). It adds `tool.install/run/uninstall`
 over `./packages`, `fuzz.run` over `tests/OpaNet.Fuzz` with committed seeds and regressions, `repo.check` and `bench.run`,
 the selection-scoped verification (`run-acceptance-selection.ps1`), and the `acceptance-process` CI job. It then switches on the
-16 owed cases, which include WASM-013 (implementation-plan Stages 6.1..6.9).
+15 owed cases, which include WASM-013 (implementation-plan Stages 6.1..6.9).
 
 ### Setup
 - **Type**: compose
@@ -1012,7 +1012,7 @@ the selection-scoped verification (`run-acceptance-selection.ps1`), and the `acc
 
 # Phase 7: Integration Fixtures H6
 
-H6 adds `testdata/integration/{k8s,authz,terraform,cicd,cloud}` with the policies, data and inputs that the 9 owed cases
+H6 adds `testdata/integration/{k8s,authz,terraform,cicd,cloud}` with the policies, data and inputs that the 10 owed cases
 name. They use only builtins that OpaNet registers. H6 then switches the cases on (implementation-plan Stages 7.1..7.4).
 H6 adds no handler. Its cases use actions from H1..H5.
 

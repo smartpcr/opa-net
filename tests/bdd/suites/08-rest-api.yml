@@ -15,7 +15,7 @@ afterEach:
 tests:
   - name: api-001-get-v1-policies
     description: 'API-001 GET /v1/policies. OpaNet scenario(s): PAR-SRV-04.'
-    tags: [API-001, p0, PAR-SRV-04, process, ci-only, planned, out]
+    tags: [API-001, p0, PAR-SRV-04, process, ci-only, planned, out, pending]
     steps:
       - given: OpaNet.Server with policies "a.rego" and "b/c.rego" uploaded through PUT /v1/policies
         action: core.skip
@@ -28,7 +28,7 @@ tests:
         action: core.noop
   - name: api-002-get-v1-policies-id
     description: 'API-002 GET /v1/policies/{id}. OpaNet scenario(s): PAR-SRV-04.'
-    tags: [API-002, p0, PAR-SRV-04, process, ci-only, planned, out]
+    tags: [API-002, p0, PAR-SRV-04, process, ci-only, planned, out, pending]
     steps:
       - given: OpaNet.Server with policy "a.rego" uploaded through PUT /v1/policies/a.rego
         action: core.skip
@@ -42,7 +42,7 @@ tests:
         action: core.noop
   - name: api-003-put-v1-policies-id
     description: 'API-003 PUT /v1/policies/{id}. OpaNet scenario(s): PAR-SRV-04.'
-    tags: [API-003, p0, PAR-SRV-04, process, ci-only, planned, out]
+    tags: [API-003, p0, PAR-SRV-04, process, ci-only, planned, out, pending]
     steps:
       - given: OpaNet.Server with no policies
         action: core.skip
@@ -57,7 +57,7 @@ tests:
         action: core.noop
   - name: api-004-delete-v1-policies-id
     description: 'API-004 DELETE /v1/policies/{id}. OpaNet scenario(s): PAR-SRV-04.'
-    tags: [API-004, p0, PAR-SRV-04, process, ci-only, planned, out]
+    tags: [API-004, p0, PAR-SRV-04, process, ci-only, planned, out, pending]
     steps:
       - given: OpaNet.Server with policy "a.rego" defining data.a.allow := true
         action: core.skip
@@ -69,7 +69,7 @@ tests:
         action: core.noop
   - name: api-005-get-v1-data-path
     description: 'API-005 GET /v1/data/{path}. OpaNet scenario(s): PAR-SRV-01.'
-    tags: [API-005, p0, PAR-SRV-01, process, ci-only, planned, out]
+    tags: [API-005, p0, PAR-SRV-01, process, ci-only, planned, out, pending]
     steps:
       - given: OpaNet.Server with policy "x.rego" (allow if input.user == "alice") and a data file
         action: core.skip
@@ -82,7 +82,7 @@ tests:
         action: core.noop
   - name: api-006-post-v1-data-path
     description: 'API-006 POST /v1/data/{path}. OpaNet scenario(s): PAR-SRV-01.'
-    tags: [API-006, p0, PAR-SRV-01, process, ci-only, planned, out]
+    tags: [API-006, p0, PAR-SRV-01, process, ci-only, planned, out, pending]
     steps:
       - given: OpaNet.Server with policy "x.rego"
         action: core.skip
@@ -96,7 +96,7 @@ tests:
         action: core.noop
   - name: api-007-put-v1-data-path
     description: 'API-007 PUT /v1/data/{path}. OpaNet scenario(s): PAR-SRV-02.'
-    tags: [API-007, p0, PAR-SRV-02, process, ci-only, planned, out]
+    tags: [API-007, p0, PAR-SRV-02, process, ci-only, planned, out, pending]
     steps:
       - given: OpaNet.Server with a bundle whose roots are ["app"]
         action: core.skip
@@ -112,7 +112,7 @@ tests:
         action: core.noop
   - name: api-008-patch-v1-data-path
     description: 'API-008 PATCH /v1/data/{path}. OpaNet scenario(s): PAR-SRV-02.'
-    tags: [API-008, p0, PAR-SRV-02, process, ci-only, planned, out]
+    tags: [API-008, p0, PAR-SRV-02, process, ci-only, planned, out, pending]
     steps:
       - given: 'OpaNet.Server with /v1/data/cfg = {"a": 1}'
         action: core.skip
@@ -124,7 +124,7 @@ tests:
         action: core.noop
   - name: api-009-delete-v1-data-path
     description: 'API-009 DELETE /v1/data/{path}. OpaNet scenario(s): PAR-SRV-02.'
-    tags: [API-009, p0, PAR-SRV-02, process, ci-only, planned, out]
+    tags: [API-009, p0, PAR-SRV-02, process, ci-only, planned, out, pending]
     steps:
       - given: OpaNet.Server with /v1/data/cfg written by PUT
         action: core.skip
@@ -136,7 +136,7 @@ tests:
         action: core.noop
   - name: api-010-get-post-v1-query
     description: 'API-010 GET/POST /v1/query. OpaNet scenario(s): PAR-SRV-05.'
-    tags: [API-010, p0, PAR-SRV-05, process, ci-only, planned, out]
+    tags: [API-010, p0, PAR-SRV-05, process, ci-only, planned, out, pending]
     steps:
       - given: 'OpaNet.Server with data {"x": {"a": 1, "b": 2}}'
         action: core.skip
@@ -153,7 +153,7 @@ tests:
         action: core.noop
   - name: api-011-post-v1-compile
     description: 'API-011 POST /v1/compile. OpaNet scenario(s): PAR-CMP-01.'
-    tags: [API-011, p0, PAR-CMP-01, process, ci-only, planned, out]
+    tags: [API-011, p0, PAR-CMP-01, process, ci-only, planned, out, pending]
     steps:
       - given: OpaNet.Server with the PAR-LANG-08 policy set and console decision logs (needs partial evaluation, PG-24)
         action: core.skip
@@ -168,7 +168,7 @@ tests:
         action: core.noop
   - name: api-012-get-health
     description: 'API-012 GET /health. OpaNet scenario(s): PAR-SRV-06.'
-    tags: [API-012, p0, PAR-SRV-06, process, ci-only, planned, out]
+    tags: [API-012, p0, PAR-SRV-06, process, ci-only, planned, out, pending]
     steps:
       - given: OpaNet.Server that has finished starting
         action: core.skip
@@ -180,7 +180,7 @@ tests:
         action: core.noop
   - name: api-013-get-health-bundles
     description: 'API-013 GET /health?bundles. OpaNet scenario(s): PAR-SRV-06, PAR-CP-01.'
-    tags: [API-013, p0, PAR-SRV-06, PAR-CP-01, process, ci-only, planned, out]
+    tags: [API-013, p0, PAR-SRV-06, PAR-CP-01, process, ci-only, planned, out, pending]
     steps:
       - given: OpaNet.Server configured with bundle "main" from a loopback bundle service that delays its first response
         action: core.skip
@@ -192,7 +192,7 @@ tests:
         action: core.noop
   - name: api-014-get-health-plugins
     description: 'API-014 GET /health?plugins. OpaNet scenario(s): PAR-SRV-06.'
-    tags: [API-014, p0, PAR-SRV-06, process, ci-only, planned, out]
+    tags: [API-014, p0, PAR-SRV-06, process, ci-only, planned, out, pending]
     steps:
       - given: OpaNet.Server with the decision_logs plugin enabled and not yet OK
         action: core.skip
@@ -204,7 +204,7 @@ tests:
         action: core.noop
   - name: api-015-get-v1-config
     description: 'API-015 GET /v1/config. OpaNet scenario(s): PAR-SRV-11, PAR-CP-09.'
-    tags: [API-015, p1, PAR-SRV-11, PAR-CP-09, process, ci-only, planned, out]
+    tags: [API-015, p1, PAR-SRV-11, PAR-CP-09, process, ci-only, planned, out, pending]
     steps:
       - given: OpaNet.Server started with a config file holding a service bearer token and "--set" overrides
         action: core.skip
@@ -216,7 +216,7 @@ tests:
         action: core.noop
   - name: api-016-get-v1-status
     description: 'API-016 GET /v1/status. OpaNet scenario(s): PAR-SRV-11, PAR-OBS-10.'
-    tags: [API-016, p1, PAR-SRV-11, PAR-OBS-10, process, ci-only, planned, out]
+    tags: [API-016, p1, PAR-SRV-11, PAR-OBS-10, process, ci-only, planned, out, pending]
     steps:
       - given: one OpaNet.Server without the status plugin and one with status.console enabled and an active bundle
         action: core.skip
@@ -228,7 +228,7 @@ tests:
         action: core.noop
   - name: api-017-get-metrics
     description: 'API-017 GET /metrics. OpaNet scenario(s): PAR-OBS-01.'
-    tags: [API-017, p1, PAR-OBS-01, process, ci-only, planned, out]
+    tags: [API-017, p1, PAR-OBS-01, process, ci-only, planned, out, pending]
     steps:
       - given: OpaNet.Server after PUT /v1/policies/x and POST /v1/data/x
         action: core.skip
@@ -241,7 +241,7 @@ tests:
         action: core.noop
   - name: api-018-default-decision-endpoint
     description: 'API-018 Default decision endpoint. OpaNet scenario(s): PAR-SRV-03.'
-    tags: [API-018, p0, PAR-SRV-03, process, ci-only, planned, out]
+    tags: [API-018, p0, PAR-SRV-03, process, ci-only, planned, out, pending]
     steps:
       - given: OpaNet.Server with data.system.main defined
         action: core.skip
@@ -254,7 +254,7 @@ tests:
         action: core.noop
   - name: api-019-unsupported-http-method
     description: 'API-019 Unsupported HTTP method. OpaNet scenario(s): PAR-SRV-20.'
-    tags: [API-019, p0, PAR-SRV-20, process, ci-only, scope-gated, out]
+    tags: [API-019, p0, PAR-SRV-20, process, ci-only, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server with policy "x.rego" and a recorded GET /v1/data/x baseline
         action: core.skip
@@ -268,7 +268,7 @@ tests:
         action: core.noop
   - name: api-020-invalid-content-type
     description: 'API-020 Invalid content type. OpaNet scenario(s): PAR-SRV-20.'
-    tags: [API-020, p1, PAR-SRV-20, process, ci-only, scope-gated, out]
+    tags: [API-020, p1, PAR-SRV-20, process, ci-only, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server with policy "x.rego" (allow if input.user == "alice")
         action: core.skip
@@ -280,7 +280,7 @@ tests:
         action: core.noop
   - name: api-021-malformed-request-body
     description: 'API-021 Malformed request body. OpaNet scenario(s): PAR-SRV-20.'
-    tags: [API-021, p0, PAR-SRV-20, process, ci-only, scope-gated, out]
+    tags: [API-021, p0, PAR-SRV-20, process, ci-only, scope-gated, out, pending]
     examples:
       - type: application/json
         body: '{"input": {'
@@ -297,7 +297,7 @@ tests:
         action: core.noop
   - name: api-022-missing-request-parameters
     description: 'API-022 Missing request parameters. OpaNet scenario(s): PAR-SRV-01, PAR-SRV-20.'
-    tags: [API-022, p0, PAR-SRV-01, PAR-SRV-20, process, ci-only, scope-gated, out]
+    tags: [API-022, p0, PAR-SRV-01, PAR-SRV-20, process, ci-only, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server with policy "x.rego"
         action: core.skip
@@ -314,7 +314,7 @@ tests:
       API-023 HTTP status code correctness. OpaNet scenario(s): PAR-SRV-01, PAR-SRV-02, PAR-SRV-03, PAR-SRV-04, PAR-SRV-05,
       PAR-SRV-11.
     tags: [API-023, p0, PAR-SRV-01, PAR-SRV-02, PAR-SRV-03, PAR-SRV-04, PAR-SRV-05, PAR-SRV-11, process, ci-only, planned,
-      out]
+      out, pending]
     examples:
       - scenario: PAR-SRV-01
         request: GET /v1/data/x/allow with input
@@ -348,7 +348,7 @@ tests:
         action: core.noop
   - name: api-024-error-response-schema
     description: 'API-024 Error response schema. OpaNet scenario(s): PAR-SRV-02, PAR-SRV-04, PAR-SRV-05.'
-    tags: [API-024, p0, PAR-SRV-02, PAR-SRV-04, PAR-SRV-05, process, ci-only, planned, out]
+    tags: [API-024, p0, PAR-SRV-02, PAR-SRV-04, PAR-SRV-05, process, ci-only, planned, out, pending]
     steps:
       - given: OpaNet.Server with no policies
         action: core.skip
@@ -361,7 +361,7 @@ tests:
         action: core.noop
   - name: api-025-large-request-body
     description: 'API-025 Large request body. OpaNet scenario(s): PAR-SRV-08, PAR-NET-09.'
-    tags: [API-025, p1, PAR-SRV-08, PAR-NET-09, process, ci-only, scope-gated, out]
+    tags: [API-025, p1, PAR-SRV-08, PAR-NET-09, process, ci-only, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server with server.decoding.max_length = 1048576 and policy n := count(input.items)
         action: core.skip
@@ -376,7 +376,7 @@ tests:
         action: core.noop
   - name: api-026-compressed-request-and-response-handling
     description: 'API-026 Compressed request and response handling. OpaNet scenario(s): PAR-SRV-08.'
-    tags: [API-026, p1, PAR-SRV-08, process, ci-only, planned, out]
+    tags: [API-026, p1, PAR-SRV-08, process, ci-only, planned, out, pending]
     steps:
       - given: OpaNet.Server with gzip.max_length set low and server.encoding.gzip.min_length = 1024
         action: core.skip
@@ -391,7 +391,7 @@ tests:
         action: core.noop
   - name: api-027-http-keep-alive
     description: 'API-027 HTTP keep-alive. OpaNet scenario(s): PAR-NET-10.'
-    tags: [API-027, p1, PAR-NET-10, process, ci-only, scope-gated, out]
+    tags: [API-027, p1, PAR-NET-10, process, ci-only, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server and a client with MaxConnectionsPerServer = 1 that counts TCP connections
         action: core.skip
@@ -403,7 +403,7 @@ tests:
         action: core.noop
   - name: api-028-concurrent-api-requests
     description: 'API-028 Concurrent API requests. OpaNet scenario(s): PAR-SRV-10.'
-    tags: [API-028, p0, PAR-SRV-10, process, ci-only, planned, out]
+    tags: [API-028, p0, PAR-SRV-10, process, ci-only, planned, out, pending]
     steps:
       - given: OpaNet.Server with the in-memory store and policy test.p := true
         action: core.skip
@@ -415,7 +415,7 @@ tests:
         action: core.noop
   - name: api-029-decision-id-generation
     description: 'API-029 Decision ID generation. OpaNet scenario(s): PAR-OBS-06, PAR-OBS-12.'
-    tags: [API-029, p1, PAR-OBS-06, PAR-OBS-12, process, ci-only, scope-gated, out]
+    tags: [API-029, p1, PAR-OBS-06, PAR-OBS-12, process, ci-only, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server with decision_logs.console = true
         action: core.skip
@@ -429,7 +429,7 @@ tests:
         action: core.noop
   - name: api-030-metrics-and-explanation-parameters
     description: 'API-030 Metrics and explanation parameters. OpaNet scenario(s): PAR-SRV-07, PAR-OBS-02.'
-    tags: [API-030, p1, PAR-SRV-07, PAR-OBS-02, process, ci-only, planned, out]
+    tags: [API-030, p1, PAR-SRV-07, PAR-OBS-02, process, ci-only, planned, out, pending]
     steps:
       - given: OpaNet.Server with a labelled policy and a rule that divides by zero
         action: core.skip
@@ -448,7 +448,7 @@ tests:
       API-031 Client disconnect during evaluation. OpaNet scenario(s): PAR-DES-02. The client cancels after a fixed delay
       (host.request cancelAfterMs) because host.request cannot yet wait for the builtin-entered signal, and the test builtin
       is passed through host.start services (gaps in 08.proposals.md).
-    tags: [API-031, p1, PAR-DES-02, designer-host, gate, new, cover]
+    tags: [API-031, p1, PAR-DES-02, designer-host, gate, new, cover, pending, stage-pg-37]
     steps:
       - given: a DesignerHostFactory host with a FakeTimeProvider and the test builtin test.block() registered through ConfigureBuiltins
         action: host.start
@@ -539,7 +539,7 @@ tests:
       - action: host.stop
   - name: api-032-request-size-limits
     description: 'API-032 Request size limits. OpaNet scenario(s): E2E-P7-09, PAR-SRV-08, PAR-NET-09.'
-    tags: [API-032, p0, E2E-P7-09, PAR-SRV-08, PAR-NET-09, process, ci-only, scope-gated, out]
+    tags: [API-032, p0, E2E-P7-09, PAR-SRV-08, PAR-NET-09, process, ci-only, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server with server.decoding.max_length = 1048576
         action: core.skip
@@ -554,7 +554,7 @@ tests:
   - name: api-033-url-encoding-and-special-characters
     description: >-
       API-033 URL encoding and special characters. OpaNet scenario(s): PAR-SRV-04, PAR-NET-04, PAR-SRV-21.
-    tags: [API-033, p1, PAR-SRV-04, PAR-NET-04, PAR-SRV-21, process, ci-only, scope-gated, out]
+    tags: [API-033, p1, PAR-SRV-04, PAR-NET-04, PAR-SRV-21, process, ci-only, scope-gated, out, pending]
     examples:
       - path: /v1/data/a%20b/x%2Fy
         value: '1'

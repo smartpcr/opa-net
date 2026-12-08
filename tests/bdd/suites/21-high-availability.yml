@@ -18,7 +18,7 @@ afterEach:
 tests:
   - name: ha-001-deploy-multiple-opa-replicas
     description: 'HA-001 Deploy multiple OPA replicas. OpaNet scenario(s): PAR-SRV-23.'
-    tags: [HA-001, p0, PAR-SRV-23, process, ci-only, scope-gated, out]
+    tags: [HA-001, p0, PAR-SRV-23, process, ci-only, scope-gated, out, pending]
     steps:
       - given: three OpaNet.Server processes on 127.0.0.1:0 with the same config, fed bundle "b" revision "r1" by one loopback
           bundle service
@@ -33,7 +33,7 @@ tests:
         action: core.noop
   - name: ha-002-distribute-traffic-across-replicas
     description: 'HA-002 Distribute traffic across replicas. OpaNet scenario(s): PAR-SRV-23.'
-    tags: [HA-002, p0, PAR-SRV-23, process, ci-only, scope-gated, out]
+    tags: [HA-002, p0, PAR-SRV-23, process, ci-only, scope-gated, out, pending]
     steps:
       - given: the three replicas of HA-001 behind a round-robin proxy in the test that health-checks every 500 ms
         action: core.skip
@@ -47,7 +47,7 @@ tests:
         action: core.noop
   - name: ha-003-terminate-one-replica
     description: 'HA-003 Terminate one replica. OpaNet scenario(s): PAR-SRV-23.'
-    tags: [HA-003, p0, PAR-SRV-23, process, ci-only, scope-gated, out]
+    tags: [HA-003, p0, PAR-SRV-23, process, ci-only, scope-gated, out, pending]
     steps:
       - given: the load of HA-002 running
         action: core.skip
@@ -61,7 +61,7 @@ tests:
         action: core.noop
   - name: ha-004-recover-terminated-replica
     description: 'HA-004 Recover terminated replica. OpaNet scenario(s): PAR-SRV-23.'
-    tags: [HA-004, p0, PAR-SRV-23, process, ci-only, scope-gated, out]
+    tags: [HA-004, p0, PAR-SRV-23, process, ci-only, scope-gated, out, pending]
     steps:
       - given: replica 2 was killed under load
         action: core.skip
@@ -75,7 +75,7 @@ tests:
         action: core.noop
   - name: ha-005-scale-replicas-horizontally
     description: 'HA-005 Scale replicas horizontally. OpaNet scenario(s): PAR-SRV-23.'
-    tags: [HA-005, p1, PAR-SRV-23, process, ci-only, scope-gated, out]
+    tags: [HA-005, p1, PAR-SRV-23, process, ci-only, scope-gated, out, pending]
     steps:
       - given: the load of HA-002 running on three replicas
         action: core.skip
@@ -89,7 +89,7 @@ tests:
         action: core.noop
   - name: ha-006-remove-replicas-while-traffic-is-active
     description: 'HA-006 Remove replicas while traffic is active. OpaNet scenario(s): PAR-SRV-23.'
-    tags: [HA-006, p1, PAR-SRV-23, process, ci-only, scope-gated, out]
+    tags: [HA-006, p1, PAR-SRV-23, process, ci-only, scope-gated, out, pending]
     steps:
       - given: five replicas under load, each started with "--shutdown-wait-period 2"
         action: core.skip
@@ -106,7 +106,7 @@ tests:
       HA-007 Distribute identical bundles to replicas. OpaNet scenario(s): PAR-BND-13, E2E-P5-02, E2E-P5-05. The two archives
       are compared byte for byte through fs.read (proposal fs.read sha256); each engine's loaded revision is read from the
       archive manifest and the engine's own bundle facts.
-    tags: [HA-007, p0, PAR-BND-13, E2E-P5-02, E2E-P5-05, in-process, local-fs, gate, new, cover]
+    tags: [HA-007, p0, PAR-BND-13, E2E-P5-02, E2E-P5-05, in-process, local-fs, gate, new, cover, pending, stage-h3]
     steps:
       - given: '"b.tar.gz" built by "opanet build -b bundle/ -o b.tar.gz" from the benchmark policy set with revision "r1"'
         action: fixture.workspace
@@ -179,7 +179,7 @@ tests:
             equals: r1
   - name: ha-008-measure-policy-revision-convergence
     description: 'HA-008 Measure policy revision convergence. OpaNet scenario(s): PAR-CP-23.'
-    tags: [HA-008, p0, PAR-CP-23, process, ci-only, scope-gated, out]
+    tags: [HA-008, p0, PAR-CP-23, process, ci-only, scope-gated, out, pending]
     steps:
       - given: three servers polling one loopback bundle service with min_delay_seconds 1 and max_delay_seconds 3, all on
           "r1"
@@ -194,7 +194,7 @@ tests:
         action: core.noop
   - name: ha-009-detect-inconsistent-policy-revisions
     description: 'HA-009 Detect inconsistent policy revisions. OpaNet scenario(s): PAR-CP-23.'
-    tags: [HA-009, p0, PAR-CP-23, process, ci-only, scope-gated, out]
+    tags: [HA-009, p0, PAR-CP-23, process, ci-only, scope-gated, out, pending]
     steps:
       - given: replica 3 polls a second bundle service frozen at "r1" while replicas 1 and 2 converge on "r2"
         action: core.skip
@@ -210,7 +210,7 @@ tests:
     description: >-
       HA-010 Compare decisions across replicas. OpaNet scenario(s): PAR-BND-13, E2E-P4-05. Byte identity is checked through
       the canonical-JSON digest each evalMany run reports over its inputs in input order (proposal engine.evalMany resultsDigest).
-    tags: [HA-010, p0, PAR-BND-13, E2E-P4-05, in-process, gate, new, cover]
+    tags: [HA-010, p0, PAR-BND-13, E2E-P4-05, in-process, gate, new, cover, pending, stage-h4]
     steps:
       - given: three engines built independently from the same "b.tar.gz" and 200 inputs generated from seed 42
         action: fixture.workspace
@@ -289,7 +289,7 @@ tests:
             equals: ${capture.seq.resultsDigest}
   - name: ha-011-rolling-upgrade-under-load
     description: 'HA-011 Rolling upgrade under load. OpaNet scenario(s): PAR-EMB-12.'
-    tags: [HA-011, p0, PAR-EMB-12, in-process, gate, new, cover]
+    tags: [HA-011, p0, PAR-EMB-12, in-process, gate, new, cover, pending, stage-h4]
     steps:
       - given: 'engine E1 whose data.p.decision is {"rev": "r1", "allow": true} for {"level": 1}, and engine E2 where it is
           {"rev": "r2", "allow": false}'
@@ -374,7 +374,7 @@ tests:
             equals: 4000
   - name: ha-012-rollback-under-load
     description: 'HA-012 Rollback under load. OpaNet scenario(s): PAR-EMB-12.'
-    tags: [HA-012, p0, PAR-EMB-12, in-process, gate, new, cover]
+    tags: [HA-012, p0, PAR-EMB-12, in-process, gate, new, cover, pending, stage-h4]
     steps:
       - given: the load of HA-011 running on E2 after the upgrade
         action: engine.build
@@ -449,7 +449,7 @@ tests:
             equals: 4000
   - name: ha-014-management-plane-outage
     description: 'HA-014 Management-plane outage. OpaNet scenario(s): PAR-CP-23, PAR-CP-04.'
-    tags: [HA-014, p0, PAR-CP-23, PAR-CP-04, process, ci-only, scope-gated, out]
+    tags: [HA-014, p0, PAR-CP-23, PAR-CP-04, process, ci-only, scope-gated, out, pending]
     steps:
       - given: three servers polling loopback bundle services, all active
         action: core.skip
@@ -464,7 +464,7 @@ tests:
   - name: ha-016-restore-service-after-complete-deployment-outage
     description: >-
       HA-016 Restore service after complete deployment outage. OpaNet scenario(s): PAR-SRV-23, PAR-CP-04.
-    tags: [HA-016, p0, PAR-SRV-23, PAR-CP-04, process, ci-only, scope-gated, out]
+    tags: [HA-016, p0, PAR-SRV-23, PAR-CP-04, process, ci-only, scope-gated, out, pending]
     steps:
       - given: every replica of HA-001 was killed
         action: core.skip

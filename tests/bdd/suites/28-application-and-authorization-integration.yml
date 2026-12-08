@@ -18,7 +18,7 @@ afterEach:
 tests:
   - name: auth-001-role-based-access-control-rbac
     description: 'AUTH-001 Role-based access control (RBAC). OpaNet scenario(s): PAR-INT-09.'
-    tags: [AUTH-001, p0, PAR-INT-09, in-process, gate, new, cover]
+    tags: [AUTH-001, p0, PAR-INT-09, in-process, gate, new, cover, pending, stage-h6]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -126,7 +126,7 @@ tests:
             isFalse: true
   - name: auth-002-attribute-based-access-control-abac
     description: 'AUTH-002 Attribute-based access control (ABAC). OpaNet scenario(s): PAR-INT-09, E2E-P4-01.'
-    tags: [AUTH-002, p0, PAR-INT-09, E2E-P4-01, in-process, gate, new, cover]
+    tags: [AUTH-002, p0, PAR-INT-09, E2E-P4-01, in-process, gate, new, cover, pending, stage-h6]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -226,7 +226,7 @@ tests:
       AUTH-003 Relationship-based access control (ReBAC). OpaNet scenario(s): PAR-INT-10. Extra data is added to data.json
       with engine.build data; the graph rules live in authz/rebac.rego, kept out of app.rego so the default engine builds
       without graph.reachable.
-    tags: [AUTH-003, p0, PAR-INT-10, in-process, gate, new, defer]
+    tags: [AUTH-003, p0, PAR-INT-10, in-process, gate, new, defer, pending]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -348,7 +348,7 @@ tests:
             contains: graph.reachable
   - name: auth-004-resource-ownership-validation
     description: 'AUTH-004 Resource ownership validation. OpaNet scenario(s): PAR-INT-09.'
-    tags: [AUTH-004, p0, PAR-INT-09, in-process, gate, new, cover]
+    tags: [AUTH-004, p0, PAR-INT-09, in-process, gate, new, cover, pending, stage-h6]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -437,7 +437,7 @@ tests:
             isFalse: true
   - name: auth-005-user-group-membership
     description: 'AUTH-005 User-group membership. OpaNet scenario(s): PAR-INT-09.'
-    tags: [AUTH-005, p0, PAR-INT-09, in-process, gate, new, cover]
+    tags: [AUTH-005, p0, PAR-INT-09, in-process, gate, new, cover, pending, stage-h6]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -530,7 +530,7 @@ tests:
     description: >-
       AUTH-006 Role inheritance. OpaNet scenario(s): PAR-INT-10. Role inheritance uses authz/rebac.rego (graph.reachable);
       frank and gina are added to users and user_roles.
-    tags: [AUTH-006, p0, PAR-INT-10, in-process, gate, new, defer]
+    tags: [AUTH-006, p0, PAR-INT-10, in-process, gate, new, defer, pending]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -658,7 +658,7 @@ tests:
             isTrue: true
   - name: auth-007-multiple-assigned-roles
     description: 'AUTH-007 Multiple assigned roles. OpaNet scenario(s): PAR-INT-09.'
-    tags: [AUTH-007, p0, PAR-INT-09, in-process, gate, new, cover]
+    tags: [AUTH-007, p0, PAR-INT-09, in-process, gate, new, cover, pending, stage-h6]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -757,7 +757,7 @@ tests:
             isFalse: true
   - name: auth-008-explicit-deny-precedence
     description: 'AUTH-008 Explicit deny precedence. OpaNet scenario(s): PAR-INT-11.'
-    tags: [AUTH-008, p0, PAR-INT-11, in-process, gate, new, defer]
+    tags: [AUTH-008, p0, PAR-INT-11, in-process, gate, new, defer, pending]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -844,7 +844,7 @@ tests:
             contains: docs:write
   - name: auth-009-default-deny-policy
     description: 'AUTH-009 Default-deny policy. OpaNet scenario(s): PAR-INT-11.'
-    tags: [AUTH-009, p0, PAR-INT-11, in-process, gate, new, defer]
+    tags: [AUTH-009, p0, PAR-INT-11, in-process, gate, new, defer, pending]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -929,7 +929,7 @@ tests:
             equals: 1
   - name: auth-010-missing-user-identity
     description: 'AUTH-010 Missing user identity. OpaNet scenario(s): PAR-INT-11.'
-    tags: [AUTH-010, p0, PAR-INT-11, in-process, gate, new, defer]
+    tags: [AUTH-010, p0, PAR-INT-11, in-process, gate, new, defer, pending]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -1012,7 +1012,7 @@ tests:
             isTrue: true
   - name: auth-011-unknown-user-identity
     description: 'AUTH-011 Unknown user identity. OpaNet scenario(s): PAR-INT-11, PAR-ENG-05.'
-    tags: [AUTH-011, p0, PAR-INT-11, PAR-ENG-05, in-process, gate, new, cover]
+    tags: [AUTH-011, p0, PAR-INT-11, PAR-ENG-05, in-process, gate, new, cover, pending, stage-h6]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -1094,7 +1094,7 @@ tests:
             contains: unknown user "mallory"
   - name: auth-012-tenant-isolation
     description: 'AUTH-012 Tenant isolation. OpaNet scenario(s): PAR-INT-12.'
-    tags: [AUTH-012, p0, PAR-INT-12, in-process, gate, new, defer]
+    tags: [AUTH-012, p0, PAR-INT-12, in-process, gate, new, defer, pending]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -1193,7 +1193,7 @@ tests:
             contains: cross-tenant access
   - name: auth-013-api-route-authorization
     description: 'AUTH-013 API route authorization. OpaNet scenario(s): PAR-ENG-05.'
-    tags: [AUTH-013, p0, PAR-ENG-05, in-process, gate, planned, cover]
+    tags: [AUTH-013, p0, PAR-ENG-05, in-process, gate, planned, cover, pending, stage-h6]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -1276,7 +1276,7 @@ tests:
             count: 0
   - name: auth-014-http-method-authorization
     description: 'AUTH-014 HTTP method authorization. OpaNet scenario(s): PAR-ENG-05.'
-    tags: [AUTH-014, p0, PAR-ENG-05, in-process, gate, planned, cover]
+    tags: [AUTH-014, p0, PAR-ENG-05, in-process, gate, planned, cover, pending, stage-h6]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -1359,7 +1359,7 @@ tests:
             count: 0
   - name: auth-015-resource-level-authorization
     description: 'AUTH-015 Resource-level authorization. OpaNet scenario(s): PAR-INT-13.'
-    tags: [AUTH-015, p0, PAR-INT-13, in-process, gate, new, defer]
+    tags: [AUTH-015, p0, PAR-INT-13, in-process, gate, new, defer, pending]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -1459,7 +1459,7 @@ tests:
             isFalse: true
   - name: auth-016-field-level-authorization
     description: 'AUTH-016 Field-level authorization. OpaNet scenario(s): PAR-INT-13.'
-    tags: [AUTH-016, p0, PAR-INT-13, in-process, gate, new, defer]
+    tags: [AUTH-016, p0, PAR-INT-13, in-process, gate, new, defer, pending]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -1588,7 +1588,7 @@ tests:
     description: >-
       AUTH-017 Time-based authorization. OpaNet scenario(s): PAR-INT-14, PAR-BI-07. The business-hours rule lives in authz/time.rego
       so the default engine builds without the time builtins.
-    tags: [AUTH-017, p0, PAR-INT-14, PAR-BI-07, in-process, gate, new, cover]
+    tags: [AUTH-017, p0, PAR-INT-14, PAR-BI-07, in-process, gate, new, cover, pending, stage-pg-08]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -1721,7 +1721,7 @@ tests:
             contains: time.clock
   - name: auth-018-location-based-authorization
     description: 'AUTH-018 Location-based authorization. OpaNet scenario(s): PAR-INT-15.'
-    tags: [AUTH-018, p0, PAR-INT-15, in-process, gate, new, defer]
+    tags: [AUTH-018, p0, PAR-INT-15, in-process, gate, new, defer, pending]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -1851,7 +1851,7 @@ tests:
             contains: missing country
   - name: auth-019-ip-cidr-based-authorization
     description: 'AUTH-019 IP/CIDR-based authorization. OpaNet scenario(s): PAR-INT-16, PAR-BI-10.'
-    tags: [AUTH-019, p0, PAR-INT-16, PAR-BI-10, in-process, gate, new, cover]
+    tags: [AUTH-019, p0, PAR-INT-16, PAR-BI-10, in-process, gate, new, cover, pending, stage-pg-11]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -1980,7 +1980,7 @@ tests:
             contains: net.cidr_contains
   - name: auth-020-device-compliance-authorization
     description: 'AUTH-020 Device compliance authorization. OpaNet scenario(s): PAR-INT-15.'
-    tags: [AUTH-020, p0, PAR-INT-15, in-process, gate, new, defer]
+    tags: [AUTH-020, p0, PAR-INT-15, in-process, gate, new, defer, pending]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -2121,7 +2121,7 @@ tests:
     description: >-
       AUTH-021 JWT claims authorization. OpaNet scenario(s): PAR-INT-17, PAR-BI-09. Tokens are signed at test time by a helper
       engine with io.jwt.encode_sign; no token or key is committed.
-    tags: [AUTH-021, p0, PAR-INT-17, PAR-BI-09, in-process, gate, new, cover]
+    tags: [AUTH-021, p0, PAR-INT-17, PAR-BI-09, in-process, gate, new, cover, pending, stage-pg-10]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -2344,7 +2344,7 @@ tests:
             equals: invalid token
   - name: auth-022-service-to-service-authorization
     description: 'AUTH-022 Service-to-service authorization. OpaNet scenario(s): PAR-INT-15.'
-    tags: [AUTH-022, p0, PAR-INT-15, in-process, gate, new, defer]
+    tags: [AUTH-022, p0, PAR-INT-15, in-process, gate, new, defer, pending]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -2454,7 +2454,7 @@ tests:
     description: >-
       AUTH-023 Temporary access permissions. OpaNet scenario(s): PAR-INT-14. The grant rule lives in authz/time.rego (time.parse_rfc3339_ns)
       beside the business-hours rule.
-    tags: [AUTH-023, p0, PAR-INT-14, in-process, gate, new, defer]
+    tags: [AUTH-023, p0, PAR-INT-14, in-process, gate, new, defer, pending]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -2570,7 +2570,7 @@ tests:
             isTrue: true
   - name: auth-024-access-expiration
     description: 'AUTH-024 Access expiration. OpaNet scenario(s): PAR-INT-14.'
-    tags: [AUTH-024, p0, PAR-INT-14, in-process, gate, new, defer]
+    tags: [AUTH-024, p0, PAR-INT-14, in-process, gate, new, defer, pending]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -2691,7 +2691,7 @@ tests:
     description: >-
       AUTH-025 User permission revocation. OpaNet scenario(s): PAR-INT-18. Engine B is built from app.rego and the common-setup
       data document written inline with alice's roles emptied, because data.json cannot be overlaid on one leaf.
-    tags: [AUTH-025, p0, PAR-INT-18, in-process, gate, new, defer]
+    tags: [AUTH-025, p0, PAR-INT-18, in-process, gate, new, defer, pending]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -2869,7 +2869,7 @@ tests:
             equals: 0
   - name: auth-026-data-filtering-for-authorized-rows
     description: 'AUTH-026 Data filtering for authorized rows. OpaNet scenario(s): PAR-CMP-01, PAR-CMP-02.'
-    tags: [AUTH-026, p0, PAR-CMP-01, PAR-CMP-02, container, ci-only, planned, scope-gated, out]
+    tags: [AUTH-026, p0, PAR-CMP-01, PAR-CMP-02, container, ci-only, planned, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server and PostgreSQL, MySQL and SQL Server containers seeded with upstream's fixture tables
         action: core.skip
@@ -2881,7 +2881,7 @@ tests:
         action: core.noop
   - name: auth-027-prevent-cross-tenant-data-access
     description: 'AUTH-027 Prevent cross-tenant data access. OpaNet scenario(s): PAR-INT-12.'
-    tags: [AUTH-027, p0, PAR-INT-12, in-process, gate, new, defer]
+    tags: [AUTH-027, p0, PAR-INT-12, in-process, gate, new, defer, pending]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -3021,7 +3021,7 @@ tests:
             contains: r2
   - name: auth-028-external-entitlement-lookup
     description: 'AUTH-028 External entitlement lookup. OpaNet scenario(s): PAR-INT-19, PAR-BI-11.'
-    tags: [AUTH-028, p0, PAR-INT-19, PAR-BI-11, in-process, gate, new, cover]
+    tags: [AUTH-028, p0, PAR-INT-19, PAR-BI-11, in-process, gate, new, cover, pending, stage-pg-12]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -3159,7 +3159,7 @@ tests:
             equals: /v1/users/carol
   - name: auth-029-api-gateway-integration
     description: 'AUTH-029 API gateway integration. OpaNet scenario(s): PAR-INT-20, PAR-SRV-01.'
-    tags: [AUTH-029, p0, PAR-INT-20, PAR-SRV-01, process, ci-only, scope-gated, out]
+    tags: [AUTH-029, p0, PAR-INT-20, PAR-SRV-01, process, ci-only, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server, a loopback backend that counts hits, and a loopback YARP gateway that asks POST /v1/data/httpapi/authz/allow
           before forwarding
@@ -3175,7 +3175,7 @@ tests:
         action: core.noop
   - name: auth-032-terraform-configuration-validation
     description: 'AUTH-032 Terraform configuration validation. OpaNet scenario(s): PAR-INT-21.'
-    tags: [AUTH-032, p0, PAR-INT-21, local-fs, gate, new, defer]
+    tags: [AUTH-032, p0, PAR-INT-21, local-fs, gate, new, defer, pending]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -3292,7 +3292,7 @@ tests:
             contains: aws_s3_bucket.logs must not be public
   - name: auth-033-ci-cd-deployment-policy-validation
     description: 'AUTH-033 CI/CD deployment policy validation. OpaNet scenario(s): PAR-INT-21, E2E-P5-07.'
-    tags: [AUTH-033, p0, PAR-INT-21, E2E-P5-07, local-fs, gate, new, defer]
+    tags: [AUTH-033, p0, PAR-INT-21, E2E-P5-07, local-fs, gate, new, defer, pending]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -3389,7 +3389,7 @@ tests:
             matches: ^\s*\{\}\s*$
   - name: auth-034-cloud-resource-compliance-validation
     description: 'AUTH-034 Cloud resource compliance validation. OpaNet scenario(s): PAR-INT-21.'
-    tags: [AUTH-034, p0, PAR-INT-21, local-fs, gate, new, defer]
+    tags: [AUTH-034, p0, PAR-INT-21, local-fs, gate, new, defer, pending]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -3496,7 +3496,7 @@ tests:
             contains: storage account "st1" must use TLS1_2
   - name: auth-035-authorization-decision-audit-trail
     description: 'AUTH-035 Authorization decision audit trail. OpaNet scenario(s): PAR-OBS-06, PAR-OBS-07.'
-    tags: [AUTH-035, p0, PAR-OBS-06, PAR-OBS-07, process, ci-only, planned, scope-gated, out]
+    tags: [AUTH-035, p0, PAR-OBS-06, PAR-OBS-07, process, ci-only, planned, scope-gated, out, pending]
     steps:
       - given: OpaNet.Server with console decision logs, labels.env "test", and a remote log service with mask and drop policies
         action: core.skip

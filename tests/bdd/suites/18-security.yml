@@ -17,7 +17,7 @@ afterEach:
 tests:
   - name: sec-001-bearer-token-authentication
     description: 'SEC-001 Bearer token authentication. OpaNet scenario(s): PAR-NET-04.'
-    tags: [SEC-001, p0, PAR-NET-04, process, ci-only, planned, out]
+    tags: [SEC-001, p0, PAR-NET-04, process, ci-only, planned, out, pending]
     steps:
       - given: the published OpaNet.Server started with "--authentication=token --authorization=basic" on 127.0.0.1:0
         action: core.skip
@@ -31,7 +31,7 @@ tests:
         action: core.noop
   - name: sec-002-reject-invalid-bearer-token
     description: 'SEC-002 Reject invalid bearer token. OpaNet scenario(s): PAR-NET-04.'
-    tags: [SEC-002, p0, PAR-NET-04, process, ci-only, planned, out]
+    tags: [SEC-002, p0, PAR-NET-04, process, ci-only, planned, out, pending]
     steps:
       - given: the server of SEC-001
         action: core.skip
@@ -43,7 +43,7 @@ tests:
         action: core.noop
   - name: sec-003-reject-missing-credentials
     description: 'SEC-003 Reject missing credentials. OpaNet scenario(s): PAR-NET-04, PAR-NET-03.'
-    tags: [SEC-003, p0, PAR-NET-04, PAR-NET-03, process, ci-only, planned, out]
+    tags: [SEC-003, p0, PAR-NET-04, PAR-NET-03, process, ci-only, planned, out, pending]
     steps:
       - given: the server of SEC-001, and a second server started with "--authentication=tls" and a test-time CA
         action: core.skip
@@ -58,7 +58,7 @@ tests:
         action: core.noop
   - name: sec-004-tls-server-authentication
     description: 'SEC-004 TLS server authentication. OpaNet scenario(s): PAR-NET-11.'
-    tags: [SEC-004, p0, PAR-NET-11, process, ci-only, scope-gated, out]
+    tags: [SEC-004, p0, PAR-NET-11, process, ci-only, scope-gated, out, pending]
     steps:
       - given: the server started over HTTPS with a certificate for IP SAN 127.0.0.1 signed by test-time CA "A" (valid 2000-01-01
           to 2999-12-31)
@@ -76,7 +76,7 @@ tests:
         action: core.noop
   - name: sec-005-mutual-tls-authentication
     description: 'SEC-005 Mutual TLS authentication. OpaNet scenario(s): PAR-NET-03.'
-    tags: [SEC-005, p0, PAR-NET-03, process, ci-only, planned, out]
+    tags: [SEC-005, p0, PAR-NET-03, process, ci-only, planned, out, pending]
     steps:
       - given: the server started with "--authentication=tls --authorization=basic --tls-ca-cert-file ca.pem"
         action: core.skip
@@ -90,7 +90,7 @@ tests:
         action: core.noop
   - name: sec-006-reject-expired-certificate
     description: 'SEC-006 Reject expired certificate. OpaNet scenario(s): PAR-NET-11.'
-    tags: [SEC-006, p0, PAR-NET-11, process, ci-only, scope-gated, out]
+    tags: [SEC-006, p0, PAR-NET-11, process, ci-only, scope-gated, out, pending]
     steps:
       - given: the mTLS server of SEC-005
         action: core.skip
@@ -106,7 +106,7 @@ tests:
         action: core.noop
   - name: sec-007-reject-untrusted-certificate
     description: 'SEC-007 Reject untrusted certificate. OpaNet scenario(s): PAR-NET-11.'
-    tags: [SEC-007, p0, PAR-NET-11, process, ci-only, scope-gated, out]
+    tags: [SEC-007, p0, PAR-NET-11, process, ci-only, scope-gated, out, pending]
     steps:
       - given: the mTLS server of SEC-005
         action: core.skip
@@ -122,7 +122,7 @@ tests:
         action: core.noop
   - name: sec-008-certificate-rotation
     description: 'SEC-008 Certificate rotation. OpaNet scenario(s): PAR-NET-01.'
-    tags: [SEC-008, p0, PAR-NET-01, process, ci-only, planned, out]
+    tags: [SEC-008, p0, PAR-NET-01, process, ci-only, planned, out, pending]
     steps:
       - given: the server started with "--tls-cert-refresh-period 100ms" and certificate files with serial 1
         action: core.skip
@@ -138,7 +138,7 @@ tests:
         action: core.noop
   - name: sec-009-rest-api-authorization
     description: 'SEC-009 REST API authorization. OpaNet scenario(s): PAR-SEC-02.'
-    tags: [SEC-009, p0, PAR-SEC-02, designer-host, gate, new, cover]
+    tags: [SEC-009, p0, PAR-SEC-02, designer-host, gate, new, cover, pending, stage-h4]
     steps:
       - given: the designer host with default configuration and workspace "{ws}" holding "authz.rego" = "package authz\n"
           with etag "E1"
@@ -293,7 +293,7 @@ tests:
         mode: graceful
   - name: sec-010-prevent-unauthorized-policy-modification
     description: 'SEC-010 Prevent unauthorized policy modification. OpaNet scenario(s): PAR-NET-12.'
-    tags: [SEC-010, p0, PAR-NET-12, process, ci-only, scope-gated, out]
+    tags: [SEC-010, p0, PAR-NET-12, process, ci-only, scope-gated, out, pending]
     steps:
       - given: the token-authenticated server with a system.authz policy where "reader-t" may only GET /v1/data/**
         action: core.skip
@@ -309,7 +309,7 @@ tests:
         action: core.noop
   - name: sec-011-prevent-unauthorized-data-modification
     description: 'SEC-011 Prevent unauthorized data modification. OpaNet scenario(s): PAR-NET-12.'
-    tags: [SEC-011, p0, PAR-NET-12, process, ci-only, scope-gated, out]
+    tags: [SEC-011, p0, PAR-NET-12, process, ci-only, scope-gated, out, pending]
     steps:
       - given: 'the server of SEC-010 with data.cfg = {"mode": "strict"}'
         action: core.skip
@@ -323,7 +323,7 @@ tests:
         action: core.noop
   - name: sec-012-prevent-unauthorized-policy-inspection
     description: 'SEC-012 Prevent unauthorized policy inspection. OpaNet scenario(s): PAR-NET-12.'
-    tags: [SEC-012, p0, PAR-NET-12, process, ci-only, scope-gated, out]
+    tags: [SEC-012, p0, PAR-NET-12, process, ci-only, scope-gated, out, pending]
     steps:
       - given: the server of SEC-010
         action: core.skip
@@ -337,7 +337,7 @@ tests:
         action: core.noop
   - name: sec-013-management-service-authentication
     description: 'SEC-013 Management service authentication. OpaNet scenario(s): PAR-CP-07.'
-    tags: [SEC-013, p0, PAR-CP-07, process, ci-only, planned, out]
+    tags: [SEC-013, p0, PAR-CP-07, process, ci-only, planned, out, pending]
     steps:
       - given: a loopback bundle service that checks credentials, a loopback OAuth2 token endpoint and loopback fakes of the
           AWS, GCP and Azure metadata endpoints
@@ -353,7 +353,7 @@ tests:
         action: core.noop
   - name: sec-014-outbound-service-tls-validation
     description: 'SEC-014 Outbound service TLS validation. OpaNet scenario(s): PAR-SEC-03.'
-    tags: [SEC-014, p0, PAR-SEC-03, loopback-http, gate, new, cover]
+    tags: [SEC-014, p0, PAR-SEC-03, loopback-http, gate, new, cover, pending, stage-pg-12]
     steps:
       - given: LoopbackHttpFixture serving HTTPS on 127.0.0.1:0 with a certificate signed by a test-time CA, and AddNetBuiltins()
           with the real SocketsHttpHandler
@@ -471,7 +471,7 @@ tests:
   - name: sec-015-bundle-integrity-verification
     description: >-
       SEC-015 Bundle integrity verification. OpaNet scenario(s): PAR-BND-01, PAR-BND-03, PAR-CP-05.
-    tags: [SEC-015, p0, PAR-BND-01, PAR-BND-03, PAR-CP-05, local-fs, gate, planned, cover]
+    tags: [SEC-015, p0, PAR-BND-01, PAR-BND-03, PAR-CP-05, local-fs, gate, planned, cover, pending, stage-pg-29]
     steps:
       - given: a bundle directory signed with "opanet sign bundle/ --signing-key priv.pem --signing-alg RS256 --bundle"
         action: fixture.workspace
@@ -549,7 +549,7 @@ tests:
             isFalse: true
   - name: sec-016-jwt-expiration-validation
     description: 'SEC-016 JWT expiration validation. OpaNet scenario(s): PAR-BI-09.'
-    tags: [SEC-016, p0, PAR-BI-09, in-process, gate, planned, cover]
+    tags: [SEC-016, p0, PAR-BI-09, in-process, gate, planned, cover, pending, stage-pg-10]
     steps:
       - given: an engine built with AddCryptoBuiltins() and EvalOptions.Now = 2026-01-01T00:00:00Z
         action: engine.build
@@ -599,7 +599,7 @@ tests:
             isTrue: true
   - name: sec-017-jwt-issuer-and-audience-validation
     description: 'SEC-017 JWT issuer and audience validation. OpaNet scenario(s): PAR-BI-09.'
-    tags: [SEC-017, p0, PAR-BI-09, in-process, gate, planned, cover]
+    tags: [SEC-017, p0, PAR-BI-09, in-process, gate, planned, cover, pending, stage-pg-10]
     steps:
       - given: AddCryptoBuiltins() and the vendored "jwtdecodeverify" corpus directory
         action: core.set
@@ -624,7 +624,7 @@ tests:
             equals: ${capture.run.caseCount}
   - name: sec-018-jwt-invalid-signature-rejection
     description: 'SEC-018 JWT invalid signature rejection. OpaNet scenario(s): PAR-BI-09.'
-    tags: [SEC-018, p0, PAR-BI-09, in-process, gate, planned, cover]
+    tags: [SEC-018, p0, PAR-BI-09, in-process, gate, planned, cover, pending, stage-pg-10]
     steps:
       - given: AddCryptoBuiltins() and the vendored "jwt*" corpus directories
         action: core.set
@@ -737,7 +737,7 @@ tests:
             isTrue: true
   - name: sec-019-sensitive-data-masking
     description: 'SEC-019 Sensitive data masking. OpaNet scenario(s): PAR-OBS-07.'
-    tags: [SEC-019, p0, PAR-OBS-07, process, ci-only, planned, out]
+    tags: [SEC-019, p0, PAR-OBS-07, process, ci-only, planned, out, pending]
     steps:
       - given: the server with a remote decision-log service and a system.log.mask policy removing "/input/password" and upserting
           "/input/ssn"
@@ -750,7 +750,7 @@ tests:
         action: core.noop
   - name: sec-020-restrict-outbound-http-destinations
     description: 'SEC-020 Restrict outbound HTTP destinations. OpaNet scenario(s): PAR-SEC-04.'
-    tags: [SEC-020, p0, PAR-SEC-04, in-process, golden, gate, new, cover]
+    tags: [SEC-020, p0, PAR-SEC-04, in-process, golden, gate, new, cover, pending, stage-pg-12]
     steps:
       - given: AddNetBuiltins() with a recording stub handler and capabilities with allow_net ["allowed.test"]
         action: httpstub.start
@@ -881,7 +881,7 @@ tests:
             equals: 3
   - name: sec-021-restrict-unavailable-built-ins
     description: 'SEC-021 Restrict unavailable built-ins. OpaNet scenario(s): E2E-P3-02, E2E-P7-09.'
-    tags: [SEC-021, p0, E2E-P3-02, E2E-P7-09, in-process, gate, existing, cover]
+    tags: [SEC-021, p0, E2E-P3-02, E2E-P7-09, in-process, gate, existing, cover, pending, stage-h4]
     steps:
       - given: the default supported capabilities, which do not include "crypto.sha256" in this release
         action: engine.build
@@ -943,7 +943,7 @@ tests:
       - action: host.stop
   - name: sec-022-archive-path-traversal-prevention
     description: 'SEC-022 Archive path traversal prevention. OpaNet scenario(s): PAR-BND-12.'
-    tags: [SEC-022, p0, PAR-BND-12, local-fs, gate, new, merge]
+    tags: [SEC-022, p0, PAR-BND-12, local-fs, gate, new, merge, pending, stage-h3]
     examples:
       - entry: ../escape.rego
       - entry: a/../../escape.rego
@@ -1012,7 +1012,7 @@ tests:
             isFalse: true
   - name: sec-023-untrusted-input-cannot-change-policy-semantics
     description: 'SEC-023 Untrusted input cannot change policy semantics. OpaNet scenario(s): PAR-SEC-05.'
-    tags: [SEC-023, p0, PAR-SEC-05, in-process, gate, new, cover]
+    tags: [SEC-023, p0, PAR-SEC-05, in-process, gate, new, cover, pending, stage-h4]
     examples:
       - input: '{"user": {"role": "user\" }\nallow if { true"}}'
       - input: '{"user": {"role": "user"}, "data": {"admins": ["mallory"]}}'
@@ -1080,7 +1080,7 @@ tests:
       E2E-P7-09, E2E-P7-10. The /healthz probe is sent after the cancelled evaluation, not while it runs: the catalog has
       no action that holds one request in flight while another is sent (proposal host.request background).
     tags: [SEC-024, p0, PAR-SEC-06, E2E-P4-11, E2E-P2-08, E2E-P4-12, E2E-P7-07, E2E-P7-09, E2E-P7-10, designer-host, gate,
-      new, cover]
+      new, cover, pending, stage-h4]
     steps:
       - given: the designer host with a FakeTimeProvider
         action: host.start
@@ -1182,7 +1182,7 @@ tests:
       - action: host.stop
   - name: sec-025-configuration-secret-redaction
     description: 'SEC-025 Configuration secret redaction. OpaNet scenario(s): PAR-SRV-11, PAR-CP-09.'
-    tags: [SEC-025, p0, PAR-SRV-11, PAR-CP-09, process, ci-only, planned, out]
+    tags: [SEC-025, p0, PAR-SRV-11, PAR-CP-09, process, ci-only, planned, out, pending]
     steps:
       - given: the server started with a config file holding a bearer token for service "s" via "$TOKEN" substitution
         action: core.skip
@@ -1194,7 +1194,7 @@ tests:
         action: core.noop
   - name: sec-026-management-credential-rotation
     description: 'SEC-026 Management credential rotation. OpaNet scenario(s): PAR-CP-07.'
-    tags: [SEC-026, p0, PAR-CP-07, process, ci-only, planned, out]
+    tags: [SEC-026, p0, PAR-CP-07, process, ci-only, planned, out, pending]
     steps:
       - given: the server downloading from a loopback bundle service with "token_path" pointing at a token file
         action: core.skip
@@ -1207,7 +1207,7 @@ tests:
   - name: sec-027-default-deny-enforcement-integration
     description: >-
       SEC-027 Default-deny enforcement integration. OpaNet scenario(s): PAR-SEC-07, E2E-P4-01, E2E-P4-05.
-    tags: [SEC-027, p0, PAR-SEC-07, E2E-P4-01, E2E-P4-05, in-process, gate, new, cover]
+    tags: [SEC-027, p0, PAR-SEC-07, E2E-P4-01, E2E-P4-05, in-process, gate, new, cover, pending, stage-h1]
     steps:
       - given: 'prepared queries for data.app.allow over modules where allow is: true; "default allow := false"; a never-matching
           rule; "true" (a string); 1; a set; and two complete definitions "allow = true if input.a" and "allow = false if
@@ -1392,7 +1392,7 @@ tests:
       SEC-028 Tenant data isolation in hosting architecture. OpaNet scenario(s): PAR-SEC-08, E2E-P7-12. The three evaluation
       mixes run as three concurrent batches one after another rather than interleaved in one batch: engine.evalMany drives
       one engine per call (proposal engine.evalMany engines).
-    tags: [SEC-028, p0, PAR-SEC-08, E2E-P7-12, designer-host, gate, new, cover]
+    tags: [SEC-028, p0, PAR-SEC-08, E2E-P7-12, designer-host, gate, new, cover, pending, stage-h4]
     steps:
       - given: engines A and B built from "package t\nsecret := data.tenant.secret" with secrets "sa" and "sb"
         action: engine.build
@@ -1523,7 +1523,7 @@ tests:
       - action: host.stop
   - name: sec-029-dependency-vulnerability-scanning
     description: 'SEC-029 Dependency vulnerability scanning. OpaNet scenario(s): PAR-SEC-09.'
-    tags: [SEC-029, p1, PAR-SEC-09, local-fs, ci-only, new, cover]
+    tags: [SEC-029, p1, PAR-SEC-09, local-fs, ci-only, new, cover, pending, stage-pg-40]
     steps:
       - given: the CI job "dependency-audit" after "dotnet restore OpaNet.sln" and "npm ci" in web/designer
         action: repo.check
