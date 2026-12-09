@@ -1002,7 +1002,11 @@ public sealed class H0GateRecoverySteps
 
         var id = run["databaseId"]!.ToJsonString();
         var view = await gh(["run", "view", id, "--repo", repo, "--json", "databaseId,status,conclusion,url,headSha,jobs"]);
-        view.ExitCode.Should().Be(0, view.Describe());
+        if (view.ExitCode != 0)
+        {
+            return (null, $"'{view.Command}' exited {view.ExitCode}: {view.Stderr.Trim().Split('\n')[0]}");
+        }
+
         var legs = new List<Leg>();
         foreach (var job in JsonNode.Parse(view.Stdout)!["jobs"]!.AsArray().Where(j => ((string?)j!["name"])?.StartsWith("build-and-test (", StringComparison.Ordinal) == true))
         {
