@@ -44,6 +44,8 @@
   <!-- The catalog copy StepReader and CaptureBuilder read parameters, defaults and capture keys from (HC-17, ID-7). -->
   <ItemGroup>
     <EmbeddedResource Include="..\..\..\schema\actions.catalog.yaml" LogicalName="schema/actions.catalog.yaml" Link="Schema\actions.catalog.yaml" />
+    <!-- The OPA corpus fixture.copy reads for corpus:<dir> through EmbeddedCorpus, never from the checkout. -->
+    <EmbeddedResource Include="..\..\..\..\..\testdata\opa-1.23.0\cases.tar.gz" LogicalName="opa-1.23.0/cases.tar.gz" Visible="false" />
   </ItemGroup>
 
   <ItemGroup Label="BddSuites">

@@ -24,7 +24,9 @@ authored and lint clean, and they run as tests:
   Product stages (`stage-pg-NN`) follow the same rule inside the product PR.
 
 H0 delivered the host, the tags, the ledger tool, the guard and the run verification, and activated no case. Apart
-from the per-case lifecycle (`case.begin`, `case.end`), every C# action handler is still a stub that throws
+from the per-case lifecycle (`case.begin`, `case.end`) and the file-system fixtures (`fixture.workspace`,
+`fixture.writeFiles`, `fixture.copy`, `fixture.generate`, `fs.read`, `fs.list`, `fs.mutate`, see below), every C#
+action handler is still a stub that throws
 `NotImplementedException` until its stage (H1 to H6) implements it, so every case is `pending` today. The plan is
 [docs/test-scenarios/implementation.md](../../docs/test-scenarios/implementation.md), staged in
 [docs/stories/harness-IMPLEMENT-E2E-USING/implementation-plan.md](../../docs/stories/harness-IMPLEMENT-E2E-USING/implementation-plan.md).
@@ -37,7 +39,7 @@ from the per-case lifecycle (`case.begin`, `case.end`), every C# action handler 
 | `stages.yaml` | The stage ledger: every harness and product stage, its status, prerequisites, owed case count and provided actions (see "The ledger") |
 | `bindings/dotnet/OpaNet.Acceptance` | The C# extension: `OpaNetExtension` (one registration line per action), `OpaNetActions.<Family>.cs` (one handler per action, a stub until implemented) and `Hosting/` (the run and per-case state) |
 | `bindings/dotnet/OpaNet.Acceptance.Cli` | `suiterun` = the runtime (`Smartpcr.BddSuite`, namespace `Bdd.Suite`) + OpaNet's extension, plus the `ledger` verb (`OpaNet.Acceptance/Ledger/`) |
-| `bindings/dotnet/OpaNet.Acceptance.MsTest` | The suites as MSTest tests: `Smartpcr.BddSuite.Testing` generates them from `bddsuite.tests.yaml` at every build, and the project rewrites two MSTest 4-only constructs so they compile on MSTest 3.6.4 (see below) |
+| `bindings/dotnet/OpaNet.Acceptance.MsTest` | The suites as MSTest tests: `Smartpcr.BddSuite.Testing` generates them from `bddsuite.tests.yaml` at every build, and the project rewrites two MSTest 4-only constructs so they compile on MSTest 3.6.4 and redirects the generated run to `ObservedSuiteRun` so every case gets its identity (see below) |
 | `bindings/dotnet/OpaNet.Acceptance.UnitTest` | Unit tests of the harness (guard, drivers, handlers); `ci-only` classes run only in the `acceptance-process` job |
 | `bindings/dotnet/AcceptanceTestCaseFilter.targets` | Composes a command-line `--filter` with each acceptance project's default filter (see "Running the suites as tests") |
 
@@ -377,12 +379,46 @@ Every suite runs `case.begin` in `beforeEach` and `case.end` in `afterEach` (the
   after a failed step too. A resource that throws, overruns its budget or still runs afterwards is a leak, and any
   leak fails the case with a message naming each one. Workspace deletes retry a few times on a locked file.
 
+`FileSystemDriver` (`Drivers/FileSystemDriver.cs`) backs `fixture.workspace`, `fixture.writeFiles`, `fixture.copy`,
+`fixture.generate` and `fs.*`:
+
+- `fixture.workspace` creates a `TempDirFixture` under `OPANET_E2E_FS_ROOT` or the OS temp directory, registered
+  so `case.end` deletes it. A relative path resolves against the case's latest workspace; reads and lists take any
+  path, every write and `fs.mutate` stays inside one of the case's workspaces and fails when its path goes through a
+  link or junction (only `delete`, `rename` and `symlink` may name a link itself, and `delete` removes the link only).
+- `fixture.writeFiles` writes UTF-8 without a BOM, line endings as authored (an object or array as compact JSON).
+- `fixture.copy` reads `corpus:<dir>` from the embedded `opa-1.23.0/cases.tar.gz` (`EmbeddedCorpus`), never from the
+  checkout, and any other `from` read-only from the repository through `RepoPath`. A folder copy creates its
+  destination even when the source is empty, and may target the workspace root (`to: .`).
+- `fixture.generate` (`FixtureGenerator`) draws from its own `System.Random(seed)`, so a seed gives the same bytes on
+  every OS. It generates kinds `json`/`input` (one of `depth`, `count`, `size`; shape `arrays`, `root`) and `module`
+  (`count`; shape `package`, `rule`, `guard` with a `<value>` placeholder, `include`, `distinctValues`); any other
+  kind or shape key fails the step until a stage implements it, and so does a `package`, `rule` or `guard` that is not
+  a non-empty string.
+- `fs.list` returns paths with `/`, sorted ordinally, on both OSes (folders or `.tar.gz` entries; a missing path lists
+  nothing). `fs.mutate` takes exactly the parameters of its `op`; `rename` moves a file or folder to `target`, which
+  must not exist; `chmod` fails the step on Windows. `symlink` replaces a file or link at `path` (never a folder)
+  with a link to `target`, which may lie outside the workspace and, when relative, resolves against the workspace,
+  not the link's folder. Creating a symbolic link on Windows needs `SeCreateSymbolicLinkPrivilege` or Developer Mode;
+  without it a folder target falls back to a directory junction (no privilege needed, and still a link every write
+  refuses), while a file target fails the step with `op symlink needs symlink privilege on Windows`.
+
 Smartpcr.BddSuite 0.8.1 sets `request.Ref` only when the run has a step observer (`suiterun --events`, or a
-`SuiteSession` whose `RunOptions.Observer` implements `IStepObserver`). The generated MSTest tests have none, so
-`case.begin` fails there with a message saying so. No case is `active` yet, so the gate runs none of them. This is
-an accepted known limitation (operator decision `generated-runs-step-ref-null`): the stage that activates the first
-case (Stage 2.4, H1 Case Switch On, in `docs/stories/harness-IMPLEMENT-E2E-USING/implementation-plan.md`) must give
-generated runs a case identity before it tags any case `active`.
+`SuiteSession` whose `RunOptions.Observer` implements `IStepObserver`). The generated MSTest code calls
+`Bdd.Suite.Testing.BddSuiteRun`, whose run has none, and no run setting, environment variable or
+`bddsuite.tests.yaml` key adds one. This was first accepted as a known limitation (operator decision
+`generated-runs-step-ref-null`), with the stage that activates the first case owing generated runs a case identity.
+Stage 2.5 (Generated Run Case Identity, D-18) settles it by the third AD-14 rewrite, which the operator approved in
+answer `generated-run-case-identity` (2026-12-09): `BddSuiteMsTest3Compatibility` turns every
+`global::Bdd.Suite.Testing.BddSuiteRun.` of the generated files into
+`global::OpaNet.Acceptance.MsTest.ObservedSuiteRun.`. `ObservedSuiteRun` (in `OpaNet.Acceptance.MsTest`) has the same
+`Start`, `Open`, `Stop` and `Context` members and behaviour as `BddSuiteRun`: run settings win over the environment, and
+the trace is written once at `Stop`. It is built only on public API (`RunContext.Create`, `SuiteSession.OpenFile`,
+`new SuiteTests(...)`), with a `CaseIdentityObserver` as `RunOptions.Observer`, so `case.begin` takes its `CaseKey`
+from `request.Ref` in generated runs exactly as under `suiterun --events` (AD-5). A host that still supplies no `Ref`
+fails `case.begin` with a message naming D-18. `GeneratedRunCaseIdentityTests` drives a fixture suite through the
+generated call sequence. **Removal trigger**: an upstream release that sets `Ref` in generated runs; pin it, then
+delete the third rewrite and `ObservedSuiteRun`.
 
 ## Running the suites as tests
 
@@ -445,15 +481,20 @@ a non-generic `IDictionary`). No generator configuration, suite content or later
 operator decided (`mstest3-generator-blocker`, 2026-12-08 UTC; architecture AD-14, tech-spec R-2), the project's
 `BddSuiteMsTest3Compatibility` target compiles rewritten copies from
 `obj/<cfg>/net10.0/BddSuite.MsTest3/` instead: `[TestMethod("...")]` and `Properties.Contains(name) ?
-Properties[name]`. Nothing else changes; the build fails if a copy still has either construct. The rewrite runs in the
+Properties[name]`. A third literal rewrite, `global::Bdd.Suite.Testing.BddSuiteRun.` to
+`global::OpaNet.Acceptance.MsTest.ObservedSuiteRun.`, gives generated runs their case identity (D-18, see above).
+Nothing else changes; the build fails if a copy still has either MSTest 4 construct or still calls
+`Bdd.Suite.Testing.BddSuiteRun.`. The rewrite runs in the
 inline `RoslynCodeTaskFactory` task `BddSuiteMsTest3Rewrite`, which reads and writes the files itself (UTF-8, no BOM,
 only when the bytes differ), so the text never passes through an MSBuild item, where MSBuild on Unix would turn the
-`\` of a `\"` escape into `/` (D-15). Remove the target
-once an upstream 0.8.x emits MSTest 3-compatible code. `GeneratedSuitesTests` in `OpaNet.Acceptance.UnitTest`
+`\` of a `\"` escape into `/` (D-15). Remove the two MSTest 3 rewrites
+once an upstream 0.8.x emits MSTest 3-compatible code, and the third once an upstream release sets `Ref` in generated
+runs. `GeneratedSuitesTests` in `OpaNet.Acceptance.UnitTest`
 reflects over the generated assembly: 30 `Suite_*` classes, display names kept, effective tags as categories, and
 MSTest 3.6.4 (`AssemblyInformationalVersion`; its `AssemblyVersion` is 14.0.0.0). `GeneratedSuitesRewriteTests`
 requires every `BddSuite.MsTest3/*.g.cs` copy of the build configuration to equal its `BddSuite/*.g.cs` source after
-the two rewrites, byte for byte, and the copies to contain a `\"` escape.
+the three rewrites, byte for byte, no copy to call `global::Bdd.Suite.Testing.BddSuiteRun.`, and the copies to contain
+a `\"` escape.
 
 **Fixtures and goldens the suites name but that do not exist yet.** They are owed by the deliverable in brackets
 ([feature-parity.md §4.2](../../docs/parity/feature-parity.md#42-deliverables)):

@@ -1,10 +1,15 @@
 # E2E for story harness:IMPLEMENT-E2E-USING-, Phase 2 "Engine and Fixture Actions H1", Stage 2.1 Handler Support Types
-# and Service Seams.
+# and Service Seams and Stage 2.2 Fixture and File System Drivers.
 # Setup (docs/test-scenarios/implementation.md, Phase 2): Type compose, but no CI job runs docker or the compose file;
 # every H1 case self-provisions in the test process. Stage 2.1 loads the built OpaNet.Acceptance.UnitTest output (and the
 # OpaNet.Acceptance binding beside it) and drives StepReader, ServiceSeams, CaptureBuilder, CatalogShape and
 # AcceptanceRun in-process; ES-2.12 points OPANET_E2E_FS_ROOT at a fresh TempDirFixture through AcceptanceRun.Start's
-# environment lookup, so no real clock, DNS or network is touched.
+# environment lookup, so no real clock, DNS or network is touched. Stage 2.2 runs the real fixture.*, fs.* and case.end
+# handlers against TempDirFixture workspaces (under OPANET_E2E_FS_ROOT when set, else the OS temp directory) and the
+# corpus embedded in OpaNet.Acceptance.
+# Stage 2.5 Generated Run Case Identity drives ObservedSuiteRun in-process on a TempDirFixture suite, and runs
+# GeneratedSuitesRewriteTests and the stage-h1&gate rehearsal as child `dotnet test --no-build` runs with the TRX logger
+# on this job's own OS and configuration.
 # GitHub-hosted runners only, no secrets, nothing here publishes packages.
 #   - e2e: the Reqnroll scenarios of tests/Features/harness-IMPLEMENT-E2E-USING-/engine-and-fixture-actions-h1 on both
 #          OSes, Debug and Release.

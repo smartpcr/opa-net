@@ -1,0 +1,30 @@
+{
+  "os": "windows",
+  "host": "Windows 11",
+  "sdk": "10.0.405",
+  "configuration": "Debug",
+  "commit": "63e5f056dac5099f48caaf2ba7626f43e2886533",
+  "trees": {
+    "src": "0b289cccbd957c504e613b4cdc38f1c7cd32f988",
+    "tests/bdd": "50665ec5b5143e7ebb98a8284e146705fb1a5467"
+  },
+  "command": "OPANET_ACCEPTANCE_JOURNAL={results}/acceptance-executed.jsonl dotnet test tests/bdd/bindings/dotnet/OpaNet.Acceptance.MsTest/OpaNet.Acceptance.MsTest.csproj -c Debug --no-build --filter \"TestCategory=stage-h1&TestCategory=gate\" --logger \"trx;LogFileName=stage-h1-rehearsal.trx\" --results-directory {results}",
+  "exitCode": 1,
+  "note": "Exit 1 is expected: every stage-h1 case is pending and fails in a step after case.begin (Stage 2.4).",
+  "trx": "stage-h1-rehearsal.trx.gz",
+  "trxSha256": "d200da47393dccd6f13e90683fdc6eda8fb355fd53193a8b1f7ebddc7f077dd0",
+  "redactions": [
+    "{results}",
+    "{repo}",
+    "{user}",
+    "{domain}",
+    "{host}"
+  ],
+  "counters": {
+    "total": 37,
+    "executed": 37,
+    "passed": 0,
+    "failed": 37
+  },
+  "journal": "acceptance-executed.jsonl"
+}
