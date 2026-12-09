@@ -33,6 +33,13 @@ public sealed class EngineCompileAndSyntaxDriversSteps
 
     private static readonly Regex UnproducedKey = new("^key '(?<key>[A-Za-z]+)' is null, not (object|array)$", RegexOptions.CultureInvariant);
 
+    /// <summary>The only (action, key) pairs whose catalog object/array type may be <see langword="null"/> in a capture.</summary>
+    private static readonly HashSet<(string Action, string Key)> NullableUnproducedKeys =
+    [
+        ("engine.eval", "error"),
+        ("engine.eval", "metrics"),
+    ];
+
     private readonly Dictionary<string, object> captures = new(StringComparer.Ordinal);
     private readonly List<object> evals = [];
 
@@ -479,7 +486,7 @@ public sealed class EngineCompileAndSyntaxDriversSteps
     }
 
     /// <summary>
-    /// <c>CatalogShape.Check</c>, except that a top-level object or array key the step did not produce may be
+    /// <c>CatalogShape.Check</c>, except that the keys in <see cref="NullableUnproducedKeys"/> may be
     /// <see langword="null"/>: <c>engine.eval</c> writes <c>error: null</c> and <c>metrics: null</c> when there is no error
     /// and no metrics were asked for, which the suites assert with <c>isNull: true</c> (01-rego-language.yml), while the
     /// catalog declares those keys <c>type: object</c> without <c>null</c>. Every other difference fails the step.
@@ -490,7 +497,13 @@ public sealed class EngineCompileAndSyntaxDriversSteps
         var unproduced = problems.Where(problem =>
         {
             var match = UnproducedKey.Match(problem);
-            return match.Success && AcceptanceBinding.Call(capture, "Value", match.Groups["key"].Value) is null;
+            if (!match.Success)
+            {
+                return false;
+            }
+
+            var key = match.Groups["key"].Value;
+            return NullableUnproducedKeys.Contains((action, key)) && AcceptanceBinding.Call(capture, "Value", key) is null;
         }).ToList();
         problems.Except(unproduced).Should().BeEmpty("the capture of {0} matches actions.catalog.yaml", action);
     }
