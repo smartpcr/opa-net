@@ -242,7 +242,8 @@ public sealed class FileSystemDriver : AcceptanceDriver
 
     /// <summary>
     /// <c>fs.mutate</c>: changes a file inside a workspace to set up a fault. Each <c>op</c> takes exactly its own
-    /// parameters; an op the OS cannot perform (<c>chmod</c> on Windows) fails the step.
+    /// parameters; an op the OS cannot perform (<c>chmod</c> on Windows) fails the step. <c>chmod</c> accepts a file or a
+    /// folder; every other op that needs an existing path needs a file.
     /// </summary>
     public OrderedMap Mutate(StepReader reader)
     {
@@ -267,6 +268,12 @@ public sealed class FileSystemDriver : AcceptanceDriver
         // delete, rename and symlink act on a link itself, never on what it points to, so only they accept one.
         var path = this.Resolve(reader, reader.RequiredText("path"), write: true, allowFinalLink: op is "delete" or "rename" or "symlink");
         var exists = File.Exists(path);
+        if (op is "chmod" && !exists && Directory.Exists(path))
+        {
+            // chmod is the one content-free op that also applies to a folder, such as a read-only output folder.
+            exists = true;
+        }
+
         if (op is not ("write" or "append" or "symlink" or "delete" or "rename") && !exists)
         {
             throw reader.Fail($"op {op}: file '{path}' does not exist");

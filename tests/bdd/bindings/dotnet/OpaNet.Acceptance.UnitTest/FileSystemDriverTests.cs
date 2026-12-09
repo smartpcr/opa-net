@@ -354,6 +354,26 @@ public sealed class FileSystemDriverTests
     }
 
     [TestMethod]
+    public void Mutate_Chmod_AcceptsAFolder()
+    {
+        this.Begin();
+        this.Step("fixture.writeFiles", "files: { ro-dir/a.txt: abc }");
+        if (OperatingSystem.IsWindows())
+        {
+            this.Failing("fs.mutate", "path: ro-dir\nop: chmod\nmode: '555'").Message.Should().Contain("not supported on Windows");
+            return;
+        }
+
+        var folder = Path.Combine(this.Workspace, "ro-dir");
+        this.Step("fs.mutate", "path: ro-dir\nop: chmod\nmode: '555'");
+        ((int)File.GetUnixFileMode(folder) & 0x1FF).Should().Be(Convert.ToInt32("555", 8));
+        this.Step("fs.mutate", "path: ro-dir\nop: chmod\nmode: '755'");
+        ((int)File.GetUnixFileMode(folder) & 0x1FF).Should().Be(Convert.ToInt32("755", 8));
+        this.Failing("fs.mutate", "path: gone-dir\nop: chmod\nmode: '755'").Message.Should().Contain("does not exist");
+        ((List<object?>)this.Step("case.end").Value("leaks")!).Should().BeEmpty();
+    }
+
+    [TestMethod]
     public void Mutate_Lock_HoldsTheFileUntilCaseEnd()
     {
         this.Begin();
