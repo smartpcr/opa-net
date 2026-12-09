@@ -26,11 +26,14 @@ Feature: engine_and_fixture_actions_h1_handler_support_types_and_service_seams
     @in-process @gate @ES-2.07
     Scenario: Clock service never reads the real clock
         Given a fake "engine.build" step with "services: { clock: '2024-01-02T03:04:05Z' }"
-        When ServiceSeams builds the seams from the step's services
-        And the seams' IClock is read twice, at least 1 second of wall time apart
+        And a second fake "engine.build" step without "services"
+        When ServiceSeams builds the seams from each step's services
+        And each seams' IClock and TimeProvider are read twice, at least 1 second of wall time apart
         Then both IClock reads return exactly "2024-01-02T03:04:05Z"
         And the IClock is a ScriptedClock that served 2 reads
         And the seams' TimeProvider returns exactly "2024-01-02T03:04:05Z" on both reads
+        And the default seams' IClock and TimeProvider return ServiceSeams.DefaultInstant "2026-01-01T00:00:00Z" on both reads, never the real time
+        And the default IClock is a ScriptedClock that served 2 reads
 
     @in-process @gate @ES-2.06
     Scenario: Capture shape is enforced

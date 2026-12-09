@@ -42,6 +42,12 @@ public sealed class HandlerSupportTypesAndServiceSeamsSteps
     private readonly List<DateTimeOffset> clockReads = [];
     private readonly List<DateTimeOffset> timeProviderReads = [];
 
+    private object? defaultRequest;
+    private object? defaultSeams;
+    private readonly List<DateTimeOffset> defaultClockReads = [];
+    private readonly List<DateTimeOffset> defaultTimeProviderReads = [];
+    private readonly List<DateTimeOffset> wallClockReads = [];
+
     private List<string> keysWithoutMissing = [];
     private Dictionary<string, object?> sampleValues = [];
     private object? capture;
@@ -125,29 +131,48 @@ public sealed class HandlerSupportTypesAndServiceSeamsSteps
 
     // ---------------- Clock service never reads the real clock ----------------
 
-    [When("ServiceSeams builds the seams from the step's services")]
-    public void WhenServiceSeamsBuildsTheSeams()
+    [Given("a second fake {string} step without {string}")]
+    public void GivenASecondFakeStepWithout(string action, string parameter)
     {
-        var reader = Acceptance.CallStatic("OpaNet.Acceptance.Support.StepReader", "For", this.request!)!;
-        var action = (string)Acceptance.Get(reader, "Action")!;
-        var services = Acceptance.Call(reader, "Map", "services");
-        services.Should().NotBeNull("the step gives services");
-        var spec = Acceptance.CallStatic("OpaNet.Acceptance.Support.ServicesSpec", "Parse", services, $"{action}.services")!;
-        this.seams = Acceptance.CallStatic("OpaNet.Acceptance.Support.ServiceSeams", "From", spec)!;
+        this.defaultRequest = Acceptance.FakeRequest(action, string.Empty);
+        Acceptance.Get(this.defaultRequest, "Action").Should().Be(action);
+        var reader = Acceptance.CallStatic("OpaNet.Acceptance.Support.StepReader", "For", this.defaultRequest)!;
+        Acceptance.Call(reader, "Has", parameter).Should().Be(false);
     }
 
-    [When("the seams' IClock is read twice, at least {int} second of wall time apart")]
-    public async Task WhenTheClockIsReadTwice(int seconds)
+    [When("ServiceSeams builds the seams from each step's services")]
+    public void WhenServiceSeamsBuildsTheSeams()
+    {
+        var services = ServicesOf(this.request!, out var action);
+        services.Should().NotBeNull("the first step gives services");
+        this.seams = SeamsFrom(services, action);
+
+        var none = ServicesOf(this.defaultRequest!, out var defaultAction);
+        none.Should().BeNull("the second step gives no services");
+        this.defaultSeams = SeamsFrom(none, defaultAction);
+    }
+
+    [When("each seams' IClock and TimeProvider are read twice, at least {int} second of wall time apart")]
+    public async Task WhenTheClocksAreReadTwice(int seconds)
     {
         var clock = Acceptance.Get(this.seams!, "Clock")!;
         var time = (TimeProvider)Acceptance.Get(this.seams!, "TimeProvider")!;
+        var defaultClock = Acceptance.Get(this.defaultSeams!, "Clock")!;
+        var defaultTime = (TimeProvider)Acceptance.Get(this.defaultSeams!, "TimeProvider")!;
+
+        void ReadAll()
+        {
+            this.clockReads.Add(Acceptance.ReadClock(clock));
+            this.timeProviderReads.Add(time.GetUtcNow());
+            this.defaultClockReads.Add(Acceptance.ReadClock(defaultClock));
+            this.defaultTimeProviderReads.Add(defaultTime.GetUtcNow());
+            this.wallClockReads.Add(DateTimeOffset.UtcNow);
+        }
 
         var started = Stopwatch.GetTimestamp();
-        this.clockReads.Add(Acceptance.ReadClock(clock));
-        this.timeProviderReads.Add(time.GetUtcNow());
+        ReadAll();
         await Task.Delay(TimeSpan.FromSeconds(seconds) + TimeSpan.FromMilliseconds(50));
-        this.clockReads.Add(Acceptance.ReadClock(clock));
-        this.timeProviderReads.Add(time.GetUtcNow());
+        ReadAll();
 
         Stopwatch.GetElapsedTime(started).Should().BeGreaterThanOrEqualTo(TimeSpan.FromSeconds(seconds), "the reads are one second of wall time apart");
     }
@@ -178,6 +203,33 @@ public sealed class HandlerSupportTypesAndServiceSeamsSteps
         var time = Acceptance.Get(this.seams!, "TimeProvider")!;
         time.Should().NotBeSameAs(TimeProvider.System);
         this.timeProviderReads.Should().Equal(expected, expected);
+    }
+
+    [Then("the default seams' IClock and TimeProvider return ServiceSeams.DefaultInstant {string} on both reads, never the real time")]
+    public void ThenTheDefaultSeamsReturnTheDefaultInstant(string instant)
+    {
+        var expected = ParseInstant(instant);
+        ((DateTimeOffset)Acceptance.Constant("OpaNet.Acceptance.Support.ServiceSeams", "DefaultInstant")!).Should().Be(expected);
+
+        this.defaultClockReads.Should().Equal(expected, expected);
+        this.defaultClockReads.Should().AllSatisfy(read => read.Offset.Should().Be(TimeSpan.Zero));
+        Acceptance.Get(this.defaultSeams!, "TimeProvider").Should().NotBeSameAs(TimeProvider.System);
+        this.defaultTimeProviderReads.Should().Equal(expected, expected);
+
+        this.wallClockReads.Should().HaveCount(2);
+        foreach (var (wall, index) in this.wallClockReads.Select((wall, index) => (wall, index)))
+        {
+            this.defaultClockReads[index].Should().NotBeCloseTo(wall, TimeSpan.FromMinutes(1), "the default clock never reads the real clock");
+            this.defaultTimeProviderReads[index].Should().NotBeCloseTo(wall, TimeSpan.FromMinutes(1), "the default TimeProvider never reads the real clock");
+        }
+    }
+
+    [Then("the default IClock is a ScriptedClock that served {int} reads")]
+    public void ThenTheDefaultClockIsAScriptedClock(int reads)
+    {
+        var clock = Acceptance.Get(this.defaultSeams!, "Clock")!;
+        Acceptance.TypeName(clock).Should().Be("OpaNet.Acceptance.Support.ScriptedClock", "the default seam is the harness's scripted clock, never NodaTime's SystemClock");
+        Acceptance.Get(clock, "Reads").Should().Be(reads);
     }
 
     // ---------------- Capture shape is enforced ----------------
@@ -463,6 +515,19 @@ public sealed class HandlerSupportTypesAndServiceSeamsSteps
 
     private static DateTimeOffset ParseInstant(string text) =>
         DateTimeOffset.ParseExact(text, "yyyy'-'MM'-'dd'T'HH':'mm':'ss'Z'", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal);
+
+    private static object? ServicesOf(object request, out string action)
+    {
+        var reader = Acceptance.CallStatic("OpaNet.Acceptance.Support.StepReader", "For", request)!;
+        action = (string)Acceptance.Get(reader, "Action")!;
+        return Acceptance.Call(reader, "Map", "services");
+    }
+
+    private static object SeamsFrom(object? services, string action)
+    {
+        var spec = Acceptance.CallStatic("OpaNet.Acceptance.Support.ServicesSpec", "Parse", services, $"{action}.services")!;
+        return Acceptance.CallStatic("OpaNet.Acceptance.Support.ServiceSeams", "From", spec)!;
+    }
 
     private static void AssertDisposal(object capture, int disposed, string leaks)
     {
