@@ -123,7 +123,12 @@ public sealed record ServicesSpec
         _ => throw Bad(where, value, "an ISO-8601 time or a non-empty list of them"),
     };
 
-    private static DateTimeOffset Instant(string text, string where) =>
+    /// <summary>Parses one exact ISO-8601 instant with a date, a time and a <c>Z</c> or <c>±hh:mm</c> offset.</summary>
+    /// <param name="text">The instant.</param>
+    /// <param name="where">Names the value in the message, such as <c>engine.eval.now</c>.</param>
+    /// <returns>The instant, in UTC.</returns>
+    /// <exception cref="ActionException">The text is partial or carries no offset.</exception>
+    internal static DateTimeOffset Instant(string text, string where) =>
         DateTimeOffset.TryParseExact(text, InstantFormats, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var instant)
             ? instant
             : throw ActionException.Failed(

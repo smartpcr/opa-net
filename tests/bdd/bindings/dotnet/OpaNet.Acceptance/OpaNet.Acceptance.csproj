@@ -31,9 +31,11 @@
       YamlDotNet [16.2.1, 17.0.0) and validates every suite it opens with the JsonSchema.Net 7 API, which JsonSchema.Net
       9 (OpaNet.Compiler) removes; one load context holds one version of an assembly, so OpaNet.Runtime and
       OpaNet.Compiler here would fail with FileNotFoundException or FileLoadException on the first schema path. The
-      seams are therefore harness-owned types (ServiceSeams.cs); Stage 2.3 loads the product into its own
-      AssemblyLoadContext and adapts them to BuiltinServices there. HarnessDependencyClosureTests fails the gate if a
-      product assembly, or any reference that does not load, reaches this output.
+      seams and the IProductHost contracts (Product\ProductContracts.cs) are therefore harness-owned types; the product
+      runs in its own AssemblyLoadContext (Product\ProductLoadContext.cs), loaded from the product\ folder that
+      ..\AcceptanceProduct.targets fills from OpaNet.Acceptance.ProductBridge, which adapts the seams to
+      BuiltinServices there. HarnessDependencyClosureTests fails the gate if a product assembly, or any reference that
+      does not load, reaches this output, or if the product closure stops loading in its own context.
     -->
     <!-- TempDirFixture for case workspaces (F-11) and EmbeddedResources for the catalog copy. -->
     <ProjectReference Include="..\..\..\..\OpaNet.TestFixtures\OpaNet.TestFixtures.csproj" />

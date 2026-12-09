@@ -330,6 +330,29 @@ object whose keys match the catalog's capture shape, then add its name to `OpaNe
 test rules: no real clock, DNS, random source or non-loopback network on the gate (C-43); ports are always
 `127.0.0.1:0`.
 
+### The product load context
+
+The harness runs in BddSuite's load context, which pins JsonSchema.Net 7 and YamlDotNet 16; the product needs 9 and
+18. So no harness project references the product. `AcceptanceProduct.targets` (imported by the MsTest, UnitTest and
+Cli projects) builds `OpaNet.Acceptance.ProductBridge` and copies its output to `bin/<cfg>/net10.0/product/`, and
+`ProductLoadContext` (namespace `OpaNet.Acceptance.Product`) loads it in its own `AssemblyLoadContext`. Only the
+framework, NodaTime, `Microsoft.Extensions.*`, `Bdd.Suite` and the harness assemblies are shared, so the bridge
+implements the harness's `IProductHost` contracts and drivers (`Drivers/`) call the product only through it.
+`HarnessDependencyClosureTests` fails if the product closure stops loading there or leaks into the harness context.
+A relative path parameter (`path`, `modulePaths`, a capabilities or schema file) is resolved against the case's
+most recent `fixture.workspace`.
+
+`engine.build` builds a `RegoEngine` whose `BuiltinServices` are the case's `ServiceSeams`, adapted one to one by
+the bridge's `SeamsAdapter`: scripted clock, seeded random, HTTP, DNS and print sink, with no product default left.
+The engine is kept as an `EngineEntry` in the case's items and on its resource stack (`engine <name>`). A rebuild
+under the same name disposes the old entry and increments `Version`. `engine.dispose` removes the entry from the
+stack, so `case.end` no longer lists it. Options the facade cannot honour fail the step with the owning `PG-NN`,
+including `services.timeProvider`, `autoAdvance` and `autoAdvanceMs` (PG-17, D-17 (d)). `printOutput` is always
+`[]`, because the product erases `print` at compile time (D-16). `customBuiltins` and `cancelWhenBuiltinEntered`
+fail until Stage 2.6. `engine.inspect` `what: annotations` and `what: ruleIndex` fail as not supported by OpaNet yet.
+Folder `modulePaths` and directory or YAML `dataPaths` fail too (D-17 (g)).
+`builtinCalls` counts per evaluation, so the bridge runs one evaluation of an engine at a time.
+
 ### Run and case state
 
 `OpaNetExtension.Start` returns an `AcceptanceRun` (namespace `OpaNet.Acceptance.Hosting`), which the runtime hands

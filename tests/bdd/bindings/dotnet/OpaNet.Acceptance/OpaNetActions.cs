@@ -22,6 +22,11 @@ public static partial class OpaNetActions
     {
         "case.begin",
         "case.end",
+        "compile.check",
+        "engine.build",
+        "engine.dispose",
+        "engine.eval",
+        "engine.inspect",
         "fixture.copy",
         "fixture.generate",
         "fixture.workspace",
@@ -29,6 +34,8 @@ public static partial class OpaNetActions
         "fs.list",
         "fs.mutate",
         "fs.read",
+        "syntax.format",
+        "syntax.parse",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>

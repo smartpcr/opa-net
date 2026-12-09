@@ -21,4 +21,7 @@
     <ProjectReference Include="..\OpaNet.Acceptance\OpaNet.Acceptance.csproj" />
   </ItemGroup>
 
+  <!-- The product closure in product\, which the engine, compile and syntax handlers load (ProductLoadContext). -->
+  <Import Project="..\AcceptanceProduct.targets" />
+
 </Project>

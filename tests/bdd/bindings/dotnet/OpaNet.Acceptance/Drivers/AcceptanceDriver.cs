@@ -6,7 +6,9 @@
 
 namespace OpaNet.Acceptance.Drivers;
 
+using Bdd.Suite.Model;
 using OpaNet.Acceptance.Hosting;
+using OpaNet.Acceptance.Product;
 using OpaNet.Acceptance.Support;
 
 /// <summary>
@@ -34,4 +36,132 @@ public abstract class AcceptanceDriver
 
     /// <summary>Gets the deterministic services.</summary>
     public ServiceSeams Seams { get; }
+
+    /// <summary>
+    /// Resolves a path a step gives: an absolute path as is, a relative one against the case's most recent workspace
+    /// (<see cref="AcceptanceCase.Workspace"/>).
+    /// </summary>
+    /// <param name="step">The step, for the error message.</param>
+    /// <param name="name">The parameter the path came from.</param>
+    /// <param name="path">The path.</param>
+    /// <returns>The full path.</returns>
+    /// <exception cref="Bdd.Suite.Actions.ActionException">The path is relative and the case has no workspace.</exception>
+    protected string ResolvePath(StepReader step, string name, string path)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        if (Path.IsPathRooted(path))
+        {
+            return path;
+        }
+
+        var workspace = this.Case.Workspace
+            ?? throw step.Fail($"parameter '{name}' is the relative path '{path}', but the case has no fixture.workspace");
+        return Path.GetFullPath(Path.Combine(workspace, path));
+    }
+
+    /// <summary>
+    /// Reads a <c>regoVersion</c> parameter: 1 or 2, defaulting to the product's V2. Rego v0 fails the step: OpaNet
+    /// parses v1 and v2 only.
+    /// </summary>
+    /// <param name="step">The step.</param>
+    /// <returns>1 or 2.</returns>
+    protected static int RegoVersion(StepReader step)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        return step.Int32("regoVersion") switch
+        {
+            null => 2,
+            1 => 1,
+            2 => 2,
+            var other => throw step.Fail($"parameter 'regoVersion' is {other}; OpaNet parses Rego v1 and v2 only"),
+        };
+    }
+
+    /// <summary>Reads <c>modules</c> (file name to source) and <c>modulePaths</c> (workspace files).</summary>
+    protected List<ModuleSource> ReadModules(StepReader step)
+    {
+        var modules = new List<ModuleSource>();
+        if (step.Map("modules") is { } map)
+        {
+            foreach (var name in map.Keys)
+            {
+                modules.Add(new ModuleSource(name, map.Value(name) as string
+                    ?? throw step.Fail($"parameter 'modules.{name}' must be the module's Rego source")));
+            }
+        }
+
+        foreach (var path in step.TextList("modulePaths") ?? [])
+        {
+            var full = this.ResolvePath(step, "modulePaths", path);
+            if (Directory.Exists(full))
+            {
+                // The switch-on stage whose rehearsal first reaches a folder adds it (D-17 (g), HC-17).
+                throw step.Fail($"parameter 'modulePaths': {path} is a folder; folders are not implemented in the C# binding yet");
+            }
+
+            if (!File.Exists(full))
+            {
+                throw step.Fail($"parameter 'modulePaths': {full} does not exist");
+            }
+
+            modules.Add(new ModuleSource(path, File.ReadAllText(full)));
+        }
+
+        return modules;
+    }
+
+    // supported and v1.23.0 name the built-in profiles; anything else is a capabilities file.
+    protected string? ReadCapabilities(StepReader step)
+    {
+        var capabilities = step.Text("capabilities");
+        if (capabilities is null or "supported" or "v1.23.0" or "1.23.0")
+        {
+            return capabilities;
+        }
+
+        var full = this.ResolvePath(step, "capabilities", capabilities);
+        return File.Exists(full) ? File.ReadAllText(full) : throw step.Fail($"parameter 'capabilities': {full} does not exist");
+    }
+
+    // A map of reference to schema (an inline object, or the path of a schema file), or the path of a schema file
+    // (the input schema) or a directory of them (schema.<relative path>), as opa's --schema reads it.
+    protected List<KeyValuePair<string, string>> ReadSchemas(StepReader step)
+    {
+        if (!step.Has("schemas"))
+        {
+            return [];
+        }
+
+        var raw = step.Request.Step!.Value("schemas");
+        switch (raw)
+        {
+            case OrderedMap map:
+                return [.. map.Keys.Select(reference => KeyValuePair.Create(reference, map.Value(reference) switch
+                {
+                    string path => this.ReadFile(step, $"schemas.{reference}", path),
+                    var schema => JsonText.Write(schema, $"{step.Action}.schemas.{reference}"),
+                }))];
+            case string path:
+                var full = this.ResolvePath(step, "schemas", path);
+                if (Directory.Exists(full))
+                {
+                    return [.. Directory.EnumerateFiles(full, "*.json", SearchOption.AllDirectories)
+                        .Order(StringComparer.Ordinal)
+                        .Select(file => KeyValuePair.Create(
+                            Path.ChangeExtension(Path.GetRelativePath(full, file), null)!.Replace('\\', '.').Replace('/', '.'),
+                            File.ReadAllText(file)))];
+                }
+
+                return [KeyValuePair.Create("input", this.ReadFile(step, "schemas", path))];
+            default:
+                throw step.Fail("parameter 'schemas' must be a map of reference to schema, or a schema file or directory path");
+        }
+    }
+
+    /// <summary>Reads the workspace file a parameter names.</summary>
+    protected string ReadFile(StepReader step, string name, string path)
+    {
+        var full = this.ResolvePath(step, name, path);
+        return File.Exists(full) ? File.ReadAllText(full) : throw step.Fail($"parameter '{name}': {full} does not exist");
+    }
 }

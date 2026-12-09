@@ -51,6 +51,8 @@
   </PropertyGroup>
 
   <Import Project="..\AcceptanceTestCaseFilter.targets" />
+  <!-- The product closure in product\, which the engine, compile and syntax handlers load (ProductLoadContext). -->
+  <Import Project="..\AcceptanceProduct.targets" />
 
   <ItemGroup>
     <PackageReference Include="Smartpcr.BddSuite.Testing" />

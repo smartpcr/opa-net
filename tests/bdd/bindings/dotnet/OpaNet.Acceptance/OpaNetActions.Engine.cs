@@ -9,6 +9,9 @@
 namespace OpaNet.Acceptance;
 
 using Bdd.Suite.Actions;
+using OpaNet.Acceptance.Drivers;
+using OpaNet.Acceptance.Hosting;
+using OpaNet.Acceptance.Support;
 
 /// <summary>The embedding facade: RegoEngineBuilder, RegoEngine, PreparedQuery.</summary>
 public static partial class OpaNetActions
@@ -41,9 +44,11 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
-    public static object? EngineBuild(ActionRequest request) =>
-        throw new NotImplementedException("engine.build: not implemented in the C# binding yet (tests/bdd/README.md)");
+    public static object? EngineBuild(ActionRequest request) => Invoke(request, () =>
+    {
+        var step = StepReader.For(request);
+        return new EngineDriver(AcceptanceRun.Of(request).For(request), ServiceSeams.Default()).Build(step);
+    });
 
     /// <summary>Prepares a query on a named engine and evaluates it once, recording the decision, error, trace, metrics and print output.</summary>
     /// <remarks>
@@ -69,9 +74,11 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
-    public static object? EngineEval(ActionRequest request) =>
-        throw new NotImplementedException("engine.eval: not implemented in the C# binding yet (tests/bdd/README.md)");
+    public static object? EngineEval(ActionRequest request) => Invoke(request, () =>
+    {
+        var step = StepReader.For(request);
+        return new EngineDriver(AcceptanceRun.Of(request).For(request), ServiceSeams.Default()).Eval(step);
+    });
 
     /// <summary>Runs many evaluations concurrently against one or more engines and records how many succeeded, failed or disagreed.</summary>
     /// <remarks>
@@ -108,9 +115,11 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
-    public static object? EngineInspect(ActionRequest request) =>
-        throw new NotImplementedException("engine.inspect: not implemented in the C# binding yet (tests/bdd/README.md)");
+    public static object? EngineInspect(ActionRequest request) => Invoke(request, () =>
+    {
+        var step = StepReader.For(request);
+        return new EngineDriver(AcceptanceRun.Of(request).For(request), ServiceSeams.Default()).Inspect(step);
+    });
 
     /// <summary>Disposes a named engine and reports what it left behind - live activities, timers, threads.</summary>
     /// <remarks>
@@ -124,7 +133,9 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
-    public static object? EngineDispose(ActionRequest request) =>
-        throw new NotImplementedException("engine.dispose: not implemented in the C# binding yet (tests/bdd/README.md)");
+    public static object? EngineDispose(ActionRequest request) => Invoke(request, () =>
+    {
+        var step = StepReader.For(request);
+        return new EngineDriver(AcceptanceRun.Of(request).For(request), ServiceSeams.Default()).Dispose(step);
+    });
 }

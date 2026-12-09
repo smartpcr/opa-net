@@ -1,0 +1,192 @@
+// -----------------------------------------------------------------------
+// <copyright file="ProductContracts.cs" company="Microsoft Corp.">
+//     Copyright (c) Microsoft Corp. All rights reserved.
+// </copyright>
+// -----------------------------------------------------------------------
+
+namespace OpaNet.Acceptance.Product;
+
+using OpaNet.Acceptance.Support;
+
+/// <summary>
+/// What the drivers ask of the product, implemented by <c>OpaNet.Acceptance.ProductBridge</c> inside
+/// <see cref="ProductLoadContext"/>. Only harness-owned types cross this boundary: product values travel as JSON text
+/// and product diagnostics as <see cref="ProductError"/>.
+/// </summary>
+public interface IProductHost
+{
+    /// <summary>Parses and lowers a module (<c>Parser</c>, <c>AstLowerer</c>, <c>AstJsonWriter</c>).</summary>
+    ParseOutcome Parse(ParseSpec spec);
+
+    /// <summary>Formats a module (<c>Formatter</c>).</summary>
+    FormatOutcome Format(FormatSpec spec);
+
+    /// <summary>Compiles modules through <c>CompilerPipeline</c>, without building an engine.</summary>
+    CompileOutcome Compile(CompileSpec spec);
+
+    /// <summary>
+    /// Builds an engine through <c>RegoEngineBuilder</c>, with <see cref="EngineSpec.Seams"/> adapted one to one to
+    /// <c>BuiltinServices</c>. A build the product rejects is an outcome with errors and no engine.
+    /// </summary>
+    EngineBuildOutcome BuildEngine(EngineSpec spec);
+}
+
+/// <summary>
+/// A built engine (<c>RegoEngine</c>) on the product side. <see cref="IDisposable.Dispose"/> drops the bridge's
+/// reference to it; the product engine itself is not disposable.
+/// </summary>
+public interface IProductEngine : IDisposable
+{
+    /// <summary>Gets <c>RegoEngine.DefaultRegoVersion</c>, such as <c>V2</c>.</summary>
+    string DefaultRegoVersion { get; }
+
+    /// <summary>Gets the builtin names of the resolved capabilities profile.</summary>
+    IReadOnlyList<string> Profile { get; }
+
+    /// <summary>Gets the builtins the compiled policy calls.</summary>
+    IReadOnlyList<string> RequiredBuiltins { get; }
+
+    /// <summary>Gets the compiler stages that ran.</summary>
+    IReadOnlyList<string> Stages { get; }
+
+    /// <summary>Gets the evaluations still running; each holds a <c>rego.eval</c> span and a dedicated thread.</summary>
+    int RunningEvaluations { get; }
+
+    /// <summary>
+    /// Gets the clock the engine's <c>BuiltinServices</c> holds, the only clock the product's evaluator reads
+    /// (D-16): the case's <c>ScriptedClock</c>, never <c>SystemClock.Instance</c>.
+    /// </summary>
+    NodaTime.IClock ServicesClock { get; }
+
+    /// <summary>Gets a value indicating whether the <c>RegoEngine</c> is still reachable (a weak reference).</summary>
+    bool EngineAlive { get; }
+
+    /// <summary>Prepares <see cref="EvalSpec.Query"/> and evaluates it <see cref="EvalSpec.Repeat"/> times.</summary>
+    /// <remarks>
+    /// Evaluations of one engine run one at a time so <see cref="EvalOutcome.BuiltinCalls"/> is exact; this is a limit
+    /// of the bridge, not of the product. <c>engine.evalMany</c> must not be built on this method.
+    /// </remarks>
+    Task<EvalOutcome> EvaluateAsync(EvalSpec spec, CancellationToken cancellationToken);
+}
+
+/// <summary>An <c>engine.build</c> request.</summary>
+/// <param name="Modules">The modules.</param>
+/// <param name="RegoVersion">The baseline Rego version as given; the product rejects anything but 1 and 2.</param>
+/// <param name="Capabilities"><c>supported</c>, <c>v1.23.0</c>, or capabilities JSON; <see langword="null"/> for <c>supported</c>.</param>
+/// <param name="Data">Data documents in <c>AddData</c> order.</param>
+/// <param name="Bundles">Full paths of bundle directories or <c>.tar.gz</c> files.</param>
+/// <param name="Schemas">Schema JSON by reference.</param>
+/// <param name="Seams">The deterministic services the builtins run against.</param>
+public sealed record EngineSpec(
+    IReadOnlyList<ModuleSource> Modules,
+    int RegoVersion,
+    string? Capabilities,
+    IReadOnlyList<DataMount> Data,
+    IReadOnlyList<string> Bundles,
+    IReadOnlyList<KeyValuePair<string, string>> Schemas,
+    ServiceSeams Seams);
+
+/// <summary>One <c>AddData</c> call.</summary>
+/// <param name="Json">The document.</param>
+/// <param name="Path">The mount path (<c>a/b</c>), or <see langword="null"/> for the root of <c>data</c>.</param>
+public sealed record DataMount(string Json, string? Path);
+
+/// <summary>The outcome of a build.</summary>
+/// <param name="Engine">The engine, or <see langword="null"/> when the build failed.</param>
+/// <param name="Errors">Why the build failed.</param>
+/// <param name="Profile">The builtin names of the capabilities profile the build used.</param>
+/// <param name="MissingBuiltins">Builtins the profile names that the registry lacks (<c>opanet_missing_builtins</c>).</param>
+public sealed record EngineBuildOutcome(IProductEngine? Engine, IReadOnlyList<ProductError> Errors, IReadOnlyList<string> Profile, IReadOnlyList<string> MissingBuiltins);
+
+/// <summary>An <c>engine.eval</c> request (<c>EvalOptions</c> and the input).</summary>
+/// <param name="Query">The query.</param>
+/// <param name="InputJson">The input document, or <see langword="null"/> to leave <c>input</c> undefined.</param>
+/// <param name="Trace"><c>off</c>, <c>notes</c> or <c>full</c>.</param>
+/// <param name="Timeout"><c>EvalOptions.Timeout</c>.</param>
+/// <param name="Now"><c>EvalOptions.Now</c>.</param>
+/// <param name="Seed"><c>EvalOptions.Seed</c>.</param>
+/// <param name="StrictBuiltinErrors"><c>EvalOptions.StrictBuiltinErrors</c>.</param>
+/// <param name="Metrics"><c>EvalOptions.Metrics</c>.</param>
+/// <param name="Repeat">How many evaluations of the one prepared query; the outcome is the last one's.</param>
+public sealed record EvalSpec(
+    string Query,
+    string? InputJson,
+    string Trace,
+    TimeSpan? Timeout,
+    DateTimeOffset? Now,
+    int? Seed,
+    bool StrictBuiltinErrors,
+    bool Metrics,
+    int Repeat);
+
+/// <summary>The outcome of the last evaluation.</summary>
+/// <param name="ResultsJson">Each result row as <c>{ "expressions": [...], "bindings": {...} }</c>.</param>
+/// <param name="Error">The compile or evaluation error, or <see langword="null"/>.</param>
+/// <param name="TraceJson">The trace events as a JSON array, or <see langword="null"/> when tracing was off.</param>
+/// <param name="MetricsJson">The metrics as a JSON object, or <see langword="null"/> when not requested.</param>
+/// <param name="BuiltinCalls">Calls per builtin name during the last evaluation.</param>
+/// <param name="DurationMs">How long the last evaluation took; reported only, never asserted.</param>
+public sealed record EvalOutcome(
+    IReadOnlyList<string> ResultsJson,
+    ProductError? Error,
+    string? TraceJson,
+    string? MetricsJson,
+    IReadOnlyDictionary<string, long> BuiltinCalls,
+    double DurationMs);
+
+/// <summary>A module by file name.</summary>
+/// <param name="Path">The module's file name, as diagnostics report it.</param>
+/// <param name="Text">The Rego source.</param>
+public sealed record ModuleSource(string Path, string Text);
+
+/// <summary>A <c>syntax.parse</c> request.</summary>
+/// <param name="Source">The module.</param>
+/// <param name="RegoVersion">The baseline Rego version, 1 or 2.</param>
+/// <param name="IncludeLocations">Whether the AST JSON carries node locations.</param>
+/// <param name="IncludeComments">Whether the AST JSON carries the module's comments.</param>
+public sealed record ParseSpec(ModuleSource Source, int RegoVersion, bool IncludeLocations, bool IncludeComments);
+
+/// <summary>The outcome of a parse.</summary>
+/// <param name="Errors">Parse and lowering errors.</param>
+/// <param name="AstJson">The AST as <c>opa parse --format json</c> writes it, or <see langword="null"/> on errors.</param>
+/// <param name="RoundTripEqual">Whether printing the lossless tree gives back the input.</param>
+/// <param name="ErrorNodeCount">The error nodes in the lossless tree.</param>
+public sealed record ParseOutcome(IReadOnlyList<ProductError> Errors, string? AstJson, bool RoundTripEqual, int ErrorNodeCount);
+
+/// <summary>A <c>syntax.format</c> request.</summary>
+/// <param name="Source">The module.</param>
+/// <param name="RegoVersion">The baseline Rego version, 1 or 2.</param>
+/// <param name="StartLine">The first 1-based line of a range format, or <see langword="null"/> for the whole module.</param>
+/// <param name="EndLine">The last 1-based line of a range format.</param>
+public sealed record FormatSpec(ModuleSource Source, int RegoVersion, int? StartLine = null, int? EndLine = null);
+
+/// <summary>The outcome of a format.</summary>
+/// <param name="Formatted">The formatted text; the input when it does not parse.</param>
+/// <param name="Idempotent">Whether formatting <paramref name="Formatted"/> again gives it back.</param>
+/// <param name="Errors">The parse errors that kept the input unformatted.</param>
+public sealed record FormatOutcome(string Formatted, bool Idempotent, IReadOnlyList<ProductError> Errors);
+
+/// <summary>A <c>compile.check</c> request.</summary>
+/// <param name="Modules">The modules.</param>
+/// <param name="RegoVersion">The baseline Rego version, 1 or 2.</param>
+/// <param name="Capabilities">
+/// <c>supported</c>, <c>v1.23.0</c>, or the JSON text of a capabilities file; <see langword="null"/> for <c>supported</c>.
+/// </param>
+/// <param name="Schemas">Schema JSON by reference (<c>input</c>, <c>user</c>, <c>schema.kube.pod</c>).</param>
+/// <param name="PrintStatements">Whether <c>print</c> calls are kept.</param>
+/// <param name="StopAfter">A stage to stop after, or <see langword="null"/>.</param>
+/// <param name="Query">A query to compile against the modules, or <see langword="null"/>.</param>
+public sealed record CompileSpec(
+    IReadOnlyList<ModuleSource> Modules,
+    int RegoVersion,
+    string? Capabilities,
+    IReadOnlyList<KeyValuePair<string, string>> Schemas,
+    bool PrintStatements,
+    string? StopAfter,
+    string? Query);
+
+/// <summary>The outcome of a compilation.</summary>
+/// <param name="Errors">Parse, schema and compile errors, sorted as upstream sorts them.</param>
+/// <param name="RequiredBuiltins">The builtins the modules call (<c>BuildRequiredCapabilities</c>).</param>
+/// <param name="Stages">The compiler stages that ran, in order.</param>
+public sealed record CompileOutcome(IReadOnlyList<ProductError> Errors, IReadOnlyList<string> RequiredBuiltins, IReadOnlyList<string> Stages);

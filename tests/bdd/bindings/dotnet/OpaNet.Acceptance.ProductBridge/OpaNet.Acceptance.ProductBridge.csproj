@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The product side of the acceptance harness (architecture 2.6, implementation plan Stage 2.3). OpaNet.Acceptance runs
+    in BddSuite's load context, which pins JsonSchema.Net 7 and YamlDotNet 16; the product needs JsonSchema.Net 9 and
+    YamlDotNet 18. This assembly and the product closure (OpaNet*, JsonSchema.Net 9, YamlDotNet 18 and their
+    dependencies) are loaded by OpaNet.Acceptance's ProductLoadContext from the product\ folder that
+    ..\AcceptanceProduct.targets copies beside each harness output. Only harness-owned types (the IProductHost
+    contracts and ServiceSeams) cross the boundary.
+
+    No harness project references this one: a ProjectReference would put JsonSchema.Net 9 in BddSuite's restore graph.
+    EnableDynamicLoading copies every package dependency to the output, so the folder is self-contained.
+  -->
+  <PropertyGroup>
+    <!-- Explicit override: Directory.Build.props would otherwise give Windows legs net462;net10.0 (C-20, HC-1). -->
+    <TargetFrameworks>net10.0</TargetFrameworks>
+    <RootNamespace>OpaNet.Acceptance.ProductBridge</RootNamespace>
+    <AssemblyName>OpaNet.Acceptance.ProductBridge</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <!-- BddSuite (through OpaNet.Acceptance) asks for JsonSchema.Net [7.4, 8) and YamlDotNet [16.2.1, 17); this context
+         holds the product's versions on purpose, and BddSuite itself always resolves to the harness's copy. -->
+    <NoWarn>$(NoWarn);NU1608;MSB3277</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\..\..\src\OpaNet\OpaNet.csproj" />
+    <!-- The contracts and ServiceSeams; resolved from the harness's load context, never copied here. -->
+    <ProjectReference Include="..\OpaNet.Acceptance\OpaNet.Acceptance.csproj" Private="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Direct references so the product's versions win over BddSuite's ranges in this graph. -->
+    <PackageReference Include="JsonSchema.Net" />
+    <PackageReference Include="YamlDotNet" />
+  </ItemGroup>
+
+</Project>
