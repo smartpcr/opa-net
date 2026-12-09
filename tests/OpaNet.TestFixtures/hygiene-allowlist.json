@@ -23,6 +23,11 @@
       "reason": "In-memory fixtures that prove the scanner's non-loopback-bind rule fires."
     },
     {
+      "path": "tests/Steps/harness-IMPLEMENT-E2E-USING-/engine-and-fixture-actions-h1/handler-support-types-and-service-seamsSteps.cs",
+      "rule": "real-clock",
+      "reason": "ES-2.07 reads the wall clock only as the reference that proves the default ServiceSeams IClock and TimeProvider never return the real time; the seams under test never read it."
+    },
+    {
       "path": "tests/Steps/harness-PORT-OPA-TO-.NET/release-hardening/playwright-browser-suiteSteps.cs",
       "rule": "real-clock",
       "reason": "PruneAbandonedStages compares the real clock with the OS-stamped creation time of leftover staging directories on disk; no test outcome depends on it."
