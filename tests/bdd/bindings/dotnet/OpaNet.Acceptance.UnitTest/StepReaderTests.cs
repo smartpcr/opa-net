@@ -128,7 +128,7 @@ public sealed class StepReaderTests
         var kept = ActionException.AssertionFailed("kept");
         var passThrough = () => HandlerErrors.Run(request, () => throw kept);
 
-        failed.Should().Throw<ActionException>().WithMessage("engine.eval: IOException: disk full");
+        failed.Should().Throw<ActionException>().WithMessage("engine.eval: fake/case: IOException: disk full");
         timedOut.Should().Throw<ActionException>().Which.Reason.Should().Be(ActionException.TimedOut("x").Reason);
         passThrough.Should().Throw<ActionException>().Which.Should().BeSameAs(kept);
     }

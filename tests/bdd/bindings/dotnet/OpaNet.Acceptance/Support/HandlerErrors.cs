@@ -47,7 +47,8 @@ public static class HandlerErrors
     /// <summary>
     /// Runs a handler body and maps what escapes it: an <see cref="ActionException"/> passes through; cancellation of
     /// <see cref="ActionRequest.Cancellation"/> becomes <see cref="TimedOut"/>; any other exception, including a
-    /// cancellation the step did not ask for, becomes a failed step naming the action and the exception.
+    /// cancellation the step did not ask for, becomes a <see cref="Failed"/> step naming the action, the case and the
+    /// exception.
     /// </summary>
     public static object? Run(ActionRequest request, Func<object?> body)
     {
@@ -67,7 +68,7 @@ public static class HandlerErrors
         }
         catch (Exception exception)
         {
-            throw ActionException.Failed($"{request.Action}: {exception.GetType().Name}: {exception.Message}");
+            throw Failed(request, $"{exception.GetType().Name}: {exception.Message}");
         }
     }
 }
