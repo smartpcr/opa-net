@@ -142,6 +142,25 @@ public sealed class SyntaxDriverTests
     }
 
     [TestMethod]
+    public void Format_Range_IsIdempotentForThatRangeEvenWithUnformattedTextOutsideIt()
+    {
+        var capture = Run(OpaNetActions.SyntaxFormat, "syntax.format", "source: \"package   p\\nx:=1\\ny:=2\\n\"\nrange: { startLine: 2, endLine: 2 }");
+
+        capture.Value("formatted").Should().Be("package   p\nx := 1\ny:=2\n");
+        capture.Value("idempotent").Should().Be(true);
+    }
+
+    [TestMethod]
+    public void Parse_IntegerBeyondDoublePrecision_KeepsEveryDigitInTheAst()
+    {
+        var capture = Run(OpaNetActions.SyntaxParse, "syntax.parse", "source: \"package p\\n\\nx := 9007199254740993\\n\"");
+
+        JsonText.Write(capture.Value("ast"), "ast").Should().Contain("9007199254740993");
+        JsonText.Read("9007199254740993").Should().BeOfType<long>().Which.Should().Be(9007199254740993L);
+        JsonText.Read("1.5").Should().BeOfType<double>().Which.Should().Be(1.5);
+    }
+
+    [TestMethod]
     [DataRow("range: { startLine: 3, endLine: 2 }", "before its start line")]
     [DataRow("range: { endLine: 2 }", "'range.startLine' is required")]
     [DataRow("range: { startLine: 1, columns: 2 }", "unknown key 'columns'")]
@@ -169,5 +188,7 @@ public sealed class SyntaxDriverTests
         public FormatOutcome Format(FormatSpec spec) => throw new InvalidOperationException("formatter broke");
 
         public CompileOutcome Compile(CompileSpec spec) => throw new InvalidOperationException("compiler broke");
+
+        public EngineBuildOutcome BuildEngine(EngineSpec spec) => throw new InvalidOperationException("builder broke");
     }
 }

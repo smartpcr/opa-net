@@ -1,0 +1,273 @@
+// -----------------------------------------------------------------------
+// <copyright file="EngineDriverTests.cs" company="Microsoft Corp.">
+//     Copyright (c) Microsoft Corp. All rights reserved.
+// </copyright>
+// -----------------------------------------------------------------------
+
+namespace OpaNet.Acceptance.UnitTest;
+
+using Bdd.Suite.Actions;
+using Bdd.Suite.Model;
+using FluentAssertions;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using OpaNet.Acceptance.Drivers;
+using OpaNet.Acceptance.Hosting;
+using OpaNet.Acceptance.Support;
+
+/// <summary>
+/// Stage 2.3: <c>engine.build</c>, <c>engine.eval</c>, <c>engine.inspect</c> and <c>engine.dispose</c> through their
+/// handlers, against <c>RegoEngineBuilder</c> in the product load context: captures, errors as data, the seeded
+/// services, the options refused (F-13), rebuilds and cleanup.
+/// </summary>
+[TestClass]
+public sealed class EngineDriverTests
+{
+    private const string Allow = "modules:\n  p.rego: \"package p\\nallow if input.x == 1\\n\"";
+
+    [TestMethod]
+    public void BuildAndEval_InMemoryModule_IsTrueWithExactlyTheCatalogKeys()
+    {
+        var (run, _) = Begin();
+
+        var built = Step(run, "engine.build", Allow);
+        var eval = Step(run, "engine.eval", "query: data.p.allow\ninput: { x: 1 }");
+
+        built.Keys.Should().Equal(CaptureBuilder.For("engine.build").Keys);
+        built.Value("ok").Should().Be(true);
+        built.Value("name").Should().Be("default");
+        built.Value("errorCount").Should().Be(0L);
+        ((List<object?>)built.Value("profile")!).Should().Contain("count");
+        eval.Keys.Should().Equal(CaptureBuilder.For("engine.eval").Keys);
+        eval.Value("defined").Should().Be(true);
+        eval.Value("value").Should().Be(true);
+        eval.Value("resultCount").Should().Be(1L);
+        eval.Value("error").Should().BeNull();
+        eval.Value("ndCacheEntries").Should().Be(0L);
+    }
+
+    [TestMethod]
+    public void Eval_WithoutInput_IsUndefined()
+    {
+        var (run, _) = Begin();
+        Step(run, "engine.build", Allow);
+
+        var eval = Step(run, "engine.eval", "query: data.p.allow\nnoInput: true");
+
+        eval.Value("defined").Should().Be(false);
+        eval.Value("value").Should().BeNull();
+        eval.Value("resultCount").Should().Be(0L);
+    }
+
+    // time.now_ns and rand.intn are not in the product yet (PG-08), so the clock is proven by its reads: the
+    // product reads BuiltinServices.Clock once per evaluation, and that clock must be the case's scripted one.
+    [TestMethod]
+    public void SeededServices_TheProductReadsTheScriptedClock_OnEveryEvaluation()
+    {
+        var (run, context) = Begin();
+        Step(run, "engine.build", Allow + "\nservices: { seed: 7, clock: \"2024-01-01T00:00:00Z\" }");
+        var clock = (ScriptedClock)((EngineEntry)context.Items[EngineEntry.KeyOf("default")]).Seams.Clock;
+        clock.Reads.Should().Be(0);
+
+        Step(run, "engine.eval", "query: data.p.allow\ninput: { x: 1 }").Value("value").Should().Be(true);
+        Step(run, "engine.eval", "query: data.p.allow\ninput: { x: 1 }").Value("value").Should().Be(true);
+
+        clock.Reads.Should().Be(2);
+    }
+
+    // The facade cannot enable print statements yet (printStatements, PG-17), so print() is erased at compile time
+    // and printOutput stays empty even with a sink.
+    [TestMethod]
+    public void SeededServices_PrintErasedByTheFacade_PrintOutputIsEmpty()
+    {
+        var (run, _) = Begin();
+        Step(run, "engine.build", "modules:\n  p.rego: \"package p\\nallow if {\\n  print(\\\"hi\\\", 1)\\n}\\n\"\nservices: { printSink: true }");
+
+        var eval = Step(run, "engine.eval", "query: data.p.allow");
+
+        eval.Value("value").Should().Be(true);
+        ((List<object?>)eval.Value("printOutput")!).Should().BeEmpty();
+    }
+
+    [TestMethod]
+    public void Build_UndefinedFunction_IsATypeErrorCapturedAsData()
+    {
+        var (run, _) = Begin();
+
+        var built = Step(run, "engine.build", "modules:\n  p.rego: \"package p\\nallow if undefined_fn(1)\\n\"");
+
+        built.Value("ok").Should().Be(false);
+        built.Value("errorCount").Should().Be(1L);
+        ((OrderedMap)((List<object?>)built.Value("errors")!)[0]!).Value("code").Should().Be("rego_type_error");
+        var eval = () => Step(run, "engine.eval", "query: data.p.allow");
+        eval.Should().Throw<ActionException>().Which.Message.Should().Contain("did not build");
+    }
+
+    [TestMethod]
+    [DataRow("regoVersion: 0", "opanet_invalid_rego_version", "")]
+    [DataRow("options: { addData: [ { value: { a: { x: 1 } } }, { value: { x: 2 }, path: a } ] }", "opanet_invalid_argument", "Data conflict: data.a.x is already defined.")]
+    [DataRow("data: [1]", "opanet_invalid_argument", "Data mounted at the root of data must be a JSON object.")]
+    public void Build_OptionsTheProductRejects_AreErrorsCapturedAsData(string yaml, string code, string message)
+    {
+        var (run, _) = Begin();
+
+        var built = Step(run, "engine.build", yaml);
+
+        built.Value("ok").Should().Be(false);
+        var error = (OrderedMap)((List<object?>)built.Value("errors")!).Single()!;
+        error.Value("code").Should().Be(code);
+        if (message.Length > 0)
+        {
+            error.Value("message").Should().Be(message);
+        }
+    }
+
+    [TestMethod]
+    [DataRow("printStatements: true", "engine.build.printStatements: not supported by OpaNet yet (PG-17)")]
+    [DataRow("interQueryCache: { maxSizeBytes: 1 }", "engine.build.interQueryCache: not supported by OpaNet yet (PG-17)")]
+    [DataRow("strict: true", "engine.build.strict: not supported by OpaNet yet (PG-18)")]
+    [DataRow("unsafeBuiltins: [http.send]", "engine.build.unsafeBuiltins: not supported by OpaNet yet (PG-18)")]
+    [DataRow("typeCheckAnnotations: false", "engine.build.typeCheckAnnotations: not supported by OpaNet yet (PG-17)")]
+    [DataRow("options: { optimize: 2 }", "engine.build.options.optimize: not supported by OpaNet yet (PG-17)")]
+    [DataRow("builtinPackages: [ldap]", "unknown package 'ldap'")]
+    [DataRow("customBuiltins: []", "'customBuiltins' is not implemented in the C# binding yet")]
+    public void Build_OptionsTheFacadeCannotHonour_FailTheStep(string yaml, string message)
+    {
+        var (run, _) = Begin();
+
+        var act = () => Step(run, "engine.build", yaml);
+
+        act.Should().Throw<ActionException>().Which.Message.Should().Contain(message);
+    }
+
+    [TestMethod]
+    public void Build_HonouredOptions_Build()
+    {
+        var (run, _) = Begin();
+
+        var built = Step(run, "engine.build", Allow + "\ntypeCheckAnnotations: true\nbuiltinPackages: [crypto, net]\ncapabilities: supported");
+
+        built.Value("ok").Should().Be(true);
+        ((List<object?>)built.Value("missingBuiltins")!).Should().BeEmpty();
+    }
+
+    [TestMethod]
+    public void Build_OpaProfileTheProductDoesNotImplement_ReportsMissingBuiltins()
+    {
+        var (run, _) = Begin();
+
+        var built = Step(run, "engine.build", Allow + "\ncapabilities: v1.23.0");
+
+        built.Value("ok").Should().Be(false);
+        ((OrderedMap)((List<object?>)built.Value("errors")!).Single()!).Value("code").Should().Be("opanet_missing_builtins");
+        ((List<object?>)built.Value("missingBuiltins")!).Should().Contain("time.now_ns").And.NotContain("count");
+    }
+
+    [TestMethod]
+    public void Eval_CancelledBeforeItStarts_IsACancelErrorCapturedAsData()
+    {
+        var (run, _) = Begin();
+        Step(run, "engine.build", Allow);
+
+        var eval = Step(run, "engine.eval", "query: data.p.allow\ninput: { x: 1 }\ncancelAfterMs: 0");
+
+        eval.Value("defined").Should().Be(false);
+        ((OrderedMap)eval.Value("error")!).Value("code").Should().Be("eval_cancel_error");
+    }
+
+    [TestMethod]
+    public void Eval_TraceMetricsAndRepeat_AreCaptured()
+    {
+        var (run, _) = Begin();
+        Step(run, "engine.build", "modules:\n  p.rego: \"package p\\nn := count(input.xs)\\n\"");
+
+        var eval = Step(run, "engine.eval", "query: data.p.n\ninput: { xs: [1, 2] }\ntrace: full\nmetrics: true\nrepeat: 3");
+
+        eval.Value("value").Should().Be(2L);
+        var trace = (List<object?>)eval.Value("trace")!;
+        trace.Should().NotBeEmpty();
+        var first = (OrderedMap)trace[0]!;
+        first.Keys.Should().Contain(["op", "message", "location"]);
+        var counts = (OrderedMap)eval.Value("traceCounts")!;
+        counts.Keys.Sum(op => (long)counts.Value(op)!).Should().Be(trace.Count);
+        ((OrderedMap)eval.Value("metrics")!).Keys.Should().Contain("ruleEvaluations");
+        ((OrderedMap)eval.Value("builtinCalls")!).Value("count").Should().Be(1L, "builtinCalls covers the last evaluation only");
+        var again = Step(run, "engine.eval", "query: data.p.n\ninput: { xs: [1] }");
+        ((OrderedMap)again.Value("builtinCalls")!).Value("count").Should().Be(1L, "every evaluation gets its own counters");
+    }
+
+    [TestMethod]
+    public void Inspect_ReportsTheBuildsFacts()
+    {
+        var (run, _) = Begin();
+        Step(run, "engine.build", "modules:\n  p.rego: \"package p\\nn := count(input.xs)\\n\"");
+
+        var options = Step(run, "engine.inspect", "what: options");
+        var required = Step(run, "engine.inspect", "what: requiredCapabilities");
+        var stages = Step(run, "engine.inspect", "what: stages");
+        var annotations = () => Step(run, "engine.inspect", "what: annotations");
+
+        options.Value("defaultRegoVersion").Should().Be("V2");
+        options.Value("version").Should().Be(1L);
+        ((OrderedMap)((List<object?>)options.Value("modules")!).Single()!).Value("text").Should().Be("package p\nn := count(input.xs)\n");
+        ((List<object?>)((OrderedMap)required).Value("builtins")!).Should().Contain("count");
+        ((List<object?>)stages.Value("stages")!).Should().Contain("CheckTypes");
+        annotations.Should().Throw<ActionException>().Which.Message.Should().Contain("not implemented in the C# binding yet");
+    }
+
+    [TestMethod]
+    public void Rebuild_SameName_IncrementsTheVersionAndReleasesThePreviousEngine()
+    {
+        var (run, context) = Begin();
+        Step(run, "engine.build", Allow);
+
+        Step(run, "engine.build", "modules:\n  p.rego: \"package p\\nallow := false\\n\"");
+
+        Step(run, "engine.inspect", "what: options").Value("version").Should().Be(2L);
+        context.Resources.Names.Should().Equal("engine default");
+        Step(run, "engine.eval", "query: data.p.allow").Value("value").Should().Be(false);
+    }
+
+    [TestMethod]
+    public void Dispose_ThenCaseEnd_ReleasesTheEngineWithoutLeaks()
+    {
+        var (run, context) = Begin();
+        Step(run, "engine.build", "name: gone\n" + Allow);
+        Step(run, "engine.build", "name: kept\n" + Allow);
+        Step(run, "engine.eval", "engine: gone\nquery: data.p.allow\ninput: { x: 1 }");
+
+        var disposed = Step(run, "engine.dispose", "engine: gone");
+
+        disposed.Keys.Should().Equal("disposed", "unreachable", "liveActivities", "threadDelta");
+        disposed.Value("disposed").Should().Be(true);
+        disposed.Value("unreachable").Should().Be(true);
+        disposed.Value("liveActivities").Should().Be(0L);
+        context.Resources.Names.Should().Equal("engine kept");
+        var eval = () => Step(run, "engine.eval", "engine: gone\nquery: data.p.allow");
+        eval.Should().Throw<ActionException>().Which.Message.Should().Contain("no engine named 'gone'");
+
+        var end = Step(run, "case.end", string.Empty);
+
+        end.Value("disposed").Should().Be(1L, "only the engine still on the case is disposed at case.end");
+        ((List<object?>)end.Value("leaks")!).Should().BeEmpty();
+    }
+
+    private static (AcceptanceRun Run, AcceptanceCase Case) Begin()
+    {
+        var run = FakeActionRequest.NewRun();
+        return (run, run.Begin(CaseKey.From(FakeActionRequest.For("case.begin", string.Empty, run))));
+    }
+
+    private static OrderedMap Step(AcceptanceRun run, string action, string yaml)
+    {
+        var request = FakeActionRequest.For(action, yaml, run);
+        return (OrderedMap)(action switch
+        {
+            "engine.build" => OpaNetActions.EngineBuild(request),
+            "engine.eval" => OpaNetActions.EngineEval(request),
+            "engine.inspect" => OpaNetActions.EngineInspect(request),
+            "engine.dispose" => OpaNetActions.EngineDispose(request),
+            "case.end" => OpaNetActions.CaseEnd(request),
+            _ => throw new ArgumentOutOfRangeException(nameof(action), action, null),
+        })!;
+    }
+}

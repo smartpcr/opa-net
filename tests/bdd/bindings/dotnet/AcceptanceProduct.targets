@@ -15,6 +15,13 @@
   </PropertyGroup>
 
   <Target Name="AcceptanceProductCopy" AfterTargets="CopyFilesToOutputDirectory" Condition="'$(DesignTimeBuild)' != 'true'">
+    <!--
+      Restore the bridge on its own first: it is outside this project's restore graph, so a standalone build or test of
+      this project would otherwise find no project.assets.json for it. The extra global properties give the restore its
+      own evaluation (as msbuild -restore does), so the Build below re-evaluates against the restored assets, and are
+      the same for every importing project, so a parallel build restores the bridge once.
+    -->
+    <MSBuild Projects="$(AcceptanceProductBridgeProject)" Targets="Restore" Properties="ExcludeRestorePackageImports=true;AcceptanceProductRestore=true" RemoveProperties="TargetFramework;RuntimeIdentifier;SelfContained" />
     <MSBuild Projects="$(AcceptanceProductBridgeProject)" Targets="Build" Properties="TargetFramework=net10.0" RemoveProperties="RuntimeIdentifier;SelfContained">
       <Output TaskParameter="TargetOutputs" ItemName="_AcceptanceProductBridgeAssembly" />
     </MSBuild>

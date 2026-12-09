@@ -1,0 +1,337 @@
+// -----------------------------------------------------------------------
+// <copyright file="EngineDriver.cs" company="Microsoft Corp.">
+//     Copyright (c) Microsoft Corp. All rights reserved.
+// </copyright>
+// -----------------------------------------------------------------------
+
+namespace OpaNet.Acceptance.Drivers;
+
+using System.Globalization;
+using Bdd.Suite.Model;
+using OpaNet.Acceptance.Hosting;
+using OpaNet.Acceptance.Product;
+using OpaNet.Acceptance.Support;
+
+/// <summary>
+/// <c>engine.build</c>, <c>engine.eval</c>, <c>engine.inspect</c> and <c>engine.dispose</c> over the embedding facade
+/// (<c>RegoEngineBuilder</c>, <c>RegoEngine</c>, <c>PreparedQuery</c>; architecture 2.6). Build and evaluation errors
+/// are capture data; an option the facade cannot honour fails the step (F-13).
+/// </summary>
+public sealed class EngineDriver : AcceptanceDriver
+{
+    /// <summary>The product stage that owns the embedding options the facade does not take yet.</summary>
+    public const string OptionsOwner = "PG-17";
+
+    /// <summary>The plug-in packages the builder always registers.</summary>
+    public static readonly IReadOnlySet<string> BuiltinPackages = new HashSet<string>(["crypto", "net", "graphql", "jsonschema"], StringComparer.Ordinal);
+
+    private readonly IProductHost product;
+
+    /// <summary>Initializes a new instance of the <see cref="EngineDriver"/> class.</summary>
+    /// <param name="context">The case.</param>
+    /// <param name="seams">The deterministic services; <c>engine.build</c> builds its own from <c>services</c>.</param>
+    /// <param name="product">The product; <see cref="ProductLoadContext.Host"/> when <see langword="null"/>.</param>
+    public EngineDriver(AcceptanceCase context, ServiceSeams seams, IProductHost? product = null)
+        : base(context, seams)
+    {
+        this.product = product ?? ProductLoadContext.Host;
+    }
+
+    /// <summary>Runs <c>engine.build</c>; a rebuild under the same name replaces and disposes the previous engine.</summary>
+    /// <returns>The capture: <c>ok, name, errors, errorCount, profile, missingBuiltins</c>.</returns>
+    public OrderedMap Build(StepReader step)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        step.Unsupported("printStatements", OptionsOwner)
+            .Unsupported("interQueryCache", OptionsOwner)
+            .Unsupported("strict", CompileDriver.UnsupportedOwner)
+            .Unsupported("unsafeBuiltins", CompileDriver.UnsupportedOwner);
+        if (step.Has("typeCheckAnnotations") && step.Bool("typeCheckAnnotations") == false)
+        {
+            // The facade always type-checks annotations; only true is honoured.
+            throw HandlerErrors.Unsupported(step.Action, "typeCheckAnnotations", OptionsOwner);
+        }
+
+        if (step.TextList("builtinPackages")?.FirstOrDefault(p => !BuiltinPackages.Contains(p)) is { } unknown)
+        {
+            throw step.Fail($"parameter 'builtinPackages': unknown package '{unknown}'; expected {string.Join(", ", BuiltinPackages)}");
+        }
+
+        if (step.Has("customBuiltins"))
+        {
+            throw step.Fail("parameter 'customBuiltins' is not implemented in the C# binding yet (Stage 2.3 follow-up, .forge/iter-notes.md)");
+        }
+
+        var services = ServicesSpec.Parse(step.Map("services"), $"{step.Action}.services");
+        if (services.FakeTime || services.AdvanceTimeMs is not null)
+        {
+            // BuiltinServices takes a NodaTime clock only; there is no TimeProvider to hand the product.
+            throw HandlerErrors.Unsupported(step.Action, services.FakeTime ? "services.timeProvider" : "services.advanceTimeMs", OptionsOwner);
+        }
+
+        var name = step.Text("name") ?? "default";
+        var modules = this.ReadModules(step);
+        var spec = new EngineSpec(
+            modules,
+            step.Int32("regoVersion") ?? 2,
+            this.ReadCapabilities(step),
+            this.ReadData(step),
+            [.. (step.TextList("bundles") ?? []).Select(path => this.ExistingPath(step, "bundles", path))],
+            this.ReadSchemas(step),
+            ServiceSeams.From(services));
+        var outcome = this.product.BuildEngine(spec);
+
+        var key = EngineEntry.KeyOf(name);
+        var version = 1;
+        if (this.Case.Items.TryRemove(key, out var previous) && previous is EngineEntry old)
+        {
+            version = old.Version + 1;
+            this.Case.Resources.Remove(old);
+            old.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
+
+        var options = new OrderedMap();
+        options.Set("name", name);
+        options.Set("version", (long)version);
+        options.Set("defaultRegoVersion", outcome.Engine?.DefaultRegoVersion);
+        options.Set("capabilities", step.Text("capabilities") ?? "supported");
+        options.Set("modules", modules.Select(m => (object?)Map(("name", m.Path), ("text", m.Text))).ToList());
+        options.Set("dataMounts", (long)spec.Data.Count);
+        options.Set("bundles", step.TextList("bundles")?.Cast<object?>().ToList() ?? []);
+
+        var entry = new EngineEntry(name, version, outcome.Engine, outcome.Errors, spec.Seams, options);
+        this.Case.Items[key] = entry;
+        if (entry.Engine is not null)
+        {
+            this.Case.Resources.Push($"engine {name}", entry, () => entry.StillRunning);
+        }
+
+        return CaptureBuilder.For(step.Action)
+            .Set("ok", outcome.Errors.Count == 0)
+            .Set("name", name)
+            .Errors(outcome.Errors)
+            .Set("errorCount", (long)outcome.Errors.Count)
+            .Set("profile", outcome.Profile.Cast<object?>().ToList())
+            .Set("missingBuiltins", outcome.MissingBuiltins.Cast<object?>().ToList())
+            .Build();
+    }
+
+    /// <summary>Runs <c>engine.eval</c>: prepares the query and evaluates it <c>repeat</c> times.</summary>
+    /// <returns>The capture: the catalog's twelve keys.</returns>
+    public OrderedMap Eval(StepReader step)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        if (step.Has("cancelWhenBuiltinEntered"))
+        {
+            throw step.Fail("parameter 'cancelWhenBuiltinEntered' needs customBuiltins, not implemented in the C# binding yet (.forge/iter-notes.md)");
+        }
+
+        var entry = this.Entry(step);
+        var engine = entry.Engine
+            ?? throw step.Fail($"engine '{entry.Name}' did not build: {string.Join("; ", entry.BuildErrors.Select(e => e.Message))}");
+        var spec = new EvalSpec(
+            step.RequiredText("query"),
+            this.ReadInput(step),
+            ReadTrace(step),
+            step.Integer("timeoutMs") is { } timeout ? TimeSpan.FromMilliseconds(timeout) : null,
+            step.Text("now") is { } now ? DateTimeOffset.Parse(now, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind) : null,
+            step.Int32("seed"),
+            step.Bool("strictBuiltinErrors") ?? false,
+            step.Bool("metrics") ?? false,
+            step.Int32("repeat") is { } repeat and > 0 ? repeat : step.Has("repeat") ? throw step.Fail("parameter 'repeat' must be at least 1") : 1);
+
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(step.Request.Cancellation);
+        if (step.Integer("cancelAfterMs") is { } after)
+        {
+            if (after <= 0)
+            {
+                cancel.Cancel();
+            }
+            else
+            {
+                cancel.CancelAfter(TimeSpan.FromMilliseconds(after));
+            }
+        }
+
+        var printed = entry.Seams.PrintSink?.Lines.Count ?? 0;
+        var outcome = engine.EvaluateAsync(spec, cancel.Token).GetAwaiter().GetResult();
+        if (step.Request.Cancellation.IsCancellationRequested)
+        {
+            throw HandlerErrors.TimedOut(step.Request, "engine.eval");
+        }
+
+        var results = outcome.ResultsJson.Select(JsonText.Read).ToList();
+        var trace = outcome.TraceJson is { } traceJson ? (List<object?>)JsonText.Read(traceJson)! : [];
+        var traceCounts = new OrderedMap();
+        foreach (var group in trace.OfType<OrderedMap>().GroupBy(e => (string)e.Value("op")!).OrderBy(g => g.Key, StringComparer.Ordinal))
+        {
+            traceCounts.Set(group.Key, (long)group.Count());
+        }
+
+        var calls = new OrderedMap();
+        foreach (var (builtin, count) in outcome.BuiltinCalls.OrderBy(c => c.Key, StringComparer.Ordinal))
+        {
+            calls.Set(builtin, count);
+        }
+
+        var capture = CaptureBuilder.For(step.Action)
+            .Set("defined", outcome.Error is null && results.Count > 0)
+            .Set("value", results is [OrderedMap { } only] && only.Value("expressions") is List<object?> { Count: 1 } expressions ? expressions[0] : null)
+            .Set("results", results)
+            .Set("resultCount", (long)results.Count)
+            .Set("error", null)
+            .Set("trace", trace)
+            .Set("metrics", outcome.MetricsJson is { } metrics ? JsonText.Read(metrics) : null)
+            .Set("printOutput", entry.Seams.PrintSink?.Lines.Skip(printed).Cast<object?>().ToList() ?? [])
+            .Set("durationMs", outcome.DurationMs)
+            .Set("traceCounts", traceCounts)
+            .Set("builtinCalls", calls)
+
+            // OpaNet has no nondeterministic-builtin cache (OPA's NDBuiltinCache); nothing is ever cached.
+            .Set("ndCacheEntries", 0L);
+        if (outcome.Error is { } error)
+        {
+            capture.Error(error);
+        }
+
+        return capture.Build();
+    }
+
+    /// <summary>Runs <c>engine.inspect</c> for <c>options</c>, <c>profile</c>, <c>requiredCapabilities</c> or <c>stages</c>.</summary>
+    /// <returns>The facts asked for.</returns>
+    public OrderedMap Inspect(StepReader step)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        var entry = this.Entry(step);
+        var what = step.RequiredText("what");
+        if (what == "options")
+        {
+            return entry.Options;
+        }
+
+        var engine = entry.Engine
+            ?? throw step.Fail($"engine '{entry.Name}' did not build; only 'what: options' can be inspected");
+        return what switch
+        {
+            "profile" => Map(("profile", engine.Profile.Cast<object?>().ToList()), ("count", (long)engine.Profile.Count)),
+            "requiredCapabilities" => Map(("builtins", engine.RequiredBuiltins.Cast<object?>().ToList())),
+            "stages" => Map(("stages", engine.Stages.Cast<object?>().ToList())),
+            _ => throw step.Fail($"'what: {what}' is not implemented in the C# binding yet (.forge/iter-notes.md)"),
+        };
+    }
+
+    /// <summary>
+    /// Runs <c>engine.dispose</c>: takes the engine off the case, releases it and, with <c>collect</c>, forces a full
+    /// collection and reports whether the <c>RegoEngine</c> became unreachable.
+    /// </summary>
+    /// <returns>The capture: <c>disposed, unreachable, liveActivities, threadDelta</c>.</returns>
+    public OrderedMap Dispose(StepReader step)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        var entry = this.Entry(step);
+        this.Case.Items.TryRemove(EngineEntry.KeyOf(entry.Name), out _);
+        this.Case.Resources.Remove(entry);
+        entry.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        if (step.Bool("collect") ?? true)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+        }
+
+        // Every running evaluation holds one rego.eval activity and one dedicated thread (PreparedQuery.EvaluateAsync).
+        var running = (long)(entry.Engine?.RunningEvaluations ?? 0);
+        return CaptureBuilder.For(step.Action)
+            .Set("disposed", true)
+            .Set("unreachable", entry.Engine is null || !entry.Engine.EngineAlive)
+            .Set("liveActivities", running)
+            .Set("threadDelta", running)
+            .Build();
+    }
+
+    private static OrderedMap Map(params (string Key, object? Value)[] entries)
+    {
+        var map = new OrderedMap();
+        foreach (var (key, value) in entries)
+        {
+            map.Set(key, value);
+        }
+
+        return map;
+    }
+
+    private static string ReadTrace(StepReader step)
+    {
+        var raw = step.Has("trace") ? step.Request.Step!.Value("trace") : null;
+        return raw switch
+        {
+            null or false or "false" or "off" => "off",
+            "notes" or "full" => (string)raw,
+            true => "full",
+            _ => throw step.Fail($"parameter 'trace' is '{raw}'; expected off, notes or full"),
+        };
+    }
+
+    private EngineEntry Entry(StepReader step)
+    {
+        var name = step.Text("engine") ?? "default";
+        return this.Case.Items.TryGetValue(EngineEntry.KeyOf(name), out var value) && value is EngineEntry entry
+            ? entry
+            : throw step.Fail($"no engine named '{name}' was built in this case");
+    }
+
+    // input (null is a value), inputPath (a JSON file), noInput or none of them (input undefined).
+    private string? ReadInput(StepReader step)
+    {
+        if (step.Bool("noInput") == true)
+        {
+            return null;
+        }
+
+        if (step.Has("input"))
+        {
+            return JsonText.Write(step.Request.Step!.Value("input"), $"{step.Action}.input");
+        }
+
+        return step.Text("inputPath") is { } path ? this.ReadFile(step, "inputPath", path) : null;
+    }
+
+    // data mounts at the root; options.addData entries ({ value, path? }) and dataPaths files follow in order.
+    private List<DataMount> ReadData(StepReader step)
+    {
+        var mounts = new List<DataMount>();
+        if (step.Has("data"))
+        {
+            mounts.Add(new DataMount(JsonText.Write(step.Request.Step!.Value("data"), $"{step.Action}.data"), null));
+        }
+
+        foreach (var path in step.TextList("dataPaths") ?? [])
+        {
+            mounts.Add(new DataMount(this.ReadFile(step, "dataPaths", path), null));
+        }
+
+        var options = step.Map("options");
+        foreach (var key in options?.Keys ?? [])
+        {
+            if (key != "addData")
+            {
+                throw HandlerErrors.Unsupported(step.Action, $"options.{key}", OptionsOwner);
+            }
+
+            var list = options!.Value(key) as System.Collections.IList ?? throw step.Fail("parameter 'options.addData' must be a list of { value, path }");
+            foreach (var item in list)
+            {
+                var add = item as OrderedMap ?? throw step.Fail("parameter 'options.addData' entries are { value, path }");
+                mounts.Add(new DataMount(JsonText.Write(add.Value("value"), $"{step.Action}.options.addData.value"), add.Value("path") as string));
+            }
+        }
+
+        return mounts;
+    }
+
+    private string ExistingPath(StepReader step, string name, string path)
+    {
+        var full = this.ResolvePath(step, name, path);
+        return File.Exists(full) || Directory.Exists(full) ? full : throw step.Fail($"parameter '{name}': {full} does not exist");
+    }
+}

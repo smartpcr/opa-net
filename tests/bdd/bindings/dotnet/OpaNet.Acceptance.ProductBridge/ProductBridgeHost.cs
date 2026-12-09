@@ -19,9 +19,10 @@ using OpaNet.Rego.Syntax;
 /// <summary>
 /// <see cref="IProductHost"/> over the product APIs, created by <c>ProductLoadContext</c> (architecture 2.6, lines
 /// 459-461): <c>syntax.parse</c> over <see cref="Parser"/> and <see cref="AstLowerer"/>, <c>syntax.format</c> over
-/// <see cref="Formatter"/>, <c>compile.check</c> over <see cref="CompilerPipeline"/>.
+/// <see cref="Formatter"/>, <c>compile.check</c> over <see cref="CompilerPipeline"/>, and <c>engine.*</c> over
+/// <see cref="RegoEngineBuilder"/> with the case's services adapted by <see cref="SeamsAdapter"/>.
 /// </summary>
-public sealed class ProductBridgeHost : IProductHost
+public sealed partial class ProductBridgeHost : IProductHost
 {
     // compile.check's query is parsed as the body of a rule, as RegoEngine.Prepare does, so it gets the module grammar.
     private const string QueryFile = "query";
@@ -58,21 +59,10 @@ public sealed class ProductBridgeHost : IProductHost
         ArgumentNullException.ThrowIfNull(spec);
         var tree = ParseTree(spec.Source, spec.RegoVersion);
         var errors = ErrorsOf(tree.Diagnostics);
-        string formatted;
-        if (spec.StartLine is { } start)
-        {
-            var source = tree.Source;
-            var first = Math.Clamp(start - 1, 0, source.LineCount - 1);
-            var last = Math.Clamp((spec.EndLine ?? start) - 1, first, source.LineCount - 1);
-            var span = TextSpan.FromBounds(source.GetLineSpan(first).Start, source.GetLineSpan(last).End);
-            formatted = source.WithChanges(Formatter.FormatRange(tree, span)).Text;
-        }
-        else
-        {
-            formatted = Formatter.Format(tree);
-        }
+        var formatted = FormatOnce(tree, spec.StartLine, spec.EndLine);
 
-        var again = Formatter.Format(ParseTree(spec.Source with { Text = formatted }, spec.RegoVersion));
+        // Idempotence of the same operation: a range format is checked by formatting the same range again.
+        var again = FormatOnce(ParseTree(spec.Source with { Text = formatted }, spec.RegoVersion), spec.StartLine, spec.EndLine);
         return new FormatOutcome(formatted, again == formatted, errors);
     }
 
@@ -123,6 +113,20 @@ public sealed class ProductBridgeHost : IProductHost
 
     private static SyntaxTree ParseTree(ModuleSource source, int regoVersion) =>
         Parser.Instance.Parse(SourceText.From(source.Text, source.Path), new ParserOptions(ToRegoVersion(regoVersion)));
+
+    private static string FormatOnce(SyntaxTree tree, int? startLine, int? endLine)
+    {
+        if (startLine is not { } start)
+        {
+            return Formatter.Format(tree);
+        }
+
+        var source = tree.Source;
+        var first = Math.Clamp(start - 1, 0, source.LineCount - 1);
+        var last = Math.Clamp((endLine ?? start) - 1, first, source.LineCount - 1);
+        var span = TextSpan.FromBounds(source.GetLineSpan(first).Start, source.GetLineSpan(last).End);
+        return source.WithChanges(Formatter.FormatRange(tree, span)).Text;
+    }
 
     private static RegoVersion ToRegoVersion(int version) => version switch
     {

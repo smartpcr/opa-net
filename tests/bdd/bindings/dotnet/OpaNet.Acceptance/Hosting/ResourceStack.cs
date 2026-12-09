@@ -133,6 +133,28 @@ public sealed class ResourceStack
     }
 
     /// <summary>
+    /// Takes back a resource the case releases itself before <c>case.end</c> (<c>engine.dispose</c>, a rebuild under
+    /// the same name); the stack no longer disposes or reports it, and the caller owns it again.
+    /// </summary>
+    /// <param name="resource">The resource, as pushed.</param>
+    /// <returns><see langword="false"/> when the stack does not hold it, or cleanup has begun.</returns>
+    public bool Remove(IAsyncDisposable resource)
+    {
+        ArgumentNullException.ThrowIfNull(resource);
+        lock (this.gate)
+        {
+            var index = this.closed ? -1 : this.entries.FindLastIndex(entry => ReferenceEquals(entry.Resource, resource));
+            if (index < 0)
+            {
+                return false;
+            }
+
+            this.entries.RemoveAt(index);
+            return true;
+        }
+    }
+
+    /// <summary>
     /// Closes the stack, disposes every resource newest first, and reports the ones that leaked, including every
     /// resource refused while cleanup ran. Only the first call disposes; later calls return an empty result.
     /// </summary>

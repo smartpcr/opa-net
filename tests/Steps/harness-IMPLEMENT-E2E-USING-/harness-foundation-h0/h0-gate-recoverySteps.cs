@@ -1112,10 +1112,29 @@ public sealed class H0GateRecoverySteps
         ((int)counters.Attribute("notExecuted")!).Should().Be(notExecuted);
     }
 
-    // Test method name -> outcome of every result in the TRX.
-    private static Dictionary<string, string> Outcomes(XDocument trx) =>
-        trx.Descendants(XName.Get("UnitTestResult", TrxNamespace))
-            .ToDictionary(r => ((string)r.Attribute("testName")!).Split('.')[^1], r => (string)r.Attribute("outcome")!);
+    // Test method name -> outcome of every result in the TRX. The name comes from the result's TestMethod definition,
+    // not its display name, which for a DataRow carries the arguments (and any '.' or '(' in them). The data rows of
+    // one method fold into one outcome: Passed only when every row passed, else the first other outcome.
+    internal static Dictionary<string, string> Outcomes(XDocument trx)
+    {
+        XNamespace ns = TrxNamespace;
+        var methods = trx.Descendants(ns + "UnitTest")
+            .Where(u => u.Element(ns + "TestMethod") is not null)
+            .ToDictionary(u => (string)u.Attribute("id")!, u => (string)u.Element(ns + "TestMethod")!.Attribute("name")!);
+        return trx.Descendants(ns + "UnitTestResult")
+            .GroupBy(r => methods.GetValueOrDefault((string?)r.Attribute("testId") ?? string.Empty) ?? MethodOf((string)r.Attribute("testName")!))
+            .ToDictionary(
+                g => g.Key,
+                g => g.Select(r => (string)r.Attribute("outcome")!).FirstOrDefault(o => o != "Passed") ?? "Passed");
+    }
+
+    // A display name without a definition: drop the DataRow arguments, then the namespace and class.
+    private static string MethodOf(string testName)
+    {
+        var open = testName.IndexOf('(', StringComparison.Ordinal);
+        var name = (open < 0 ? testName : testName[..open]).TrimEnd();
+        return name.Split('.')[^1];
+    }
 
     private static string StagesYaml(string h0Status, string h0ClosedIn, string h1Status = "open", string h1ClosedIn = "null") => Normalize($"""
         # e2e ledger

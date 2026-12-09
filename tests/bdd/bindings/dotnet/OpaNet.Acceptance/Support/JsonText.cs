@@ -59,7 +59,13 @@ public static class JsonText
             case JsonValueKind.String:
                 return element.GetString();
             case JsonValueKind.Number:
-                return element.TryGetInt64(out var integer) ? integer : element.GetDouble();
+                // Two returns, not a conditional: `?:` would promote the long branch to double and lose digits.
+                if (element.TryGetInt64(out var integer))
+                {
+                    return integer;
+                }
+
+                return element.GetDouble();
             case JsonValueKind.True:
                 return true;
             case JsonValueKind.False:

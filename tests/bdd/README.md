@@ -340,6 +340,13 @@ implements the harness's `IProductHost` contracts and drivers (`Drivers/`) call 
 A relative path parameter (`path`, `modulePaths`, a capabilities or schema file) is resolved against the case's
 most recent `fixture.workspace`.
 
+`engine.build` builds a `RegoEngine` whose `BuiltinServices` are the case's `ServiceSeams`, adapted one to one by
+the bridge's `SeamsAdapter`: scripted clock, seeded random, HTTP, DNS and print sink, with no product default left.
+The engine is kept as an `EngineEntry` in the case's items and on its resource stack (`engine <name>`). A rebuild
+under the same name disposes the old entry and increments `Version`. `engine.dispose` removes the entry from the
+stack, so `case.end` no longer lists it. Options the facade cannot honour fail the step with the owning `PG-NN`.
+`builtinCalls` counts per evaluation, so the bridge runs one evaluation of an engine at a time.
+
 ### Run and case state
 
 `OpaNetExtension.Start` returns an `AcceptanceRun` (namespace `OpaNet.Acceptance.Hosting`), which the runtime hands

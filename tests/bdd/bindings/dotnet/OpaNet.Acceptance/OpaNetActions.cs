@@ -23,6 +23,10 @@ public static partial class OpaNetActions
         "case.begin",
         "case.end",
         "compile.check",
+        "engine.build",
+        "engine.dispose",
+        "engine.eval",
+        "engine.inspect",
         "syntax.format",
         "syntax.parse",
     }.ToFrozenSet(StringComparer.Ordinal);
