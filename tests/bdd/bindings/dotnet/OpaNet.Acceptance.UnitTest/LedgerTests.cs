@@ -93,6 +93,9 @@ public sealed class LedgerTests
         (["DEP-010", "DEP-017"], "stage-h3"), // was one H3 and one H6; both use only H1/H3 actions and no integration fixture
         (["AUTH-013", "AUTH-014"], "stage-h6"), // was H2; both copy testdata/integration/authz, which only H6 vendors
         (["FUZ-005"], "stage-h3"), // was H5; bundle.write/bundle.read only, gate and in-process
+        (["SEC-027"], "stage-pg-17"), // HC-23 (Stage 2.4, D-17 (d)): no facade TimeProvider seam
+        (["CMP-014"], "stage-pg-06"), // HC-23 (Stage 2.4): no glob.match builtin
+        (["EVA-007"], "stage-pg-14"), // HC-23 (Stage 2.4): conflict error lacks upstream's value listing
     ];
 
     private static readonly IReadOnlySet<string> AllImplemented =
@@ -449,9 +452,9 @@ public sealed class LedgerTests
         var votes = suites.SelectMany(s => s.Cases).GroupBy(c => c.Tags.Vote).ToDictionary(g => g.Key!, g => g.Count());
 
         var harness = ledger.Stages.Where(s => s.IsHarness).ToArray();
-        harness.Sum(s => s.Owes).Should().Be(205, "the harness stages owe 205 cases after the split (tech-spec 3.3)");
-        harness.Sum(s => counts.GetValueOrDefault(s.Id)).Should().Be(205, "205 cases carry a harness stage tag");
-        ledger.Stages.Where(s => !s.IsHarness).Sum(s => s.Owes).Should().Be(126, "the product stages owe 126 cases");
+        harness.Sum(s => s.Owes).Should().Be(202, "205 after the split (tech-spec 3.3), less the three Stage 2.4 HC-23 moves");
+        harness.Sum(s => counts.GetValueOrDefault(s.Id)).Should().Be(202, "202 cases carry a harness stage tag");
+        ledger.Stages.Where(s => !s.IsHarness).Sum(s => s.Owes).Should().Be(129, "the product stages owe 126 cases plus the three HC-23 moves");
         ledger.Stages.Should().OnlyContain(s => s.Owes == counts.GetValueOrDefault(s.Id), "every stage owes its tag count");
         votes.GetValueOrDefault(LedgerReport.Defer).Should().Be(72);
         votes.GetValueOrDefault(LedgerReport.Out).Should().Be(305, "287 Out cases, the 17 split-off parts and WASM-013");

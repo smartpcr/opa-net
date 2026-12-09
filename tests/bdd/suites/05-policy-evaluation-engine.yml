@@ -385,7 +385,7 @@ tests:
             equals: s4
   - name: eva-007-evaluate-conflicting-rule-results
     description: 'EVA-007 Evaluate conflicting rule results. OpaNet scenario(s): E2E-P4-10.'
-    tags: [EVA-007, p0, E2E-P4-10, in-process, gate, existing, cover, pending, stage-h1]
+    tags: [EVA-007, p0, E2E-P4-10, in-process, gate, existing, cover, pending, stage-pg-14]
     steps:
       - given: the module "p := 1 if true" and "p := 2 if true"
         action: engine.build
@@ -409,10 +409,11 @@ tests:
           - var: eval.error.code
             equals: eval_conflict_error
       - and: its message equals upstream's text
+        why: opa 1.23.0 lists each conflicting value with its rule's location (v1/topdown/conflicts.go).
         action: core.noop
         asserts:
           - var: eval.error.message
-            equals: complete rules must not produce multiple outputs
+            equals: "rule data.x.p produced conflicting values:\n  1 at x.rego:3\n  2 at x.rego:5"
   - name: eva-008-evaluate-missing-input
     description: 'EVA-008 Evaluate missing input. OpaNet scenario(s): PAR-EMB-03.'
     tags: [EVA-008, p0, PAR-EMB-03, in-process, gate, new, cover, pending, stage-h3]

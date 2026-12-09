@@ -279,7 +279,7 @@ actions:
       properties:
         ok: { type: boolean }
         name: { type: string }
-        errors: { type: array, items: { type: object, additionalProperties: true }, description: '{ code, message, location: { file, row, col } } per diagnostic.' }
+        errors: { type: array, items: { type: object, additionalProperties: true }, description: '{ code, message, location: { file, row, col }, details: [lines] } per diagnostic; details only when the diagnostic has detail lines.' }
         errorCount: { type: integer }
         profile: { type: array, items: { type: string }, description: 'Builtin names in the supported profile.' }
         missingBuiltins: { type: array, items: { type: string }, description: 'Builtins the modules call that the profile lacks.' }
@@ -316,13 +316,14 @@ actions:
         results: { type: array, items: { type: any } }
         resultCount: { type: integer }
         error: { type: object, additionalProperties: true, description: '{ code, message, location } when evaluation failed.' }
-        trace: { type: array, items: { type: object, additionalProperties: true } }
+        trace: { type: array, items: { type: object, additionalProperties: true }, description: 'The trace events; null when trace is off.' }
         metrics: { type: object, additionalProperties: true }
         printOutput: { type: array, items: { type: string } }
         durationMs: { type: number }
         traceCounts: { type: object, additionalProperties: true, description: 'Trace events counted by op (Enter, Exit, Eval, Redo, Fail, Note, Unify, Index).' }
         builtinCalls: { type: object, additionalProperties: true, description: 'Calls per builtin name during this evaluation.' }
         ndCacheEntries: { type: integer, description: 'Entries in the nondeterministic-builtin cache after evaluation.' }
+        query: { type: string, description: 'The prepared query text (PreparedQuery.Query); null when the query did not prepare.' }
 
   - name: engine.evalMany
     summary: Runs many evaluations concurrently against one or more engines and records how many succeeded, failed or disagreed.

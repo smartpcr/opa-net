@@ -134,6 +134,7 @@ public sealed class CaptureBuilderTests
             ["traceCounts"] = new OrderedMap(),
             ["builtinCalls"] = new OrderedMap(),
             ["ndCacheEntries"] = 0L,
+            ["query"] = "data.x",
         };
         foreach (var key in builder.Keys)
         {
@@ -162,7 +163,8 @@ public sealed class CaptureBuilderTests
                 .Set("durationMs", 0.0)
                 .Set("traceCounts", counts)
                 .Set("builtinCalls", new OrderedMap())
-                .Set("ndCacheEntries", 0L);
+                .Set("ndCacheEntries", 0L)
+                .Set("query", step.RequiredText("query"));
             return builder.Build();
         }
     }

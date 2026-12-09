@@ -20,10 +20,17 @@ using Bdd.Suite.Model;
 /// </summary>
 public sealed class StepReader
 {
-    /// <summary>The step keys the runtime owns (the schema's <c>stepCommon</c> and envelope); they are not parameters.</summary>
+    /// <summary>
+    /// The step keys the runtime owns: the schema's <c>stepCommon</c> and envelope, and the markers BddSuite 0.8.1's
+    /// <c>SuiteExpansion.ExpandSteps</c> writes on every expanded step (<c>__provenance</c>; <c>__stepId</c>,
+    /// <c>__stepFile</c> and <c>__stepPointer</c> from <c>Address.Mark</c>; <c>__keyword</c> and <c>__sentence</c> from
+    /// <c>ResolveKeyword</c>; <c>__row</c>, <c>__rowIndex</c> and <c>__rowCount</c> on each <c>table</c> row). They are
+    /// not parameters. Only these exact markers are accepted: any other <c>__</c>-prefixed key still fails (HC-17).
+    /// </summary>
     public static readonly IReadOnlySet<string> RuntimeKeys = new[]
     {
         "action", "meta", "given", "when", "then", "and", "why", "timeoutSec", "captureAs", "ifCapture", "table", "asserts",
+        "__provenance", "__stepId", "__stepFile", "__stepPointer", "__keyword", "__sentence", "__row", "__rowIndex", "__rowCount",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     private StepReader(ActionRequest request, ActionSpec spec)

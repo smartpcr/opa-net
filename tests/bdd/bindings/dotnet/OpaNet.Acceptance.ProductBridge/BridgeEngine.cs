@@ -108,7 +108,7 @@ internal sealed class BridgeEngine : IProductEngine
             outcome = await this.EvaluateOnceAsync(query, input, options, cancellationToken).ConfigureAwait(false);
         }
 
-        return outcome!;
+        return outcome! with { Query = query.Query };
     }
 
     public void Dispose() => this.engine = null;
@@ -172,14 +172,15 @@ internal sealed class BridgeEngine : IProductEngine
                 w.WriteNull("location");
             }
 
-            w.WriteStartObject("locals");
-            foreach (var (name, value) in e.Locals.OrderBy(l => l.Key, StringComparer.Ordinal))
+            // Local names only: a frame holding a large collection (EVA-027's 100,000-element range) would otherwise be
+            // written again in every one of up to 50,000 events, past the 2 GB a buffer can hold.
+            w.WriteStartArray("locals");
+            foreach (var name in e.Locals.Keys.Order(StringComparer.Ordinal))
             {
-                w.WritePropertyName(name);
-                value.WriteJson(w);
+                w.WriteStringValue(name);
             }
 
-            w.WriteEndObject();
+            w.WriteEndArray();
             w.WriteEndObject();
         }
 

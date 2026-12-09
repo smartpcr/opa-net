@@ -126,13 +126,15 @@ public sealed record EvalSpec(
 /// <param name="MetricsJson">The metrics as a JSON object, or <see langword="null"/> when not requested.</param>
 /// <param name="BuiltinCalls">Calls per builtin name during the last evaluation.</param>
 /// <param name="DurationMs">How long the last evaluation took; reported only, never asserted.</param>
+/// <param name="Query">The prepared query's text (<c>PreparedQuery.Query</c>), or <see langword="null"/> when it did not prepare.</param>
 public sealed record EvalOutcome(
     IReadOnlyList<string> ResultsJson,
     ProductError? Error,
     string? TraceJson,
     string? MetricsJson,
     IReadOnlyDictionary<string, long> BuiltinCalls,
-    double DurationMs);
+    double DurationMs,
+    string? Query = null);
 
 /// <summary>A module by file name.</summary>
 /// <param name="Path">The module's file name, as diagnostics report it.</param>

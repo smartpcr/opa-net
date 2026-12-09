@@ -448,6 +448,50 @@ public sealed class EngineDriverTests
     }
 
     [TestMethod]
+    public void Rebuild_SameNameThatFails_KeepsThePreviousEngine()
+    {
+        var (run, context) = Begin();
+        Step(run, "engine.build", Allow);
+
+        var failed = Step(run, "engine.build", "modules:\n  p.rego: \"package p\\nallow if undefined_fn(1)\\n\"");
+
+        failed.Value("ok").Should().Be(false);
+        Step(run, "engine.inspect", "what: options").Value("version").Should().Be(1L);
+        context.Resources.Names.Should().Equal("engine default");
+        Step(run, "engine.eval", "query: data.p.allow\ninput: { x: 1 }").Value("value").Should().Be(true);
+    }
+
+    [TestMethod]
+    public void Eval_TraceOff_IsNullAndQueryIsThePreparedText()
+    {
+        var (run, _) = Begin();
+        Step(run, "engine.build", Allow);
+
+        var eval = Step(run, "engine.eval", "query: data.p.allow\ninput: { x: 1 }");
+
+        eval.Value("trace").Should().BeNull();
+        ((OrderedMap)eval.Value("traceCounts")!).Keys.Should().BeEmpty();
+        eval.Value("query").Should().Be("data.p.allow");
+    }
+
+    [TestMethod]
+    public void Build_ModulePathInsideTheWorkspace_IsNamedByItsWorkspaceRelativePath()
+    {
+        using var temp = new TempDirFixture();
+        Directory.CreateDirectory(Path.Combine(temp.Path, "src"));
+        var file = Path.Combine(temp.Path, "src", "example.rego");
+        File.WriteAllText(file, "package example\nallow := true\n");
+        var (run, context) = Begin();
+        context.AddWorkspace(temp.Path, _ => { });
+
+        var built = Step(run, "engine.build", $"modulePaths: ['{file}']\nmodules:\n  src/example.rego: \"package example\\nallow := true\\n\"");
+
+        built.Value("ok").Should().Be(false);
+        ((OrderedMap)((List<object?>)built.Value("errors")!)[0]!).Value("message")
+            .Should().Be("A module named 'src/example.rego' was already added.");
+    }
+
+    [TestMethod]
     public void Dispose_ThenCaseEnd_ReleasesTheEngineWithoutLeaks()
     {
         var (run, context) = Begin();

@@ -208,5 +208,5 @@ public sealed partial class ProductBridgeHost : IProductHost
         ToProductErrors(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
 
     private static List<ProductError> ToProductErrors(IEnumerable<Diagnostic> diagnostics) =>
-        [.. diagnostics.Select(d => new ProductError(d.Code, d.Message, d.Location?.File, d.Location?.Row, d.Location?.Col))];
+        [.. diagnostics.Select(d => new ProductError(d.Code, d.Message, d.Location?.File, d.Location?.Row, d.Location?.Col, d.Details))];
 }

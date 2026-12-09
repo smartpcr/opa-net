@@ -193,9 +193,9 @@ whose coverage is *existing* (the behavior is proven today) need no product stag
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | [01-rego-language](../../tests/bdd/suites/01-rego-language.yml) | 1 | 32 | 3 | 0 | 1 | 0 | 3 | 0 | 0 | 40 |
 | [02-parser](../../tests/bdd/suites/02-parser.yml) | 2 | 4 | 3 | 1 | 0 | 0 | 3 | 1 | 0 | 14 |
-| [03-compiler](../../tests/bdd/suites/03-compiler.yml) | 4 | 3 | 6 | 0 | 0 | 0 | 4 | 0 | 8 | 25 |
+| [03-compiler](../../tests/bdd/suites/03-compiler.yml) | 3 | 3 | 6 | 0 | 0 | 0 | 5 | 0 | 8 | 25 |
 | [04-built-in-functions](../../tests/bdd/suites/04-built-in-functions.yml) | 2 | 13 | 0 | 0 | 0 | 0 | 28 | 0 | 0 | 43 |
-| [05-policy-evaluation-engine](../../tests/bdd/suites/05-policy-evaluation-engine.yml) | 6 | 5 | 4 | 6 | 0 | 0 | 8 | 0 | 1 | 30 |
+| [05-policy-evaluation-engine](../../tests/bdd/suites/05-policy-evaluation-engine.yml) | 5 | 5 | 4 | 6 | 0 | 0 | 9 | 0 | 1 | 30 |
 | [06-policy-management](../../tests/bdd/suites/06-policy-management.yml) | 5 | 1 | 0 | 6 | 0 | 0 | 0 | 0 | 12 | 24 |
 | [07-data-management](../../tests/bdd/suites/07-data-management.yml) | 0 | 0 | 1 | 0 | 1 | 0 | 0 | 0 | 17 | 19 |
 | [08-rest-api](../../tests/bdd/suites/08-rest-api.yml) | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 32 | 33 |
@@ -208,7 +208,7 @@ whose coverage is *existing* (the behavior is proven today) need no product stag
 | [15-webassembly](../../tests/bdd/suites/15-webassembly.yml) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 20 | 20 |
 | [16-command-line-interface](../../tests/bdd/suites/16-command-line-interface.yml) | 0 | 0 | 9 | 0 | 0 | 0 | 10 | 3 | 4 | 26 |
 | [17-policy-testing-framework](../../tests/bdd/suites/17-policy-testing-framework.yml) | 0 | 0 | 0 | 0 | 0 | 0 | 20 | 2 | 0 | 22 |
-| [18-security](../../tests/bdd/suites/18-security.yml) | 1 | 0 | 1 | 5 | 0 | 0 | 7 | 0 | 16 | 30 |
+| [18-security](../../tests/bdd/suites/18-security.yml) | 0 | 0 | 1 | 5 | 0 | 0 | 8 | 0 | 16 | 30 |
 | [19-concurrency](../../tests/bdd/suites/19-concurrency.yml) | 0 | 0 | 0 | 8 | 0 | 0 | 1 | 0 | 5 | 14 |
 | [20-reliability-and-fault-injection](../../tests/bdd/suites/20-reliability-and-fault-injection.yml) | 0 | 0 | 0 | 1 | 0 | 0 | 9 | 7 | 8 | 25 |
 | [21-high-availability](../../tests/bdd/suites/21-high-availability.yml) | 0 | 0 | 1 | 3 | 0 | 0 | 0 | 0 | 10 | 14 |
@@ -221,10 +221,16 @@ whose coverage is *existing* (the behavior is proven today) need no product stag
 | [28-application-and-authorization-integration](../../tests/bdd/suites/28-application-and-authorization-integration.yml) | 0 | 0 | 0 | 0 | 0 | 8 | 4 | 18 | 3 | 33 |
 | [29-extensibility-and-plugins](../../tests/bdd/suites/29-extensibility-and-plugins.yml) | 0 | 0 | 0 | 1 | 0 | 0 | 1 | 1 | 15 | 18 |
 | [30-fuzz-and-regression-testing](../../tests/bdd/suites/30-fuzz-and-regression-testing.yml) | 0 | 0 | 1 | 0 | 8 | 0 | 7 | 2 | 2 | 20 |
-| **Total** | **33** | **58** | **43** | **47** | **14** | **10** | **126** | **72** | **305** | **708** |
+| **Total** | **30** | **58** | **43** | **47** | **14** | **10** | **129** | **72** | **305** | **708** |
 
-205 cases close with the harness stages alone (H1 to H6); 126 wait for a product stage; 72 wait for the vote; 305
-are out of scope.
+202 cases close with the harness stages alone (H1 to H6); 129 wait for a product stage; 72 wait for the vote; 305
+are out of scope. Stage 2.4 moved three H1 cases to product stages under HC-23 (H1 33 to 30, product 126 to 129):
+
+| Case | Was | Now | Cause |
+| --- | --- | --- | --- |
+| SEC-027 (18) | H1 | PG-17 | `engine.build` `services.timeProvider`/`autoAdvanceMs`: no `TimeProvider` seam on the facade (D-17 (d)). |
+| CMP-014 (03) | H1 | PG-06 | The policy calls `glob.match`, which the product does not implement yet. |
+| EVA-007 (05) | H1 | PG-14 | The conflict error lacks upstream's value listing (`1 at x.rego:3`, `opa` 1.23.0 `topdown/conflicts.go`). |
 
 The H0 `ledger apply` derived four stages that differ from the first version of this table (29/60/37/40/15/9),
 giving the pre-split harness totals (29/58/39/40/14/10):
@@ -240,8 +246,8 @@ keep their id and in-scope steps as a remainder, and each gated part became a ne
 `<case>-scope-gated` (first step `core.skip`, no stage tag). WASM-013 is not split: comparing Wasm with native
 results needs a Wasm result (PAR-CMP-05, PG-32), and the native corpus run alone is PAR-ENG-01, which other cases
 already prove. With nothing in scope left, it went back to the vote and is one `out` case with no stage tag (Cover/Merge
-332 to 331). The remainders take the stage their remaining actions derive, which gives the harness totals of the table
-above (33/58/43/47/14/10) that `tests/bdd/stages.yaml` mirrors:
+332 to 331). The remainders take the stage their remaining actions derive, which gave the harness totals
+33/58/43/47/14/10 (30/58/43/47/14/10 after the Stage 2.4 moves above, as `tests/bdd/stages.yaml` mirrors):
 
 | Remainder (suite) | Gated part moved to the out case | Was | Now |
 | --- | --- | --- | --- |
@@ -269,7 +275,7 @@ a whole.
 | --- | ---: | --- | --- |
 | PG-04 | 2 | H1, H2 | BLT-015, BLT-017 |
 | PG-05 | 4 | H1, H2, H5 | BLT-034, BLT-035, BLT-036, FUZ-012 |
-| PG-06 | 3 | H2, H5 | BLT-010, BLT-011, FUZ-009 |
+| PG-06 | 4 | H1, H2, H5 | BLT-010, BLT-011, CMP-014, FUZ-009 |
 | PG-07 | 3 | H2 | BLT-031, BLT-032, BLT-033 |
 | PG-08 | 4 | H1, H2, H6 | AUTH-017, BLT-024, BLT-025, BLT-026 |
 | PG-09 | 3 | H2, H3 | BLT-018, BLT-019, BLT-020 |
@@ -277,8 +283,8 @@ a whole.
 | PG-11 | 4 | H1, H2, H6 | AUTH-019, BLT-027, BLT-028, BLT-029 |
 | PG-12 | 11 | H1, H4, H6 | AUTH-028, BLT-030, BLT-037, REL-008, REL-009, REL-010, REL-011, REL-021, REL-023, SEC-014, SEC-020 |
 | PG-13 | 3 | H1, H2, H5 | BLT-038, BLT-040, FUZ-013 |
-| PG-14 | 5 | H2, H3, H4 | CMP-005, CMP-015, EVA-015, REGO-012, REGO-028 |
-| PG-17 | 12 | H1, H2, H3, H4 | BLT-042, BLT-043, CON-009, EVA-016, EVA-017, EVA-023, EVA-024, EVA-025, PLG-015, REL-012, REL-013, SDK-011 |
+| PG-14 | 6 | H1, H2, H3, H4 | CMP-005, CMP-015, EVA-007, EVA-015, REGO-012, REGO-028 |
+| PG-17 | 13 | H1, H2, H3, H4 | BLT-042, BLT-043, CON-009, EVA-016, EVA-017, EVA-023, EVA-024, EVA-025, PLG-015, REL-012, REL-013, SDK-011, SEC-027 |
 | PG-18 | 7 | H1, H3 | CLI-017, CLI-019, CLI-020, CMP-013, EVA-018, EVA-028, OBS-020 |
 | PG-19 | 21 | H3 | CLI-004, TST-001 to TST-019, TST-022 |
 | PG-20 | 12 | H2, H3, H4 | BND-035, CLI-009, CLI-011, CLI-012, CLI-013, CLI-015, CLI-016, CMP-011, PAR-003, PAR-011, PAR-012, REGO-040 |

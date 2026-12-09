@@ -1171,7 +1171,7 @@ tests:
           - var: conflict.error.code
             equals: eval_conflict_error
           - var: conflict.error.message
-            contains: complete rules must not produce multiple outputs
+            contains: rule data.x.p produced conflicting values
       - and: a module "p if { x > 1 }" throws RegoCompileException whose Errors[0] has code "rego_unsafe_var_error", message
           "var x is unsafe" and row 2
         action: engine.build
