@@ -7,9 +7,6 @@
 namespace Forge.Tests.Stories.harness_IMPLEMENT_E2E_USING_.engine_and_fixture_actions_h1;
 
 using System.Collections;
-using System.Reflection;
-using System.Runtime.ExceptionServices;
-using System.Runtime.Loader;
 using System.Security.Cryptography;
 using System.Text;
 using FluentAssertions;
@@ -21,8 +18,8 @@ using Reqnroll;
 /// "Engine and Fixture Actions H1", Stage 2.2 Fixture and File System Drivers). The built <c>OpaNet.Acceptance</c>
 /// binding, its <c>Smartpcr.BddSuite</c> runtime and the <c>OpaNet.Acceptance.UnitTest</c> helpers
 /// (<c>FakeActionRequest</c>, <c>CatalogShape</c>) are loaded from <c>OpaNet.Acceptance.UnitTest</c>'s output folder in
-/// a separate <see cref="AssemblyLoadContext"/> (this project keeps their YamlDotNet and JsonSchema.Net ranges out of its
-/// graph, NU1608), and the real <c>case.*</c>, <c>fixture.*</c> and <c>fs.*</c> handlers run against real workspaces.
+/// the shared load context of <see cref="AcceptanceBinding"/> (this project keeps their YamlDotNet and JsonSchema.Net
+/// ranges out of its graph, NU1608), and the real <c>case.*</c>, <c>fixture.*</c> and <c>fs.*</c> handlers run against real workspaces.
 /// Only BCL types cross the context boundary.
 /// </summary>
 [Binding]
@@ -71,12 +68,12 @@ public sealed class FixtureAndFileSystemDriversSteps
     [Given("an AcceptanceRun started with OPANET_E2E_FS_ROOT from the process environment and no journal")]
     public void GivenAnAcceptanceRunFromTheProcessEnvironment()
     {
-        var variable = Acceptance.FsRootVariable;
+        var variable = AcceptanceBinding.FsRootVariable;
         var value = Environment.GetEnvironmentVariable(variable);
 
         // Only the workspace root is passed through: a fake case must never reach OPANET_ACCEPTANCE_JOURNAL's journal.
-        this.run = Acceptance.StartRun(name => name == variable ? value : null);
-        Acceptance.Get(this.run, "Journal").Should().BeNull("the scenario's fake cases are not acceptance cases");
+        this.run = AcceptanceBinding.StartRun(name => name == variable ? value : null);
+        AcceptanceBinding.Get(this.run, "Journal").Should().BeNull("the scenario's fake cases are not acceptance cases");
     }
 
     [Given("case {string} begun through {string} with a {string}")]
@@ -92,8 +89,8 @@ public sealed class FixtureAndFileSystemDriversSteps
     {
         beginAction.Should().Be("case.begin");
         this.caseName = name;
-        var begun = Acceptance.Handler(beginAction, Acceptance.FakeRequest(beginAction, string.Empty, this.run!, name))!;
-        Acceptance.Call(begun, "Value", "case").Should().Be($"fake/{name}");
+        var begun = AcceptanceBinding.Handler(beginAction, AcceptanceBinding.FakeRequest(beginAction, string.Empty, this.run!, name))!;
+        AcceptanceBinding.Call(begun, "Value", "case").Should().Be($"fake/{name}");
     }
 
     [Then("the workspace is under the run's workspace root")]
@@ -109,16 +106,16 @@ public sealed class FixtureAndFileSystemDriversSteps
     {
         action.Should().Be("case.end");
         name.Should().Be(this.caseName);
-        this.endCapture = Acceptance.Handler(action, Acceptance.FakeRequest(action, string.Empty, this.run!, name));
+        this.endCapture = AcceptanceBinding.Handler(action, AcceptanceBinding.FakeRequest(action, string.Empty, this.run!, name));
     }
 
     [Then("the {string} capture reports disposed {int} and leaks {string}")]
     public void ThenTheCaseEndCaptureReports(string action, int disposed, string leaks)
     {
         this.endCapture.Should().NotBeNull("{0} returned its capture", action);
-        Acceptance.Call(this.endCapture!, "Value", "disposed").Should().Be((long)disposed, "every workspace of the case is one resource on its ResourceStack");
+        AcceptanceBinding.Call(this.endCapture!, "Value", "disposed").Should().Be((long)disposed, "every workspace of the case is one resource on its ResourceStack");
         List<string> expected = leaks == "[]" ? [] : SplitList(leaks).ToList();
-        Acceptance.Call(this.endCapture!, "Value", "leaks").Should().BeAssignableTo<IEnumerable>().Which.Cast<object?>().Should().Equal(expected);
+        AcceptanceBinding.Call(this.endCapture!, "Value", "leaks").Should().BeAssignableTo<IEnumerable>().Which.Cast<object?>().Should().Equal(expected);
     }
 
     [Then("every workspace of the case no longer exists")]
@@ -130,7 +127,7 @@ public sealed class FixtureAndFileSystemDriversSteps
 
     [Then("the run holds no live case")]
     public void ThenTheRunHoldsNoLiveCase() =>
-        ((IDictionary)Acceptance.Get(this.run!, "Cases")!).Count.Should().Be(0);
+        ((IDictionary)AcceptanceBinding.Get(this.run!, "Cases")!).Count.Should().Be(0);
 
     // ---------------- Workspace is removed by case.end ----------------
 
@@ -144,7 +141,7 @@ public sealed class FixtureAndFileSystemDriversSteps
         var yaml = new StringBuilder("files:\n");
         foreach (var (path, content) in this.files)
         {
-            yaml.Append("  ").Append(Quote(path)).Append(": ").Append(Quote(content)).Append('\n');
+            yaml.Append("  ").Append(AcceptanceBinding.Quote(path)).Append(": ").Append(AcceptanceBinding.Quote(content)).Append('\n');
         }
 
         this.writeCapture = this.Step(action, yaml.ToString());
@@ -154,7 +151,7 @@ public sealed class FixtureAndFileSystemDriversSteps
     public void ThenTheWrittenPathsAreTheFiles(string action)
     {
         action.Should().Be("fixture.writeFiles");
-        var paths = Strings(Acceptance.Call(this.writeCapture!, "Value", "paths"));
+        var paths = Strings(AcceptanceBinding.Call(this.writeCapture!, "Value", "paths"));
         paths.Should().Equal(this.files.Select(file => InWorkspace(this.workspaces[^1], file.Path)));
         paths.Should().AllSatisfy(path => File.Exists(path).Should().BeTrue());
     }
@@ -173,11 +170,11 @@ public sealed class FixtureAndFileSystemDriversSteps
             onDisk.Should().Equal(expected, "{0} is written as authored, UTF-8 without a BOM", path);
             onDisk.Take(3).Should().NotEqual(new byte[] { 0xEF, 0xBB, 0xBF });
 
-            var read = this.Step(action, $"path: {Quote(path)}");
-            Acceptance.Call(read, "Value", "exists").Should().Be(true);
-            Acceptance.Call(read, "Text", "content").Should().Be(content);
-            Acceptance.Call(read, "Value", "bytes").Should().Be((long)expected.Length);
-            Acceptance.Call(read, "Text", "sha256").Should().Be(Sha256(expected));
+            var read = this.Step(action, $"path: {AcceptanceBinding.Quote(path)}");
+            AcceptanceBinding.Call(read, "Value", "exists").Should().Be(true);
+            AcceptanceBinding.Call(read, "Text", "content").Should().Be(content);
+            AcceptanceBinding.Call(read, "Value", "bytes").Should().Be((long)expected.Length);
+            AcceptanceBinding.Call(read, "Text", "sha256").Should().Be(Sha256(expected));
         }
     }
 
@@ -230,8 +227,8 @@ public sealed class FixtureAndFileSystemDriversSteps
             foreach (var (row, capture) in this.generateRows.Zip(tree.Captures))
             {
                 var path = InWorkspace(tree.Workspace, row["path"]);
-                Acceptance.Call(capture, "Text", "path").Should().Be(path);
-                Acceptance.Call(capture, "Value", "bytes").Should().Be(new FileInfo(path).Length);
+                AcceptanceBinding.Call(capture, "Text", "path").Should().Be(path);
+                AcceptanceBinding.Call(capture, "Value", "bytes").Should().Be(new FileInfo(path).Length);
             }
         }
     }
@@ -301,7 +298,7 @@ public sealed class FixtureAndFileSystemDriversSteps
     {
         action.Should().Be("fs.list");
         Entries(this.listCapture!).Should().Equal(SplitList(expected));
-        Acceptance.Call(this.listCapture!, "Value", "count").Should().Be((long)count);
+        AcceptanceBinding.Call(this.listCapture!, "Value", "count").Should().Be((long)count);
     }
 
     [Then("every {string} entry separates folders with {string} and holds no backslash")]
@@ -331,7 +328,7 @@ public sealed class FixtureAndFileSystemDriversSteps
         var capture = this.Step(action, Unescape(yaml));
         var entries = SplitList(expected);
         Entries(capture).Should().Equal(entries);
-        Acceptance.Call(capture, "Value", "count").Should().Be((long)entries.Count);
+        AcceptanceBinding.Call(capture, "Value", "count").Should().Be((long)entries.Count);
     }
 
     // ---------------- Corpus copy reads the embedded corpus ----------------
@@ -340,7 +337,7 @@ public sealed class FixtureAndFileSystemDriversSteps
     public void GivenARunOverADecoyRepository(string dir, string archive)
     {
         this.corpusDir = dir;
-        this.embedded = EmbeddedCorpus.ReadArchive(Acceptance.BindingAssembly, EmbeddedCorpus.CasesResource);
+        this.embedded = EmbeddedCorpus.ReadArchive(AcceptanceBinding.BindingAssembly, EmbeddedCorpus.CasesResource);
         var entries = this.CorpusEntries();
         entries.Should().NotBeEmpty("the embedded corpus holds the directory {0}", dir);
 
@@ -364,20 +361,20 @@ public sealed class FixtureAndFileSystemDriversSteps
             this.decoys.Add((path, bytes, handle));
         }
 
-        var fsRoot = Environment.GetEnvironmentVariable(Acceptance.FsRootVariable)?.Trim();
-        this.run = Acceptance.New(
+        var fsRoot = Environment.GetEnvironmentVariable(AcceptanceBinding.FsRootVariable)?.Trim();
+        this.run = AcceptanceBinding.New(
             "OpaNet.Acceptance.Hosting.AcceptanceRun",
             decoy.Path,
             Path.Combine(decoy.Path, "packages"),
-            string.IsNullOrEmpty(fsRoot) ? null : Path.GetFullPath(fsRoot, RepoRoot));
-        Acceptance.Get(this.run, "RepoRoot").Should().Be(decoy.Path);
+            string.IsNullOrEmpty(fsRoot) ? null : Path.GetFullPath(fsRoot, AcceptanceBinding.RepoRoot));
+        AcceptanceBinding.Get(this.run, "RepoRoot").Should().Be(decoy.Path);
     }
 
     [Then("the {string} path is {string} under the workspace")]
     public void ThenTheCopyPathIs(string action, string relative)
     {
         action.Should().Be("fixture.copy");
-        Acceptance.Call(this.copyCapture!, "Text", "path").Should().Be(InWorkspace(this.workspaces[^1], relative));
+        AcceptanceBinding.Call(this.copyCapture!, "Text", "path").Should().Be(InWorkspace(this.workspaces[^1], relative));
     }
 
     [Then("the {string} files are exactly the {string} entries of EmbeddedCorpus.ReadArchive over the OpaNet.Acceptance assembly, relative and in ordinal order")]
@@ -385,7 +382,7 @@ public sealed class FixtureAndFileSystemDriversSteps
     {
         action.Should().Be("fixture.copy");
         prefix.Should().Be(this.corpusDir + "/");
-        var copied = Strings(Acceptance.Call(this.copyCapture!, "Value", "files"));
+        var copied = Strings(AcceptanceBinding.Call(this.copyCapture!, "Value", "files"));
         copied.Should().Equal(this.CorpusEntries().Select(entry => entry.Key));
         copied.Should().BeInAscendingOrder(StringComparer.Ordinal);
     }
@@ -393,7 +390,7 @@ public sealed class FixtureAndFileSystemDriversSteps
     [Then("each copied file's bytes equal its EmbeddedCorpus.ReadArchive entry")]
     public void ThenEachCopiedFileMatches()
     {
-        var destination = (string)Acceptance.Call(this.copyCapture!, "Text", "path")!;
+        var destination = (string)AcceptanceBinding.Call(this.copyCapture!, "Text", "path")!;
         foreach (var (relative, bytes) in this.CorpusEntries())
         {
             File.ReadAllBytes(InWorkspace(destination, relative)).Should().Equal(bytes, relative);
@@ -415,8 +412,8 @@ public sealed class FixtureAndFileSystemDriversSteps
             mine[prefix + relative].Should().Equal(bytes, relative);
         }
 
-        var committed = File.ReadAllBytes(Path.Combine([RepoRoot, .. archive.Split('/')]));
-        EmbeddedCorpus.ReadBytes(Acceptance.BindingAssembly, EmbeddedCorpus.CasesResource).Should().Equal(committed, "OpaNet.Acceptance embeds the committed {0}", archive);
+        var committed = File.ReadAllBytes(Path.Combine([AcceptanceBinding.RepoRoot, .. archive.Split('/')]));
+        EmbeddedCorpus.ReadBytes(AcceptanceBinding.BindingAssembly, EmbeddedCorpus.CasesResource).Should().Equal(committed, "OpaNet.Acceptance embeds the committed {0}", archive);
     }
 
     [Then("{string} of the single entry {string} copies exactly that entry's bytes")]
@@ -427,10 +424,10 @@ public sealed class FixtureAndFileSystemDriversSteps
         var source = from.Replace("<first file>", relative, StringComparison.Ordinal);
         var name = Path.GetFileName(relative);
 
-        var capture = this.Step(action, $"from: {Quote(source)}");
+        var capture = this.Step(action, $"from: {AcceptanceBinding.Quote(source)}");
 
-        Acceptance.Call(capture, "Text", "path").Should().Be(InWorkspace(this.workspaces[^1], name));
-        Strings(Acceptance.Call(capture, "Value", "files")).Should().Equal(name);
+        AcceptanceBinding.Call(capture, "Text", "path").Should().Be(InWorkspace(this.workspaces[^1], name));
+        Strings(AcceptanceBinding.Call(capture, "Value", "files")).Should().Equal(name);
         File.ReadAllBytes(InWorkspace(this.workspaces[^1], name)).Should().Equal(bytes);
     }
 
@@ -456,8 +453,6 @@ public sealed class FixtureAndFileSystemDriversSteps
 
     // ---------------- helpers ----------------
 
-    private static string RepoRoot { get; } = FindRepoRoot();
-
     private static string InWorkspace(string workspace, string relative) =>
         Path.Combine([workspace, .. relative.Split('/')]);
 
@@ -469,29 +464,11 @@ public sealed class FixtureAndFileSystemDriversSteps
     private static List<string> Strings(object? list) =>
         list.Should().BeAssignableTo<IEnumerable>().Which.Cast<object?>().Select(item => item.Should().BeOfType<string>().Which).ToList();
 
-    private static List<string> Entries(object capture) => Strings(Acceptance.Call(capture, "Value", "entries"));
+    private static List<string> Entries(object capture) => Strings(AcceptanceBinding.Call(capture, "Value", "entries"));
 
     /// <summary>Turns the <c>\r</c>, <c>\n</c> and <c>\t</c> escapes of a feature-file string into the characters.</summary>
     private static string Unescape(string text) =>
         text.Replace("\\r", "\r", StringComparison.Ordinal).Replace("\\n", "\n", StringComparison.Ordinal).Replace("\\t", "\t", StringComparison.Ordinal);
-
-    /// <summary>A YAML double-quoted scalar holding <paramref name="text"/> exactly.</summary>
-    private static string Quote(string text) =>
-        "\"" + text.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal)
-            .Replace("\r", "\\r", StringComparison.Ordinal).Replace("\n", "\\n", StringComparison.Ordinal).Replace("\t", "\\t", StringComparison.Ordinal) + "\"";
-
-    private static string FindRepoRoot()
-    {
-        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-        {
-            if (File.Exists(Path.Combine(dir.FullName, "OpaNet.sln")))
-            {
-                return dir.FullName;
-            }
-        }
-
-        throw new InvalidOperationException($"OpaNet.sln was not found above {AppContext.BaseDirectory}.");
-    }
 
     /// <summary>The embedded corpus entries under <see cref="corpusDir"/>, relative to it, in ordinal order.</summary>
     private List<KeyValuePair<string, byte[]>> CorpusEntries()
@@ -506,7 +483,7 @@ public sealed class FixtureAndFileSystemDriversSteps
 
     private void AssertUnderWorkspaceRoot(string workspace)
     {
-        var root = Acceptance.Get(this.run!, "FsRoot") as string ?? Path.Combine(Path.GetTempPath(), TempDirFixture.RootDirectoryName);
+        var root = AcceptanceBinding.Get(this.run!, "FsRoot") as string ?? Path.Combine(Path.GetTempPath(), TempDirFixture.RootDirectoryName);
         workspace.StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)) + Path.DirectorySeparatorChar, PathComparison)
             .Should().BeTrue("{0} is a TempDirFixture under {1}", workspace, root);
     }
@@ -514,19 +491,19 @@ public sealed class FixtureAndFileSystemDriversSteps
     /// <summary>Runs <paramref name="action"/> through the real handler and checks its capture against the catalog.</summary>
     private object Step(string action, string yaml)
     {
-        var capture = Acceptance.Handler(action, Acceptance.FakeRequest(action, yaml, this.run!, this.caseName!))!;
-        Acceptance.CallStatic("OpaNet.Acceptance.UnitTest.CatalogShape", "AssertMatches", action, capture);
+        var capture = AcceptanceBinding.Handler(action, AcceptanceBinding.FakeRequest(action, yaml, this.run!, this.caseName!))!;
+        AcceptanceBinding.CallStatic("OpaNet.Acceptance.UnitTest.CatalogShape", "AssertMatches", action, capture);
         return capture;
     }
 
     private string NewWorkspace()
     {
-        var path = (string)Acceptance.Call(this.Step("fixture.workspace", string.Empty), "Text", "path")!;
+        var path = (string)AcceptanceBinding.Call(this.Step("fixture.workspace", string.Empty), "Text", "path")!;
         Directory.Exists(path).Should().BeTrue();
         this.workspaces.Add(path);
 
         // Safety net only: if case.end never runs, the scenario still removes the directory.
-        this.disposables.Add(new DeleteDirectory(path));
+        this.disposables.Add(new AcceptanceBinding.DeleteDirectory(path));
         return path;
     }
 
@@ -539,7 +516,7 @@ public sealed class FixtureAndFileSystemDriversSteps
             foreach (var (key, value) in row)
             {
                 var cell = key == "seed" && seed is { } given ? given.ToString(System.Globalization.CultureInfo.InvariantCulture) : value;
-                yaml.Append(key).Append(": ").Append(long.TryParse(cell, out _) ? cell : Quote(cell)).Append('\n');
+                yaml.Append(key).Append(": ").Append(long.TryParse(cell, out _) ? cell : AcceptanceBinding.Quote(cell)).Append('\n');
             }
 
             return this.Step("fixture.generate", yaml.ToString());
@@ -556,7 +533,7 @@ public sealed class FixtureAndFileSystemDriversSteps
             var path = InWorkspace(tree.Workspace, relative);
             var hash = Sha256(File.ReadAllBytes(path));
             tree.FileHashes[relative] = hash;
-            tree.ReadHashes[relative] = (string)Acceptance.Call(this.Step("fs.read", $"path: {Quote(path)}"), "Text", "sha256")!;
+            tree.ReadHashes[relative] = (string)AcceptanceBinding.Call(this.Step("fs.read", $"path: {AcceptanceBinding.Quote(path)}"), "Text", "sha256")!;
             manifest.Append(relative).Append('\n').Append(hash).Append('\n');
         }
 
@@ -577,156 +554,4 @@ public sealed class FixtureAndFileSystemDriversSteps
         public string? TreeHash { get; set; }
     }
 
-    /// <summary>Deletes a directory on dispose when it still exists.</summary>
-    private sealed class DeleteDirectory(string path) : IDisposable
-    {
-        public void Dispose()
-        {
-            if (Directory.Exists(path))
-            {
-                Directory.Delete(path, recursive: true);
-            }
-        }
-    }
-
-    /// <summary>
-    /// Late-bound access to the acceptance binding, the Bdd.Suite runtime and the harness unit-test helpers, loaded once
-    /// per test run from <c>OpaNet.Acceptance.UnitTest</c>'s output folder (built by this project's build-order reference
-    /// in the same configuration). Reflection exceptions are unwrapped so the binding's own exception surfaces unchanged.
-    /// </summary>
-    private static class Acceptance
-    {
-        public const string HostAssemblyName = "OpaNet.Acceptance.UnitTest";
-
-        private static readonly Dictionary<string, string> Handlers = new(StringComparer.Ordinal)
-        {
-            ["case.begin"] = "CaseBegin",
-            ["case.end"] = "CaseEnd",
-            ["fixture.workspace"] = "FixtureWorkspace",
-            ["fixture.writeFiles"] = "FixtureWriteFiles",
-            ["fixture.copy"] = "FixtureCopy",
-            ["fixture.generate"] = "FixtureGenerate",
-            ["fs.read"] = "FileSystemRead",
-            ["fs.list"] = "FileSystemList",
-        };
-
-        private static readonly Lazy<string> HostPath = new(FindHostPath);
-        private static readonly Lazy<BindingLoadContext> LoadContext = new(() => new BindingLoadContext(HostPath.Value));
-        private static readonly Lazy<IReadOnlyList<Assembly>> Assemblies = new(Load);
-
-        /// <summary>The name of the variable that roots case workspaces (<c>AcceptanceRun.FsRootVariable</c>).</summary>
-        public static string FsRootVariable => (string)Constant("OpaNet.Acceptance.Hosting.AcceptanceRun", "FsRootVariable")!;
-
-        /// <summary>The <c>OpaNet.Acceptance</c> assembly the handlers run from, which embeds the corpus they copy.</summary>
-        public static Assembly BindingAssembly => Assemblies.Value.Single(assembly => assembly.GetName().Name == "OpaNet.Acceptance");
-
-        public static Type Type(string fullName) =>
-            Assemblies.Value.Select(assembly => assembly.GetType(fullName)).FirstOrDefault(type => type is not null)
-            ?? throw new InvalidOperationException($"{fullName} is not in {string.Join(", ", Assemblies.Value.Select(a => a.GetName().Name))}.");
-
-        public static object New(string typeName, params object?[] args)
-        {
-            var type = Type(typeName);
-            var constructor = Resolve(type.GetConstructors(), args, typeName);
-            return Unwrap(() => constructor.Invoke(Complete(constructor, args)))!;
-        }
-
-        public static object? Get(object target, string name) =>
-            (target.GetType().GetProperty(name, BindingFlags.Public | BindingFlags.Instance)
-                ?? throw new InvalidOperationException($"{target.GetType().FullName} has no public property {name}.")).GetValue(target);
-
-        public static object? Constant(string typeName, string name) =>
-            Type(typeName).GetField(name, BindingFlags.Public | BindingFlags.Static)?.GetValue(null)
-            ?? throw new InvalidOperationException($"{typeName}.{name} is not a public constant.");
-
-        public static object? Call(object target, string name, params object?[] args)
-        {
-            var method = Resolve(target.GetType().GetMethods(BindingFlags.Public | BindingFlags.Instance).Where(m => m.Name == name), args, name);
-            return Unwrap(() => method.Invoke(target, Complete(method, args)));
-        }
-
-        public static object? CallStatic(string typeName, string name, params object?[] args)
-        {
-            var method = Resolve(Type(typeName).GetMethods(BindingFlags.Public | BindingFlags.Static).Where(m => m.Name == name), args, $"{typeName}.{name}");
-            return Unwrap(() => method.Invoke(null, Complete(method, args)));
-        }
-
-        /// <summary>An <c>ActionRequest</c> built by the harness's own <c>FakeActionRequest</c> from a step written as YAML.</summary>
-        public static object FakeRequest(string action, string yaml, object run, string caseName) =>
-            CallStatic("OpaNet.Acceptance.UnitTest.FakeActionRequest", "For", action, yaml, run, caseName)!;
-
-        /// <summary>Starts an <c>AcceptanceRun</c> the way <c>OpaNetExtension.Start</c> does, with a scenario-owned environment.</summary>
-        public static object StartRun(Func<string, string?> environment) =>
-            CallStatic("OpaNet.Acceptance.Hosting.AcceptanceRun", "Start", new Dictionary<string, string>(StringComparer.Ordinal), environment, RepoRoot)!;
-
-        /// <summary>Runs the opanet handler registered for <paramref name="action"/>, which must be implemented.</summary>
-        public static object? Handler(string action, object request)
-        {
-            Handlers.Should().ContainKey(action, "the scenarios drive only Stage 2.2's handlers and case.begin / case.end");
-            ((IEnumerable<string>)Type("OpaNet.Acceptance.OpaNetActions").GetProperty("Implemented")!.GetValue(null)!)
-                .Should().Contain(action, "{0} is implemented, not a stub", action);
-            return CallStatic("OpaNet.Acceptance.OpaNetActions", Handlers[action], request);
-        }
-
-        private static T Resolve<T>(IEnumerable<T> candidates, object?[] args, string what)
-            where T : MethodBase =>
-            candidates.FirstOrDefault(candidate =>
-            {
-                var parameters = candidate.GetParameters();
-                return parameters.Length >= args.Length &&
-                    parameters.Skip(args.Length).All(p => p.HasDefaultValue) &&
-                    parameters.Zip(args).All(pair => pair.Second is null
-                        ? !pair.First.ParameterType.IsValueType || Nullable.GetUnderlyingType(pair.First.ParameterType) is not null
-                        : pair.First.ParameterType.IsInstanceOfType(pair.Second));
-            }) ?? throw new MissingMethodException($"No overload of {what} takes ({string.Join(", ", args.Select(a => a?.GetType().Name ?? "null"))}).");
-
-        private static object?[] Complete(MethodBase method, object?[] args) =>
-            [.. args, .. method.GetParameters().Skip(args.Length).Select(p => p.DefaultValue)];
-
-        private static object? Unwrap(Func<object?> invoke)
-        {
-            try
-            {
-                return invoke();
-            }
-            catch (TargetInvocationException exception) when (exception.InnerException is not null)
-            {
-                ExceptionDispatchInfo.Capture(exception.InnerException).Throw();
-                throw;
-            }
-        }
-
-        private static IReadOnlyList<Assembly> Load()
-        {
-            var context = LoadContext.Value;
-            return
-            [
-                context.LoadFromAssemblyPath(HostPath.Value),
-                context.LoadFromAssemblyName(new AssemblyName("OpaNet.Acceptance")),
-                context.LoadFromAssemblyName(new AssemblyName("Bdd.Suite")),
-            ];
-        }
-
-        private static string FindHostPath()
-        {
-            var configuration = typeof(FixtureAndFileSystemDriversSteps).Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration
-                ?? throw new InvalidOperationException("The test assembly records no build configuration.");
-            var targetFramework = new DirectoryInfo(AppContext.BaseDirectory).Name;
-            var path = Path.Combine(RepoRoot, "tests", "bdd", "bindings", "dotnet", HostAssemblyName, "bin", configuration, targetFramework, $"{HostAssemblyName}.dll");
-            File.Exists(path).Should().BeTrue("{0} is built in {1} before the E2E tests run", HostAssemblyName, configuration);
-            return path;
-        }
-
-        /// <summary>Resolves the harness's dependencies (Bdd.Suite, YamlDotNet 16, JsonSchema.Net 7, NodaTime, MSTest) from its deps.json.</summary>
-        private sealed class BindingLoadContext(string mainAssemblyPath) : AssemblyLoadContext("OpaNet.Acceptance.FixtureDrivers")
-        {
-            private readonly AssemblyDependencyResolver resolver = new(mainAssemblyPath);
-
-            protected override Assembly? Load(AssemblyName assemblyName)
-            {
-                var path = this.resolver.ResolveAssemblyToPath(assemblyName);
-                return path is null ? null : this.LoadFromAssemblyPath(path);
-            }
-        }
-    }
 }
