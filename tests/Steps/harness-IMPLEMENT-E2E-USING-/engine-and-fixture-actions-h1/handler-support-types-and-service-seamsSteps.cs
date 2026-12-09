@@ -36,6 +36,7 @@ public sealed class HandlerSupportTypesAndServiceSeamsSteps
     private readonly List<IDisposable> disposables = [];
 
     private object? request;
+    private string? unsupportedOwner;
     private Exception? failure;
 
     private object? seams;
@@ -50,6 +51,7 @@ public sealed class HandlerSupportTypesAndServiceSeamsSteps
 
     private List<string> keysWithoutMissing = [];
     private Dictionary<string, object?> sampleValues = [];
+    private string? captureAction;
     private object? capture;
 
     private string? fsRoot;
@@ -90,6 +92,7 @@ public sealed class HandlerSupportTypesAndServiceSeamsSteps
     [When("StepReader validates the step and the driver marks {string} unsupported until {string}")]
     public void WhenStepReaderValidatesAndMarksUnsupported(string parameter, string owner)
     {
+        this.unsupportedOwner = owner;
         var reader = Acceptance.CallStatic("OpaNet.Acceptance.Support.StepReader", "For", this.request!)!;
         try
         {
@@ -113,7 +116,7 @@ public sealed class HandlerSupportTypesAndServiceSeamsSteps
     {
         var plain = Acceptance.FakeRequest(action, string.Empty);
         var reader = Acceptance.CallStatic("OpaNet.Acceptance.Support.StepReader", "For", plain)!;
-        Acceptance.Call(reader, "Unsupported", parameter, "PG-17").Should().BeSameAs(reader, "an absent parameter is not refused");
+        Acceptance.Call(reader, "Unsupported", parameter, this.unsupportedOwner!).Should().BeSameAs(reader, "an absent parameter is not refused");
         Acceptance.Call(reader, "Has", parameter).Should().Be(false);
     }
 
@@ -237,6 +240,7 @@ public sealed class HandlerSupportTypesAndServiceSeamsSteps
     [Given("a CaptureBuilder for {string} declaring every catalog capture key except {string}, each set to a value of its declared type")]
     public void GivenACaptureBuilderMissingAKey(string action, string missing)
     {
+        this.captureAction = action;
         var declared = Acceptance.EmbeddedCaptureTypes(action);
         declared.Keys.Should().Contain(missing, "the embedded catalog declares {0} for {1}", missing, action);
         Acceptance.CatalogKeys(action).Should().Equal(declared.Keys, "ActionCatalog and the UnitTest catalog copy agree on the keys");
@@ -259,7 +263,7 @@ public sealed class HandlerSupportTypesAndServiceSeamsSteps
     {
         try
         {
-            Acceptance.CallStatic("OpaNet.Acceptance.UnitTest.CatalogShape", "AssertMatches", "engine.eval", this.capture!);
+            Acceptance.CallStatic("OpaNet.Acceptance.UnitTest.CatalogShape", "AssertMatches", this.captureAction!, this.capture!);
         }
         catch (Exception exception)
         {
@@ -272,13 +276,13 @@ public sealed class HandlerSupportTypesAndServiceSeamsSteps
     {
         this.failure.Should().NotBeNull("CatalogShape.AssertMatches fails the test when a declared key is missing");
         this.failure!.GetType().FullName.Should().Be("Microsoft.VisualStudio.TestTools.UnitTesting.AssertFailedException");
-        this.failure.Message.Should().Contain("The capture of 'engine.eval' does not match actions.catalog.yaml").And.Contain($"'{key}'");
+        this.failure.Message.Should().Contain($"The capture of '{this.captureAction}' does not match actions.catalog.yaml").And.Contain($"'{key}'");
     }
 
     [Then("CatalogShape.Check reports exactly {string}")]
     public void ThenCatalogShapeCheckReports(string problem)
     {
-        var problems = Acceptance.CallStatic("OpaNet.Acceptance.UnitTest.CatalogShape", "Check", "engine.eval", this.capture!);
+        var problems = Acceptance.CallStatic("OpaNet.Acceptance.UnitTest.CatalogShape", "Check", this.captureAction!, this.capture!);
         problems.Should().BeAssignableTo<IEnumerable<string>>().Which.Should().Equal(problem);
     }
 
@@ -310,15 +314,15 @@ public sealed class HandlerSupportTypesAndServiceSeamsSteps
     [Then("the same capture with {string} set passes CatalogShape.AssertMatches")]
     public void ThenTheCompleteCapturePasses(string missing)
     {
-        var builder = Acceptance.CallStatic("OpaNet.Acceptance.Support.CaptureBuilder", "For", "engine.eval")!;
+        var builder = Acceptance.CallStatic("OpaNet.Acceptance.Support.CaptureBuilder", "For", this.captureAction!)!;
         foreach (var key in this.keysWithoutMissing.Append(missing))
         {
             Acceptance.Call(builder, "Set", key, this.sampleValues[key]);
         }
 
         var complete = Acceptance.Call(builder, "Build")!;
-        Acceptance.CallStatic("OpaNet.Acceptance.UnitTest.CatalogShape", "AssertMatches", "engine.eval", complete);
-        Acceptance.CallStatic("OpaNet.Acceptance.UnitTest.CatalogShape", "Check", "engine.eval", complete)
+        Acceptance.CallStatic("OpaNet.Acceptance.UnitTest.CatalogShape", "AssertMatches", this.captureAction!, complete);
+        Acceptance.CallStatic("OpaNet.Acceptance.UnitTest.CatalogShape", "Check", this.captureAction!, complete)
             .Should().BeAssignableTo<IEnumerable<string>>().Which.Should().BeEmpty();
     }
 
