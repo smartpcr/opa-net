@@ -15,8 +15,10 @@ Feature: harness_foundation_h0_h0_gate_recovery
     gate's `dotnet test --no-build` of both acceptance projects with the TRX logger and OPANET_ACCEPTANCE_JOURNAL in a
     TempDirFixture, then the verifier) and checks it as the one leg it is. The four-leg evidence (job status and
     conclusion, log, test-results artifact; service:vstest-trx) is only ever the completed pull_request run of build.yml
-    on this head, read with `gh`: the verdict is "verified" when that run was read and its four legs are then checked
-    like this host's leg; otherwise it is "unverified", logged with its reason, and nothing claims the other legs ran
+    on this head, read with `gh`: the verdict is "verified" when that run concluded success with its four legs completed
+    and successful, and its four legs are then checked like this host's leg; otherwise (no run, gh unavailable, or a red
+    or incomplete run, whose non-green legs are named) it is "unverified", logged with its reason, and nothing claims the
+    other legs ran
     (OPANET_E2E_REQUIRE_HOSTED_EVIDENCE=1 turns "unverified" into a failure). A validator replay of this host's leg under
     the four job names (replay:// URLs) exercises the checks and the committed gate check of finalize-closing-pr.ps1
     (D-13) through gh and git shims; it is coverage of the checks, never evidence of a leg, and a cancelled leg and a

@@ -27,7 +27,8 @@ using Reqnroll;
 /// committed <c>BddSuiteMsTest3Rewrite</c> task runs under this OS's MSBuild in a <see cref="TempDirFixture"/>; this
 /// host's leg of build-and-test runs now and is checked as the one leg it is. The four legs' job conclusions, logs and
 /// TRX (service:vstest-trx) are only ever read with <c>gh</c> from the completed pull_request run of build.yml on this
-/// head: the four-leg verdict is "verified" only from that hosted run, otherwise "unverified" with its reason, and no
+/// head: the four-leg verdict is "verified" only from that hosted run when it is green on all four legs, otherwise
+/// "unverified" with its reason (a red or incomplete run names its non-green legs), and no
 /// local or replayed leg counts as a hosted leg. A validator replay of this host's leg under the four job names
 /// (<c>replay://</c> URLs) exercises the steps' checks and the committed gate check of
 /// <c>scripts/finalize-closing-pr.ps1</c> under <c>pwsh</c> with <c>gh</c>, <c>git</c> and <c>suiterun</c> shims first
@@ -48,7 +49,8 @@ public sealed class H0GateRecoverySteps
     private const string GateEnd = "<!-- gate-evidence:end -->";
     private const string RunUrl = "https://github.com/smartpcr/opa-net/actions/runs/1001";
     private const string EscapedQuote = "\\\"";
-    private static readonly TimeSpan ProcessTimeout = TimeSpan.FromMinutes(10);
+    // Far below the gate's own budget, so one stuck child fails its step with its command line instead of the gate.
+    private static readonly TimeSpan ProcessTimeout = TimeSpan.FromMinutes(5);
     private static readonly UTF8Encoding Utf8 = new(false);
     private static readonly string[] GateOses = ["ubuntu-latest", "windows-latest"];
     private static readonly string[] GateConfigurations = ["Debug", "Release"];
@@ -400,7 +402,7 @@ public sealed class H0GateRecoverySteps
         {
             await RunDotnetAsync(
                 ["build", RepoPath($"{BindingsDirectory}/{rebuilt}/{rebuilt}.csproj"), "--configuration", BuildConfiguration, "--no-restore",
-                    "--no-dependencies", "-nodeReuse:false", "-v:n",
+                    "--no-dependencies", "--disable-build-servers", "-nodeReuse:false", "-v:n",
                     $"-p:OutputPath={Path.Combine(privateBuild, "bin")}{Path.DirectorySeparatorChar}",
                     $"-p:IntermediateOutputPath={Path.Combine(privateBuild, "obj")}{Path.DirectorySeparatorChar}",
                     $"-p:CustomAfterMicrosoftCommonTargets={referenceTargets}"],
@@ -454,7 +456,7 @@ public sealed class H0GateRecoverySteps
     {
         job.Should().Be("build-and-test");
         workflow.Should().Be("build.yml");
-        (this.hosted, this.verdictReason) = await this.GatherHostedAsync(RunGhAsync, this.headSha!);
+        (this.hosted, this.verdictReason) = await this.GatherHostedAsync(RunGhAsync, this.headSha!, requireGreen: true);
     }
 
     [When("a validator replay of this host's leg is built under the four job names, every URL starting {string}")]
@@ -972,8 +974,10 @@ public sealed class H0GateRecoverySteps
     }
 
     // The build-and-test jobs of the latest completed pull_request run of build.yml on head, with each job's log and
-    // test-results artifact, read through gh; null (and why) when gh cannot run or there is no such run.
-    private async Task<(List<Leg>? Legs, string Source)> GatherHostedAsync(Func<string[], Task<ProcessRun>> gh, string head)
+    // test-results artifact, read through gh; null (and why) when gh cannot run or there is no such run, or, with
+    // requireGreen, when that run is not green. The shimmed replay passes requireGreen: false so its red legs reach the
+    // checks.
+    private async Task<(List<Leg>? Legs, string Source)> GatherHostedAsync(Func<string[], Task<ProcessRun>> gh, string head, bool requireGreen)
     {
         var repo = Environment.GetEnvironmentVariable("GITHUB_REPOSITORY") is { Length: > 0 } r ? r : "smartpcr/opa-net";
         ProcessRun list;
@@ -1007,8 +1011,25 @@ public sealed class H0GateRecoverySteps
             return (null, $"'{view.Command}' exited {view.ExitCode}: {view.Stderr.Trim().Split('\n')[0]}");
         }
 
+        var jobs = JsonNode.Parse(view.Stdout)!["jobs"]!.AsArray()
+            .Where(j => ((string?)j!["name"])?.StartsWith("build-and-test (", StringComparison.Ordinal) == true)
+            .ToList();
+
+        // A red hosted run (a cancelled, failed or still-running leg, e.g. a runner's restore failure) is no evidence of
+        // four green legs: the verdict stays "unverified" and names every such leg, and its logs and artifacts are not
+        // fetched. OPANET_E2E_REQUIRE_HOSTED_EVIDENCE=1 still fails on it.
+        var red = jobs
+            .Where(j => (string?)j!["status"] != "completed" || (string?)j["conclusion"] != "success")
+            .Select(j => $"'{(string?)j!["name"]}' is '{(string?)j["status"]}'/'{(string?)j["conclusion"]}'")
+            .ToList();
+        if (requireGreen && (red.Count > 0 || (string?)run["conclusion"] != "success"))
+        {
+            return (null, $"run {(string?)run["url"]} on {head} concluded '{(string?)run["conclusion"]}' and is no evidence of four green legs"
+                + (red.Count > 0 ? $": {string.Join("; ", red)}" : string.Empty));
+        }
+
         var legs = new List<Leg>();
-        foreach (var job in JsonNode.Parse(view.Stdout)!["jobs"]!.AsArray().Where(j => ((string?)j!["name"])?.StartsWith("build-and-test (", StringComparison.Ordinal) == true))
+        foreach (var job in jobs)
         {
             var name = (string)job!["name"]!;
             var log = await gh(["run", "view", id, "--repo", repo, "--job", job["databaseId"]!.ToJsonString(), "--log"]);
@@ -1032,7 +1053,8 @@ public sealed class H0GateRecoverySteps
     {
         var (gathered, source) = await this.GatherHostedAsync(
             args => RunPwshAsync(new[] { "-File", Path.Combine(this.State, "bin", "gh.ps1") }.Concat(args), this.State, new() { ["FINALIZE_SHIM_STATE"] = this.State }),
-            this.headSha!);
+            this.headSha!,
+            requireGreen: false);
         gathered.Should().NotBeNull(source);
         this.shimLegs = gathered!;
     }
@@ -1281,6 +1303,10 @@ public sealed class H0GateRecoverySteps
 
         info.Environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
         info.Environment["DOTNET_NOLOGO"] = "1";
+
+        // No MSBuild node, MSBuild server or compiler server may outlive a nested run and hold its output pipes.
+        info.Environment["MSBUILDDISABLENODEREUSE"] = "1";
+        info.Environment["DOTNET_CLI_USE_MSBUILD_SERVER"] = "0";
         foreach (var (key, value) in environment ?? [])
         {
             info.Environment[key] = value;
@@ -1329,6 +1355,9 @@ public sealed class H0GateRecoverySteps
     private static async Task<ProcessRun> RunAsync(ProcessStartInfo info)
     {
         var command = $"{Path.GetFileName(info.FileName)} {string.Join(' ', info.ArgumentList.Select(a => a.Contains(' ') ? $"\"{a}\"" : a))}".TrimEnd();
+
+        // stdin is redirected and closed at once, so no child can wait on the gate's own console or pipe.
+        info.RedirectStandardInput = true;
         Process process;
         try
         {
@@ -1341,16 +1370,27 @@ public sealed class H0GateRecoverySteps
 
         using (process)
         {
-            var stdout = process.StandardOutput.ReadToEndAsync();
-            var stderr = process.StandardError.ReadToEndAsync();
+            process.StandardInput.Close();
             using var timeout = new CancellationTokenSource(ProcessTimeout);
+            var stdout = process.StandardOutput.ReadToEndAsync(timeout.Token);
+            var stderr = process.StandardError.ReadToEndAsync(timeout.Token);
             try
             {
-                await process.WaitForExitAsync(timeout.Token);
+                // The output is awaited under the same budget as the exit: a grandchild that outlives the process and
+                // holds its pipes open fails this run within the timeout instead of stalling the whole test run.
+                await Task.WhenAll(process.WaitForExitAsync(timeout.Token), stdout, stderr);
             }
             catch (OperationCanceledException)
             {
-                process.Kill(entireProcessTree: true);
+                try
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+                catch (InvalidOperationException)
+                {
+                    // Already exited; only a grandchild held the pipes.
+                }
+
                 throw new TimeoutException($"{command} did not finish within {ProcessTimeout}.");
             }
 
