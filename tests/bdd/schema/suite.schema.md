@@ -635,7 +635,7 @@ Captures:
 
 ### `fs.mutate`
 
-Changes a file on disk - append, replace, delete, corrupt, truncate, chmod or replace with a symlink - to set up a fault.
+Changes a file on disk - write, append, replace, delete, rename, corrupt, truncate, chmod, replace with a symlink or lock - to set up a fault.
 
 Bindings: `csharp`. Interruptible: true.
 
@@ -645,7 +645,7 @@ Bindings: `csharp`. Interruptible: true.
 | `op` | string | yes |  |  |
 | `content` | string |  |  |  |
 | `find` | string |  |  | For replace: the text to replace with content. |
-| `target` | string |  |  | For symlink. |
+| `target` | string |  |  | For symlink: the path the link points to. For rename: the new path, which must not exist. |
 | `mode` | string |  |  | For chmod, such as 000 or 444. |
 
 Captures:

@@ -147,6 +147,9 @@ public sealed class FileSystemDriverTests
         this.Failing("fixture.generate", "kind: json\ncount: 2\ndepth: 2").Message.Should().Contain("at most one of");
         this.Failing("fixture.generate", "kind: json\nsize: 10 rules").Message.Should().Contain("not a byte size");
         this.Failing("fixture.generate", "kind: module\nshape: { guard: 'input.x' }").Message.Should().Contain("<value>");
+        this.Failing("fixture.generate", "kind: module\nshape: { package: 42 }").Message.Should().Contain("shape.package must be a non-empty string");
+        this.Failing("fixture.generate", "kind: module\nshape: { rule: false }").Message.Should().Contain("shape.rule must be a non-empty string");
+        this.Failing("fixture.generate", "kind: module\nshape: { guard: [x] }").Message.Should().Contain("shape.guard must be a non-empty string");
     }
 
     [TestMethod]
@@ -186,6 +189,12 @@ public sealed class FileSystemDriverTests
 
         this.Step("fixture.copy", $"from: 'corpus:{expected[0].Key}'").Value("files").Should().BeEquivalentTo(new[] { Path.GetFileName(expected[0].Key) });
         this.Failing("fixture.copy", "from: 'corpus:no-such-dir'").Message.Should().Contain("names no file or directory");
+
+        // A folder may be copied into the workspace root itself; a single file may not replace it.
+        var intoRoot = this.Step("fixture.copy", $"from: 'corpus:{dir}'\nto: .");
+        intoRoot.Text("path").Should().Be(this.Workspace);
+        File.ReadAllBytes(Path.Combine(this.Workspace, expected[0].Key[(dir.Length + 1)..])).Should().Equal(expected[0].Value);
+        this.Failing("fixture.copy", $"from: 'corpus:{expected[0].Key}'\nto: .").Message.Should().Contain("outside the case's workspaces");
     }
 
     [TestMethod]
@@ -205,6 +214,11 @@ public sealed class FileSystemDriverTests
         ((List<object?>)this.Step("fixture.copy", "from: testdata/fixture/b.json\nto: c.json").Value("files")!).Should().Equal("c.json");
         this.Failing("fixture.copy", "from: ../outside").Message.Should().StartWith("fixture.copy:");
         this.Failing("fixture.copy", "from: testdata/missing").Message.Should().Contain("does not exist");
+
+        Directory.CreateDirectory(repo.Combine("testdata/empty"));
+        var empty = this.Step("fixture.copy", "from: testdata/empty");
+        Directory.Exists(empty.Text("path")).Should().BeTrue("an empty folder is copied as an empty folder");
+        ((List<object?>)empty.Value("files")!).Should().BeEmpty();
     }
 
     [TestMethod]
@@ -228,6 +242,19 @@ public sealed class FileSystemDriverTests
         text.Value("json").Should().BeNull();
         text.Text("mode").Should().MatchRegex(OperatingSystem.IsWindows() ? "^$" : "^[0-7]{3}$");
         this.Failing("fs.read", "path: .").Message.Should().Contain("is a directory");
+    }
+
+    [TestMethod]
+    public void Read_KeepsLargeIntegersExact()
+    {
+        this.Begin();
+        this.Step("fixture.writeFiles", "files: { n.json: '{\"big\": 9007199254740993, \"min\": -9223372036854775808, \"f\": 0.5}' }");
+
+        var json = this.Step("fs.read", "path: n.json").Map("json")!;
+
+        json.Value("big").Should().BeOfType<long>().Which.Should().Be(9007199254740993L);
+        json.Value("min").Should().Be(long.MinValue);
+        json.Value("f").Should().Be(0.5);
     }
 
     [TestMethod]
@@ -260,8 +287,55 @@ public sealed class FileSystemDriverTests
         this.Failing("fs.mutate", "path: f.txt\nop: replace\nfind: zz\ncontent: x").Message.Should().Contain("does not occur");
         this.Failing("fs.mutate", "path: gone.txt\nop: truncate").Message.Should().Contain("does not exist");
         this.Failing("fs.mutate", "path: gone.txt\nop: delete").Message.Should().Contain("does not exist");
-        this.Failing("fs.mutate", "path: f.txt\nop: rename").Message.Should().StartWith("fs.mutate:");
         this.Failing("fs.mutate", "path: f.txt\nop: chmod\nmode: '9'").Message.Should().Contain("not an octal permission");
+    }
+
+    [TestMethod]
+    public void Mutate_Rename_MovesAFileOrFolder_ToANewPathInTheWorkspace()
+    {
+        this.Begin();
+        this.Step("fixture.writeFiles", "files: { f.txt: abc, d/a.rego: x, taken.txt: y }");
+
+        this.Step("fs.mutate", "path: f.txt\nop: rename\ntarget: moved/g.txt").Value("ok").Should().Be(true);
+        this.Step("fs.mutate", "path: d\nop: rename\ntarget: e");
+
+        this.Step("fs.read", "path: f.txt").Value("exists").Should().Be(false);
+        this.Step("fs.read", "path: moved/g.txt").Text("content").Should().Be("abc");
+        ((List<object?>)this.Step("fs.list", "path: .").Value("entries")!).Should().Equal("e/a.rego", "moved/g.txt", "taken.txt");
+        this.Failing("fs.mutate", "path: moved/g.txt\nop: rename").Message.Should().Contain("op rename requires 'target'");
+        this.Failing("fs.mutate", "path: moved/g.txt\nop: rename\ntarget: taken.txt").Message.Should().Contain("already exists");
+        this.Failing("fs.mutate", "path: moved/g.txt\nop: rename\ntarget: e").Message.Should().Contain("already exists");
+        this.Failing("fs.mutate", "path: gone.txt\nop: rename\ntarget: x.txt").Message.Should().Contain("does not exist");
+        this.Failing("fs.mutate", "path: moved/g.txt\nop: rename\ntarget: ../out.txt").Message.Should().Contain("outside the case's workspaces");
+        this.Step("fs.read", "path: moved/g.txt").Text("content").Should().Be("abc", "a failed rename leaves the file where it was");
+    }
+
+    [TestMethod]
+    public void Writes_ThroughALinkInTheWorkspace_FailAndLeaveTheTargetUntouched()
+    {
+        var outside = new TempDirFixture(this.root.Path);
+        var probe = outside.WriteFile("owned-probe.txt", "original");
+        this.Begin();
+        CreateDirectoryLink(Path.Combine(this.Workspace, "linked"), outside.Path);
+
+        this.Failing("fixture.writeFiles", "files: { linked/owned-probe.txt: owned }").Message.Should().Contain("goes through the link");
+        this.Failing("fixture.writeFiles", "files: { new.txt: x }\ndir: linked").Message.Should().Contain("goes through the link");
+        this.Failing("fs.mutate", "path: linked/owned-probe.txt\nop: write\ncontent: owned").Message.Should().Contain("goes through the link");
+        this.Failing("fs.mutate", "path: linked/owned-probe.txt\nop: truncate").Message.Should().Contain("goes through the link");
+        this.Failing("fixture.generate", "kind: json\npath: linked/gen.json").Message.Should().Contain("goes through the link");
+        this.Failing("fs.mutate", "path: linked\nop: rename\ntarget: linked/inner").Message.Should().Contain("goes through the link");
+        var corpusFile = EmbeddedCorpus.ReadArchive(typeof(FileSystemDriver).Assembly, EmbeddedCorpus.CasesResource).Keys.First();
+        this.Failing("fixture.copy", $"from: 'corpus:{corpusFile}'\nto: linked/copied.yaml").Message.Should().Contain("goes through the link");
+        this.Failing("fixture.copy", $"from: 'corpus:{corpusFile[..corpusFile.IndexOf('/', StringComparison.Ordinal)]}'\nto: linked")
+            .Message.Should().Contain("goes through the link");
+
+        // Reads follow the link; deleting it removes the link only.
+        this.Step("fs.read", "path: linked/owned-probe.txt").Text("content").Should().Be("original");
+        this.Step("fs.mutate", "path: linked\nop: delete");
+        ((List<object?>)this.Step("case.end").Value("leaks")!).Should().BeEmpty();
+
+        File.ReadAllText(probe).Should().Be("original");
+        Directory.EnumerateFileSystemEntries(outside.Path).Should().ContainSingle();
     }
 
     [TestMethod]
@@ -324,5 +398,28 @@ public sealed class FileSystemDriverTests
         var failure = act.Should().Throw<ActionException>().Which;
         failure.Reason.Should().Be("action");
         return failure;
+    }
+
+    // A junction on Windows (no privilege needed), a symbolic link elsewhere.
+    private static void CreateDirectoryLink(string link, string target)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Directory.CreateSymbolicLink(link, target);
+            return;
+        }
+
+        var start = new System.Diagnostics.ProcessStartInfo("cmd.exe") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var arg in new[] { "/c", "mklink", "/J", link, target })
+        {
+            start.ArgumentList.Add(arg);
+        }
+
+        using var mklink = System.Diagnostics.Process.Start(start)!;
+        var error = mklink.StandardError.ReadToEnd();
+        mklink.StandardOutput.ReadToEnd();
+        mklink.WaitForExit();
+        mklink.ExitCode.Should().Be(0, error);
+        new DirectoryInfo(link).Attributes.Should().HaveFlag(FileAttributes.ReparsePoint);
     }
 }

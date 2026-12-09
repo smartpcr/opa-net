@@ -1931,7 +1931,7 @@
       }
     },
     "step.fs.mutate": {
-      "description": "Changes a file on disk - append, replace, delete, corrupt, truncate, chmod or replace with a symlink - to set up a fault.",
+      "description": "Changes a file on disk - write, append, replace, delete, rename, corrupt, truncate, chmod, replace with a symlink or lock - to set up a fault.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -2003,7 +2003,7 @@
         },
         "target": {
           "type": "string",
-          "description": "For symlink."
+          "description": "For symlink: the path the link points to. For rename: the new path, which must not exist."
         },
         "mode": {
           "type": "string",

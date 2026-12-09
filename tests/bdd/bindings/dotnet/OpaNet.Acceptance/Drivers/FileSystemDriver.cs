@@ -136,11 +136,18 @@ public sealed class FileSystemDriver : AcceptanceDriver
             throw reader.Fail($"to '{to}' must be relative to the workspace");
         }
 
-        var destination = this.Resolve(reader, to, write: true);
+        // A folder may be copied into the workspace itself (to: .); every file it writes is still checked on its own.
+        var destination = this.Resolve(reader, to, write: true, allowRoot: !single);
+        if (!single)
+        {
+            Directory.CreateDirectory(destination);
+        }
+
         var files = new List<object?>();
         foreach (var (relative, read) in sources.OrderBy(s => s.Relative, StringComparer.Ordinal))
         {
-            WriteBytes(single ? destination : Path.GetFullPath(Path.Combine(destination, relative)), read());
+            var target = single ? destination : this.Resolve(reader, Path.Combine(destination, relative), write: true);
+            WriteBytes(target, read());
             files.Add(single ? Path.GetFileName(destination) : relative);
         }
 
@@ -246,7 +253,7 @@ public sealed class FileSystemDriver : AcceptanceDriver
             "write" or "append" => ["content"],
             "replace" => ["find", "content"],
             "chmod" => ["mode"],
-            "symlink" => ["target"],
+            "symlink" or "rename" => ["target"],
             _ => [],
         };
         foreach (var name in new[] { "content", "find", "mode", "target" })
@@ -257,9 +264,10 @@ public sealed class FileSystemDriver : AcceptanceDriver
             }
         }
 
-        var path = this.Resolve(reader, reader.RequiredText("path"), write: true);
+        // delete, rename and symlink act on a link itself, never on what it points to, so only they accept one.
+        var path = this.Resolve(reader, reader.RequiredText("path"), write: true, allowFinalLink: op is "delete" or "rename" or "symlink");
         var exists = File.Exists(path);
-        if (op is not ("write" or "append" or "symlink" or "delete") && !exists)
+        if (op is not ("write" or "append" or "symlink" or "delete" or "rename") && !exists)
         {
             throw reader.Fail($"op {op}: file '{path}' does not exist");
         }
@@ -288,7 +296,11 @@ public sealed class FileSystemDriver : AcceptanceDriver
                 File.WriteAllBytes(path, Utf8.GetBytes(text.Replace(find, reader.Text("content")!, StringComparison.Ordinal)));
                 break;
             case "delete":
-                if (Directory.Exists(path))
+                if (IsLink(path))
+                {
+                    DeleteLink(path);
+                }
+                else if (Directory.Exists(path))
                 {
                     Directory.Delete(path, recursive: true);
                 }
@@ -297,6 +309,9 @@ public sealed class FileSystemDriver : AcceptanceDriver
                     File.Delete(exists ? path : throw reader.Fail($"op delete: '{path}' does not exist"));
                 }
 
+                break;
+            case "rename":
+                this.Rename(reader, path, exists);
                 break;
             case "corrupt":
                 var bytes = File.ReadAllBytes(path);
@@ -431,7 +446,13 @@ public sealed class FileSystemDriver : AcceptanceDriver
             case JsonValueKind.String:
                 return element.GetString();
             case JsonValueKind.Number:
-                return element.TryGetInt64(out var integer) ? integer : element.GetDouble();
+                // Box each branch separately: a conditional of long and double would promote the long to double.
+                if (element.TryGetInt64(out var integer))
+                {
+                    return integer;
+                }
+
+                return element.GetDouble();
             case JsonValueKind.True:
                 return true;
             case JsonValueKind.False:
@@ -465,9 +486,55 @@ public sealed class FileSystemDriver : AcceptanceDriver
         File.WriteAllBytes(path, bytes);
     }
 
+    private static bool IsLink(string path)
+    {
+        try
+        {
+            // Attributes are read without following the link: a symlink or a Windows junction is a reparse point.
+            return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0 || new FileInfo(path).LinkTarget is not null;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return false;
+        }
+    }
+
+    // Removes the link only; a Windows directory link or junction is removed as a directory, without recursing.
+    private static void DeleteLink(string path)
+    {
+        if (OperatingSystem.IsWindows() && (File.GetAttributes(path) & FileAttributes.Directory) != 0)
+        {
+            Directory.Delete(path);
+        }
+        else
+        {
+            File.Delete(path);
+        }
+    }
+
+    // Every existing component below the workspace root must be a real folder (and the target a real file, unless the
+    // op acts on a link itself), so a link planted in a workspace cannot carry a write outside it.
+    private static void EnsureNoLinks(StepReader reader, string root, string full, bool allowFinalLink)
+    {
+        var parts = Path.GetRelativePath(root, full).Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var current = root;
+        for (var i = 0; i < parts.Length && parts[i] != "."; i++)
+        {
+            current = Path.Combine(current, parts[i]);
+            if ((i < parts.Length - 1 || !allowFinalLink) && IsLink(current))
+            {
+                throw reader.Fail($"'{full}' goes through the link '{current}'; the harness never writes through a link, which can leave the case's workspaces");
+            }
+        }
+    }
+
     private void Symlink(StepReader reader, string path, string target)
     {
-        if (Directory.Exists(path))
+        if (IsLink(path))
+        {
+            DeleteLink(path);
+        }
+        else if (Directory.Exists(path))
         {
             throw reader.Fail($"op symlink: '{path}' is a directory");
         }
@@ -485,6 +552,31 @@ public sealed class FileSystemDriver : AcceptanceDriver
         }
     }
 
+    // Moves a file, folder or link to target, which must be a new path inside a workspace.
+    private void Rename(StepReader reader, string path, bool exists)
+    {
+        var isDirectory = Directory.Exists(path);
+        if (!exists && !isDirectory && !IsLink(path))
+        {
+            throw reader.Fail($"op rename: '{path}' does not exist");
+        }
+
+        var destination = this.Resolve(reader, reader.Text("target")!, write: true);
+        if (File.Exists(destination) || Directory.Exists(destination) || IsLink(destination))
+        {
+            throw reader.Fail($"op rename: target '{destination}' already exists");
+        }
+
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        if (isDirectory)
+        {
+            Directory.Move(path, destination);
+        }
+        else
+        {
+            File.Move(path, destination);
+        }
+    }
     // The lock is held until case.end disposes the case's resources, so a later step meets a file it cannot open.
     private void Lock(string path)
     {
@@ -500,7 +592,7 @@ public sealed class FileSystemDriver : AcceptanceDriver
         }
     }
 
-    private string Resolve(StepReader reader, string path, bool write)
+    private string Resolve(StepReader reader, string path, bool write, bool allowRoot = false, bool allowFinalLink = false)
     {
         string full;
         if (Path.IsPathRooted(path))
@@ -513,14 +605,15 @@ public sealed class FileSystemDriver : AcceptanceDriver
             full = Path.GetFullPath(Path.Combine(current, path));
         }
 
-        if (write && !this.State.Contains(full))
+        if (write)
         {
-            throw reader.Fail($"'{full}' is outside the case's workspaces; the harness writes only inside fixture.workspace folders");
+            var root = this.State.RootOf(full, allowRoot)
+                ?? throw reader.Fail($"'{full}' is outside the case's workspaces; the harness writes only inside fixture.workspace folders");
+            EnsureNoLinks(reader, root, full, allowFinalLink);
         }
 
         return full;
     }
-
     /// <summary>The case's workspaces; steps of one case may run on different threads.</summary>
     private sealed class WorkspaceList
     {
@@ -554,8 +647,13 @@ public sealed class FileSystemDriver : AcceptanceDriver
             }
         }
 
-        // Strictly below a workspace: the workspace folder itself is never written over or deleted by a step.
-        public bool Contains(string full) => this.Snapshot().Any(root =>
-            full.Length > root.Length + 1 && full.StartsWith(Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar, PathComparison));
+        // The workspace holding full, strictly below it unless allowRoot: a step never writes over or deletes the
+        // workspace folder itself, but a folder copy may target it.
+        public string? RootOf(string full, bool allowRoot) => this.Snapshot().FirstOrDefault(root =>
+        {
+            var trimmed = Path.TrimEndingDirectorySeparator(root);
+            return (allowRoot && string.Equals(Path.TrimEndingDirectorySeparator(full), trimmed, PathComparison)) ||
+                (full.Length > trimmed.Length + 1 && full.StartsWith(trimmed + Path.DirectorySeparatorChar, PathComparison));
+        });
     }
 }

@@ -138,9 +138,9 @@ public sealed partial class FixtureGenerator
         }
 
         var count = this.reader.Has("count") ? this.Positive("count") : 10;
-        var package = ShapeText(shape, "package") ?? "generated";
-        var rule = ShapeText(shape, "rule") ?? "allow";
-        var guard = ShapeText(shape, "guard") ?? "input.value == <value>";
+        var package = this.ShapeText(shape, "package") ?? "generated";
+        var rule = this.ShapeText(shape, "rule") ?? "allow";
+        var guard = this.ShapeText(shape, "guard") ?? "input.value == <value>";
         if (!guard.Contains("<value>", StringComparison.Ordinal))
         {
             throw this.reader.Fail($"shape.guard '{guard}' has no <value> placeholder");
@@ -195,11 +195,12 @@ public sealed partial class FixtureGenerator
         return digits.Success ? string.Concat(template.AsSpan(0, digits.Index), n, template.AsSpan(digits.Index + digits.Length)) : $"{template}-{n}";
     }
 
-    private static string? ShapeText(OrderedMap shape, string key) => shape.Value(key) switch
+    // A shape value of the wrong type fails the step rather than being converted (HC-17).
+    private string? ShapeText(OrderedMap shape, string key) => shape.Value(key) switch
     {
         null => null,
-        string s => s,
-        var other => other.ToString(),
+        string { Length: > 0 } text => text,
+        _ => throw this.reader.Fail($"shape.{key} must be a non-empty string"),
     };
 
     private OrderedMap Shape(params string[] supported)
