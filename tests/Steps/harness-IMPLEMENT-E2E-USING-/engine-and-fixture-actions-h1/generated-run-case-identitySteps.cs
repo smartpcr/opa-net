@@ -520,6 +520,29 @@ public sealed class GeneratedRunCaseIdentitySteps
         this.evidence.Keys.Should().BeEquivalentTo(SplitList(oses));
     }
 
+    // The manifest's commit and trees record what the evidence was built from; this check ties the evidence to the tree
+    // under test by its effect: the evidence must cover exactly the tests and case keys of this scenario's live rehearsal.
+    [Then("each OS's evidence ran the same tests and began the same case keys as this rehearsal")]
+    public void ThenTheEvidenceMatchesThisRehearsal()
+    {
+        this.rehearsalTrx.Should().NotBeNull("this scenario's rehearsal ran before its evidence is compared");
+        var liveTests = Results(this.rehearsalTrx!).Select(result => result.Name).ToList();
+        var liveJournal = File.ReadAllLines(this.rehearsalJournal!).Where(line => line.Length > 0).ToList();
+
+        var stale = new List<string>();
+        foreach (var (os, run) in this.evidence)
+        {
+            var tests = Results(run.Trx).Select(result => result.Name).ToList();
+            stale.AddRange(liveTests.Except(tests, StringComparer.Ordinal).Select(name => $"{os}: test '{name}' ran in this rehearsal but not in the evidence"));
+            stale.AddRange(tests.Except(liveTests, StringComparer.Ordinal).Select(name => $"{os}: test '{name}' is in the evidence but not in this rehearsal"));
+            stale.AddRange(liveJournal.Except(run.Journal, StringComparer.Ordinal).Select(line => $"{os}: case key {line} began in this rehearsal but not in the evidence"));
+            stale.AddRange(run.Journal.Except(liveJournal, StringComparer.Ordinal).Select(line => $"{os}: case key {line} is in the evidence but not in this rehearsal"));
+        }
+
+        stale.Should().BeEmpty(
+            "the committed evidence must come from the stage-h1 cases of this tree; regenerate the evidence on Linux and Windows with each manifest's command and update its commit, trees, trxSha256 and counters");
+    }
+
     [Then("each OS's evidence TRX matches its manifest's SHA-256 and counters, was written on that OS, and holds no failure whose message comes from {string}")]
     public void ThenEachEvidenceTrxHoldsNoFailureFrom(string action)
     {
