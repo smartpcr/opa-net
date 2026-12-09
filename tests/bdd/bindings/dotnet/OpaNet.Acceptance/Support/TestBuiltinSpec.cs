@@ -106,6 +106,19 @@ public sealed partial record TestBuiltinSpec(string Name, string DeclJson, strin
                 throw NotImplemented(step, $"{where}.returns", $"'{text}' is an expression over the arguments; only a JSON literal is supported");
             }
 
+            // A literal of another kind is a form the binding does not implement, such as a map meaning "look up the
+            // argument" under a string result (PLG-015); returning it whole would be wrong, so it is refused (HC-17).
+            var kind = LiteralKind(value);
+            if (resultType == "set")
+            {
+                throw NotImplemented(step, $"{where}.returns", "a JSON literal has no set form; omit returns for the empty set");
+            }
+
+            if (resultType != "any" && kind != resultType)
+            {
+                throw NotImplemented(step, $"{where}.returns", $"a {kind} literal does not match the declared result type {resultType}");
+            }
+
             returns = JsonText.Write(value, $"{step.Action}.{where}.returns");
         }
 
@@ -298,6 +311,17 @@ public sealed partial record TestBuiltinSpec(string Name, string DeclJson, strin
             _ => throw step.Fail($"parameter '{where}' is {(raw is null ? "a YAML null (write 'null' for the null type)" : $"'{raw}'")}; expected one of {string.Join(", ", TypeNames)}"),
         };
     }
+
+    private static string LiteralKind(object? value) => value switch
+    {
+        null => "null",
+        string => "string",
+        bool => "boolean",
+        long or int or short or byte or sbyte or ushort or uint or ulong or double or float or decimal => "number",
+        OrderedMap => "object",
+        IList => "array",
+        var other => other.GetType().Name,
+    };
 
     private static Bdd.Suite.Actions.ActionException NotImplemented(StepReader step, string parameter, string why) =>
         step.Fail($"parameter '{parameter}' is not implemented in the C# binding (D-17 (b)): {why}");
