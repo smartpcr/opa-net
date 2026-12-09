@@ -22,6 +22,17 @@ public sealed record ServicesSpec
     /// <summary>The keys a <c>services</c> map may hold.</summary>
     public static readonly IReadOnlyList<string> Keys = ["clock", "seed", "dns", "http", "printSink", "timeProvider", "advanceTimeMs"];
 
+    // Exact formats only: a free-form parse completes a partial input ("03:04:05", "Jan 2") from the real calendar
+    // and assumes an offset for a missing one, so the instant would depend on when and where the case ran (HC-8).
+    // Every format carries Z or an explicit offset; AssumeUniversal only makes the literal 'Z' mean UTC, not local.
+    private static readonly string[] InstantFormats =
+    [
+        "yyyy'-'MM'-'dd'T'HH':'mm':'ss'Z'",
+        "yyyy'-'MM'-'dd'T'HH':'mm':'ss'.'FFFFFFF'Z'",
+        "yyyy'-'MM'-'dd'T'HH':'mm':'sszzz",
+        "yyyy'-'MM'-'dd'T'HH':'mm':'ss'.'FFFFFFFzzz",
+    ];
+
     /// <summary>Gets the spec of a step without <c>services</c>: every seam at its deterministic default.</summary>
     public static ServicesSpec None { get; } = new();
 
@@ -113,9 +124,10 @@ public sealed record ServicesSpec
     };
 
     private static DateTimeOffset Instant(string text, string where) =>
-        DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var instant)
+        DateTimeOffset.TryParseExact(text, InstantFormats, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var instant)
             ? instant
-            : throw ActionException.Failed($"{where}: '{text}' is not an ISO-8601 time");
+            : throw ActionException.Failed(
+                $"{where}: '{text}' is not an ISO-8601 time with a date, a time and a Z or ±hh:mm offset (such as 2024-01-02T03:04:05Z)");
 
     private static int? ParseSeed(object? value, string where) => value switch
     {
@@ -187,18 +199,32 @@ public sealed record ScriptedRoute(string? Method, string Path, int Status, stri
             var other => throw ActionException.Failed($"{where}.status: '{other}' is not an HTTP status"),
         };
         var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var name in route.Map("headers")?.Keys ?? [])
+        var headerMap = route.Value("headers") switch
         {
-            headers[name] = route.Map("headers")!.Value(name) as string
-                ?? throw ActionException.Failed($"{where}.headers.{name}: a header value is a string");
+            null => null,
+            OrderedMap map => map,
+            var other => throw ActionException.Failed($"{where}.headers: {Describe(other)} is not a map of header name to string"),
+        };
+        foreach (var name in headerMap?.Keys ?? [])
+        {
+            headers[name] = headerMap!.Value(name) as string
+                ?? throw ActionException.Failed($"{where}.headers.{name}: {Describe(headerMap.Value(name))} is not a string header value");
         }
 
+        var method = route.Value("method") switch
+        {
+            null => null,
+            string { Length: > 0 } text when text.All(char.IsAsciiLetter) => text.ToUpperInvariant(),
+            var other => throw ActionException.Failed($"{where}.method: {Describe(other)} is not an HTTP method such as GET"),
+        };
         var body = route.Value("body") switch
         {
             null => null,
             string text => text,
             var other => JsonText.Write(other, $"{where}.body"),
         };
-        return new ScriptedRoute(route.Text("method")?.ToUpperInvariant(), path, status, body, headers);
+        return new ScriptedRoute(method, path, status, body, headers);
     }
+
+    private static string Describe(object? value) => value is null ? "null" : $"{value.GetType().Name} '{value}'";
 }

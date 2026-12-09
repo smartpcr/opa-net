@@ -143,11 +143,29 @@ public sealed class AcceptanceRun
     /// deletes it (F-11, F-13).
     /// </summary>
     /// <returns>The workspace; its <see cref="TempDirFixture.Path"/> is the case's working folder.</returns>
+    /// <exception cref="ActionException">
+    /// The case's cleanup has begun, so it cannot own the workspace; the directory is deleted before this throws.
+    /// </exception>
     public TempDirFixture CreateWorkspace(AcceptanceCase context)
     {
         ArgumentNullException.ThrowIfNull(context);
         var workspace = this.FsRoot is null ? new TempDirFixture() : new TempDirFixture(this.FsRoot);
-        context.AddWorkspace(workspace.Path);
+        try
+        {
+            context.AddWorkspace(workspace.Path);
+        }
+        catch (InvalidOperationException refused)
+        {
+            // The stack refused the workspace (cleanup began, even concurrently), so nothing else will delete it.
+            workspace.Dispose();
+            throw ActionException.Failed($"{context.Key}: workspace not created: {refused.Message}");
+        }
+        catch
+        {
+            workspace.Dispose();
+            throw;
+        }
+
         return workspace;
     }
 

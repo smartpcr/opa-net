@@ -136,15 +136,71 @@ public sealed class ServiceSeamsTests
     [TestMethod]
     [DataRow("autoAdvance: true", "engine.build.services.autoAdvance: not supported*")]
     [DataRow("dns: { a.test: ['1.2.3.4'], sequence: true }", "engine.build.services.dns.sequence: *")]
-    [DataRow("clock: yesterday", "engine.build.services.clock: 'yesterday' is not an ISO-8601 time")]
+    [DataRow("clock: yesterday", "engine.build.services.clock: 'yesterday' is not an ISO-8601 time*")]
+    [DataRow("clock: '03:04:05'", "engine.build.services.clock: '03:04:05' is not an ISO-8601 time*")]
+    [DataRow("clock: 'Jan 2'", "engine.build.services.clock: 'Jan 2' is not an ISO-8601 time*")]
+    [DataRow("clock: '2024-01-02'", "engine.build.services.clock: '2024-01-02' is not an ISO-8601 time*")]
+    [DataRow("clock: '2024-01-02T03:04:05'", "engine.build.services.clock: '2024-01-02T03:04:05' is not an ISO-8601 time*")]
+    [DataRow("clock: ['2024-01-02T03:04:05Z', '2024-01-02 03:04:06Z']", "engine.build.services.clock[1]: *is not an ISO-8601 time*")]
     [DataRow("seed: 1.5", "engine.build.services.seed: Double '1.5' is not a 32-bit integer")]
     [DataRow("timeProvider: real", "engine.build.services.timeProvider: *")]
     [DataRow("http: { routes: [ { path: /x, delayMs: 5 } ] }", "engine.build.services.http.routes[0].delayMs: not supported*")]
+    [DataRow("http: { routes: [ { method: 7, path: /x } ] }", "engine.build.services.http.routes[0].method: Int64 '7' is not an HTTP method*")]
+    [DataRow("http: { routes: [ { method: '', path: /x } ] }", "engine.build.services.http.routes[0].method: *is not an HTTP method*")]
+    [DataRow("http: { routes: [ { path: /x, headers: bad } ] }", "engine.build.services.http.routes[0].headers: String 'bad' is not a map*")]
+    [DataRow("http: { routes: [ { path: /x, headers: [a] } ] }", "engine.build.services.http.routes[0].headers: *is not a map*")]
+    [DataRow("http: { routes: [ { path: /x, headers: { X-A: 1 } } ] }", "engine.build.services.http.routes[0].headers.X-A: Int64 '1' is not a string header value")]
     public void UnknownKeysAndBadValues_FailTheStep(string yaml, string message)
     {
         var act = () => Spec(yaml);
 
         act.Should().Throw<ActionException>().WithMessage(message);
+    }
+
+    [TestMethod]
+    public void Clock_OffsetAndFraction_AreNormalisedToUtc()
+    {
+        var spec = Spec("clock: ['2024-01-02T05:04:05.5+02:00', '2024-01-02T03:04:06Z']");
+
+        spec.Clock.Should().Equal(
+            new DateTimeOffset(2024, 1, 2, 3, 4, 5, 500, TimeSpan.Zero),
+            new DateTimeOffset(2024, 1, 2, 3, 4, 6, TimeSpan.Zero));
+        spec.Clock!.Select(c => c.Offset).Should().AllBeEquivalentTo(TimeSpan.Zero);
+    }
+
+    [TestMethod]
+    public void Http_RouteMethodAndHeaders_AreParsedWhenWellTyped()
+    {
+        var route = Spec("http: { routes: [ { method: post, path: /x, headers: { X-A: a } } ] }").HttpRoutes!.Single();
+
+        route.Method.Should().Be("POST");
+        route.Headers.Should().ContainKey("x-a").WhoseValue.Should().Be("a");
+    }
+
+    [TestMethod]
+    public void Workspace_RefusedAfterCleanupBegan_IsDeletedNotLeaked()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "opanet-tests", "fs-root-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var environment = new Dictionary<string, string?> { [AcceptanceRun.FsRootVariable] = root };
+            var run = AcceptanceRun.Start(new Dictionary<string, string>(), name => environment.GetValueOrDefault(name), AppContext.BaseDirectory);
+            var context = run.Begin(CaseKey.From(FakeActionRequest.For("fs.write", run: run)));
+            run.EndAsync(context.Key).GetAwaiter().GetResult();
+
+            var late = () => run.CreateWorkspace(context);
+
+            late.Should().Throw<ActionException>().WithMessage("*workspace not created*cleanup began*");
+            Directory.Exists(root).Should().BeTrue();
+            Directory.EnumerateFileSystemEntries(root).Should().BeEmpty("the refused workspace has no owner, so CreateWorkspace deletes it");
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
     }
 
     [TestMethod]
