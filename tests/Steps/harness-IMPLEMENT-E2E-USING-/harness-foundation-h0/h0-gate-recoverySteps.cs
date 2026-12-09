@@ -25,11 +25,13 @@ using Reqnroll;
 /// H0", Stage 1.10 H0 Gate Recovery, D-15). The MSTest 3 copies under <c>obj/&lt;cfg&gt;/net10.0/BddSuite.MsTest3/</c>
 /// written by this project's build-order reference are compared with their sources and parsed with Roslyn; the
 /// committed <c>BddSuiteMsTest3Rewrite</c> task runs under this OS's MSBuild in a <see cref="TempDirFixture"/>; this
-/// host's leg of build-and-test runs now, and the four legs' job conclusions, logs and TRX (service:vstest-trx) are read
-/// with <c>gh</c> from the completed pull_request run of build.yml on this head, or stood in for by this host's leg when
-/// GitHub has none, then checked by the steps and by the committed gate check of <c>scripts/finalize-closing-pr.ps1</c>
-/// under <c>pwsh</c> with <c>gh</c>, <c>git</c> and
-/// <c>suiterun</c> shims first on <c>PATH</c> (service:local-fs). Nothing is skipped.
+/// host's leg of build-and-test runs now and is checked as the one leg it is. The four legs' job conclusions, logs and
+/// TRX (service:vstest-trx) are only ever read with <c>gh</c> from the completed pull_request run of build.yml on this
+/// head: the four-leg verdict is "verified" only from that hosted run, otherwise "unverified" with its reason, and no
+/// local or replayed leg counts as a hosted leg. A validator replay of this host's leg under the four job names
+/// (<c>replay://</c> URLs) exercises the steps' checks and the committed gate check of
+/// <c>scripts/finalize-closing-pr.ps1</c> under <c>pwsh</c> with <c>gh</c>, <c>git</c> and <c>suiterun</c> shims first
+/// on <c>PATH</c> (service:local-fs); it is coverage of the checks, never evidence of a leg. Nothing is skipped.
 /// </summary>
 [Binding]
 [Scope(Feature = FeatureTitle)]
