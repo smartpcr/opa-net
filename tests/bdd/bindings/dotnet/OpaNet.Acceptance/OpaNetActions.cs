@@ -8,6 +8,7 @@ namespace OpaNet.Acceptance;
 
 using System.Collections.Frozen;
 using Bdd.Suite.Actions;
+using OpaNet.Acceptance.Support;
 
 /// <summary>The handlers of the actions tests/bdd/schema/actions.catalog.yaml declares, one partial file per group.</summary>
 public static partial class OpaNetActions
@@ -24,22 +25,9 @@ public static partial class OpaNetActions
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
-    /// Runs <paramref name="body"/>, turning an unexpected exception into a failed step whose message names the
-    /// action, so the runtime's report says which action broke and why.
+    /// Runs <paramref name="body"/> under the handler error model (<see cref="HandlerErrors.Run"/>): an unexpected
+    /// exception becomes a failed step whose message names the action, and cancellation of the step's token a
+    /// timed-out step, so the runtime's report says which action broke and why.
     /// </summary>
-    private static object? Invoke(ActionRequest request, Func<object?> body)
-    {
-        try
-        {
-            return body();
-        }
-        catch (ActionException)
-        {
-            throw;
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            throw ActionException.Failed($"{request.Action}: {exception.GetType().Name}: {exception.Message}");
-        }
-    }
+    private static object? Invoke(ActionRequest request, Func<object?> body) => HandlerErrors.Run(request, body);
 }

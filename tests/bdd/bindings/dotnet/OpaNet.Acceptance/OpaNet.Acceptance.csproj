@@ -18,6 +18,30 @@
 
   <ItemGroup>
     <PackageReference Include="Smartpcr.BddSuite" />
+    <!-- ServiceSeams hands drivers a FakeTimeProvider, never the real clock (HC-8). -->
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+    <!-- IClock of ServiceSeams (ID-6): the same NodaTime type BuiltinServices.Clock takes. -->
+    <PackageReference Include="NodaTime" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
+      No product (src/) reference, not even assembly-only: this assembly runs in BddSuite's load context, and the
+      product's closure cannot. Smartpcr.BddSuite 0.8.1 (the latest release) pins JsonSchema.Net [7.4.0, 8.0.0) and
+      YamlDotNet [16.2.1, 17.0.0) and validates every suite it opens with the JsonSchema.Net 7 API, which JsonSchema.Net
+      9 (OpaNet.Compiler) removes; one load context holds one version of an assembly, so OpaNet.Runtime and
+      OpaNet.Compiler here would fail with FileNotFoundException or FileLoadException on the first schema path. The
+      seams are therefore harness-owned types (ServiceSeams.cs); Stage 2.3 loads the product into its own
+      AssemblyLoadContext and adapts them to BuiltinServices there. HarnessDependencyClosureTests fails the gate if a
+      product assembly, or any reference that does not load, reaches this output.
+    -->
+    <!-- TempDirFixture for case workspaces (F-11) and EmbeddedResources for the catalog copy. -->
+    <ProjectReference Include="..\..\..\..\OpaNet.TestFixtures\OpaNet.TestFixtures.csproj" />
+  </ItemGroup>
+
+  <!-- The catalog copy StepReader and CaptureBuilder read parameters, defaults and capture keys from (HC-17, ID-7). -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\..\schema\actions.catalog.yaml" LogicalName="schema/actions.catalog.yaml" Link="Schema\actions.catalog.yaml" />
   </ItemGroup>
 
   <ItemGroup Label="BddSuites">

@@ -21,6 +21,8 @@
       CiOnlyFilterCanaryTests fails if the default ever stops applying.
     -->
     <AcceptanceDefaultTestCaseFilter>TestCategory!=ci-only</AcceptanceDefaultTestCaseFilter>
+    <!-- A version conflict in the harness closure fails the build, not a later handler (HarnessDependencyClosureTests). -->
+    <MSBuildWarningsAsErrors>$(MSBuildWarningsAsErrors);MSB3277</MSBuildWarningsAsErrors>
   </PropertyGroup>
 
   <Import Project="..\AcceptanceTestCaseFilter.targets" />
