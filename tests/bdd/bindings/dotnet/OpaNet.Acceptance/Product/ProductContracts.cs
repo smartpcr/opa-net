@@ -62,6 +62,10 @@ public interface IProductEngine : IDisposable
     bool EngineAlive { get; }
 
     /// <summary>Prepares <see cref="EvalSpec.Query"/> and evaluates it <see cref="EvalSpec.Repeat"/> times.</summary>
+    /// <remarks>
+    /// Evaluations of one engine run one at a time so <see cref="EvalOutcome.BuiltinCalls"/> is exact; this is a limit
+    /// of the bridge, not of the product. <c>engine.evalMany</c> must not be built on this method.
+    /// </remarks>
     Task<EvalOutcome> EvaluateAsync(EvalSpec spec, CancellationToken cancellationToken);
 }
 

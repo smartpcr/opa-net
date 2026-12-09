@@ -7,6 +7,7 @@
 namespace OpaNet.Acceptance.UnitTest;
 
 using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using Bdd.Suite.Actions;
 using Bdd.Suite.Model;
 using FluentAssertions;
@@ -218,6 +219,41 @@ public sealed class EngineDriverTests
 
         eval.Value("defined").Should().Be(false);
         ((OrderedMap)eval.Value("error")!).Value("code").Should().Be("eval_cancel_error");
+    }
+
+    // The cancel error must come from the product, which records it as opanet.eval.duration{outcome=cancelled}; a
+    // harness-made error would leave the histogram untouched.
+    [TestMethod]
+    public void Eval_CancelledBeforeItStarts_TheProductRaisesAndRecordsTheCancellation()
+    {
+        var (run, _) = Begin();
+        Step(run, "engine.build", Allow);
+        var cancelled = 0;
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, l) =>
+        {
+            if (instrument.Meter.Name == "OpaNet.Rego" && instrument.Name == "opanet.eval.duration")
+            {
+                l.EnableMeasurementEvents(instrument);
+            }
+        };
+        listener.SetMeasurementEventCallback<double>((_, _, tags, _) =>
+        {
+            foreach (var tag in tags)
+            {
+                if (tag.Key == "outcome" && Equals(tag.Value, "cancelled"))
+                {
+                    Interlocked.Increment(ref cancelled);
+                }
+            }
+        });
+        listener.Start();
+
+        var eval = Step(run, "engine.eval", "query: data.p.allow\ninput: { x: 1 }\ncancelAfterMs: 0");
+
+        ((OrderedMap)eval.Value("error")!).Value("code").Should().Be("eval_cancel_error");
+        ((OrderedMap)eval.Value("builtinCalls")!).Keys.Should().BeEmpty();
+        Volatile.Read(ref cancelled).Should().Be(1);
     }
 
     [TestMethod]

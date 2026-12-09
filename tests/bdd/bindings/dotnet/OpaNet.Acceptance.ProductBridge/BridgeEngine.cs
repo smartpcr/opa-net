@@ -16,6 +16,26 @@ using OpaNet.Rego.Runtime;
 using TraceLevel = OpaNet.Rego.TraceLevel;
 
 /// <summary><see cref="IProductEngine"/> over a <see cref="RegoEngine"/>: <c>engine.eval</c> and <c>engine.inspect</c>.</summary>
+/// <remarks>
+/// <para>
+/// Limit: <see cref="EvaluateAsync"/> runs one evaluation of an engine at a time, so <c>builtinCalls</c> counts only
+/// that evaluation's calls. The product runs every evaluation's builtins on a pooled large-stack worker thread
+/// (<c>Evaluator.StackWorker</c>), not on the <c>PreparedQuery</c> long-running thread, and that worker keeps the
+/// execution context it was created with; <see cref="BuiltinContext"/> carries nothing the caller supplies. Neither an
+/// <see cref="AsyncLocal{T}"/> nor a <see cref="ThreadStaticAttribute"/> window set by the caller therefore reaches a
+/// concurrent evaluation's builtins, and exact per-evaluation counts under concurrency need a product seam.
+/// </para>
+/// <para>
+/// <c>engine.eval</c> is one blocking step, so it never observes the gate. Concurrent evaluation of one engine is
+/// product behaviour under test (19-concurrency, 20-reliability): <c>engine.evalMany</c> must not be built on
+/// <see cref="EvaluateAsync"/> and must call <c>PreparedQuery.EvaluateAsync</c> concurrently itself.
+/// </para>
+/// <para>
+/// A caller cancelled while waiting at the gate still reaches the product, with its token already cancelled: the
+/// <c>eval_cancel_error</c>, the <c>rego.eval</c> span and the <c>opanet.eval.duration</c> record are the product's,
+/// never the harness's.
+/// </para>
+/// </remarks>
 internal sealed class BridgeEngine : IProductEngine
 {
     private readonly WeakReference<RegoEngine> weak;
@@ -179,17 +199,21 @@ internal sealed class BridgeEngine : IProductEngine
     private async Task<EvalOutcome> EvaluateOnceAsync(PreparedQuery query, RegoValue? input, EvalOptions options, CancellationToken cancellationToken)
     {
         var start = Stopwatch.GetTimestamp();
+        var entered = false;
         try
         {
-            // One evaluation of this engine at a time, so builtinCalls counts only its own calls.
+            // One evaluation of this engine at a time, so builtinCalls counts only its own calls (see the remarks).
             await this.gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            entered = true;
         }
         catch (OperationCanceledException)
         {
-            return Failed(new ProductError(RegoEvalException.CancelErrorCode, "caller cancelled query execution", null, null, null));
+            // Cancelled while waiting: the product still gets the call and raises its own eval_cancel_error. With the
+            // token already cancelled it raises before any builtin runs, so the window held by the evaluation that
+            // owns the gate is untouched and this one made no calls.
         }
 
-        var calls = this.counters.Begin();
+        IReadOnlyDictionary<string, long> calls = entered ? this.counters.Begin() : new Dictionary<string, long>();
         Interlocked.Increment(ref this.running);
         try
         {
@@ -212,9 +236,12 @@ internal sealed class BridgeEngine : IProductEngine
         }
         finally
         {
-            this.counters.End();
             Interlocked.Decrement(ref this.running);
-            this.gate.Release();
+            if (entered)
+            {
+                this.counters.End();
+                this.gate.Release();
+            }
         }
     }
 }
