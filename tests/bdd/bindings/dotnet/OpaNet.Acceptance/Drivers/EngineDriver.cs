@@ -6,7 +6,6 @@
 
 namespace OpaNet.Acceptance.Drivers;
 
-using System.Globalization;
 using Bdd.Suite.Model;
 using OpaNet.Acceptance.Hosting;
 using OpaNet.Acceptance.Product;
@@ -140,7 +139,9 @@ public sealed class EngineDriver : AcceptanceDriver
             this.ReadInput(step),
             ReadTrace(step),
             step.Integer("timeoutMs") is { } timeout ? TimeSpan.FromMilliseconds(timeout) : null,
-            step.Text("now") is { } now ? DateTimeOffset.Parse(now, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind) : null,
+            // Exact formats only, as for services.clock: a free-form parse would fill a partial value from the real
+            // calendar and the local offset (HC-8).
+            step.Text("now") is { } now ? ServicesSpec.Instant(now, $"{step.Action}.now") : null,
             step.Int32("seed"),
             step.Bool("strictBuiltinErrors") ?? false,
             step.Bool("metrics") ?? false,
@@ -334,10 +335,28 @@ public sealed class EngineDriver : AcceptanceDriver
             }
 
             var list = options!.Value(key) as System.Collections.IList ?? throw step.Fail("parameter 'options.addData' must be a list of { value, path }");
-            foreach (var item in list)
+            for (var i = 0; i < list.Count; i++)
             {
-                var add = item as OrderedMap ?? throw step.Fail("parameter 'options.addData' entries are { value, path }");
-                mounts.Add(new DataMount(JsonText.Write(add.Value("value"), $"{step.Action}.options.addData.value"), add.Value("path") as string));
+                var where = $"options.addData[{i}]";
+                var add = list[i] as OrderedMap ?? throw step.Fail($"parameter '{where}' must be a map {{ value, path }}");
+                if (add.Keys.FirstOrDefault(k => k is not ("value" or "path")) is { } unknown)
+                {
+                    throw step.Fail($"parameter '{where}.{unknown}' is unknown; an addData entry is {{ value, path }}");
+                }
+
+                if (!add.Has("value"))
+                {
+                    throw step.Fail($"parameter '{where}.value' is required");
+                }
+
+                // A mistyped path must not silently become a root mount.
+                var path = add.Value("path") switch
+                {
+                    null => null,
+                    string text => text,
+                    var other => throw step.Fail($"parameter '{where}.path' must be a string, not {other.GetType().Name} '{other}'"),
+                };
+                mounts.Add(new DataMount(JsonText.Write(add.Value("value"), $"{step.Action}.{where}.value"), path));
             }
         }
 

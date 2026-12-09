@@ -80,16 +80,19 @@ internal sealed class BuiltinCallCounters
         var snapshot = ((BuiltinRegistry.Builder)builder).Build();
         foreach (var name in snapshot.Names)
         {
-            // Relation builtins (walk) are recognised by their internal interface; a decorator would hide it.
-            if (snapshot.TryGet(name, out var implementation) && !IsRelation(implementation))
+            if (!snapshot.TryGet(name, out var implementation))
             {
-                builder.Remove(name).Add(new Counting(implementation, this));
+                continue;
             }
+
+            // A relation builtin (walk) keeps its many-results interface: RelationCounting emits a decorator for it.
+            builder.Remove(name).Add(RelationCounting.IsRelation(implementation)
+                ? RelationCounting.Wrap(implementation, () => this.Count(implementation.Name))
+                : new Counting(implementation, this));
         }
     }
 
-    private static bool IsRelation(IBuiltinImplementation implementation) =>
-        implementation.GetType().GetInterfaces().Any(i => i.Name == "IRelationBuiltin");
+    private void Count(string name) => Volatile.Read(ref this.current)?.AddOrUpdate(name, 1, (_, n) => n + 1);
 
     private sealed class Counting(IBuiltinImplementation inner, BuiltinCallCounters owner) : IBuiltinImplementation
     {
@@ -97,7 +100,7 @@ internal sealed class BuiltinCallCounters
 
         public RegoValue? Invoke(BuiltinContext context, ReadOnlySpan<RegoValue> args)
         {
-            Volatile.Read(ref owner.current)?.AddOrUpdate(inner.Name, 1, (_, n) => n + 1);
+            owner.Count(inner.Name);
             return inner.Invoke(context, args);
         }
     }

@@ -238,6 +238,83 @@ public sealed class EngineDriverTests
         ((OrderedMap)again.Value("builtinCalls")!).Value("count").Should().Be(1L, "every evaluation gets its own counters");
     }
 
+    // walk is a relation builtin: counting it must keep its many results (the root and data.a here).
+    [TestMethod]
+    public void Eval_RelationBuiltin_IsCountedAndKeepsEveryResult()
+    {
+        var (run, _) = Begin();
+        Step(run, "engine.build", "modules:\n  p.rego: \"package p\\n\"");
+
+        var eval = Step(run, "engine.eval", "query: 'walk({\"a\": 1}, [p, v])'\nmetrics: true");
+
+        eval.Value("error").Should().BeNull();
+        eval.Value("resultCount").Should().Be(2L);
+        ((OrderedMap)eval.Value("builtinCalls")!).Value("walk").Should().Be(1L);
+    }
+
+    [TestMethod]
+    public void Eval_RuntimeError_KeepsTheBuiltinCallsMadeBeforeIt()
+    {
+        var (run, _) = Begin();
+        Step(run, "engine.build", "modules:\n  p.rego: \"package p\\n\"");
+
+        var eval = Step(run, "engine.eval", "query: count(input)\ninput: 1\nstrictBuiltinErrors: true\nmetrics: true");
+
+        ((OrderedMap)eval.Value("error")!).Value("code").Should().Be("eval_type_error");
+        ((OrderedMap)eval.Value("builtinCalls")!).Value("count").Should().Be(1L);
+    }
+
+    // A partial value would otherwise be completed from the real calendar and the local offset (HC-8).
+    [TestMethod]
+    [DataRow("'03:04:05'")]
+    [DataRow("'2024-01-02'")]
+    [DataRow("'2024-01-02T03:04:05'")]
+    [DataRow("'Jan 2 2024 03:04:05'")]
+    [DataRow("'2024-01-02 03:04:05Z'")]
+    public void Eval_NowWithoutADateATimeAndAnOffset_FailsTheStep(string now)
+    {
+        var (run, _) = Begin();
+        Step(run, "engine.build", Allow);
+
+        var act = () => Step(run, "engine.eval", $"query: 'true'\nnow: {now}");
+
+        act.Should().Throw<ActionException>().Which.Message.Should().Contain("engine.eval.now").And.Contain("is not an ISO-8601 time");
+    }
+
+    [TestMethod]
+    [DataRow("'2024-01-02T03:04:05Z'")]
+    [DataRow("'2024-01-02T03:04:05.250+02:00'")]
+    public void Eval_NowWithAnOffset_Evaluates(string now)
+    {
+        var (run, _) = Begin();
+        Step(run, "engine.build", Allow);
+
+        Step(run, "engine.eval", $"query: 'true'\nnow: {now}").Value("value").Should().Be(true);
+    }
+
+    [TestMethod]
+    [DataRow("path: 123", "parameter 'options.addData[0].path' must be a string")]
+    [DataRow("path: [a]", "parameter 'options.addData[0].path' must be a string")]
+    [DataRow("pth: a", "parameter 'options.addData[0].pth' is unknown")]
+    public void Build_MistypedAddDataEntry_FailsTheStep(string extra, string message)
+    {
+        var (run, _) = Begin();
+
+        var act = () => Step(run, "engine.build", $"options: {{ addData: [ {{ value: {{ a: 1 }}, {extra} }} ] }}");
+
+        act.Should().Throw<ActionException>().Which.Message.Should().Contain(message);
+    }
+
+    [TestMethod]
+    public void Build_AddDataEntryWithoutValue_FailsTheStep()
+    {
+        var (run, _) = Begin();
+
+        var act = () => Step(run, "engine.build", "options: { addData: [ { path: a } ] }");
+
+        act.Should().Throw<ActionException>().Which.Message.Should().Contain("parameter 'options.addData[0].value' is required");
+    }
+
     [TestMethod]
     public void Inspect_ReportsTheBuildsFacts()
     {

@@ -93,8 +93,8 @@ internal sealed class BridgeEngine : IProductEngine
 
     public void Dispose() => this.engine = null;
 
-    private static EvalOutcome Failed(ProductError error, double durationMs = 0) =>
-        new([], error, null, null, new Dictionary<string, long>(), durationMs);
+    private static EvalOutcome Failed(ProductError error, double durationMs = 0, IReadOnlyDictionary<string, long>? calls = null) =>
+        new([], error, null, null, calls is null ? new Dictionary<string, long>() : new Dictionary<string, long>(calls, StringComparer.Ordinal), durationMs);
 
     private static string Json(Action<Utf8JsonWriter> write)
     {
@@ -204,7 +204,11 @@ internal sealed class BridgeEngine : IProductEngine
         }
         catch (RegoEvalException e)
         {
-            return Failed(new ProductError(e.Code, e.Message, e.Location?.File, e.Location?.Row, e.Location?.Col), Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+            // The calls made before a runtime error or cancellation still happened; keep them (catalog: builtinCalls).
+            return Failed(
+                new ProductError(e.Code, e.Message, e.Location?.File, e.Location?.Row, e.Location?.Col),
+                Stopwatch.GetElapsedTime(start).TotalMilliseconds,
+                calls);
         }
         finally
         {
