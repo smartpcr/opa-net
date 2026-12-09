@@ -235,6 +235,30 @@ public sealed class EngineCompileAndSyntaxDriversSteps
         AcceptanceBinding.Get(scripted, "Reads").Should().Be(reads);
     }
 
+    // A build with no services must still run on the harness's fixed defaults, never on BuiltinServices.Default.
+    [Then("engine {string} runs on the default seams with seed {int} and a ScriptedClock fixed at ServiceSeams.DefaultInstant {string}, read {int} time(s)")]
+    public void ThenTheEngineRunsOnTheDefaultSeams(string engine, int seed, string defaultInstant, int reads)
+    {
+        var seams = AcceptanceBinding.Get(this.Entry(engine), "Seams")!;
+        var spec = AcceptanceBinding.Get(seams, "Spec")!;
+        AcceptanceBinding.Get(spec, "Clock").Should().BeNull("the build gave no services");
+        AcceptanceBinding.Get(spec, "Seed").Should().BeNull("the build gave no services");
+
+        AcceptanceBinding.Constant("OpaNet.Acceptance.Support.ServiceSeams", "DefaultSeed").Should().Be(seed);
+        AcceptanceBinding.Get(AcceptanceBinding.Get(seams, "Random")!, "Seed").Should().Be(seed);
+
+        var expected = DateTimeOffset.Parse(defaultInstant, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal);
+        ((DateTimeOffset)AcceptanceBinding.Constant("OpaNet.Acceptance.Support.ServiceSeams", "DefaultInstant")!).Should().Be(expected);
+        ((TimeProvider)AcceptanceBinding.Get(seams, "TimeProvider")!).GetUtcNow().Should().Be(expected);
+
+        // Read the scripted instants without calling GetCurrentInstant, so the read count stays the product's alone.
+        var scripted = this.ScriptedClock(engine);
+        ((IEnumerable)Field(scripted, "instants")).Cast<object>()
+            .Select(instant => (DateTimeOffset)AcceptanceBinding.Call(instant, "ToDateTimeOffset")!)
+            .Should().Equal(expected);
+        AcceptanceBinding.Get(scripted, "Reads").Should().Be(reads, "the product reads BuiltinServices.Clock once per evaluation");
+    }
+
     [Then("the product RegoEngine of engine {string} holds that ScriptedClock in its BuiltinServices, not NodaTime's SystemClock")]
     public void ThenTheProductHoldsTheScriptedClock(string engine)
     {

@@ -13,7 +13,7 @@ Feature: engine_and_fixture_actions_h1_engine_compile_and_syntax_drivers
     time.now_ns() is not in the product yet (PG-08), so the clock seam is proven by its reads; print statements cannot
     be enabled through the facade yet (PG-17), so print() is erased at compile time and printOutput stays empty.
 
-    @in-process @gate @ES-2.06
+    @in-process @gate @ES-2.06 @ES-2.07
     Scenario: Build and evaluate a module in memory
         Given an AcceptanceRun with no workspace root and no journal
         And case "build-eval" begun through "case.begin"
@@ -26,7 +26,10 @@ Feature: engine_and_fixture_actions_h1_engine_compile_and_syntax_drivers
         Then the "engine.build" capture has ok true, name "default", errorCount 0 and no missing builtins
         And the "engine.eval" capture has defined true, value true, resultCount 1 and a null error
         And the "engine.build" and "engine.eval" captures have exactly the catalog keys, in catalog order
+        And engine "default" runs on the default seams with seed 42 and a ScriptedClock fixed at ServiceSeams.DefaultInstant "2026-01-01T00:00:00Z", read 1 time
+        And the product RegoEngine of engine "default" holds that ScriptedClock in its BuiltinServices, not NodaTime's SystemClock
         And "engine.eval" with "query: data.p.allow\ninput: { x: 2 }" has defined false
+        And the ScriptedClock of engine "default" reports exactly 2 reads
         When "case.end" runs for case "build-eval"
         Then the "case.end" capture reports disposed 1 and leaks "[]"
         And the run holds no live case
