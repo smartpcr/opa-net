@@ -74,6 +74,19 @@ public sealed class H0GateRecoverySteps
 
         """;
 
+    // Imported by the private build of this host's leg: project-reference calls drop the private output paths, so a
+    // reference resolves to its own shared, already-built output instead of one under the private directory.
+    private const string PrivateOutputTargets = """
+        <Project>
+          <ItemDefinitionGroup>
+            <ProjectReference>
+              <GlobalPropertiesToRemove>%(GlobalPropertiesToRemove);OutputPath;IntermediateOutputPath;CustomAfterMicrosoftCommonTargets</GlobalPropertiesToRemove>
+            </ProjectReference>
+          </ItemDefinitionGroup>
+        </Project>
+
+        """;
+
     // gh: logs argv to gh.log; replays pr.json, run-list.json, run-view.json, logs/<job>.log (`run view --job <id>
     // --log`) and artifacts/<name>/; `pr edit` stores the body under edits/ and updates pr.json. Anything else exits 9.
     private const string GhShim = """
@@ -374,12 +387,21 @@ public sealed class H0GateRecoverySteps
     {
         job.Should().Be("build-and-test");
 
-        // A Rebuild of this one project (its references stay built), so its log shows this OS's compile of the copies.
+        // A full build of this one project (its references stay built) into a private copy, so its log shows this OS's
+        // compile of the copies. The shared bin and obj are never touched: other test hosts in this run load that
+        // assembly (a Windows file lock) and read those copies concurrently. Project-reference calls drop the private
+        // paths, so the references resolve to their shared, already-built outputs.
+        var privateBuild = this.NewDirectory();
+        var referenceTargets = Path.Combine(privateBuild, "private-output.targets");
+        File.WriteAllText(referenceTargets, PrivateOutputTargets, Utf8);
         var runs = new List<ProcessRun>
         {
             await RunDotnetAsync(
                 ["build", RepoPath($"{BindingsDirectory}/{rebuilt}/{rebuilt}.csproj"), "--configuration", BuildConfiguration, "--no-restore",
-                    "--no-dependencies", "--no-incremental", "-nodeReuse:false", "-v:n"],
+                    "--no-dependencies", "-nodeReuse:false", "-v:n",
+                    $"-p:OutputPath={Path.Combine(privateBuild, "bin")}{Path.DirectorySeparatorChar}",
+                    $"-p:IntermediateOutputPath={Path.Combine(privateBuild, "obj")}{Path.DirectorySeparatorChar}",
+                    $"-p:CustomAfterMicrosoftCommonTargets={referenceTargets}"],
                 null),
         };
         this.resultsDirectory = this.NewDirectory();
