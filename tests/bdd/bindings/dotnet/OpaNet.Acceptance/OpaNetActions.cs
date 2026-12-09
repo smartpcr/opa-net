@@ -27,6 +27,13 @@ public static partial class OpaNetActions
         "engine.dispose",
         "engine.eval",
         "engine.inspect",
+        "fixture.copy",
+        "fixture.generate",
+        "fixture.workspace",
+        "fixture.writeFiles",
+        "fs.list",
+        "fs.mutate",
+        "fs.read",
         "syntax.format",
         "syntax.parse",
     }.ToFrozenSet(StringComparer.Ordinal);

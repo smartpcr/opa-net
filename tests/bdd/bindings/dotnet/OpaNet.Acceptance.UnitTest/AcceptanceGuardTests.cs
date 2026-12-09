@@ -7,6 +7,7 @@
 namespace OpaNet.Acceptance.UnitTest;
 
 using System.Globalization;
+using Bdd.Suite.Actions;
 using Bdd.Suite.Run;
 using FluentAssertions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -46,6 +47,23 @@ public sealed class AcceptanceGuardTests
         documents.RegisteredActions.Should().HaveCount(OpaNetActionCount);
         documents.SchemaActions.Should().HaveCount(OpaNetActionCount);
         GuardRules.ActionSetsAgree(documents.CatalogActions, documents.RegisteredActions, documents.SchemaActions).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// <see cref="OpaNetActions.Implemented"/> lists exactly the registered handlers that are not stubs, so a merge
+    /// cannot silently drop an implemented action (and the activation guard then refuse its cases) or list a stub.
+    /// Each handler runs once on a fresh run whose case has not begun: a stub throws <see cref="NotImplementedException"/>
+    /// before touching anything, while an implemented handler returns or fails fast with an <see cref="ActionException"/>.
+    /// </summary>
+    [TestMethod]
+    public void Implemented_ListsExactlyTheHandlersThatAreNotStubs()
+    {
+        var notStubs = new OpaNetExtension().Actions
+            .Where(action => !IsStub(action.Handler, FakeActionRequest.For(action.Name)))
+            .Select(action => action.Name)
+            .ToArray();
+
+        notStubs.Should().BeEquivalentTo(OpaNetActions.Implemented);
     }
 
     [TestMethod]
@@ -150,6 +168,23 @@ public sealed class AcceptanceGuardTests
 
         expected.Mismatches.Should().BeEmpty();
         expected.ExpectedTrxTests.Should().HaveCount(expected.ExpectedCaseRows.Count);
+    }
+
+    private static bool IsStub(Func<ActionRequest, object?> handler, ActionRequest request)
+    {
+        try
+        {
+            handler(request);
+            return false;
+        }
+        catch (NotImplementedException)
+        {
+            return true;
+        }
+        catch (ActionException)
+        {
+            return false;
+        }
     }
 
     private static GuardDocuments CommittedDocuments() => new()
