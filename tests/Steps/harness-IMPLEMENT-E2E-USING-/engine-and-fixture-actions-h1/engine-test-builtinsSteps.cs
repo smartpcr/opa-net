@@ -31,8 +31,15 @@ public sealed class EngineTestBuiltinsSteps
 {
     private const string FeatureTitle = "engine_and_fixture_actions_h1_engine_test_builtins";
 
-    /// <summary>Bounds every step that can block, so a missed cancellation fails as timed out instead of hanging.</summary>
+    /// <summary>
+    /// Bounds every step that can block. <see cref="Step"/> cancels the request's token at the budget and, independently
+    /// of that token, stops waiting after the budget plus <see cref="StepGrace"/>, so a missed cancellation fails the
+    /// step as timed out instead of hanging the run.
+    /// </summary>
     private static readonly TimeSpan StepBudget = TimeSpan.FromSeconds(60);
+
+    /// <summary>How long past <see cref="StepBudget"/> a handler may take to observe its cancelled token and return.</summary>
+    private static readonly TimeSpan StepGrace = TimeSpan.FromSeconds(10);
 
     private static readonly Regex UnproducedKey = new("^key '(?<key>[A-Za-z]+)' is null, not (object|array)$", RegexOptions.CultureInvariant);
 
@@ -297,7 +304,7 @@ public sealed class EngineTestBuiltinsSteps
             + $"customBuiltins:\n  - {{ name: t.stuck, decl: {{ args: [], result: string }}, behavior: {behavior}, sleepMs: {sleepMs} }}\n";
         AcceptanceBinding.Call(this.Step("engine.build", yaml), "Value", "ok").Should().Be(true);
 
-        // A thread sleep would outlast the step budget and fail the step as timed out.
+        // A thread sleep ignores the token, so Step stops waiting after the budget and fails the step as timed out.
         var eval = this.Step("engine.eval", "query: data.p.w\ncancelWhenBuiltinEntered: t.stuck");
         AcceptanceBinding.Call(AcceptanceBinding.Call(eval, "Value", "error")!, "Value", "code").Should().Be(code);
         this.ProbeEntries("default", "t.stuck").Should().Be(1);
@@ -389,12 +396,22 @@ public sealed class EngineTestBuiltinsSteps
         problems.Except(unproduced).Should().BeEmpty("the capture of {0} matches actions.catalog.yaml", action);
     }
 
-    /// <summary>Runs <paramref name="action"/> through the real handler under <see cref="StepBudget"/> and checks its capture.</summary>
+    /// <summary>
+    /// Runs <paramref name="action"/> through the real handler under <see cref="StepBudget"/> and checks its capture.
+    /// The handler runs on a pool thread and the wait for it is bounded here, not through the request's token, so a
+    /// handler that ignores the token fails the step instead of hanging it.
+    /// </summary>
     private object Step(string action, string yaml)
     {
-        using var budget = new CancellationTokenSource(StepBudget);
+        var budget = new CancellationTokenSource(StepBudget);
         var request = AcceptanceBinding.CallStatic("OpaNet.Acceptance.UnitTest.FakeActionRequest", "For", action, yaml, this.run!, this.caseName!, budget.Token)!;
-        var capture = AcceptanceBinding.Handler(action, request)!;
+        var handler = Task.Run(() => AcceptanceBinding.Handler(action, request));
+        var finished = Task.WhenAny(handler, Task.Delay(StepBudget + StepGrace)).GetAwaiter().GetResult() == handler;
+
+        // A handler that outlived the wait may still read the token, so the source is disposed only once it has returned.
+        _ = handler.ContinueWith(_ => budget.Dispose(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        finished.Should().BeTrue("{0} finished within the step budget of {1} plus a grace of {2}", action, StepBudget, StepGrace);
+        var capture = handler.GetAwaiter().GetResult()!;
         AssertCatalogTypes(action, capture);
         return capture;
     }
