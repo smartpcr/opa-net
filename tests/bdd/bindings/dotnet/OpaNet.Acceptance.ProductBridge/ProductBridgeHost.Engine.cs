@@ -29,6 +29,8 @@ public sealed partial class ProductBridgeHost
             var testBuiltins = spec.TestBuiltins ?? [];
             if (testBuiltins.Count > 0)
             {
+                // Auto-declares even without capabilities, overriding a capabilities file's declaration. This differs
+                // from PLG-015 ("capabilities declare them"); stage-pg-17 owns the gap (README, D-17 (b)).
                 capabilities = TestBuiltins.Declare(spec.Capabilities, capabilities, testBuiltins);
             }
 

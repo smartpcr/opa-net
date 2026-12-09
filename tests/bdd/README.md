@@ -355,7 +355,14 @@ including `services.timeProvider`, `autoAdvance` and `autoAdvanceMs` (PG-17, D-1
 only on the evaluation's cancellation token) and `sleepMs` (waits `sleepMs` on that token's wait handle, never
 `Thread.Sleep`). Any other key (in the long form, at any depth of a type node), behavior or computed `returns`
 (`2 * x`, `argument`) fails the step naming it. The bridge registers each one through `ConfigureBuiltins` and declares
-it in the capabilities profile with the spec's signature, replacing the profile's own declaration of that name. A per-engine `TestBuiltinProbe` counts entries; `engine.eval` `cancelWhenBuiltinEntered: <name>` cancels
+it in the capabilities profile with the spec's signature. This applies whether or not `capabilities` is given, and it
+replaces any declaration of that name in the profile or in a capabilities file. **This differs from the suites'
+product contract**: PLG-015 says "customBuiltins registers implementations only; capabilities declare them".
+Under this binding, its step "with the default profile acme.lookup is an undefined-function rego_type_error" builds
+with `ok: true`, and no step fails. A capabilities file that declares the name with a different signature is also
+overridden without an error. The harness cases (EVA-019, SDK-009 and others in D-17 (b)) need the auto-declaration,
+so it stays. `stage-pg-17` owns the gap: it must separate registration from declaration before it switches on
+PLG-015 (D-17 (b)). A per-engine `TestBuiltinProbe` counts entries; `engine.eval` `cancelWhenBuiltinEntered: <name>` cancels
 the evaluation once that builtin is entered (a name that is not a test builtin of the engine fails the step; the
 step's `timeoutSec` bounds the wait), and `builtinCalls` lists every test builtin, 0 when not called.
 `engine.inspect` `what: annotations` and `what: ruleIndex` fail as not supported by OpaNet yet.
