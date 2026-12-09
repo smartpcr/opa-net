@@ -105,6 +105,28 @@ public sealed class AcceptanceGuardTests
             .Should().BeEmpty();
     }
 
+    /// <summary>
+    /// ProcessTextGuardTests (Stage 1.7, D-13): a closing PR body, the PR template plus the evidence record's one
+    /// <c>gate-evidence</c> placeholder block, holds exactly one pair of finalize-closing-pr.ps1 markers.
+    /// </summary>
+    [TestMethod]
+    public void ProcessTextGuardTests_ThePrTemplate_LeavesTheFinalizerOneGateEvidenceBlock()
+    {
+        const string Template = ".github/PULL_REQUEST_TEMPLATE.md";
+        var template = File.ReadAllText(RepoPath.Resolve(Template));
+
+        GuardRules.NoFinalizerBodyMarker(Template, template).Should().BeEmpty();
+
+        var body = $"{template}\n\n<!-- gate-evidence:begin -->pending-ci<!-- gate-evidence:end -->\n";
+        GuardRules.FinalizerBodyMarkers
+            .Select(marker => (marker, count: body.Split(marker).Length - 1))
+            .Should().Equal(
+                ("<!-- gate-evidence:begin -->", 1),
+                ("<!-- gate-evidence:end -->", 1),
+                ("<!-- budget-overrun-note:begin -->", 0),
+                ("<!-- budget-overrun-note:end -->", 0));
+    }
+
     [TestMethod]
     public void TheGeneratedAssembly_IsNotParallelized()
     {

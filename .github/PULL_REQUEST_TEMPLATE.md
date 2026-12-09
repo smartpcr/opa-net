@@ -20,7 +20,7 @@ in separate PRs.
 - [ ] `suiterun ledger apply --activate stage-pg-NN --closed-in pr-<number>` ran in this PR; no switch tag is edited by hand
 - [ ] Every stub the activated cases reach is implemented and listed in `OpaNetActions.Implemented`
 - [ ] `tests/bdd/stages.yaml` has `stage-pg-NN` at `status: closed`, `closedIn: pr-<number>` (this PR's number; a predicted number is corrected by `finalize-closing-pr.ps1 -Phase PreMerge -FixClosedIn`, D-14)
-- [ ] The evidence record (`stage`, `closedIn`, `casesActivated[]`, `pendingByStage{}`) is in this description, with the CI fields left as `<!-- gate-evidence:begin -->pending-ci<!-- gate-evidence:end -->`
+- [ ] The evidence record (`stage`, `closedIn`, `casesActivated[]`, `pendingByStage{}`) is in this description, with the CI fields left as the one `gate-evidence` placeholder block (D-13; the template itself holds no finalizer marker, `tests/bdd/README.md`)
 - [ ] Immediately before merge, `pwsh scripts/finalize-closing-pr.ps1 -PullRequest <number> -Phase PreMerge -Wait` exited 0 on the current head: the gate (`build-and-test`, all four legs, and `acceptance-process` when a `ci-only` case is activated) is green on this PR's head commit, and the `gate-evidence` block holds `headSha`, `gateRuns[]` and `gateDurations[]`; a leg over 10 minutes needs a reviewed `budget-overrun-note` (HC-25)
 - [ ] After merge, `finalize-closing-pr.ps1 -PullRequest <number> -Phase PostMerge -Wait` posts `mergeCommit` and `mainGateRun` as a PR comment
 

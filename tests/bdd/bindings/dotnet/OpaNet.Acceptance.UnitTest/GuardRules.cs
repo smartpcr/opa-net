@@ -235,6 +235,35 @@ public static partial class GuardRules
             .ToArray();
     }
 
+    /// <summary>
+    /// Gets the PR-body markers <c>scripts/finalize-closing-pr.ps1</c> counts by plain text search (D-13): the generated
+    /// <c>gate-evidence</c> block and the reviewed <c>budget-overrun-note</c>. Markdown code spans do not hide them.
+    /// </summary>
+    public static IReadOnlyList<string> FinalizerBodyMarkers { get; } =
+    [
+        "<!-- gate-evidence:begin -->",
+        "<!-- gate-evidence:end -->",
+        "<!-- budget-overrun-note:begin -->",
+        "<!-- budget-overrun-note:end -->",
+    ];
+
+    /// <summary>
+    /// The PR template holds none of <see cref="FinalizerBodyMarkers"/> (Stage 1.7, D-13). A closing PR's body is the
+    /// template plus the evidence record with its one <c>gate-evidence</c> placeholder block, and the finalizer
+    /// refuses a body with a second marker pair or an empty note pair that would count as a reviewed note.
+    /// </summary>
+    /// <param name="file">The repository-relative file name, for the message.</param>
+    /// <param name="text">The file's text.</param>
+    /// <returns>One message per marker found, naming the file.</returns>
+    public static IReadOnlyList<string> NoFinalizerBodyMarker(string file, string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return FinalizerBodyMarkers
+            .Where(marker => text.Contains(marker, StringComparison.Ordinal))
+            .Select(marker => $"{file}: holds the finalize-closing-pr.ps1 body marker '{marker}'; a closing PR body built from it would carry it twice (D-13)")
+            .ToArray();
+    }
+
     /// <summary>A closed harness stage has no case of its own still <c>pending</c>: activation and closure land together.</summary>
     /// <param name="suites">The suites.</param>
     /// <param name="ledger">The stage ledger.</param>

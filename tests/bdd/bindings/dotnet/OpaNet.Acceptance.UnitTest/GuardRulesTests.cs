@@ -257,6 +257,21 @@ public sealed class GuardRulesTests
     }
 
     [TestMethod]
+    public void AFinalizerMarkerInsideACodeSpan_IsReportedForThePrTemplate()
+    {
+        const string Template = ".github/PULL_REQUEST_TEMPLATE.md";
+        const string Checklist = "- [ ] The evidence record is in this description, with the CI fields left as the one `gate-evidence` placeholder block (D-13)\n";
+
+        GuardRules.NoFinalizerBodyMarker(Template, Checklist).Should().BeEmpty();
+        GuardRules.NoFinalizerBodyMarker(Template, "- [ ] CI fields left as `<!-- gate-evidence:begin -->pending-ci<!-- gate-evidence:end -->`\n")
+            .Should().Equal(
+                $"{Template}: holds the finalize-closing-pr.ps1 body marker '<!-- gate-evidence:begin -->'; a closing PR body built from it would carry it twice (D-13)",
+                $"{Template}: holds the finalize-closing-pr.ps1 body marker '<!-- gate-evidence:end -->'; a closing PR body built from it would carry it twice (D-13)");
+        GuardRules.NoFinalizerBodyMarker(Template, "`<!-- budget-overrun-note:begin -->`")
+            .Should().ContainSingle().Which.Should().Contain("budget-overrun-note:begin");
+    }
+
+    [TestMethod]
     public void HooksMustOpenAndCloseTheCase()
     {
         var suite = GuardSuite.Parse("demo", """
