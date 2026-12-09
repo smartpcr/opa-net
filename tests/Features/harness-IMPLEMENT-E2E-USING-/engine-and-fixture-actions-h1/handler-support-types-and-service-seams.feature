@@ -4,7 +4,9 @@ Feature: engine_and_fixture_actions_h1_handler_support_types_and_service_seams
     harness:IMPLEMENT-E2E-USING-). StepReader reads a step's parameters against the embedded actions.catalog.yaml and
     fails the step, naming the parameter, on anything the driver cannot honour (HC-17); ServiceSeams turns a step's
     services into deterministic seams that never read the real clock (HC-8); CaptureBuilder and CatalogShape hold every
-    capture to the catalog's keys (ID-7); AcceptanceRun roots case workspaces at OPANET_E2E_FS_ROOT when it is set (F-11).
+    capture to the catalog's keys (ID-7); AcceptanceRun roots case workspaces at OPANET_E2E_FS_ROOT when it is set (F-11);
+    the harness closure loads from its own output at the referenced versions, holds no product assembly, and a version
+    conflict in it (MSB3277) fails the build.
     Gate provisioning: no docker and no service. The built OpaNet.Acceptance binding, its Smartpcr.BddSuite runtime and
     the OpaNet.Acceptance.UnitTest helpers (FakeActionRequest, CatalogShape with its embedded catalog copy) are loaded from
     OpaNet.Acceptance.UnitTest's own output folder in a separate AssemblyLoadContext (this project keeps their YamlDotNet
@@ -52,3 +54,14 @@ Feature: engine_and_fixture_actions_h1_handler_support_types_and_service_seams
         And the workspace directory no longer exists
         And the OPANET_E2E_FS_ROOT directory still exists and is empty
         And with "OPANET_E2E_FS_ROOT" unset a second run's workspace is under the OS temp directory's "opanet-tests" and is deleted when its case ends
+
+    @in-process @gate
+    Scenario: Harness closure loads and excludes the product
+        Given the built "OpaNet.Acceptance.UnitTest" output loaded in its own AssemblyLoadContext
+        When the references of "OpaNet.Acceptance", "OpaNet.Acceptance.MsTest" and "suiterun" are walked transitively through that output
+        Then every reference resolves at its referenced version or later
+        And every resolved assembly outside the shared framework is loaded in that context from the "OpaNet.Acceptance.UnitTest" output
+        And the only "OpaNet" assemblies reached are "OpaNet.Acceptance, OpaNet.Acceptance.MsTest, OpaNet.TestFixtures"
+        And the walk reaches "Bdd.Suite, YamlDotNet, JsonSchema.Net, NodaTime"
+        And "YamlDotNet" resolves at major version 16 and "JsonSchema.Net" at major version 7
+        And "OpaNet.Acceptance.MsTest.csproj" and "OpaNet.Acceptance.UnitTest.csproj" list "MSB3277" in MSBuildWarningsAsErrors

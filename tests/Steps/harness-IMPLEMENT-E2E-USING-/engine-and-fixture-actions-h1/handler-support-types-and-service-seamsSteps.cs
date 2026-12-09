@@ -12,6 +12,7 @@ using System.Globalization;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Runtime.Loader;
+using System.Xml.Linq;
 using FluentAssertions;
 using OpaNet.TestFixtures;
 using Reqnroll;
@@ -49,6 +50,9 @@ public sealed class HandlerSupportTypesAndServiceSeamsSteps
     private object? run;
     private string? workspacePath;
     private object? endCapture;
+
+    private List<Assembly> closureRoots = [];
+    private List<ClosureEdge> closure = [];
 
     [AfterScenario]
     public void DisposeScenarioResources()
@@ -351,6 +355,108 @@ public sealed class HandlerSupportTypesAndServiceSeamsSteps
         Directory.Exists(path).Should().BeFalse();
     }
 
+    // ---------------- Harness closure loads and excludes the product ----------------
+
+    [Given("the built {string} output loaded in its own AssemblyLoadContext")]
+    public void GivenTheUnitTestOutputIsLoaded(string hostName)
+    {
+        hostName.Should().Be(Acceptance.HostAssemblyName);
+        var host = Acceptance.Host;
+        AssemblyLoadContext.GetLoadContext(host).Should().BeSameAs(Acceptance.Context).And.NotBeSameAs(AssemblyLoadContext.Default);
+        Path.GetDirectoryName(host.Location).Should().Be(Acceptance.OutputDirectory);
+    }
+
+    [When("the references of {string}, {string} and {string} are walked transitively through that output")]
+    public void WhenTheClosureIsWalked(string first, string second, string third)
+    {
+        this.closureRoots = new[] { first, second, third }
+            .Select(name => Acceptance.Context.LoadFromAssemblyName(new AssemblyName(name)))
+            .ToList();
+        this.closureRoots.Should().AllSatisfy(root => IsFromOutput(root).Should().BeTrue("{0} is built into the {1} output", root.GetName().Name, Acceptance.HostAssemblyName));
+
+        this.closure = WalkClosure(this.closureRoots).ToList();
+        this.closure.Should().NotBeEmpty();
+    }
+
+    [Then("every reference resolves at its referenced version or later")]
+    public void ThenEveryReferenceResolves()
+    {
+        var failures = this.closure
+            .Where(edge => edge.Loaded is null || (edge.Reference.Version is { } wanted && edge.Loaded.GetName().Version < wanted))
+            .Select(edge => edge.Loaded is null
+                ? $"{edge.Requester} -> {edge.Reference.FullName}: {edge.Error}"
+                : $"{edge.Requester} -> {edge.Reference.FullName}: loaded {edge.Loaded.GetName().Version}")
+            .ToList();
+
+        failures.Should().BeEmpty("every assembly the harness references loads from its output at the referenced version or later");
+    }
+
+    [Then("every resolved assembly outside the shared framework is loaded in that context from the {string} output")]
+    public void ThenNonFrameworkAssembliesComeFromTheOutput(string hostName)
+    {
+        hostName.Should().Be(Acceptance.HostAssemblyName);
+        var framework = Path.GetDirectoryName(typeof(object).Assembly.Location)!;
+        var stray = this.closure
+            .Select(edge => edge.Loaded)
+            .OfType<Assembly>()
+            .Distinct()
+            .Where(assembly => !IsFromOutput(assembly) &&
+                !(AssemblyLoadContext.GetLoadContext(assembly) == AssemblyLoadContext.Default &&
+                  string.Equals(Path.GetDirectoryName(assembly.Location), framework, StringComparison.OrdinalIgnoreCase)))
+            .Select(assembly => $"{assembly.GetName().Name} from {AssemblyLoadContext.GetLoadContext(assembly)?.Name}: {assembly.Location}")
+            .ToList();
+
+        stray.Should().BeEmpty("the closure resolves from {0}'s deps.json, never from this test project's graph", hostName);
+    }
+
+    [Then("the only {string} assemblies reached are {string}")]
+    public void ThenTheOnlyOpaNetAssembliesAre(string prefix, string expected)
+    {
+        var reached = this.closureRoots.Select(root => root.GetName().Name!)
+            .Concat(this.closure.Select(edge => edge.Reference.Name!))
+            .Where(name => name == prefix || name.StartsWith(prefix + ".", StringComparison.Ordinal))
+            .Distinct(StringComparer.Ordinal);
+
+        reached.Should().BeEquivalentTo(
+            SplitNames(expected),
+            "product assemblies need JsonSchema.Net 9 and YamlDotNet 18, which BddSuite's load context cannot hold (Stage 2.3 loads them in their own context)");
+    }
+
+    [Then("the walk reaches {string}")]
+    public void ThenTheWalkReaches(string names)
+    {
+        this.closure.Select(edge => edge.Reference.Name!).Should().Contain(SplitNames(names), "the walk follows references beyond the roots");
+    }
+
+    [Then("{string} resolves at major version {int} and {string} at major version {int}")]
+    public void ThenTheBddSuitePinsResolve(string first, int firstMajor, string second, int secondMajor)
+    {
+        foreach (var (name, major) in new[] { (first, firstMajor), (second, secondMajor) })
+        {
+            var versions = this.closure
+                .Where(edge => edge.Reference.Name == name && edge.Loaded is not null)
+                .Select(edge => edge.Loaded!.GetName().Version!.Major)
+                .Distinct()
+                .ToList();
+            versions.Should().Equal([major], "{0} resolves once, at BddSuite's pinned major version", name);
+        }
+    }
+
+    [Then("{string} and {string} list {string} in MSBuildWarningsAsErrors")]
+    public void ThenTheProjectsTreatTheWarningAsAnError(string firstProject, string secondProject, string code)
+    {
+        foreach (var project in new[] { firstProject, secondProject })
+        {
+            var path = Path.Combine(RepoRoot, "tests", "bdd", "bindings", "dotnet", Path.GetFileNameWithoutExtension(project), project);
+            File.Exists(path).Should().BeTrue("{0} exists", path);
+            var settings = XDocument.Load(path).Descendants("MSBuildWarningsAsErrors").ToList();
+            settings.Should().NotBeEmpty("{0} sets MSBuildWarningsAsErrors", project);
+            settings.Last().Value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Should().Contain(code, "a version conflict in the harness closure fails the {0} build", project)
+                .And.Contain("$(MSBuildWarningsAsErrors)", "{0} adds {1} without dropping the inherited codes", project, code);
+        }
+    }
+
     // ---------------- helpers ----------------
 
     private static string RepoRoot { get; } = FindRepoRoot();
@@ -378,6 +484,49 @@ public sealed class HandlerSupportTypesAndServiceSeamsSteps
         throw new InvalidOperationException($"OpaNet.sln was not found above {AppContext.BaseDirectory}.");
     }
 
+    private static IReadOnlyList<string> SplitNames(string names) =>
+        names.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    private static bool IsFromOutput(Assembly assembly) =>
+        AssemblyLoadContext.GetLoadContext(assembly) == Acceptance.Context &&
+        !string.IsNullOrEmpty(assembly.Location) &&
+        Path.GetFullPath(assembly.Location).StartsWith(Acceptance.OutputDirectory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Every (requester, reference) edge reachable from <paramref name="roots"/>, each resolved through the binding's
+    /// load context; recurses only into assemblies of the <c>OpaNet.Acceptance.UnitTest</c> output, not into the shared
+    /// framework (the same walk as <c>HarnessDependencyClosureTests</c>).
+    /// </summary>
+    private static IEnumerable<ClosureEdge> WalkClosure(IEnumerable<Assembly> roots)
+    {
+        var queue = new Queue<Assembly>(roots);
+        var seen = new HashSet<string>(queue.Select(root => root.GetName().Name!), StringComparer.OrdinalIgnoreCase);
+
+        while (queue.TryDequeue(out var assembly))
+        {
+            var requester = assembly.GetName().Name!;
+            foreach (var reference in assembly.GetReferencedAssemblies())
+            {
+                Assembly? loaded = null;
+                string? error = null;
+                try
+                {
+                    loaded = Acceptance.Context.LoadFromAssemblyName(reference);
+                }
+                catch (Exception e) when (e is FileNotFoundException or FileLoadException or BadImageFormatException)
+                {
+                    error = $"{e.GetType().Name}: {e.Message}";
+                }
+
+                yield return new ClosureEdge(requester, reference, loaded, error);
+                if (loaded is not null && seen.Add(reference.Name!) && IsFromOutput(loaded))
+                {
+                    queue.Enqueue(loaded);
+                }
+            }
+        }
+    }
+
     private void AssertFailed()
     {
         this.failure.Should().NotBeNull("the step fails");
@@ -401,6 +550,9 @@ public sealed class HandlerSupportTypesAndServiceSeamsSteps
         return path;
     }
 
+    /// <summary>One reference edge of the harness closure and what the binding's load context resolved it to.</summary>
+    private sealed record ClosureEdge(string Requester, AssemblyName Reference, Assembly? Loaded, string? Error);
+
     /// <summary>Deletes a directory on dispose when it still exists.</summary>
     private sealed class DeleteDirectory(string path) : IDisposable
     {
@@ -420,11 +572,21 @@ public sealed class HandlerSupportTypesAndServiceSeamsSteps
     /// </summary>
     private static class Acceptance
     {
-        private const string HostAssemblyName = "OpaNet.Acceptance.UnitTest";
+        public const string HostAssemblyName = "OpaNet.Acceptance.UnitTest";
         private const string CatalogResource = "schema/actions.catalog.yaml";
+        private static readonly Lazy<string> HostPath = new(FindHostPath);
+        private static readonly Lazy<BindingLoadContext> LoadContext = new(() => new BindingLoadContext(HostPath.Value));
         private static readonly Lazy<IReadOnlyList<Assembly>> Assemblies = new(Load);
 
         public static string FailedReason { get; } = (string)Get(CallStatic("Bdd.Suite.Actions.ActionException", "Failed", "probe")!, "Reason")!;
+
+        /// <summary>The load context the binding, its runtime and the unit-test helpers are loaded in.</summary>
+        public static AssemblyLoadContext Context => LoadContext.Value;
+
+        /// <summary>The full path of <c>OpaNet.Acceptance.UnitTest</c>'s output folder.</summary>
+        public static string OutputDirectory => Path.GetDirectoryName(Path.GetFullPath(HostPath.Value))!;
+
+        public static Assembly Host => Assemblies.Value.Single(assembly => assembly.GetName().Name == HostAssemblyName);
 
         public static Type Type(string fullName) =>
             Assemblies.Value.Select(assembly => assembly.GetType(fullName)).FirstOrDefault(type => type is not null)
@@ -499,8 +661,7 @@ public sealed class HandlerSupportTypesAndServiceSeamsSteps
 
         public static byte[] EmbeddedCatalogBytes()
         {
-            var host = Assemblies.Value.Single(assembly => assembly.GetName().Name == HostAssemblyName);
-            using var stream = host.GetManifestResourceStream(CatalogResource)
+            using var stream = Host.GetManifestResourceStream(CatalogResource)
                 ?? throw new InvalidOperationException($"{HostAssemblyName} embeds no {CatalogResource}.");
             using var buffer = new MemoryStream();
             stream.CopyTo(buffer);
@@ -576,18 +737,24 @@ public sealed class HandlerSupportTypesAndServiceSeamsSteps
 
         private static IReadOnlyList<Assembly> Load()
         {
-            var configuration = typeof(HandlerSupportTypesAndServiceSeamsSteps).Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration
-                ?? throw new InvalidOperationException("The test assembly records no build configuration.");
-            var targetFramework = new DirectoryInfo(AppContext.BaseDirectory).Name;
-            var path = Path.Combine(RepoRoot, "tests", "bdd", "bindings", "dotnet", HostAssemblyName, "bin", configuration, targetFramework, $"{HostAssemblyName}.dll");
-            File.Exists(path).Should().BeTrue("{0} is built in {1} before the E2E tests run", HostAssemblyName, configuration);
-            var context = new BindingLoadContext(path);
+            var path = HostPath.Value;
+            var context = LoadContext.Value;
             return
             [
                 context.LoadFromAssemblyPath(path),
                 context.LoadFromAssemblyName(new AssemblyName("OpaNet.Acceptance")),
                 context.LoadFromAssemblyName(new AssemblyName("Bdd.Suite")),
             ];
+        }
+
+        private static string FindHostPath()
+        {
+            var configuration = typeof(HandlerSupportTypesAndServiceSeamsSteps).Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration
+                ?? throw new InvalidOperationException("The test assembly records no build configuration.");
+            var targetFramework = new DirectoryInfo(AppContext.BaseDirectory).Name;
+            var path = Path.Combine(RepoRoot, "tests", "bdd", "bindings", "dotnet", HostAssemblyName, "bin", configuration, targetFramework, $"{HostAssemblyName}.dll");
+            File.Exists(path).Should().BeTrue("{0} is built in {1} before the E2E tests run", HostAssemblyName, configuration);
+            return path;
         }
 
         /// <summary>A read-only map that keeps the catalog's key order.</summary>
