@@ -348,8 +348,17 @@ The engine is kept as an `EngineEntry` in the case's items and on its resource s
 under the same name disposes the old entry and increments `Version`. `engine.dispose` removes the entry from the
 stack, so `case.end` no longer lists it. Options the facade cannot honour fail the step with the owning `PG-NN`,
 including `services.timeProvider`, `autoAdvance` and `autoAdvanceMs` (PG-17, D-17 (d)). `printOutput` is always
-`[]`, because the product erases `print` at compile time (D-16). `customBuiltins` and `cancelWhenBuiltinEntered`
-fail until Stage 2.6. `engine.inspect` `what: annotations` and `what: ruleIndex` fail as not supported by OpaNet yet.
+`[]`, because the product erases `print` at compile time (D-16). `customBuiltins` registers test builtins
+(`TestBuiltinSpec`, D-17 (b)): `{ name, decl, behavior, returns, message, sleepMs }`, `decl` in the short form
+(`{ args: [number], result: number }`) or the long `capabilities.json` form, and `behavior` one of `return` (the
+`returns` JSON literal, or the result type's zero value), `throw` (a builtin error carrying `message`), `block` (waits
+only on the evaluation's cancellation token) and `sleepMs` (waits `sleepMs` on that token's wait handle, never
+`Thread.Sleep`). Any other key, behavior or computed `returns` (`2 * x`, `argument`) fails the step naming it. The
+bridge registers each one through `ConfigureBuiltins` and declares it in the capabilities profile unless the profile
+already does. A per-engine `TestBuiltinProbe` counts entries; `engine.eval` `cancelWhenBuiltinEntered: <name>` cancels
+the evaluation once that builtin is entered (a name that is not a test builtin of the engine fails the step; the
+step's `timeoutSec` bounds the wait), and `builtinCalls` lists every test builtin, 0 when not called.
+`engine.inspect` `what: annotations` and `what: ruleIndex` fail as not supported by OpaNet yet.
 Folder `modulePaths` and directory or YAML `dataPaths` fail too (D-17 (g)).
 `builtinCalls` counts per evaluation, so the bridge runs one evaluation of an engine at a time.
 

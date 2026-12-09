@@ -77,6 +77,8 @@ public interface IProductEngine : IDisposable
 /// <param name="Bundles">Full paths of bundle directories or <c>.tar.gz</c> files.</param>
 /// <param name="Schemas">Schema JSON by reference.</param>
 /// <param name="Seams">The deterministic services the builtins run against.</param>
+/// <param name="TestBuiltins">The <c>customBuiltins</c> to register and declare (D-17 (b)); none when <see langword="null"/>.</param>
+/// <param name="Probe">Records the entries into <paramref name="TestBuiltins"/>; required when there are any.</param>
 public sealed record EngineSpec(
     IReadOnlyList<ModuleSource> Modules,
     int RegoVersion,
@@ -84,7 +86,9 @@ public sealed record EngineSpec(
     IReadOnlyList<DataMount> Data,
     IReadOnlyList<string> Bundles,
     IReadOnlyList<KeyValuePair<string, string>> Schemas,
-    ServiceSeams Seams);
+    ServiceSeams Seams,
+    IReadOnlyList<TestBuiltinSpec>? TestBuiltins = null,
+    Drivers.TestBuiltinProbe? Probe = null);
 
 /// <summary>One <c>AddData</c> call.</summary>
 /// <param name="Json">The document.</param>
