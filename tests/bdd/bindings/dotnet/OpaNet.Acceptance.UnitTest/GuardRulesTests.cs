@@ -240,17 +240,55 @@ public sealed class GuardRulesTests
             Switch-on rule (HD-10): a PR completing `PG-NN` is a single closing candidate that flips every `stage-pg-NN` case to
             `active` with `suiterun ledger apply --activate stage-pg-NN --closed-in pr-<number>`, implements any stub those cases
             reach, closes `stage-pg-NN` in `tests/bdd/stages.yaml` in the same PR (the same command writes it), and merges only
-            with the gate (and `acceptance-process` when a `ci-only` case is activated) green on the PR's head commit. The same
-            rule applies to the harness switch-on stages (`stage-hN`).
+            with the gate (and `acceptance-process` when a `ci-only` case is activated) green on the PR's head commit, as
+            recorded in the PR body by `scripts/finalize-closing-pr.ps1 -Phase PreMerge` (D-13), with `closedIn` checked
+            against the PR number (D-14). The same rule applies to the harness switch-on stages (`stage-hN`).
             """;
         var template = $"**What this PR does**:\n\n{Rule}\n\n**Release notes**:\n";
 
         GuardRules.SwitchOnRuleStated(".github/PULL_REQUEST_TEMPLATE.md", template).Should().BeEmpty();
         GuardRules.SwitchOnRuleStated(".github/PULL_REQUEST_TEMPLATE.md", template.Replace(Rule, string.Empty, StringComparison.Ordinal))
-            .Should().HaveCount(GuardRules.SwitchOnRuleClauses.Count)
+            .Should().HaveCount(GuardRules.SwitchOnRuleClauses.Count + GuardRules.SwitchOnRuleEvidenceClauses.Count)
             .And.OnlyContain(e => e.StartsWith(".github/PULL_REQUEST_TEMPLATE.md: ", StringComparison.Ordinal));
         GuardRules.SwitchOnRuleStated("CLAUDE.md", Rule.Replace("in the same PR", "in a later PR", StringComparison.Ordinal))
             .Should().ContainSingle().Which.Should().StartWith("CLAUDE.md: ").And.Contain("in the same PR");
+        GuardRules.SwitchOnRuleStated("CLAUDE.md", Rule.Replace("against the PR number", "against the merge commit", StringComparison.Ordinal))
+            .Should().ContainSingle().Which.Should().StartWith("CLAUDE.md: ").And.Contain("with closedIn checked against the PR number");
+    }
+
+    [TestMethod]
+    public void AFinalizerMarkerInsideACodeSpan_IsReportedForThePrTemplate()
+    {
+        const string Template = ".github/PULL_REQUEST_TEMPLATE.md";
+        const string Checklist = "- [ ] The evidence record is in this description, with the CI fields left as the one `gate-evidence` placeholder block (D-13)\n";
+
+        GuardRules.NoFinalizerBodyMarker(Template, Checklist).Should().BeEmpty();
+        GuardRules.NoFinalizerBodyMarker(Template, "- [ ] CI fields left as `<!-- gate-evidence:begin -->pending-ci<!-- gate-evidence:end -->`\n")
+            .Should().Equal(
+                $"{Template}: holds the finalize-closing-pr.ps1 body marker '<!-- gate-evidence:begin -->'; a closing PR body built from it would carry it twice (D-13)",
+                $"{Template}: holds the finalize-closing-pr.ps1 body marker '<!-- gate-evidence:end -->'; a closing PR body built from it would carry it twice (D-13)");
+        GuardRules.NoFinalizerBodyMarker(Template, "`<!-- budget-overrun-note:begin -->`")
+            .Should().ContainSingle().Which.Should().Contain("budget-overrun-note:begin");
+    }
+
+    [TestMethod]
+    public void AFinalizerMarkerRenamedInTheScript_IsReported()
+    {
+        const string Script = "scripts/finalize-closing-pr.ps1";
+        const string Assignments = """
+            $GateBegin = '<!-- gate-evidence:begin -->'
+            $GateEnd = '<!-- gate-evidence:end -->'
+            $NoteBegin = '<!-- budget-overrun-note:begin -->'
+            $NoteEnd = '<!-- budget-overrun-note:end -->'
+            """;
+
+        GuardRules.FinalizerMarkersMatchScript(Script, Assignments.ReplaceLineEndings("\r\n")).Should().BeEmpty();
+        GuardRules.FinalizerMarkersMatchScript(Script, Assignments.Replace("gate-evidence:end", "ci-evidence:end", StringComparison.Ordinal))
+            .Should().Equal($"{Script}: $GateEnd is '<!-- ci-evidence:end -->' but GuardRules.FinalizerBodyMarkers expects '<!-- gate-evidence:end -->' (D-13)");
+        GuardRules.FinalizerMarkersMatchScript(Script, Assignments.Replace("$NoteBegin", "$OverrunBegin", StringComparison.Ordinal))
+            .Should().ContainSingle().Which.Should().Contain("$NoteBegin as a single-quoted literal 0 time(s)");
+        GuardRules.FinalizerMarkersMatchScript(Script, $"{Assignments}\n$NoteEnd = '<!-- budget-overrun-note:end -->'")
+            .Should().ContainSingle().Which.Should().Contain("$NoteEnd as a single-quoted literal 2 time(s)");
     }
 
     [TestMethod]

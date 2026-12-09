@@ -11,15 +11,18 @@
 Switch-on rule (HD-10): a PR completing `PG-NN` is a single closing candidate that flips every `stage-pg-NN` case to
 `active` with `suiterun ledger apply --activate stage-pg-NN --closed-in pr-<number>`, implements any stub those cases
 reach, closes `stage-pg-NN` in `tests/bdd/stages.yaml` in the same PR (the same command writes it), and merges only
-with the gate (and `acceptance-process` when a `ci-only` case is activated) green on the PR's head commit. The same
-rule applies to the harness switch-on stages (`stage-hN`). Activation and closure never land in separate PRs.
+with the gate (and `acceptance-process` when a `ci-only` case is activated) green on the PR's head commit, as recorded
+in the PR body by `scripts/finalize-closing-pr.ps1 -Phase PreMerge` (D-13), with `closedIn` checked against the PR
+number (D-14). The same rule applies to the harness switch-on stages (`stage-hN`). Activation and closure never land
+in separate PRs.
 
 - [ ] `suiterun ledger report --stage stage-pg-NN --assume-closed` reports no violation (HC-26 preflight)
 - [ ] `suiterun ledger apply --activate stage-pg-NN --closed-in pr-<number>` ran in this PR; no switch tag is edited by hand
 - [ ] Every stub the activated cases reach is implemented and listed in `OpaNetActions.Implemented`
-- [ ] `tests/bdd/stages.yaml` has `stage-pg-NN` at `status: closed`, `closedIn: pr-<number>` (this PR's number)
-- [ ] The gate (`build-and-test`, all four legs) is green on this PR's head commit, and `acceptance-process` too when a `ci-only` case is activated
-- [ ] The evidence record (`stage`, `closedIn`, `headSha`, `gateRuns[]`, `gateDurations[]`, `casesActivated[]`, `pendingByStage{}`) is in this description; `mergeCommit` and `mainGateRun` follow as a PR comment after merge
+- [ ] `tests/bdd/stages.yaml` has `stage-pg-NN` at `status: closed`, `closedIn: pr-<number>` (this PR's number; a predicted number is corrected by `finalize-closing-pr.ps1 -Phase PreMerge -FixClosedIn`, D-14)
+- [ ] The evidence record (`stage`, `closedIn`, `casesActivated[]`, `pendingByStage{}`) is in this description, with the CI fields left as the one `gate-evidence` placeholder block (D-13; the template itself holds no finalizer marker, `tests/bdd/README.md`)
+- [ ] Immediately before merge, `pwsh scripts/finalize-closing-pr.ps1 -PullRequest <number> -Phase PreMerge -Wait` exited 0 on the current head: the gate (`build-and-test`, all four legs, and `acceptance-process` when a `ci-only` case is activated) is green on this PR's head commit, and the `gate-evidence` block holds `headSha`, `gateRuns[]` and `gateDurations[]`; a leg over 10 minutes needs a reviewed `budget-overrun-note` (HC-25)
+- [ ] After merge, `finalize-closing-pr.ps1 -PullRequest <number> -Phase PostMerge -Wait` posts `mergeCommit` and `mainGateRun` as a PR comment
 
 **Release notes**:
 <!--  Steps to write your release note:

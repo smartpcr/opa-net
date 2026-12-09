@@ -19,8 +19,9 @@ authored and lint clean, and they run as tests:
 - **Switching a case on.** A case runs on the gate only once its stage closes. The stage's closing-candidate PR
   implements every handler its cases reach, runs `suiterun ledger apply --activate <stage-id> --closed-in
   pr-<number>` (which flips the cases to `active` and closes the stage in `stages.yaml` together, see "Switching a
-  stage's cases on"), and merges only with the gate green on its head commit. Product stages (`stage-pg-NN`) follow
-  the same rule inside the product PR.
+  stage's cases on"), and merges only with the gate green on its head commit, as recorded in the PR body by
+  `scripts/finalize-closing-pr.ps1 -Phase PreMerge` (D-13), with `closedIn` checked against the PR number (D-14).
+  Product stages (`stage-pg-NN`) follow the same rule inside the product PR.
 
 H0 delivered the host, the tags, the ledger tool, the guard and the run verification, and activated no case. Apart
 from the per-case lifecycle (`case.begin`, `case.end`), every C# action handler is still a stub that throws
