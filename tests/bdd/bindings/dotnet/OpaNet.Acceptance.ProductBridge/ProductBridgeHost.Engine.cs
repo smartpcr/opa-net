@@ -27,8 +27,9 @@ public sealed partial class ProductBridgeHost
         {
             var capabilities = ResolveCapabilities(spec.Capabilities);
             profile = Names(capabilities);
+            var services = SeamsAdapter.ToBuiltinServices(spec.Seams);
             var builder = new RegoEngineBuilder()
-                .WithBuiltinServices(SeamsAdapter.ToBuiltinServices(spec.Seams))
+                .WithBuiltinServices(services)
                 .WithCapabilities(capabilities)
                 .ConfigureBuiltins(counters.Wrap);
             if (spec.RegoVersion != 2)
@@ -60,7 +61,7 @@ public sealed partial class ProductBridgeHost
             }
 
             var engine = builder.Build();
-            return new EngineBuildOutcome(new BridgeEngine(engine, counters), [], Names(engine.Capabilities), []);
+            return new EngineBuildOutcome(new BridgeEngine(engine, counters, services.Clock), [], Names(engine.Capabilities), []);
         }
         catch (RegoCompileException e)
         {

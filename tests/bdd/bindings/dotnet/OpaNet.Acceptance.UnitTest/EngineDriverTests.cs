@@ -13,6 +13,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using OpaNet.Acceptance.Drivers;
 using OpaNet.Acceptance.Hosting;
 using OpaNet.Acceptance.Support;
+using OpaNet.TestFixtures;
 
 /// <summary>
 /// Stage 2.3: <c>engine.build</c>, <c>engine.eval</c>, <c>engine.inspect</c> and <c>engine.dispose</c> through their
@@ -58,34 +59,42 @@ public sealed class EngineDriverTests
         eval.Value("resultCount").Should().Be(0L);
     }
 
-    // time.now_ns and rand.intn are not in the product yet (PG-08), so the clock is proven by its reads: the
-    // product reads BuiltinServices.Clock once per evaluation, and that clock must be the case's scripted one.
+    // time.now_ns and rand.intn are not in the product yet (PG-08), so the clock is proven by its reads (D-16): the
+    // product reads BuiltinServices.Clock once per evaluation (Evaluator.Run), that clock is the case's scripted one,
+    // and SystemClock is never handed to the engine, so the real clock is read 0 times.
     [TestMethod]
     public void SeededServices_TheProductReadsTheScriptedClock_OnEveryEvaluation()
     {
         var (run, context) = Begin();
         Step(run, "engine.build", Allow + "\nservices: { seed: 7, clock: \"2024-01-01T00:00:00Z\" }");
-        var clock = (ScriptedClock)((EngineEntry)context.Items[EngineEntry.KeyOf("default")]).Seams.Clock;
+        var entry = (EngineEntry)context.Items[EngineEntry.KeyOf("default")];
+        var clock = (ScriptedClock)entry.Seams.Clock;
         clock.Reads.Should().Be(0);
 
         Step(run, "engine.eval", "query: data.p.allow\ninput: { x: 1 }").Value("value").Should().Be(true);
         Step(run, "engine.eval", "query: data.p.allow\ninput: { x: 1 }").Value("value").Should().Be(true);
 
         clock.Reads.Should().Be(2);
+        entry.Engine!.ServicesClock.Should().BeSameAs(clock);
+        entry.Engine.ServicesClock.Should().NotBeOfType<NodaTime.SystemClock>();
     }
 
-    // The facade cannot enable print statements yet (printStatements, PG-17), so print() is erased at compile time
-    // and printOutput stays empty even with a sink.
+    // The facade cannot enable print statements yet (printStatements, PG-17), so print() is erased at compile time:
+    // printOutput is always [] and the sink receives nothing (D-16).
     [TestMethod]
     public void SeededServices_PrintErasedByTheFacade_PrintOutputIsEmpty()
     {
-        var (run, _) = Begin();
-        Step(run, "engine.build", "modules:\n  p.rego: \"package p\\nallow if {\\n  print(\\\"hi\\\", 1)\\n}\\n\"\nservices: { printSink: true }");
+        const string Module = "modules:\n  p.rego: \"package p\\nallow if {\\n  print(\\\"x\\\")\\n}\\n\"\nservices: { printSink: true }";
+        var (run, context) = Begin();
+        Step(run, "engine.build", Module);
 
         var eval = Step(run, "engine.eval", "query: data.p.allow");
 
         eval.Value("value").Should().Be(true);
         ((List<object?>)eval.Value("printOutput")!).Should().BeEmpty();
+        ((EngineEntry)context.Items[EngineEntry.KeyOf("default")]).Seams.PrintSink!.Lines.Should().BeEmpty();
+        var withPrint = () => Step(run, "engine.build", Module + "\nprintStatements: true");
+        withPrint.Should().Throw<ActionException>().Which.Message.Should().Contain("printStatements");
     }
 
     [TestMethod]
@@ -129,7 +138,11 @@ public sealed class EngineDriverTests
     [DataRow("typeCheckAnnotations: false", "engine.build.typeCheckAnnotations: not supported by OpaNet yet (PG-17)")]
     [DataRow("options: { optimize: 2 }", "engine.build.options.optimize: not supported by OpaNet yet (PG-17)")]
     [DataRow("builtinPackages: [ldap]", "unknown package 'ldap'")]
-    [DataRow("customBuiltins: []", "'customBuiltins' is not implemented in the C# binding yet")]
+    [DataRow("customBuiltins: []", "'customBuiltins' is not implemented in the C# binding yet (Stage 2.6")]
+    [DataRow("services: { timeProvider: fake }", "engine.build.services.timeProvider: not supported by OpaNet yet (PG-17)")]
+    [DataRow("services: { timeProvider: fake, autoAdvance: true }", "engine.build.services.timeProvider: not supported by OpaNet yet (PG-17)")]
+    [DataRow("services: { autoAdvance: true }", "engine.build.services.autoAdvance: not supported by OpaNet yet (PG-17)")]
+    [DataRow("services: { autoAdvanceMs: 100 }", "engine.build.services.autoAdvanceMs: not supported by OpaNet yet (PG-17)")]
     public void Build_OptionsTheFacadeCannotHonour_FailTheStep(string yaml, string message)
     {
         var (run, _) = Begin();
@@ -137,6 +150,36 @@ public sealed class EngineDriverTests
         var act = () => Step(run, "engine.build", yaml);
 
         act.Should().Throw<ActionException>().Which.Message.Should().Contain(message);
+    }
+
+    // Folders and YAML data fail the step until the switch-on stage that first reaches them adds them (D-17 (g)).
+    [TestMethod]
+    [DataRow("modulePaths: [policy]", "'modulePaths': policy is a folder")]
+    [DataRow("dataPaths: [data]", "'dataPaths': data is a directory or YAML file")]
+    [DataRow("dataPaths: [data.yaml]", "'dataPaths': data.yaml is a directory or YAML file")]
+    public void Build_FolderOrYamlPaths_FailTheStep(string yaml, string message)
+    {
+        using var temp = new TempDirFixture();
+        Directory.CreateDirectory(Path.Combine(temp.Path, "policy"));
+        Directory.CreateDirectory(Path.Combine(temp.Path, "data"));
+        File.WriteAllText(Path.Combine(temp.Path, "data.yaml"), "a: 1\n");
+        var (run, context) = Begin();
+        context.AddWorkspace(temp.Path, _ => { });
+
+        var act = () => Step(run, "engine.build", yaml);
+
+        act.Should().Throw<ActionException>().Which.Message.Should().Contain(message);
+    }
+
+    [TestMethod]
+    public void Eval_CancelWhenBuiltinEntered_FailsTheStepUntilStage26()
+    {
+        var (run, _) = Begin();
+        Step(run, "engine.build", Allow);
+
+        var act = () => Step(run, "engine.eval", "query: data.p.allow\ncancelWhenBuiltinEntered: test.block");
+
+        act.Should().Throw<ActionException>().Which.Message.Should().Contain("cancelWhenBuiltinEntered").And.Contain("Stage 2.6");
     }
 
     [TestMethod]
@@ -205,13 +248,15 @@ public sealed class EngineDriverTests
         var required = Step(run, "engine.inspect", "what: requiredCapabilities");
         var stages = Step(run, "engine.inspect", "what: stages");
         var annotations = () => Step(run, "engine.inspect", "what: annotations");
+        var ruleIndex = () => Step(run, "engine.inspect", "what: ruleIndex");
 
         options.Value("defaultRegoVersion").Should().Be("V2");
         options.Value("version").Should().Be(1L);
         ((OrderedMap)((List<object?>)options.Value("modules")!).Single()!).Value("text").Should().Be("package p\nn := count(input.xs)\n");
         ((List<object?>)((OrderedMap)required).Value("builtins")!).Should().Contain("count");
         ((List<object?>)stages.Value("stages")!).Should().Contain("CheckTypes");
-        annotations.Should().Throw<ActionException>().Which.Message.Should().Contain("not implemented in the C# binding yet");
+        annotations.Should().Throw<ActionException>().Which.Message.Should().Contain("'what: annotations' is not supported by OpaNet yet");
+        ruleIndex.Should().Throw<ActionException>().Which.Message.Should().Contain("'what: ruleIndex' is not supported by OpaNet yet");
     }
 
     [TestMethod]

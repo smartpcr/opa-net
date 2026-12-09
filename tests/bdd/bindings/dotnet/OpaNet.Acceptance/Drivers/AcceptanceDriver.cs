@@ -93,6 +93,12 @@ public abstract class AcceptanceDriver
         foreach (var path in step.TextList("modulePaths") ?? [])
         {
             var full = this.ResolvePath(step, "modulePaths", path);
+            if (Directory.Exists(full))
+            {
+                // The switch-on stage whose rehearsal first reaches a folder adds it (D-17 (g), HC-17).
+                throw step.Fail($"parameter 'modulePaths': {path} is a folder; folders are not implemented in the C# binding yet");
+            }
+
             if (!File.Exists(full))
             {
                 throw step.Fail($"parameter 'modulePaths': {full} does not exist");

@@ -25,6 +25,9 @@ public sealed class EngineDriver : AcceptanceDriver
     /// <summary>The plug-in packages the builder always registers.</summary>
     public static readonly IReadOnlySet<string> BuiltinPackages = new HashSet<string>(["crypto", "net", "graphql", "jsonschema"], StringComparer.Ordinal);
 
+    // services keys that need a TimeProvider seam the facade does not have (D-17 (d)).
+    private static readonly string[] TimeSeamKeys = ["timeProvider", "autoAdvance", "autoAdvanceMs", "advanceTimeMs"];
+
     private readonly IProductHost product;
 
     /// <summary>Initializes a new instance of the <see cref="EngineDriver"/> class.</summary>
@@ -59,15 +62,18 @@ public sealed class EngineDriver : AcceptanceDriver
 
         if (step.Has("customBuiltins"))
         {
-            throw step.Fail("parameter 'customBuiltins' is not implemented in the C# binding yet (Stage 2.3 follow-up, .forge/iter-notes.md)");
+            throw step.Fail("parameter 'customBuiltins' is not implemented in the C# binding yet (Stage 2.6, D-17 (b))");
         }
 
-        var services = ServicesSpec.Parse(step.Map("services"), $"{step.Action}.services");
-        if (services.FakeTime || services.AdvanceTimeMs is not null)
+        // BuiltinServices takes a NodaTime clock only and EvalOptions.Timeout runs on a real CancelAfter: the facade
+        // has no TimeProvider seam to hand a fake one to (PG-17, D-17 (d)).
+        var rawServices = step.Map("services");
+        if (rawServices is not null && TimeSeamKeys.FirstOrDefault(k => rawServices.Keys.Contains(k, StringComparer.Ordinal)) is { } timeKey)
         {
-            // BuiltinServices takes a NodaTime clock only; there is no TimeProvider to hand the product.
-            throw HandlerErrors.Unsupported(step.Action, services.FakeTime ? "services.timeProvider" : "services.advanceTimeMs", OptionsOwner);
+            throw HandlerErrors.Unsupported(step.Action, "services." + timeKey, OptionsOwner);
         }
+
+        var services = ServicesSpec.Parse(rawServices, $"{step.Action}.services");
 
         var name = step.Text("name") ?? "default";
         var modules = this.ReadModules(step);
@@ -123,7 +129,7 @@ public sealed class EngineDriver : AcceptanceDriver
         ArgumentNullException.ThrowIfNull(step);
         if (step.Has("cancelWhenBuiltinEntered"))
         {
-            throw step.Fail("parameter 'cancelWhenBuiltinEntered' needs customBuiltins, not implemented in the C# binding yet (.forge/iter-notes.md)");
+            throw step.Fail("parameter 'cancelWhenBuiltinEntered' needs customBuiltins, not implemented in the C# binding yet (Stage 2.6, D-17 (b))");
         }
 
         var entry = this.Entry(step);
@@ -153,7 +159,6 @@ public sealed class EngineDriver : AcceptanceDriver
             }
         }
 
-        var printed = entry.Seams.PrintSink?.Lines.Count ?? 0;
         var outcome = engine.EvaluateAsync(spec, cancel.Token).GetAwaiter().GetResult();
         if (step.Request.Cancellation.IsCancellationRequested)
         {
@@ -182,7 +187,8 @@ public sealed class EngineDriver : AcceptanceDriver
             .Set("error", null)
             .Set("trace", trace)
             .Set("metrics", outcome.MetricsJson is { } metrics ? JsonText.Read(metrics) : null)
-            .Set("printOutput", entry.Seams.PrintSink?.Lines.Skip(printed).Cast<object?>().ToList() ?? [])
+            // The product erases print() at compile time and the facade has no printStatements switch (PG-17, D-16).
+            .Set("printOutput", new List<object?>())
             .Set("durationMs", outcome.DurationMs)
             .Set("traceCounts", traceCounts)
             .Set("builtinCalls", calls)
@@ -216,7 +222,9 @@ public sealed class EngineDriver : AcceptanceDriver
             "profile" => Map(("profile", engine.Profile.Cast<object?>().ToList()), ("count", (long)engine.Profile.Count)),
             "requiredCapabilities" => Map(("builtins", engine.RequiredBuiltins.Cast<object?>().ToList())),
             "stages" => Map(("stages", engine.Stages.Cast<object?>().ToList())),
-            _ => throw step.Fail($"'what: {what}' is not implemented in the C# binding yet (.forge/iter-notes.md)"),
+            // The product stage whose cases first reach annotations or ruleIndex implements them (D-17 (c), HD-10).
+            "annotations" or "ruleIndex" => throw step.Fail($"'what: {what}' is not supported by OpaNet yet"),
+            _ => throw step.Fail($"parameter 'what': unknown value '{what}'; expected one of annotations, ruleIndex, requiredCapabilities, options, profile, stages"),
         };
     }
 
@@ -307,6 +315,13 @@ public sealed class EngineDriver : AcceptanceDriver
 
         foreach (var path in step.TextList("dataPaths") ?? [])
         {
+            // JSON files only; directories and YAML wait for the switch-on stage that first reaches them (D-17 (g)).
+            if (Directory.Exists(this.ResolvePath(step, "dataPaths", path))
+                || path.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".yml", StringComparison.OrdinalIgnoreCase))
+            {
+                throw step.Fail($"parameter 'dataPaths': {path} is a directory or YAML file; only JSON files are implemented in the C# binding yet");
+            }
+
             mounts.Add(new DataMount(this.ReadFile(step, "dataPaths", path), null));
         }
 

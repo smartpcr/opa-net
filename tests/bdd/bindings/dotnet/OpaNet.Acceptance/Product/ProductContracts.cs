@@ -52,6 +52,12 @@ public interface IProductEngine : IDisposable
     /// <summary>Gets the evaluations still running; each holds a <c>rego.eval</c> span and a dedicated thread.</summary>
     int RunningEvaluations { get; }
 
+    /// <summary>
+    /// Gets the clock the engine's <c>BuiltinServices</c> holds, the only clock the product's evaluator reads
+    /// (D-16): the case's <c>ScriptedClock</c>, never <c>SystemClock.Instance</c>.
+    /// </summary>
+    NodaTime.IClock ServicesClock { get; }
+
     /// <summary>Gets a value indicating whether the <c>RegoEngine</c> is still reachable (a weak reference).</summary>
     bool EngineAlive { get; }
 
