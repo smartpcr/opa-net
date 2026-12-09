@@ -339,6 +339,53 @@ public sealed class FileSystemDriverTests
     }
 
     [TestMethod]
+    public void Mutate_Symlink_LinksAFolder_ReplacingAFileOrALink_AndNeverWritesThroughOne()
+    {
+        var outside = new TempDirFixture(this.root.Path);
+        outside.WriteFile("keep.txt", "kept");
+        this.Begin();
+        this.Step("fixture.writeFiles", "files: { f.txt: a, d/a.txt: inside, out/x: old }");
+        var link = Path.Combine(this.Workspace, "out", "x");
+
+        // Replaces a file with a link to a folder outside the workspace (a junction on unprivileged Windows).
+        this.Step("fs.mutate", $"path: out/x\nop: symlink\ntarget: '{outside.Path}'").Value("ok").Should().Be(true);
+        new DirectoryInfo(link).Attributes.Should().HaveFlag(FileAttributes.ReparsePoint);
+        this.Step("fs.read", "path: out/x/keep.txt").Text("content").Should().Be("kept");
+
+        // Replaces that link; a relative target resolves against the workspace, not the link's folder.
+        this.Step("fs.mutate", "path: out/x\nop: symlink\ntarget: d");
+        this.Step("fs.read", "path: out/x/a.txt").Text("content").Should().Be("inside");
+
+        this.Failing("fs.mutate", "path: d\nop: symlink\ntarget: f.txt").Message.Should().Contain("is a directory");
+        this.Failing("fs.mutate", "path: out/x\nop: symlink").Message.Should().Contain("op symlink requires 'target'");
+        this.Failing("fs.mutate", "path: out/x/inner\nop: symlink\ntarget: d").Message.Should().Contain("goes through the link");
+        this.Failing("fs.mutate", "path: out/x/new.txt\nop: write\ncontent: x").Message.Should().Contain("goes through the link");
+        this.Failing("fs.mutate", "path: ../escape\nop: symlink\ntarget: d").Message.Should().Contain("outside the case's workspaces");
+
+        this.Step("fs.mutate", $"path: out/x\nop: symlink\ntarget: '{outside.Path}'");
+        this.Step("fs.mutate", "path: out/x\nop: delete");
+        ((List<object?>)this.Step("case.end").Value("leaks")!).Should().BeEmpty();
+        Directory.EnumerateFileSystemEntries(outside.Path).Should().ContainSingle().Which.Should().EndWith("keep.txt");
+    }
+
+    [TestMethod]
+    public void Mutate_Symlink_LinksAFile_OrFailsClearlyWithoutTheWindowsPrivilege()
+    {
+        this.Begin();
+        this.Step("fixture.writeFiles", "files: { t.txt: target, sub/t.txt: wrong, sub/l.txt: old }");
+        if (!CanCreateFileSymlink(this.root.Path))
+        {
+            this.Failing("fs.mutate", "path: sub/l.txt\nop: symlink\ntarget: t.txt").Message.Should().Contain("op symlink needs symlink privilege on Windows");
+            return;
+        }
+
+        this.Step("fs.mutate", "path: sub/l.txt\nop: symlink\ntarget: t.txt");
+        new FileInfo(Path.Combine(this.Workspace, "sub", "l.txt")).LinkTarget.Should().Be(Path.Combine(this.Workspace, "t.txt"));
+        this.Step("fs.read", "path: sub/l.txt").Text("content").Should().Be("target");
+        this.Failing("fs.mutate", "path: sub/l.txt\nop: write\ncontent: x").Message.Should().Contain("goes through the link");
+    }
+
+    [TestMethod]
     public void Mutate_Chmod_SetsTheMode_OrFailsWhereTheOsCannot()
     {
         this.Begin();
@@ -418,6 +465,22 @@ public sealed class FileSystemDriverTests
         var failure = act.Should().Throw<ActionException>().Which;
         failure.Reason.Should().Be("action");
         return failure;
+    }
+
+    // Whether this process may create a file symbolic link (always off Windows; on Windows, with the privilege or Developer Mode).
+    private static bool CanCreateFileSymlink(string dir)
+    {
+        var probe = Path.Combine(dir, $"symlink-probe-{Guid.NewGuid():N}");
+        try
+        {
+            File.CreateSymbolicLink(probe, Path.Combine(dir, "absent"));
+            File.Delete(probe);
+            return true;
+        }
+        catch (IOException) when (OperatingSystem.IsWindows())
+        {
+            return false;
+        }
     }
 
     // A junction on Windows (no privilege needed), a symbolic link elsewhere.

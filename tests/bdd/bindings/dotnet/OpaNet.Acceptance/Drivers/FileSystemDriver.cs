@@ -37,6 +37,9 @@ public sealed class FileSystemDriver : AcceptanceDriver
     /// <summary>The largest generated text whose value <c>fixture.generate</c> also captures.</summary>
     public const int SmallValueLimit = 1024 * 1024;
 
+    // ERROR_PRIVILEGE_NOT_HELD: Windows refused a symbolic link to a process without the symlink privilege.
+    private const int ErrorPrivilegeNotHeld = 1314;
+
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
     private static readonly Lazy<IReadOnlyDictionary<string, byte[]>> Corpus =
@@ -243,7 +246,8 @@ public sealed class FileSystemDriver : AcceptanceDriver
     /// <summary>
     /// <c>fs.mutate</c>: changes a file inside a workspace to set up a fault. Each <c>op</c> takes exactly its own
     /// parameters; an op the OS cannot perform (<c>chmod</c> on Windows) fails the step. <c>chmod</c> accepts a file or a
-    /// folder; every other op that needs an existing path needs a file.
+    /// folder; every other op that needs an existing path needs a file. <c>symlink</c> on Windows without the symlink
+    /// privilege links a folder target with a junction and fails the step for a file target.
     /// </summary>
     public OrderedMap Mutate(StepReader reader)
     {
@@ -519,6 +523,25 @@ public sealed class FileSystemDriver : AcceptanceDriver
         }
     }
 
+    private static void CreateJunction(StepReader reader, string path, string target)
+    {
+        // Windows paths cannot contain '"', so quoting each path keeps cmd from interpreting any other character.
+        var start = new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/d /c mklink /J \"{path}\" \"{target}\"")
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        using var mklink = System.Diagnostics.Process.Start(start)!;
+        var output = mklink.StandardOutput.ReadToEndAsync();
+        var error = mklink.StandardError.ReadToEnd();
+        mklink.WaitForExit();
+        if (mklink.ExitCode != 0 || !IsLink(path))
+        {
+            throw reader.Fail($"op symlink: creating a junction '{path}' -> '{target}' failed (exit {mklink.ExitCode}): {error.Trim()} {output.Result.Trim()}".TrimEnd());
+        }
+    }
+
     // Every existing component below the workspace root must be a real folder (and the target a real file, unless the
     // op acts on a link itself), so a link planted in a workspace cannot carry a write outside it.
     private static void EnsureNoLinks(StepReader reader, string root, string full, bool allowFinalLink)
@@ -549,13 +572,28 @@ public sealed class FileSystemDriver : AcceptanceDriver
         var resolved = this.Resolve(reader, target, write: false);
         File.Delete(path);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        if (Directory.Exists(resolved))
+        var folder = Directory.Exists(resolved);
+        try
         {
-            Directory.CreateSymbolicLink(path, resolved);
+            if (folder)
+            {
+                Directory.CreateSymbolicLink(path, resolved);
+            }
+            else
+            {
+                File.CreateSymbolicLink(path, resolved);
+            }
         }
-        else
+        catch (IOException ex) when (OperatingSystem.IsWindows() && (ex.HResult & 0xFFFF) == ErrorPrivilegeNotHeld)
         {
-            File.CreateSymbolicLink(path, resolved);
+            // Without SeCreateSymbolicLinkPrivilege or Developer Mode, a junction still plants a folder link; a file
+            // has no unprivileged equivalent.
+            if (!folder)
+            {
+                throw reader.Fail($"op symlink needs symlink privilege on Windows (Developer Mode or an elevated run) to link '{path}' to the file '{resolved}'; a folder target falls back to a junction");
+            }
+
+            CreateJunction(reader, path, resolved);
         }
     }
 

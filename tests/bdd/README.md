@@ -374,7 +374,11 @@ Every suite runs `case.begin` in `beforeEach` and `case.end` in `afterEach` (the
   a non-empty string.
 - `fs.list` returns paths with `/`, sorted ordinally, on both OSes (folders or `.tar.gz` entries; a missing path lists
   nothing). `fs.mutate` takes exactly the parameters of its `op`; `rename` moves a file or folder to `target`, which
-  must not exist; `chmod` fails the step on Windows.
+  must not exist; `chmod` fails the step on Windows. `symlink` replaces a file or link at `path` (never a folder)
+  with a link to `target`, which may lie outside the workspace and, when relative, resolves against the workspace,
+  not the link's folder. Creating a symbolic link on Windows needs `SeCreateSymbolicLinkPrivilege` or Developer Mode;
+  without it a folder target falls back to a directory junction (no privilege needed, and still a link every write
+  refuses), while a file target fails the step with `op symlink needs symlink privilege on Windows`.
 
 Smartpcr.BddSuite 0.8.1 sets `request.Ref` only when the run has a step observer (`suiterun --events`, or a
 `SuiteSession` whose `RunOptions.Observer` implements `IStepObserver`). The generated MSTest tests have none, so
