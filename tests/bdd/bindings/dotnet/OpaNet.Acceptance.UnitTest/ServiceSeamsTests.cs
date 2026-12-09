@@ -35,7 +35,6 @@ public sealed class ServiceSeamsTests
 
         first.Should().Be(expected);
         second.Should().Be(expected);
-        seams.BuiltinServices.Clock.Should().BeSameAs(seams.Clock);
         seams.TimeProvider.GetUtcNow().Should().Be(new DateTimeOffset(2024, 1, 2, 3, 4, 5, TimeSpan.Zero));
     }
 
@@ -57,6 +56,7 @@ public sealed class ServiceSeamsTests
 
         seams.Clock.GetCurrentInstant().Should().Be(Instant.FromDateTimeOffset(ServiceSeams.DefaultInstant));
         seams.Clock.Should().BeOfType<ScriptedClock>();
+        seams.Random.Seed.Should().Be(ServiceSeams.DefaultSeed);
         Enumerable.Range(0, 5).Select(_ => seams.Random.NextInt32(1000))
             .Should().Equal(Enumerable.Range(0, 5).Select(_ => again.Random.NextInt32(1000)));
         seams.DnsResolver.Should().BeNull();
@@ -76,6 +76,7 @@ public sealed class ServiceSeamsTests
 
         first.Should().Equal(Enumerable.Range(0, 8).Select(_ => b.NextInt32(1_000_000)));
         first.Should().NotEqual(Enumerable.Range(0, 8).Select(_ => c.NextInt32(1_000_000)));
+        a.Seed.Should().Be(7);
     }
 
     [TestMethod]
@@ -86,7 +87,6 @@ public sealed class ServiceSeamsTests
         seams.DnsResolver!.Resolve("EXAMPLE.test", CancellationToken.None).Should().Equal(IPAddress.Parse("10.0.0.1"), IPAddress.IPv6Loopback);
         var unknown = () => seams.DnsResolver.Resolve("other.test", CancellationToken.None);
         unknown.Should().Throw<SocketException>().Which.SocketErrorCode.Should().Be(SocketError.HostNotFound);
-        seams.BuiltinServices.DnsResolver.Should().BeSameAs(seams.DnsResolver);
     }
 
     [TestMethod]
@@ -94,9 +94,10 @@ public sealed class ServiceSeamsTests
     {
         var seams = Seams("printSink: true");
 
-        seams.BuiltinServices.PrintSink!.Print(null, "hello");
+        seams.PrintSink!.Print("hello");
+        seams.PrintSink.Print("world");
 
-        seams.PrintSink!.Lines.Should().Equal("hello");
+        seams.PrintSink.Lines.Should().Equal("hello", "world");
     }
 
     [TestMethod]

@@ -34,6 +34,12 @@
       TestCategory!=slow, is ANDed with it (tests/bdd/README.md, "Running the suites as tests").
     -->
     <AcceptanceDefaultTestCaseFilter>TestCategory=active&amp;TestCategory=gate</AcceptanceDefaultTestCaseFilter>
+    <!--
+      A version conflict in the harness closure (for example a product assembly built against YamlDotNet 18 beside
+      BddSuite's YamlDotNet 16) fails the gate build instead of a later handler at run time; see OpaNet.Acceptance.csproj
+      and HarnessDependencyClosureTests.
+    -->
+    <MSBuildWarningsAsErrors>$(MSBuildWarningsAsErrors);MSB3277</MSBuildWarningsAsErrors>
   </PropertyGroup>
 
   <Import Project="..\AcceptanceTestCaseFilter.targets" />

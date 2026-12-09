@@ -12,8 +12,6 @@ using System.Text;
 using Bdd.Suite.Actions;
 using Microsoft.Extensions.Time.Testing;
 using NodaTime;
-using OpaNet.Rego;
-using OpaNet.Rego.Runtime;
 
 /// <summary>
 /// The deterministic seams a case's engine or CLI runs against (ID-6, HC-8), built from a <see cref="ServicesSpec"/>.
@@ -21,6 +19,14 @@ using OpaNet.Rego.Runtime;
 /// is seeded with <see cref="DefaultSeed"/>, and there is no DNS, HTTP or print sink, so a builtin that needs one fails
 /// as the product does when the service is absent. The real clock, DNS and random source are never used.
 /// </summary>
+/// <remarks>
+/// Every seam is a harness-owned type with the member shape of the product seam it stands for (<c>IClock</c> is
+/// NodaTime's, shared with the product; <see cref="SeededRandomSource"/>, <see cref="MapDnsResolver"/> and
+/// <see cref="CapturingPrintSink"/> mirror <c>IRandom</c>, <c>IDnsResolver</c> and <c>IPrintSink</c>), because this
+/// assembly cannot reference <c>OpaNet.Runtime</c>: BddSuite pins JsonSchema.Net 7 and the product's closure needs
+/// JsonSchema.Net 9 (OpaNet.Acceptance.csproj). The product load context of Stage 2.3 adapts these seams one to one to
+/// <c>BuiltinServices</c>.
+/// </remarks>
 public sealed class ServiceSeams
 {
     /// <summary>The instant the default clock returns.</summary>
@@ -29,7 +35,7 @@ public sealed class ServiceSeams
     /// <summary>The default random seed.</summary>
     public const int DefaultSeed = 42;
 
-    private ServiceSeams(ServicesSpec spec, IClock clock, IRandom random, IDnsResolver? dns, HttpMessageHandler? http, CapturingPrintSink? printSink)
+    private ServiceSeams(ServicesSpec spec, IClock clock, SeededRandomSource random, MapDnsResolver? dns, HttpMessageHandler? http, CapturingPrintSink? printSink)
     {
         this.Spec = spec;
         this.Clock = clock;
@@ -51,10 +57,10 @@ public sealed class ServiceSeams
     public IClock Clock { get; }
 
     /// <summary>Gets the random source (<c>rand.intn</c>, <c>uuid.rfc4122</c>).</summary>
-    public IRandom Random { get; }
+    public SeededRandomSource Random { get; }
 
     /// <summary>Gets the DNS resolver (<c>net.lookup_ip_addr</c>), or <see langword="null"/>.</summary>
-    public IDnsResolver? DnsResolver { get; }
+    public MapDnsResolver? DnsResolver { get; }
 
     /// <summary>Gets the outbound HTTP handler (<c>http.send</c>), or <see langword="null"/>.</summary>
     public HttpMessageHandler? Http { get; }
@@ -64,9 +70,6 @@ public sealed class ServiceSeams
 
     /// <summary>Gets the fake time provider (timeouts, cache expiry), started at the first clock instant.</summary>
     public FakeTimeProvider TimeProvider { get; }
-
-    /// <summary>Gets the seams as the product's <see cref="BuiltinServices"/>.</summary>
-    public BuiltinServices BuiltinServices => new(this.Clock, this.Random, this.Http, this.DnsResolver, this.PrintSink);
 
     /// <summary>Returns the default seams.</summary>
     public static ServiceSeams Default() => From(ServicesSpec.None);
@@ -79,7 +82,7 @@ public sealed class ServiceSeams
     {
         ArgumentNullException.ThrowIfNull(spec);
         var clock = new ScriptedClock(spec.Clock ?? [DefaultInstant]);
-        var random = new SeededRandom(spec.Seed ?? DefaultSeed);
+        var random = new SeededRandomSource(spec.Seed ?? DefaultSeed);
         var dns = spec.Dns is null ? null : new MapDnsResolver(spec.Dns);
         HttpMessageHandler? http = null;
         if (spec.HttpStub is { } stub)
@@ -123,8 +126,51 @@ public sealed class ScriptedClock : IClock
     }
 }
 
-/// <summary>A DNS resolver answering from a fixed map; any other host is not found.</summary>
-public sealed class MapDnsResolver : IDnsResolver
+/// <summary>
+/// A random source seeded once, with the algorithm and locking of the product's <c>SeededRandom</c> (<c>IRandom</c>):
+/// the same seed gives the same sequence on every OS and run.
+/// </summary>
+public sealed class SeededRandomSource
+{
+    private readonly Random random;
+    private readonly Lock gate = new();
+
+    /// <summary>Initializes a new instance of the <see cref="SeededRandomSource"/> class.</summary>
+    /// <param name="seed">The seed.</param>
+    public SeededRandomSource(int seed)
+    {
+        this.random = new Random(seed);
+        this.Seed = seed;
+    }
+
+    /// <summary>Gets the seed.</summary>
+    public int Seed { get; }
+
+    /// <summary>Returns a non-negative integer below <paramref name="maxExclusive"/> (<c>IRandom.NextInt32</c>).</summary>
+    /// <param name="maxExclusive">The exclusive upper bound; must be positive.</param>
+    /// <returns>The next value.</returns>
+    public int NextInt32(int maxExclusive)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxExclusive);
+        lock (this.gate)
+        {
+            return this.random.Next(maxExclusive);
+        }
+    }
+
+    /// <summary>Fills <paramref name="buffer"/> with random bytes (<c>IRandom.NextBytes</c>).</summary>
+    /// <param name="buffer">The buffer to fill.</param>
+    public void NextBytes(Span<byte> buffer)
+    {
+        lock (this.gate)
+        {
+            this.random.NextBytes(buffer);
+        }
+    }
+}
+
+/// <summary>A DNS resolver answering from a fixed map; any other host is not found (<c>IDnsResolver</c>).</summary>
+public sealed class MapDnsResolver
 {
     private readonly IReadOnlyDictionary<string, IReadOnlyList<IPAddress>> hosts;
 
@@ -135,7 +181,11 @@ public sealed class MapDnsResolver : IDnsResolver
         this.hosts = new Dictionary<string, IReadOnlyList<IPAddress>>(hosts, StringComparer.OrdinalIgnoreCase);
     }
 
-    /// <inheritdoc/>
+    /// <summary>Returns the addresses of <paramref name="host"/> (<c>IDnsResolver.Resolve</c>).</summary>
+    /// <param name="host">The host name, matched case-insensitively.</param>
+    /// <param name="cancellationToken">Cancels the lookup.</param>
+    /// <returns>The mapped addresses.</returns>
+    /// <exception cref="SocketException">The host is not in the map (<see cref="SocketError.HostNotFound"/>).</exception>
     public IReadOnlyList<IPAddress> Resolve(string host, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -145,8 +195,8 @@ public sealed class MapDnsResolver : IDnsResolver
     }
 }
 
-/// <summary>A print sink keeping every line in order.</summary>
-public sealed class CapturingPrintSink : IPrintSink
+/// <summary>A print sink keeping every line in order (<c>IPrintSink</c>; the source location is not kept).</summary>
+public sealed class CapturingPrintSink
 {
     private readonly List<string> lines = [];
 
@@ -162,8 +212,9 @@ public sealed class CapturingPrintSink : IPrintSink
         }
     }
 
-    /// <inheritdoc/>
-    public void Print(Location? location, string message)
+    /// <summary>Appends <paramref name="message"/> (<c>IPrintSink.Print</c>).</summary>
+    /// <param name="message">The printed line.</param>
+    public void Print(string message)
     {
         lock (this.lines)
         {
