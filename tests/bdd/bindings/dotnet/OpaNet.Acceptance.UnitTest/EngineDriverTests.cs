@@ -143,7 +143,6 @@ public sealed class EngineDriverTests
     [DataRow("builtinPackages: [ldap]", "unknown package 'ldap'")]
     [DataRow("builtinPackages: [crypto]", "engine.build.builtinPackages: not supported by OpaNet yet (PG-17)")]
     [DataRow("builtinPackages: []", "engine.build.builtinPackages: not supported by OpaNet yet (PG-17)")]
-    [DataRow("customBuiltins: []", "'customBuiltins' is not implemented in the C# binding yet (Stage 2.6")]
     [DataRow("services: { timeProvider: fake }", "engine.build.services.timeProvider: not supported by OpaNet yet (PG-17)")]
     [DataRow("services: { timeProvider: fake, autoAdvance: true }", "engine.build.services.timeProvider: not supported by OpaNet yet (PG-17)")]
     [DataRow("services: { autoAdvance: true }", "engine.build.services.autoAdvance: not supported by OpaNet yet (PG-17)")]
@@ -235,14 +234,14 @@ public sealed class EngineDriverTests
     }
 
     [TestMethod]
-    public void Eval_CancelWhenBuiltinEntered_FailsTheStepUntilStage26()
+    public void Eval_CancelWhenBuiltinEntered_NotATestBuiltinOfTheEngine_FailsTheStep()
     {
         var (run, _) = Begin();
         Step(run, "engine.build", Allow);
 
         var act = () => Step(run, "engine.eval", "query: data.p.allow\ncancelWhenBuiltinEntered: test.block");
 
-        act.Should().Throw<ActionException>().Which.Message.Should().Contain("cancelWhenBuiltinEntered").And.Contain("Stage 2.6");
+        act.Should().Throw<ActionException>().Which.Message.Should().Contain("cancelWhenBuiltinEntered").And.Contain("'test.block' is not a test builtin of engine 'default'");
     }
 
     [TestMethod]

@@ -71,10 +71,7 @@ public sealed partial class EngineDriver : AcceptanceDriver
             }
         }
 
-        if (step.Has("customBuiltins"))
-        {
-            throw step.Fail("parameter 'customBuiltins' is not implemented in the C# binding yet (Stage 2.6, D-17 (b))");
-        }
+        var testBuiltins = step.TestBuiltins("customBuiltins");
 
         // BuiltinServices takes a NodaTime clock only and EvalOptions.Timeout runs on a real CancelAfter: the facade
         // has no TimeProvider seam to hand a fake one to (PG-17, D-17 (d)).
@@ -97,6 +94,7 @@ public sealed partial class EngineDriver : AcceptanceDriver
             throw HandlerErrors.Unsupported(step.Action, "typeCheckAnnotations", OptionsOwner);
         }
 
+        var probe = testBuiltins.Count > 0 ? new TestBuiltinProbe(testBuiltins.Select(b => b.Name)) : null;
         var spec = new EngineSpec(
             modules,
             step.Int32("regoVersion") ?? 2,
@@ -104,7 +102,9 @@ public sealed partial class EngineDriver : AcceptanceDriver
             this.ReadData(step),
             bundles,
             this.ReadSchemas(step),
-            ServiceSeams.From(services));
+            ServiceSeams.From(services),
+            testBuiltins,
+            probe);
         // Taken before the build, so a rego.compile activity the build leaves running is counted too.
         var leftBehind = LeftBehindProbe.Start();
         var outcome = this.product.BuildEngine(spec);
@@ -127,7 +127,7 @@ public sealed partial class EngineDriver : AcceptanceDriver
         options.Set("dataMounts", (long)spec.Data.Count);
         options.Set("bundles", step.TextList("bundles")?.Cast<object?>().ToList() ?? []);
 
-        var entry = new EngineEntry(name, version, outcome.Engine, outcome.Errors, spec.Seams, options, leftBehind);
+        var entry = new EngineEntry(name, version, outcome.Engine, outcome.Errors, spec.Seams, options, leftBehind, probe);
         this.Case.Items[key] = entry;
         if (entry.Engine is not null)
         {
@@ -149,14 +149,14 @@ public sealed partial class EngineDriver : AcceptanceDriver
     public OrderedMap Eval(StepReader step)
     {
         ArgumentNullException.ThrowIfNull(step);
-        if (step.Has("cancelWhenBuiltinEntered"))
-        {
-            throw step.Fail("parameter 'cancelWhenBuiltinEntered' needs customBuiltins, not implemented in the C# binding yet (Stage 2.6, D-17 (b))");
-        }
-
         var entry = this.Entry(step);
         var engine = entry.Engine
             ?? throw step.Fail($"engine '{entry.Name}' did not build: {string.Join("; ", entry.BuildErrors.Select(e => e.Message))}");
+        var cancelOn = step.Text("cancelWhenBuiltinEntered");
+        if (cancelOn is not null && entry.Probe?.Contains(cancelOn) != true)
+        {
+            throw step.Fail($"parameter 'cancelWhenBuiltinEntered': '{cancelOn}' is not a test builtin of engine '{entry.Name}'; register it in engine.build customBuiltins");
+        }
         var spec = new EvalSpec(
             step.RequiredText("query"),
             this.ReadInput(step),
@@ -183,7 +183,7 @@ public sealed partial class EngineDriver : AcceptanceDriver
             }
         }
 
-        var outcome = engine.EvaluateAsync(spec, cancel.Token).GetAwaiter().GetResult();
+        var outcome = EvaluateCancellable(engine, spec, cancel, entry.Probe, cancelOn);
         if (step.Request.Cancellation.IsCancellationRequested)
         {
             throw HandlerErrors.TimedOut(step.Request, "engine.eval");
@@ -197,8 +197,15 @@ public sealed partial class EngineDriver : AcceptanceDriver
             traceCounts.Set(group.Key, (long)group.Count());
         }
 
+        var counts = new Dictionary<string, long>(outcome.BuiltinCalls, StringComparer.Ordinal);
+        foreach (var testBuiltin in entry.Probe?.Names ?? [])
+        {
+            // A test builtin the evaluation never reached is reported as 0, so a short-circuit is assertable.
+            counts.TryAdd(testBuiltin, 0L);
+        }
+
         var calls = new OrderedMap();
-        foreach (var (builtin, count) in outcome.BuiltinCalls.OrderBy(c => c.Key, StringComparer.Ordinal))
+        foreach (var (builtin, count) in counts.OrderBy(c => c.Key, StringComparer.Ordinal))
         {
             calls.Set(builtin, count);
         }
@@ -300,6 +307,39 @@ public sealed partial class EngineDriver : AcceptanceDriver
             .Set("liveActivities", (long)liveActivities)
             .Set("threadDelta", (long)threadDelta)
             .Build();
+    }
+
+    // cancelWhenBuiltinEntered: the evaluation's own source is cancelled once the builtin is entered during this
+    // evaluation; the step's timeoutSec (linked into cancel) bounds the wait for that entry.
+    private static EvalOutcome EvaluateCancellable(IProductEngine engine, EvalSpec spec, CancellationTokenSource cancel, TestBuiltinProbe? probe, string? cancelOn)
+    {
+        if (probe is null || cancelOn is null)
+        {
+            return engine.EvaluateAsync(spec, cancel.Token).GetAwaiter().GetResult();
+        }
+
+        using var stopWatching = new CancellationTokenSource();
+        var watcher = probe.WhenEntered(cancelOn, probe.Entries(cancelOn), stopWatching.Token).ContinueWith(
+            entered =>
+            {
+                if (entered.IsCompletedSuccessfully)
+                {
+                    cancel.Cancel();
+                }
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.None,
+            TaskScheduler.Default);
+        try
+        {
+            return engine.EvaluateAsync(spec, cancel.Token).GetAwaiter().GetResult();
+        }
+        finally
+        {
+            // Stopped and awaited before the caller disposes cancel.
+            stopWatching.Cancel();
+            watcher.GetAwaiter().GetResult();
+        }
     }
 
     // timeoutSec is a runtime key (StepReader.RuntimeKeys); the 10% margin leaves the runtime's own deadline unhit.

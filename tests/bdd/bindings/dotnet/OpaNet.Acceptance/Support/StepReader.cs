@@ -169,6 +169,9 @@ public sealed class StepReader
         return param.HasDefault ? JsonDocument.Parse(JsonText.Write(param.Default, $"{this.Action}.{name}")) : null;
     }
 
+    /// <summary>Reads a list of test builtins (<c>engine.build</c> <c>customBuiltins</c>, D-17 (b)); empty when absent.</summary>
+    public IReadOnlyList<TestBuiltinSpec> TestBuiltins(string name) => TestBuiltinSpec.Read(this, name);
+
     /// <summary>Returns a failed-step exception naming the action and the case.</summary>
     public ActionException Fail(string message) => HandlerErrors.Failed(this.Request, message);
 
