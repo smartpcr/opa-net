@@ -26,12 +26,27 @@ public sealed partial class ProductBridgeHost
         try
         {
             var capabilities = ResolveCapabilities(spec.Capabilities);
+            var testBuiltins = spec.TestBuiltins ?? [];
+            if (testBuiltins.Count > 0)
+            {
+                // Auto-declares even without capabilities, overriding a capabilities file's declaration. This differs
+                // from PLG-015 ("capabilities declare them"); stage-pg-17 owns the gap (README, D-17 (b)).
+                capabilities = TestBuiltins.Declare(spec.Capabilities, capabilities, testBuiltins);
+            }
+
             profile = Names(capabilities);
             var services = SeamsAdapter.ToBuiltinServices(spec.Seams);
             var builder = new RegoEngineBuilder()
                 .WithBuiltinServices(services)
-                .WithCapabilities(capabilities)
-                .ConfigureBuiltins(counters.Wrap);
+                .WithCapabilities(capabilities);
+            if (testBuiltins.Count > 0)
+            {
+                // Before counters.Wrap, so builtinCalls counts the test builtins too.
+                var probe = spec.Probe ?? throw new ArgumentException("an engine with test builtins needs a probe", nameof(spec));
+                builder.ConfigureBuiltins(TestBuiltins.Register(testBuiltins, probe));
+            }
+
+            builder.ConfigureBuiltins(counters.Wrap);
             if (spec.RegoVersion != 2)
             {
                 // The product, not the harness, rejects v0 (opanet_invalid_rego_version).

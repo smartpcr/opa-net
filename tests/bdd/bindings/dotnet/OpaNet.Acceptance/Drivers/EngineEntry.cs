@@ -25,7 +25,8 @@ public sealed class EngineEntry : IAsyncDisposable
     /// <param name="seams">The services the engine's builtins run against.</param>
     /// <param name="options">The honoured options, as <c>engine.inspect what: options</c> echoes them.</param>
     /// <param name="leftBehind">The activity mark and thread baseline taken before the build.</param>
-    public EngineEntry(string name, int version, IProductEngine? engine, IReadOnlyList<ProductError> buildErrors, ServiceSeams seams, OrderedMap options, LeftBehindProbe leftBehind)
+    /// <param name="probe">Records the entries into the engine's test builtins; <see langword="null"/> when it has none.</param>
+    public EngineEntry(string name, int version, IProductEngine? engine, IReadOnlyList<ProductError> buildErrors, ServiceSeams seams, OrderedMap options, LeftBehindProbe leftBehind, TestBuiltinProbe? probe = null)
     {
         this.Name = name;
         this.Version = version;
@@ -34,6 +35,7 @@ public sealed class EngineEntry : IAsyncDisposable
         this.Seams = seams;
         this.Options = options;
         this.LeftBehind = leftBehind;
+        this.Probe = probe;
     }
 
     /// <summary>Gets the engine name.</summary>
@@ -57,6 +59,9 @@ public sealed class EngineEntry : IAsyncDisposable
     /// <summary>Gets what <c>engine.dispose</c> measures the activities and threads left behind against.</summary>
     public LeftBehindProbe LeftBehind { get; }
 
+    /// <summary>Gets the entries into the engine's test builtins (D-17 (b)), or <see langword="null"/> when it has none.</summary>
+    public TestBuiltinProbe? Probe { get; }
+
     /// <summary>Gets a value indicating whether an evaluation is still running.</summary>
     public bool StillRunning => this.Engine?.RunningEvaluations > 0;
 
@@ -66,6 +71,7 @@ public sealed class EngineEntry : IAsyncDisposable
     /// <inheritdoc/>
     public ValueTask DisposeAsync()
     {
+        this.Probe?.Dispose();
         this.Engine?.Dispose();
         return ValueTask.CompletedTask;
     }
