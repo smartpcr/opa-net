@@ -14,9 +14,17 @@
     `context.Properties.TryGetValue` in BddSuite.Run.g.cs (CS1061: 3.x Properties is a non-generic IDictionary). No
     generator configuration, suite content or later 0.8.x removes both, so BddSuiteMsTest3Compatibility below compiles
     rewritten copies instead of the generator's files: the display name moves to the TestMethodAttribute(string)
-    constructor and the run-setting lookup uses IDictionary.Contains and the indexer. Nothing else changes, and the
-    generator's own files are left as written. Remove the targets once an upstream 0.8.x emits MSTest 3-compatible
-    code (R-2 removal trigger).
+    constructor and the run-setting lookup uses IDictionary.Contains and the indexer. The generator's own files are
+    left as written. Remove those two rewrites once an upstream 0.8.x emits MSTest 3-compatible code (R-2 removal
+    trigger).
+
+    Generated run case identity (D-18, approved by operator answer `generated-run-case-identity`, 2026-12-09; AD-14):
+    the generated code calls Bdd.Suite.Testing.BddSuiteRun, whose run has no step observer, so 0.8.1 gives no step an
+    ActionRequest.Ref and case.begin cannot identify its case (AD-5). A third literal rewrite redirects
+    `global::Bdd.Suite.Testing.BddSuiteRun.` to `global::OpaNet.Acceptance.MsTest.ObservedSuiteRun.` (ObservedSuiteRun.cs
+    beside this file), the same run built on public API with a CaseIdentityObserver attached. Nothing else changes.
+    Remove the third rewrite and ObservedSuiteRun once an upstream release sets Ref in generated runs (its own removal
+    trigger, independent of R-2).
   -->
   <PropertyGroup>
     <!-- Explicit override: Directory.Build.props would otherwise give Windows legs net462;net10.0 (C-20, HC-1). -->
@@ -57,9 +65,9 @@
   </ItemGroup>
 
   <!--
-    The two AD-14 rewrites run in this inline task, not in MSBuild properties: the text never passes through an MSBuild
+    The three AD-14 rewrites run in this inline task, not in MSBuild properties: the text never passes through an MSBuild
     item, so MSBuild on Unix cannot turn the `\` of a `\"` escape into `/` (D-15). GeneratedSuitesRewriteTests checks
-    every copy against its source after the same two literal rewrites.
+    every copy against its source after the same three literal rewrites.
   -->
   <UsingTask TaskName="BddSuiteMsTest3Rewrite" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
     <ParameterGroup>
@@ -75,10 +83,16 @@ var text = File.ReadAllText(Source)
     .Replace(".TestMethod(DisplayName = ", ".TestMethod(")
     .Replace(
         "context.Properties.TryGetValue(name, out var value) ? value as string : null",
-        "context.Properties.Contains(name) ? context.Properties[name] as string : null");
+        "context.Properties.Contains(name) ? context.Properties[name] as string : null")
+    .Replace("global::Bdd.Suite.Testing.BddSuiteRun.", "global::OpaNet.Acceptance.MsTest.ObservedSuiteRun.");
 if (text.Contains("DisplayName =") || text.Contains("Properties.TryGetValue"))
 {
     Log.LogError("BddSuiteMsTest3Compatibility: " + Source + " still has an MSTest 4-only construct the rewrite does not recognize; update the rewrite or the generator pin.");
+    return false;
+}
+if (text.Contains("Bdd.Suite.Testing.BddSuiteRun."))
+{
+    Log.LogError("BddSuiteMsTest3Compatibility: " + Source + " still calls Bdd.Suite.Testing.BddSuiteRun, whose run gives no step an ActionRequest.Ref; update the ObservedSuiteRun rewrite or the generator pin (D-18).");
     return false;
 }
 var encoding = new UTF8Encoding(false);
