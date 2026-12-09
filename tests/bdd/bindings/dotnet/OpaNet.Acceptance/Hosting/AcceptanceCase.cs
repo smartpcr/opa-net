@@ -47,8 +47,15 @@ public sealed class AcceptanceCase
     {
         var workspace = new WorkspaceResource(path, this.time, delete: delete);
         this.Resources.Push($"workspace {path}", workspace);
+        this.Workspace = path;
         return workspace;
     }
+
+    /// <summary>
+    /// Gets the most recently added workspace, the base of the relative paths steps give (architecture 2.7), or
+    /// <see langword="null"/> when the case has none.
+    /// </summary>
+    public string? Workspace { get; private set; }
 
     /// <summary>Disposes every resource of the case, newest first.</summary>
     public Task<ResourceDisposal> EndAsync() => this.Resources.DisposeAllAsync();

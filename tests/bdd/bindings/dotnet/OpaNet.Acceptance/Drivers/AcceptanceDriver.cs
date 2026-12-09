@@ -34,4 +34,44 @@ public abstract class AcceptanceDriver
 
     /// <summary>Gets the deterministic services.</summary>
     public ServiceSeams Seams { get; }
+
+    /// <summary>
+    /// Resolves a path a step gives: an absolute path as is, a relative one against the case's most recent workspace
+    /// (<see cref="AcceptanceCase.Workspace"/>).
+    /// </summary>
+    /// <param name="step">The step, for the error message.</param>
+    /// <param name="name">The parameter the path came from.</param>
+    /// <param name="path">The path.</param>
+    /// <returns>The full path.</returns>
+    /// <exception cref="Bdd.Suite.Actions.ActionException">The path is relative and the case has no workspace.</exception>
+    protected string ResolvePath(StepReader step, string name, string path)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        if (Path.IsPathRooted(path))
+        {
+            return path;
+        }
+
+        var workspace = this.Case.Workspace
+            ?? throw step.Fail($"parameter '{name}' is the relative path '{path}', but the case has no fixture.workspace");
+        return Path.GetFullPath(Path.Combine(workspace, path));
+    }
+
+    /// <summary>
+    /// Reads a <c>regoVersion</c> parameter: 1 or 2, defaulting to the product's V2. Rego v0 fails the step: OpaNet
+    /// parses v1 and v2 only.
+    /// </summary>
+    /// <param name="step">The step.</param>
+    /// <returns>1 or 2.</returns>
+    protected static int RegoVersion(StepReader step)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        return step.Int32("regoVersion") switch
+        {
+            null => 2,
+            1 => 1,
+            2 => 2,
+            var other => throw step.Fail($"parameter 'regoVersion' is {other}; OpaNet parses Rego v1 and v2 only"),
+        };
+    }
 }

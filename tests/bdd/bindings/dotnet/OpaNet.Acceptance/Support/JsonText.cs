@@ -30,6 +30,45 @@ public static class JsonText
         return Encoding.UTF8.GetString(stream.ToArray());
     }
 
+    /// <summary>
+    /// Returns <paramref name="json"/> as a suite value: objects as <see cref="OrderedMap"/> in document order, arrays
+    /// as lists, integers as <see cref="long"/> (other numbers as <see cref="double"/>).
+    /// </summary>
+    /// <param name="json">The JSON text.</param>
+    public static object? Read(string json)
+    {
+        ArgumentNullException.ThrowIfNull(json);
+        using var document = JsonDocument.Parse(json);
+        return ReadValue(document.RootElement);
+    }
+
+    private static object? ReadValue(JsonElement element)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Object:
+                var map = new OrderedMap();
+                foreach (var property in element.EnumerateObject())
+                {
+                    map.Set(property.Name, ReadValue(property.Value));
+                }
+
+                return map;
+            case JsonValueKind.Array:
+                return element.EnumerateArray().Select(ReadValue).ToList();
+            case JsonValueKind.String:
+                return element.GetString();
+            case JsonValueKind.Number:
+                return element.TryGetInt64(out var integer) ? integer : element.GetDouble();
+            case JsonValueKind.True:
+                return true;
+            case JsonValueKind.False:
+                return false;
+            default:
+                return null;
+        }
+    }
+
     private static void WriteValue(Utf8JsonWriter writer, object? value, string what)
     {
         switch (value)

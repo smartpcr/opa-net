@@ -1,0 +1,35 @@
+<Project>
+
+  <!--
+    Copies the product closure beside a harness output (implementation plan Stage 2.3): builds
+    OpaNet.Acceptance.ProductBridge and copies its whole output (the bridge, OpaNet*, JsonSchema.Net 9, YamlDotNet 18
+    and their dependencies) to $(OutDir)product\, where OpaNet.Acceptance's ProductLoadContext loads it.
+
+    The bridge is built through the MSBuild task rather than a ProjectReference: a ProjectReference, even with
+    ReferenceOutputAssembly=false, would bring JsonSchema.Net 9 and YamlDotNet 18 into this project's restore graph and
+    output, beside BddSuite's JsonSchema.Net 7 and YamlDotNet 16 (HarnessDependencyClosureTests). The bridge inherits
+    this project's global properties (Configuration, Platform), so a solution build that also builds it builds it once.
+  -->
+  <PropertyGroup>
+    <AcceptanceProductBridgeProject>$(MSBuildThisFileDirectory)OpaNet.Acceptance.ProductBridge\OpaNet.Acceptance.ProductBridge.csproj</AcceptanceProductBridgeProject>
+  </PropertyGroup>
+
+  <Target Name="AcceptanceProductCopy" AfterTargets="CopyFilesToOutputDirectory" Condition="'$(DesignTimeBuild)' != 'true'">
+    <MSBuild Projects="$(AcceptanceProductBridgeProject)" Targets="Build" Properties="TargetFramework=net10.0" RemoveProperties="RuntimeIdentifier;SelfContained">
+      <Output TaskParameter="TargetOutputs" ItemName="_AcceptanceProductBridgeAssembly" />
+    </MSBuild>
+    <Error Condition="'@(_AcceptanceProductBridgeAssembly)' == ''" Text="$(AcceptanceProductBridgeProject) built no assembly to copy to product\." />
+    <PropertyGroup>
+      <!-- Set here, not at import: the project body imports this file before the SDK defines OutDir. -->
+      <AcceptanceProductFolder>$(OutDir)product\</AcceptanceProductFolder>
+      <_AcceptanceProductBridgeOutput>@(_AcceptanceProductBridgeAssembly->'%(RootDir)%(Directory)')</_AcceptanceProductBridgeOutput>
+    </PropertyGroup>
+    <ItemGroup>
+      <_AcceptanceProductFile Include="$(_AcceptanceProductBridgeOutput)**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_AcceptanceProductFile)" DestinationFiles="@(_AcceptanceProductFile->'$(AcceptanceProductFolder)%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true">
+      <Output TaskParameter="DestinationFiles" ItemName="FileWrites" />
+    </Copy>
+  </Target>
+
+</Project>

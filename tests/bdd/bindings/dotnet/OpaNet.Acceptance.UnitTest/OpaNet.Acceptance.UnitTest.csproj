@@ -26,6 +26,8 @@
   </PropertyGroup>
 
   <Import Project="..\AcceptanceTestCaseFilter.targets" />
+  <!-- The product closure in product\, for the driver tests (ProductLoadContext). -->
+  <Import Project="..\AcceptanceProduct.targets" />
 
   <ItemGroup>
     <ProjectReference Include="..\OpaNet.Acceptance\OpaNet.Acceptance.csproj" />

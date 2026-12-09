@@ -7,9 +7,11 @@
 namespace OpaNet.Acceptance.UnitTest;
 
 using System.Reflection;
+using System.Runtime.Loader;
 using FluentAssertions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using OpaNet.Acceptance.Cli.Ledger;
+using OpaNet.Acceptance.Product;
 using OpaNet.Acceptance.Suites;
 
 /// <summary>
@@ -17,7 +19,8 @@ using OpaNet.Acceptance.Suites;
 /// needs JsonSchema.Net 9 and YamlDotNet 18 and cannot share it (OpaNet.Acceptance.csproj). These tests load every
 /// assembly the harness references, transitively, from this output, so a missing or mismatched dependency fails on
 /// the gate instead of as a <see cref="FileNotFoundException"/> or <see cref="FileLoadException"/> in a later
-/// handler, and they keep product assemblies out of the harness until Stage 2.3 loads them in their own context.
+/// handler, and they keep product assemblies out of the harness: the product closure loads only in its own
+/// <see cref="ProductLoadContext"/> (Stage 2.3), from the product folder, which must leave BddSuite's versions alone.
 /// </summary>
 [TestClass]
 public sealed class HarnessDependencyClosureTests
@@ -73,6 +76,83 @@ public sealed class HarnessDependencyClosureTests
         var reached = Walk().Select(edge => edge.Reference.Name).ToHashSet(StringComparer.Ordinal);
 
         reached.Should().Contain(["Bdd.Suite", "YamlDotNet", "JsonSchema.Net", "OpaNet.TestFixtures", "NodaTime"]);
+    }
+
+    [TestMethod]
+    public void TheProductClosure_LoadsInTheProductContext()
+    {
+        var context = ProductLoadContext.Shared;
+        var bridge = context.LoadFromAssemblyPath(context.BridgePath);
+        var failures = new List<string>();
+        var loaded = new Dictionary<string, Assembly>(StringComparer.Ordinal);
+
+        // Every OpaNet* assembly the bridge ships, including the ones it does not reference yet (the facade, the
+        // builtin plug-ins), and everything they reference.
+        var seeds = Directory.EnumerateFiles(Path.GetDirectoryName(context.BridgePath)!, "OpaNet*.dll")
+            .Select(Path.GetFileNameWithoutExtension)
+            .Where(IsProduct)
+            .Select(name => context.LoadFromAssemblyName(new AssemblyName(name!)))
+            .ToList();
+        foreach (var seed in seeds)
+        {
+            loaded[seed.GetName().Name!] = seed;
+        }
+
+        var queue = new Queue<Assembly>(seeds.Prepend(bridge));
+        while (queue.TryDequeue(out var assembly))
+        {
+            foreach (var reference in assembly.GetReferencedAssemblies())
+            {
+                if (loaded.ContainsKey(reference.Name!))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    var next = context.LoadFromAssemblyName(reference);
+                    loaded[reference.Name!] = next;
+                    if (AssemblyLoadContext.GetLoadContext(next) == context)
+                    {
+                        queue.Enqueue(next);
+                    }
+                }
+                catch (Exception e) when (e is FileNotFoundException or FileLoadException or BadImageFormatException)
+                {
+                    failures.Add($"{assembly.GetName().Name} -> {reference.FullName}: {e.GetType().Name}: {e.Message}");
+                }
+            }
+        }
+
+        failures.Should().BeEmpty("every assembly the product references must load in the product context");
+        var product = loaded.Values.Where(a => IsProduct(a.GetName().Name)).ToList();
+        product.Select(a => a.GetName().Name).Should().Contain(["OpaNet", "OpaNet.Syntax", "OpaNet.Compiler", "OpaNet.Runtime"]);
+        product.Should().OnlyContain(a => AssemblyLoadContext.GetLoadContext(a) == context, "OpaNet* loads in the product context");
+        loaded["JsonSchema.Net"].GetName().Version!.Major.Should().Be(9);
+        loaded["YamlDotNet"].GetName().Version!.Major.Should().Be(18);
+        AssemblyLoadContext.GetLoadContext(loaded["JsonSchema.Net"]).Should().BeSameAs(context);
+    }
+
+    [TestMethod]
+    public void TheHarnessContext_KeepsBddSuitesJsonSchemaNet7()
+    {
+        var harness = AssemblyLoadContext.GetLoadContext(typeof(OpaNetExtension).Assembly)!;
+        _ = ProductLoadContext.Host;
+
+        harness.LoadFromAssemblyName(new AssemblyName("JsonSchema.Net")).GetName().Version!.Major.Should().Be(7);
+        harness.LoadFromAssemblyName(new AssemblyName("YamlDotNet")).GetName().Version!.Major.Should().Be(16);
+        harness.Assemblies.Select(a => a.GetName().Name).Should().NotContain(name => IsProduct(name));
+    }
+
+    [TestMethod]
+    public void TheProductContext_SharesTheHarnessAndItsSeams()
+    {
+        var context = ProductLoadContext.Shared;
+
+        context.LoadFromAssemblyName(new AssemblyName("OpaNet.Acceptance")).Should().BeSameAs(typeof(OpaNetExtension).Assembly);
+        context.LoadFromAssemblyName(new AssemblyName("NodaTime")).Should().BeSameAs(typeof(NodaTime.IClock).Assembly);
+        context.LoadFromAssemblyName(new AssemblyName("Bdd.Suite")).Should().BeSameAs(typeof(Bdd.Suite.Actions.ActionRequest).Assembly);
+        ProductLoadContext.Host.GetType().Assembly.Should().Match<Assembly>(a => AssemblyLoadContext.GetLoadContext(a) == context);
     }
 
     private static bool IsProduct(string? name) =>

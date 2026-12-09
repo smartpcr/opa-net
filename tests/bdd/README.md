@@ -328,6 +328,18 @@ object whose keys match the catalog's capture shape, then add its name to `OpaNe
 test rules: no real clock, DNS, random source or non-loopback network on the gate (C-43); ports are always
 `127.0.0.1:0`.
 
+### The product load context
+
+The harness runs in BddSuite's load context, which pins JsonSchema.Net 7 and YamlDotNet 16; the product needs 9 and
+18. So no harness project references the product. `AcceptanceProduct.targets` (imported by the MsTest, UnitTest and
+Cli projects) builds `OpaNet.Acceptance.ProductBridge` and copies its output to `bin/<cfg>/net10.0/product/`, and
+`ProductLoadContext` (namespace `OpaNet.Acceptance.Product`) loads it in its own `AssemblyLoadContext`. Only the
+framework, NodaTime, `Microsoft.Extensions.*`, `Bdd.Suite` and the harness assemblies are shared, so the bridge
+implements the harness's `IProductHost` contracts and drivers (`Drivers/`) call the product only through it.
+`HarnessDependencyClosureTests` fails if the product closure stops loading there or leaks into the harness context.
+A relative path parameter (`path`, `modulePaths`, a capabilities or schema file) is resolved against the case's
+most recent `fixture.workspace`.
+
 ### Run and case state
 
 `OpaNetExtension.Start` returns an `AcceptanceRun` (namespace `OpaNet.Acceptance.Hosting`), which the runtime hands

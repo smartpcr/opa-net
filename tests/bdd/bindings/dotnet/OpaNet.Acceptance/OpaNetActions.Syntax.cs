@@ -4,11 +4,12 @@
 // </copyright>
 // -----------------------------------------------------------------------
 
-// Stubs generated from tests/bdd/schema/actions.catalog.yaml (regenerate after a catalog edit; replace a stub when you implement it)
-
 namespace OpaNet.Acceptance;
 
 using Bdd.Suite.Actions;
+using OpaNet.Acceptance.Drivers;
+using OpaNet.Acceptance.Hosting;
+using OpaNet.Acceptance.Support;
 
 /// <summary>The lossless parser and the formatter (OpaNet.Syntax).</summary>
 public static partial class OpaNetActions
@@ -27,9 +28,11 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
-    public static object? SyntaxParse(ActionRequest request) =>
-        throw new NotImplementedException("syntax.parse: not implemented in the C# binding yet (tests/bdd/README.md)");
+    public static object? SyntaxParse(ActionRequest request) => Invoke(request, () =>
+    {
+        var step = StepReader.For(request);
+        return new SyntaxDriver(AcceptanceRun.Of(request).For(request), ServiceSeams.Default()).Parse(step);
+    });
 
     /// <summary>Formats Rego source as opa fmt does and records whether it changed and whether formatting again is a no-op.</summary>
     /// <remarks>
@@ -45,7 +48,9 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
-    public static object? SyntaxFormat(ActionRequest request) =>
-        throw new NotImplementedException("syntax.format: not implemented in the C# binding yet (tests/bdd/README.md)");
+    public static object? SyntaxFormat(ActionRequest request) => Invoke(request, () =>
+    {
+        var step = StepReader.For(request);
+        return new SyntaxDriver(AcceptanceRun.Of(request).For(request), ServiceSeams.Default()).Format(step);
+    });
 }

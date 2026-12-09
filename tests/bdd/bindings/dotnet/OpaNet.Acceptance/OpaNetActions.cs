@@ -22,6 +22,9 @@ public static partial class OpaNetActions
     {
         "case.begin",
         "case.end",
+        "compile.check",
+        "syntax.format",
+        "syntax.parse",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
