@@ -8,6 +8,8 @@ namespace OpaNet.Acceptance.UnitTest;
 
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
+using System.Formats.Tar;
+using System.IO.Compression;
 using Bdd.Suite.Actions;
 using Bdd.Suite.Model;
 using FluentAssertions;
@@ -137,7 +139,6 @@ public sealed class EngineDriverTests
     [DataRow("interQueryCache: { maxSizeBytes: 1 }", "engine.build.interQueryCache: not supported by OpaNet yet (PG-17)")]
     [DataRow("strict: true", "engine.build.strict: not supported by OpaNet yet (PG-18)")]
     [DataRow("unsafeBuiltins: [http.send]", "engine.build.unsafeBuiltins: not supported by OpaNet yet (PG-18)")]
-    [DataRow("typeCheckAnnotations: false", "engine.build.typeCheckAnnotations: not supported by OpaNet yet (PG-17)")]
     [DataRow("options: { optimize: 2 }", "engine.build.options.optimize: not supported by OpaNet yet (PG-17)")]
     [DataRow("builtinPackages: [ldap]", "unknown package 'ldap'")]
     [DataRow("builtinPackages: [crypto]", "engine.build.builtinPackages: not supported by OpaNet yet (PG-17)")]
@@ -173,6 +174,64 @@ public sealed class EngineDriverTests
         var act = () => Step(run, "engine.build", yaml);
 
         act.Should().Throw<ActionException>().Which.Message.Should().Contain(message);
+    }
+
+    // The facade always type-checks annotations; the catalog default (false) is refused only where it would differ.
+    [TestMethod]
+    [DataRow("", true)]
+    [DataRow("\ntypeCheckAnnotations: false", true)]
+    [DataRow("\ntypeCheckAnnotations: true", false)]
+    public void Build_AnnotatedModule_TypeCheckAnnotationsOtherThanTrue_FailsTheStep(string option, bool fails)
+    {
+        const string Annotated = "modules:\n  p.rego: \"package p\\n\\n# METADATA\\n# title: allow\\nallow if input.x == 1\\n\"";
+        var (run, _) = Begin();
+
+        var act = () => Step(run, "engine.build", Annotated + option);
+
+        if (fails)
+        {
+            act.Should().Throw<ActionException>().Which.Message.Should().Contain("engine.build.typeCheckAnnotations: not supported by OpaNet yet (PG-17)");
+        }
+        else
+        {
+            act().Value("ok").Should().Be(true);
+        }
+    }
+
+    [TestMethod]
+    [DataRow("")]
+    [DataRow("\ntypeCheckAnnotations: false")]
+    public void Build_UnannotatedModule_TypeCheckAnnotationsDefault_Builds(string option)
+    {
+        var (run, _) = Begin();
+
+        Step(run, "engine.build", Allow + option).Value("ok").Should().Be(true);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void Build_AnnotatedBundle_TypeCheckAnnotationsDefault_FailsTheStep(bool archive)
+    {
+        using var temp = new TempDirFixture();
+        var policy = Path.Combine(temp.Path, "policy");
+        Directory.CreateDirectory(policy);
+        File.WriteAllText(Path.Combine(policy, "p.rego"), "package p\n\n# METADATA\n# title: allow\nallow if input.x == 1\n");
+        var bundle = "policy";
+        if (archive)
+        {
+            bundle = "policy.tar.gz";
+            using var file = File.Create(Path.Combine(temp.Path, bundle));
+            using var gzip = new GZipStream(file, CompressionLevel.Fastest);
+            TarFile.CreateFromDirectory(policy, gzip, includeBaseDirectory: false);
+        }
+
+        var (run, context) = Begin();
+        context.AddWorkspace(temp.Path, _ => { });
+
+        var act = () => Step(run, "engine.build", $"bundles: [{bundle}]");
+
+        act.Should().Throw<ActionException>().Which.Message.Should().Contain("engine.build.typeCheckAnnotations: not supported by OpaNet yet (PG-17)");
     }
 
     [TestMethod]

@@ -7,6 +7,9 @@
 namespace OpaNet.Acceptance.Drivers;
 
 using System.Diagnostics;
+using System.Formats.Tar;
+using System.IO.Compression;
+using System.Text.RegularExpressions;
 using Bdd.Suite.Model;
 using OpaNet.Acceptance.Hosting;
 using OpaNet.Acceptance.Product;
@@ -17,7 +20,7 @@ using OpaNet.Acceptance.Support;
 /// (<c>RegoEngineBuilder</c>, <c>RegoEngine</c>, <c>PreparedQuery</c>; architecture 2.6). Build and evaluation errors
 /// are capture data; an option the facade cannot honour fails the step (F-13).
 /// </summary>
-public sealed class EngineDriver : AcceptanceDriver
+public sealed partial class EngineDriver : AcceptanceDriver
 {
     /// <summary>The product stage that owns the embedding options the facade does not take yet.</summary>
     public const string OptionsOwner = "PG-17";
@@ -54,12 +57,6 @@ public sealed class EngineDriver : AcceptanceDriver
             .Unsupported("interQueryCache", OptionsOwner)
             .Unsupported("strict", CompileDriver.UnsupportedOwner)
             .Unsupported("unsafeBuiltins", CompileDriver.UnsupportedOwner);
-        if (step.Has("typeCheckAnnotations") && step.Bool("typeCheckAnnotations") == false)
-        {
-            // The facade always type-checks annotations; only true is honoured.
-            throw HandlerErrors.Unsupported(step.Action, "typeCheckAnnotations", OptionsOwner);
-        }
-
         if (step.TextList("builtinPackages") is { } packages)
         {
             if (packages.FirstOrDefault(p => !BuiltinPackages.Contains(p)) is { } unknown)
@@ -91,12 +88,21 @@ public sealed class EngineDriver : AcceptanceDriver
 
         var name = step.Text("name") ?? "default";
         var modules = this.ReadModules(step);
+        List<string> bundles = [.. (step.TextList("bundles") ?? []).Select(path => this.ExistingPath(step, "bundles", path))];
+
+        // The facade always type-checks METADATA annotations, while the catalog default is false. Absent or false
+        // therefore asks for something the facade cannot do, but only modules that carry annotations would notice.
+        if (step.Bool("typeCheckAnnotations") != true && HasAnnotations(modules, bundles))
+        {
+            throw HandlerErrors.Unsupported(step.Action, "typeCheckAnnotations", OptionsOwner);
+        }
+
         var spec = new EngineSpec(
             modules,
             step.Int32("regoVersion") ?? 2,
             this.ReadCapabilities(step),
             this.ReadData(step),
-            [.. (step.TextList("bundles") ?? []).Select(path => this.ExistingPath(step, "bundles", path))],
+            bundles,
             this.ReadSchemas(step),
             ServiceSeams.From(services));
         // Taken before the build, so a rego.compile activity the build leaves running is counted too.
@@ -304,6 +310,46 @@ public sealed class EngineDriver : AcceptanceDriver
         double seconds => TimeSpan.FromSeconds(Math.Max(0, seconds * 0.9)),
         _ => DefaultSettle,
     };
+
+    private static bool HasAnnotations(List<ModuleSource> modules, List<string> bundles) =>
+        modules.Any(m => MetadataComment().IsMatch(m.Text)) || bundles.Any(BundleHasAnnotations);
+
+    // A bundle directory or .tar.gz; an unreadable archive is left to the build, which reports it as an error.
+    private static bool BundleHasAnnotations(string path)
+    {
+        if (Directory.Exists(path))
+        {
+            return Directory.EnumerateFiles(path, "*.rego", SearchOption.AllDirectories).Any(f => MetadataComment().IsMatch(File.ReadAllText(f)));
+        }
+
+        try
+        {
+            using var file = File.OpenRead(path);
+            using var gzip = new GZipStream(file, CompressionMode.Decompress);
+            using var tar = new TarReader(gzip);
+            while (tar.GetNextEntry() is { } entry)
+            {
+                if ((entry.EntryType is TarEntryType.RegularFile or TarEntryType.V7RegularFile)
+                    && entry.Name.EndsWith(".rego", StringComparison.Ordinal)
+                    && entry.DataStream is { } data)
+                {
+                    using var reader = new StreamReader(data, leaveOpen: true);
+                    if (MetadataComment().IsMatch(reader.ReadToEnd()))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+        catch (Exception e) when (e is InvalidDataException or IOException or FormatException)
+        {
+        }
+
+        return false;
+    }
+
+    [GeneratedRegex(@"^[ \t]*#[ \t]*METADATA[ \t]*\r?$", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    private static partial Regex MetadataComment();
 
     private static OrderedMap Map(params (string Key, object? Value)[] entries)
     {
