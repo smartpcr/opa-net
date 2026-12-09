@@ -21,7 +21,7 @@ public sealed class EngineDriver : AcceptanceDriver
     /// <summary>The product stage that owns the embedding options the facade does not take yet.</summary>
     public const string OptionsOwner = "PG-17";
 
-    /// <summary>The plug-in packages the builder always registers.</summary>
+    /// <summary>The plug-in packages the builder always registers; <c>builtinPackages</c> must name all of them.</summary>
     public static readonly IReadOnlySet<string> BuiltinPackages = new HashSet<string>(["crypto", "net", "graphql", "jsonschema"], StringComparer.Ordinal);
 
     // services keys that need a TimeProvider seam the facade does not have (D-17 (d)).
@@ -54,9 +54,18 @@ public sealed class EngineDriver : AcceptanceDriver
             throw HandlerErrors.Unsupported(step.Action, "typeCheckAnnotations", OptionsOwner);
         }
 
-        if (step.TextList("builtinPackages")?.FirstOrDefault(p => !BuiltinPackages.Contains(p)) is { } unknown)
+        if (step.TextList("builtinPackages") is { } packages)
         {
-            throw step.Fail($"parameter 'builtinPackages': unknown package '{unknown}'; expected {string.Join(", ", BuiltinPackages)}");
+            if (packages.FirstOrDefault(p => !BuiltinPackages.Contains(p)) is { } unknown)
+            {
+                throw step.Fail($"parameter 'builtinPackages': unknown package '{unknown}'; expected {string.Join(", ", BuiltinPackages)}");
+            }
+
+            // The builder always registers all four packages; a narrower list would run with builtins it excludes.
+            if (!BuiltinPackages.SetEquals(packages))
+            {
+                throw HandlerErrors.Unsupported(step.Action, "builtinPackages", OptionsOwner);
+            }
         }
 
         if (step.Has("customBuiltins"))

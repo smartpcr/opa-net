@@ -138,6 +138,8 @@ public sealed class EngineDriverTests
     [DataRow("typeCheckAnnotations: false", "engine.build.typeCheckAnnotations: not supported by OpaNet yet (PG-17)")]
     [DataRow("options: { optimize: 2 }", "engine.build.options.optimize: not supported by OpaNet yet (PG-17)")]
     [DataRow("builtinPackages: [ldap]", "unknown package 'ldap'")]
+    [DataRow("builtinPackages: [crypto]", "engine.build.builtinPackages: not supported by OpaNet yet (PG-17)")]
+    [DataRow("builtinPackages: []", "engine.build.builtinPackages: not supported by OpaNet yet (PG-17)")]
     [DataRow("customBuiltins: []", "'customBuiltins' is not implemented in the C# binding yet (Stage 2.6")]
     [DataRow("services: { timeProvider: fake }", "engine.build.services.timeProvider: not supported by OpaNet yet (PG-17)")]
     [DataRow("services: { timeProvider: fake, autoAdvance: true }", "engine.build.services.timeProvider: not supported by OpaNet yet (PG-17)")]
@@ -187,7 +189,7 @@ public sealed class EngineDriverTests
     {
         var (run, _) = Begin();
 
-        var built = Step(run, "engine.build", Allow + "\ntypeCheckAnnotations: true\nbuiltinPackages: [crypto, net]\ncapabilities: supported");
+        var built = Step(run, "engine.build", Allow + "\ntypeCheckAnnotations: true\nbuiltinPackages: [net, crypto, jsonschema, graphql]\ncapabilities: supported");
 
         built.Value("ok").Should().Be(true);
         ((List<object?>)built.Value("missingBuiltins")!).Should().BeEmpty();
