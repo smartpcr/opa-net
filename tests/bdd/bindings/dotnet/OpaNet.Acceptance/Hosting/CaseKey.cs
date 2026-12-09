@@ -38,7 +38,8 @@ public readonly record struct CaseKey(string Suite, string Case, int ExamplesRow
         var action = request.Action.Length > 0 ? request.Action : "case";
         var stepRef = request.Ref ?? throw ActionException.Failed(
             $"{action}: the runtime gave this step no ActionRequest.Ref, so its case cannot be identified " +
-            "(Smartpcr.BddSuite 0.8.1 sets Ref only when a step observer is attached to the run)");
+            "(D-18: Smartpcr.BddSuite 0.8.1 sets Ref only when a step observer is attached to the run; generated MSTest " +
+            "runs attach one through ObservedSuiteRun, suiterun through --events)");
         if (stepRef.Case.Length == 0)
         {
             throw ActionException.Failed(

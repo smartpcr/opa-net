@@ -56,14 +56,15 @@ public sealed class H0GateRecoverySteps
     private static readonly string[] GateConfigurations = ["Debug", "Release"];
     private static readonly Regex JobName = new(@"^build-and-test \((?<os>[^,()]+), (?<cfg>[^,()]+)\)$");
 
-    // The two literal AD-14 rewrites, kept independent of the csproj and of GeneratedSuitesRewriteTests.
+    // The three literal AD-14 rewrites (the third is D-18's), kept independent of the csproj and of GeneratedSuitesRewriteTests.
     private static readonly (string From, string To)[] Rewrites =
     [
         (".TestMethod(DisplayName = ", ".TestMethod("),
         ("context.Properties.TryGetValue(name, out var value) ? value as string : null", "context.Properties.Contains(name) ? context.Properties[name] as string : null"),
+        ("global::Bdd.Suite.Testing.BddSuiteRun.", "global::OpaNet.Acceptance.MsTest.ObservedSuiteRun."),
     ];
 
-    // A generated-style file with escaped quotes, an escaped backslash and both MSTest 4-only constructs.
+    // A generated-style file with escaped quotes, an escaped backslash, both MSTest 4-only constructs and a BddSuiteRun call.
     private const string ProbeSource = """
         namespace Probe;
 
@@ -74,6 +75,8 @@ public sealed class H0GateRecoverySteps
 
             private static string? Setting(global::Microsoft.VisualStudio.TestTools.UnitTesting.TestContext context, string name) =>
                 context.Properties.TryGetValue(name, out var value) ? value as string : null;
+
+            public static void Stop() => global::Bdd.Suite.Testing.BddSuiteRun.Stop();
         }
 
         """;
@@ -254,7 +257,7 @@ public sealed class H0GateRecoverySteps
     [Given("the {string} copies this build wrote for this OS and configuration")]
     public void GivenTheCopies(string copyFolder) => this.GivenTheBuiltCopies("BddSuite", copyFolder);
 
-    [When("each {string} copy is compared with its {string} source after the two literal AD-14 rewrites")]
+    [When("each {string} copy is compared with its {string} source after the three literal AD-14 rewrites")]
     public void WhenTheCopiesAreCompared(string copyFolder, string sourceFolder)
     {
         Path.GetFileName(this.copyDirectory).Should().Be(copyFolder);
@@ -272,7 +275,7 @@ public sealed class H0GateRecoverySteps
     public void ThenEveryPairIsByteEqual()
     {
         this.copies.Select(Path.GetFileName).Should().BeEquivalentTo(this.sources.Select(Path.GetFileName));
-        this.mismatches.Should().BeEmpty("each copy equals its source after the two AD-14 rewrites, byte for byte");
+        this.mismatches.Should().BeEmpty("each copy equals its source after the three AD-14 rewrites, byte for byte");
     }
 
     [Then("at least one copy contains an escaped double quote, and no copy contains {string} or {string}")]
@@ -285,7 +288,7 @@ public sealed class H0GateRecoverySteps
         }
     }
 
-    [When("the committed MSBuild task {string} of {string} rewrites a source with escaped quotes and both MSTest 4 constructs under this OS's MSBuild")]
+    [When("the committed MSBuild task {string} of {string} rewrites a source with escaped quotes, both MSTest 4 constructs and a BddSuiteRun call under this OS's MSBuild")]
     public async Task WhenTheRewriteTaskRuns(string taskName, string csproj)
     {
         // The committed UsingTask element, copied verbatim into a probe project, so this OS's MSBuild runs the real code.
@@ -307,12 +310,13 @@ public sealed class H0GateRecoverySteps
         this.output.WriteLine($"{this.probeRun.Command} -> exit {this.probeRun.ExitCode}");
     }
 
-    [Then("MSBuild exits {int} and the target equals the source after the two rewrites byte for byte, keeping every escaped quote")]
+    [Then("MSBuild exits {int} and the target equals the source after the three rewrites byte for byte, keeping every escaped quote")]
     public void ThenTheProbeTargetIsRewritten(int exitCode)
     {
         this.probeRun!.ExitCode.Should().Be(exitCode, this.probeRun.Describe());
         var expected = Rewrite(Normalize(ProbeSource));
-        expected.Should().NotBe(Normalize(ProbeSource), "the probe carries both constructs");
+        expected.Should().NotBe(Normalize(ProbeSource), "the probe carries every rewritten construct");
+        expected.Should().NotContain("Bdd.Suite.Testing.BddSuiteRun.").And.Contain("global::OpaNet.Acceptance.MsTest.ObservedSuiteRun.Stop()");
         File.ReadAllBytes(this.probeTarget!).Should().Equal(Utf8.GetBytes(expected));
         Regex.Matches(File.ReadAllText(this.probeTarget!), Regex.Escape(EscapedQuote)).Count.Should().Be(4);
         File.ReadAllText(this.probeTarget!).Should().Contain("C:\\\\suites\\\\rego.yml");

@@ -17,7 +17,10 @@ public static partial class OpaNetActions
     /// <remarks>
     /// <para>Action <c>case.begin</c>. No parameters.</para>
     /// <para>Returns the value published under the step's captureAs, with <c>case</c>: the case key, <c>suite/case</c> or <c>suite/case#row</c>.</para>
-    /// <para>Fails when the case has already begun, or when the runtime gives the step no <see cref="ActionRequest.Ref"/>.</para>
+    /// <para>
+    /// Fails when the case has already begun, or when the runtime gives the step no <see cref="ActionRequest.Ref"/>
+    /// (D-18: generated MSTest runs get it from <c>ObservedSuiteRun</c>'s step observer, <c>suiterun</c> from <c>--events</c>).
+    /// </para>
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>

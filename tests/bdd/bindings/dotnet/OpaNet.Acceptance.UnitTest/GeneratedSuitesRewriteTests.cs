@@ -14,8 +14,9 @@ using OpaNet.Acceptance.Hosting;
 
 /// <summary>
 /// Proves the BddSuiteMsTest3Compatibility copies under <c>obj/&lt;cfg&gt;/net10.0/BddSuite.MsTest3/</c> equal the
-/// generator's <c>BddSuite/*.g.cs</c> after exactly the two literal rewrites of AD-14, byte for byte, on every OS (D-15:
-/// MSBuild on Unix used to turn the <c>\</c> of a <c>\"</c> escape into <c>/</c>).
+/// generator's <c>BddSuite/*.g.cs</c> after exactly the three literal rewrites of AD-14, byte for byte, on every OS (D-15:
+/// MSBuild on Unix used to turn the <c>\</c> of a <c>\"</c> escape into <c>/</c>): the two MSTest 3 rewrites and the
+/// <c>BddSuiteRun.</c> to <c>ObservedSuiteRun.</c> redirect that gives generated runs their case identity (D-18).
 /// </summary>
 [TestClass]
 public sealed class GeneratedSuitesRewriteTests
@@ -24,11 +25,13 @@ public sealed class GeneratedSuitesRewriteTests
     private const string MsTest3DisplayName = ".TestMethod(";
     private const string MsTest4Property = "context.Properties.TryGetValue(name, out var value) ? value as string : null";
     private const string MsTest3Property = "context.Properties.Contains(name) ? context.Properties[name] as string : null";
+    private const string UpstreamRun = "global::Bdd.Suite.Testing.BddSuiteRun.";
+    private const string ObservedRun = "global::OpaNet.Acceptance.MsTest.ObservedSuiteRun.";
 
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
 
     [TestMethod]
-    public void EveryMsTest3Copy_EqualsItsSourceAfterTheTwoRewrites()
+    public void EveryMsTest3Copy_EqualsItsSourceAfterTheThreeRewrites()
     {
         var (sourceDirectory, copyDirectory) = Directories();
         var sources = RequireGeneratedFiles(sourceDirectory);
@@ -46,10 +49,27 @@ public sealed class GeneratedSuitesRewriteTests
             var expected = Utf8NoBom.GetBytes(Rewrite(File.ReadAllText(source)));
 
             File.ReadAllBytes(copy).SequenceEqual(expected).Should().BeTrue(
-                "{0} must equal {1} after the two AD-14 rewrites, byte for byte",
+                "{0} must equal {1} after the three AD-14 rewrites, byte for byte",
                 copy,
                 source);
         }
+    }
+
+    [TestMethod]
+    public void NoMsTest3Copy_CallsTheUpstreamSuiteRun()
+    {
+        var (sourceDirectory, copyDirectory) = Directories();
+        var copies = RequireGeneratedFiles(copyDirectory);
+
+        RequireGeneratedFiles(sourceDirectory).Should().Contain(
+            source => File.ReadAllText(source).Contains(UpstreamRun, StringComparison.Ordinal),
+            "the generator calls {0}, which the third rewrite redirects; none found in {1}",
+            UpstreamRun,
+            sourceDirectory);
+        copies.Should().NotContain(
+            copy => File.ReadAllText(copy).Contains(UpstreamRun, StringComparison.Ordinal),
+            "every generated run goes through ObservedSuiteRun, so case.begin gets its ActionRequest.Ref (D-18)");
+        copies.Should().Contain(copy => File.ReadAllText(copy).Contains(ObservedRun, StringComparison.Ordinal));
     }
 
     [TestMethod]
@@ -66,7 +86,8 @@ public sealed class GeneratedSuitesRewriteTests
 
     private static string Rewrite(string text) =>
         text.Replace(MsTest4DisplayName, MsTest3DisplayName, StringComparison.Ordinal)
-            .Replace(MsTest4Property, MsTest3Property, StringComparison.Ordinal);
+            .Replace(MsTest4Property, MsTest3Property, StringComparison.Ordinal)
+            .Replace(UpstreamRun, ObservedRun, StringComparison.Ordinal);
 
     private static (string Source, string Copy) Directories()
     {

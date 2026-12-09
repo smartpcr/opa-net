@@ -4,8 +4,8 @@ Feature: harness_foundation_h0_h0_gate_recovery
     BddSuiteMsTest3Compatibility now rewrites each generated BddSuite/*.g.cs into BddSuite.MsTest3/ with the inline
     RoslynCodeTaskFactory task BddSuiteMsTest3Rewrite, which reads and writes the files itself, so the text never passes
     through an MSBuild item where MSBuild on Unix turned the backslash of an escaped quote into a slash (CS1026/CS1003 on
-    every ubuntu-latest leg since Stage 1.1). GeneratedSuitesRewriteTests pins every copy to its source after the two
-    AD-14 rewrites, byte for byte. The PreMerge closedIn check of scripts/finalize-closing-pr.ps1 now also checks a
+    every ubuntu-latest leg since Stage 1.1). GeneratedSuitesRewriteTests pins every copy to its source after the three
+    AD-14 rewrites (the third, D-18, redirects BddSuiteRun to ObservedSuiteRun), byte for byte. The PreMerge closedIn check of scripts/finalize-closing-pr.ps1 now also checks a
     re-closure: a stage closed at head and, at the merge base, either not closed or closed with a different closedIn.
     Gate provisioning: no docker, and neither network nor a GitHub login is needed. The repo-tree scenario reads the obj output that the
     build-order reference of this project wrote for OpaNet.Acceptance.MsTest in this configuration, runs the committed
@@ -30,13 +30,13 @@ Feature: harness_foundation_h0_h0_gate_recovery
     @service:repo-tree @gate
     Scenario: MSTest 3 copies equal the rewritten source on every OS
         Given the OpaNet.Acceptance.MsTest project built in this run's configuration, with generated "BddSuite" and rewritten "BddSuite.MsTest3" folders under its obj
-        When each "BddSuite.MsTest3" copy is compared with its "BddSuite" source after the two literal AD-14 rewrites
+        When each "BddSuite.MsTest3" copy is compared with its "BddSuite" source after the three literal AD-14 rewrites
         Then every source has one copy of the same name and every pair is byte-equal
         And at least one copy contains an escaped double quote, and no copy contains "DisplayName =" or "Properties.TryGetValue"
-        When the committed MSBuild task "BddSuiteMsTest3Rewrite" of "tests/bdd/bindings/dotnet/OpaNet.Acceptance.MsTest/OpaNet.Acceptance.MsTest.csproj" rewrites a source with escaped quotes and both MSTest 4 constructs under this OS's MSBuild
-        Then MSBuild exits 0 and the target equals the source after the two rewrites byte for byte, keeping every escaped quote
+        When the committed MSBuild task "BddSuiteMsTest3Rewrite" of "tests/bdd/bindings/dotnet/OpaNet.Acceptance.MsTest/OpaNet.Acceptance.MsTest.csproj" rewrites a source with escaped quotes, both MSTest 4 constructs and a BddSuiteRun call under this OS's MSBuild
+        Then MSBuild exits 0 and the target equals the source after the three rewrites byte for byte, keeping every escaped quote
         When the committed test class "GeneratedSuitesRewriteTests" of "OpaNet.Acceptance.UnitTest" runs with the TRX logger into a fresh results directory
-        Then that run exits 0 and its TRX reports the tests "EveryMsTest3Copy_EqualsItsSourceAfterTheTwoRewrites, TheMsTest3Copies_ContainEscapedQuotes" Passed, with 0 failed and 0 not executed
+        Then that run exits 0 and its TRX reports the tests "EveryMsTest3Copy_EqualsItsSourceAfterTheThreeRewrites, NoMsTest3Copy_CallsTheUpstreamSuiteRun, TheMsTest3Copies_ContainEscapedQuotes" Passed, with 0 failed and 0 not executed
 
     @service:vstest-trx @gate
     Scenario: The Linux legs compile and the gate is green
@@ -55,7 +55,7 @@ Feature: harness_foundation_h0_h0_gate_recovery
         And every leg is "completed" and concluded "success", and no leg concluded "cancelled"
         And no leg's log reports any of "CS1026, CS1003, CS1002, CS1513" for a "BddSuite.MsTest3" file
         And every leg's "OpaNet.Acceptance.MsTest.dll" TRX reports 0 failed and 0 not executed
-        And every leg's "OpaNet.Acceptance.UnitTest.dll" TRX reports 0 failed and the tests "EveryMsTest3Copy_EqualsItsSourceAfterTheTwoRewrites, TheMsTest3Copies_ContainEscapedQuotes" Passed
+        And every leg's "OpaNet.Acceptance.UnitTest.dll" TRX reports 0 failed and the tests "EveryMsTest3Copy_EqualsItsSourceAfterTheThreeRewrites, NoMsTest3Copy_CallsTheUpstreamSuiteRun, TheMsTest3Copies_ContainEscapedQuotes" Passed
         And "scripts/verify-acceptance-run.ps1" exits 0 on every leg's artifact
         When the committed gate check of "scripts/finalize-closing-pr.ps1" reads the validator replay for PR 99 through shimmed "gh" and "git"
         Then the gate check exits 0 and its gate-evidence block reads this head and lists the four replayed legs
