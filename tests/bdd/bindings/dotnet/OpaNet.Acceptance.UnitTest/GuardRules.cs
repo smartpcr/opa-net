@@ -248,6 +248,44 @@ public static partial class GuardRules
     ];
 
     /// <summary>
+    /// Gets the <c>scripts/finalize-closing-pr.ps1</c> variables that hold <see cref="FinalizerBodyMarkers"/>, in the
+    /// same order.
+    /// </summary>
+    public static IReadOnlyList<string> FinalizerMarkerVariables { get; } = ["GateBegin", "GateEnd", "NoteBegin", "NoteEnd"];
+
+    /// <summary>
+    /// <c>scripts/finalize-closing-pr.ps1</c> assigns each of <see cref="FinalizerMarkerVariables"/> exactly once, as a
+    /// single-quoted literal equal to the matching <see cref="FinalizerBodyMarkers"/> entry (D-13). Without it, a marker
+    /// renamed in the script would leave <see cref="NoFinalizerBodyMarker"/> checking a stale string.
+    /// </summary>
+    /// <param name="file">The repository-relative file name, for the message.</param>
+    /// <param name="text">The script's text.</param>
+    /// <returns>One message per variable that is missing, assigned more than once, or holds another marker.</returns>
+    public static IReadOnlyList<string> FinalizerMarkersMatchScript(string file, string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var assignments = MarkerAssignment().Matches(text)
+            .ToLookup(m => m.Groups["name"].Value, m => m.Groups["value"].Value, StringComparer.Ordinal);
+        var messages = new List<string>();
+        for (var i = 0; i < FinalizerMarkerVariables.Count; i++)
+        {
+            var name = FinalizerMarkerVariables[i];
+            var expected = FinalizerBodyMarkers[i];
+            var values = assignments[name].ToArray();
+            if (values.Length != 1)
+            {
+                messages.Add($"{file}: assigns ${name} as a single-quoted literal {values.Length} time(s), expected once with '{expected}' (D-13)");
+            }
+            else if (!string.Equals(values[0], expected, StringComparison.Ordinal))
+            {
+                messages.Add($"{file}: ${name} is '{values[0]}' but GuardRules.FinalizerBodyMarkers expects '{expected}' (D-13)");
+            }
+        }
+
+        return messages;
+    }
+
+    /// <summary>
     /// The PR template holds none of <see cref="FinalizerBodyMarkers"/> (Stage 1.7, D-13). A closing PR's body is the
     /// template plus the evidence record with its one <c>gate-evidence</c> placeholder block, and the finalizer
     /// refuses a body with a second marker pair or an empty note pair that would count as a reviewed note.
@@ -472,6 +510,9 @@ public static partial class GuardRules
 
     [GeneratedRegex(@"\s+")]
     private static partial Regex Whitespace();
+
+    [GeneratedRegex(@"^[ \t]*\$(?<name>[A-Za-z]+(?:Begin|End))[ \t]*=[ \t]*'(?<value>[^'\r\n]*)'[ \t]*\r?$", RegexOptions.Multiline)]
+    private static partial Regex MarkerAssignment();
 
     [GeneratedRegex(@"\$\{\s*(?<root>row|param)\.(?<name>[A-Za-z_][A-Za-z0-9_]*)\s*\}")]
     private static partial Regex Reference();

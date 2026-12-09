@@ -272,6 +272,26 @@ public sealed class GuardRulesTests
     }
 
     [TestMethod]
+    public void AFinalizerMarkerRenamedInTheScript_IsReported()
+    {
+        const string Script = "scripts/finalize-closing-pr.ps1";
+        const string Assignments = """
+            $GateBegin = '<!-- gate-evidence:begin -->'
+            $GateEnd = '<!-- gate-evidence:end -->'
+            $NoteBegin = '<!-- budget-overrun-note:begin -->'
+            $NoteEnd = '<!-- budget-overrun-note:end -->'
+            """;
+
+        GuardRules.FinalizerMarkersMatchScript(Script, Assignments.ReplaceLineEndings("\r\n")).Should().BeEmpty();
+        GuardRules.FinalizerMarkersMatchScript(Script, Assignments.Replace("gate-evidence:end", "ci-evidence:end", StringComparison.Ordinal))
+            .Should().Equal($"{Script}: $GateEnd is '<!-- ci-evidence:end -->' but GuardRules.FinalizerBodyMarkers expects '<!-- gate-evidence:end -->' (D-13)");
+        GuardRules.FinalizerMarkersMatchScript(Script, Assignments.Replace("$NoteBegin", "$OverrunBegin", StringComparison.Ordinal))
+            .Should().ContainSingle().Which.Should().Contain("$NoteBegin as a single-quoted literal 0 time(s)");
+        GuardRules.FinalizerMarkersMatchScript(Script, $"{Assignments}\n$NoteEnd = '<!-- budget-overrun-note:end -->'")
+            .Should().ContainSingle().Which.Should().Contain("$NoteEnd as a single-quoted literal 2 time(s)");
+    }
+
+    [TestMethod]
     public void HooksMustOpenAndCloseTheCase()
     {
         var suite = GuardSuite.Parse("demo", """
