@@ -34,6 +34,11 @@ internal static class AcceptanceBinding
         ["fixture.generate"] = "FixtureGenerate",
         ["fs.read"] = "FileSystemRead",
         ["fs.list"] = "FileSystemList",
+        ["engine.build"] = "EngineBuild",
+        ["engine.eval"] = "EngineEval",
+        ["engine.dispose"] = "EngineDispose",
+        ["compile.check"] = "CompileCheck",
+        ["syntax.format"] = "SyntaxFormat",
     };
 
     private static readonly Lazy<string> HostPath = new(FindHostPath);
