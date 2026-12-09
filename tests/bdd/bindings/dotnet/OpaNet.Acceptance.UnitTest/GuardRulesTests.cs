@@ -248,10 +248,12 @@ public sealed class GuardRulesTests
 
         GuardRules.SwitchOnRuleStated(".github/PULL_REQUEST_TEMPLATE.md", template).Should().BeEmpty();
         GuardRules.SwitchOnRuleStated(".github/PULL_REQUEST_TEMPLATE.md", template.Replace(Rule, string.Empty, StringComparison.Ordinal))
-            .Should().HaveCount(GuardRules.SwitchOnRuleClauses.Count)
+            .Should().HaveCount(GuardRules.SwitchOnRuleClauses.Count + GuardRules.SwitchOnRuleEvidenceClauses.Count)
             .And.OnlyContain(e => e.StartsWith(".github/PULL_REQUEST_TEMPLATE.md: ", StringComparison.Ordinal));
         GuardRules.SwitchOnRuleStated("CLAUDE.md", Rule.Replace("in the same PR", "in a later PR", StringComparison.Ordinal))
             .Should().ContainSingle().Which.Should().StartWith("CLAUDE.md: ").And.Contain("in the same PR");
+        GuardRules.SwitchOnRuleStated("CLAUDE.md", Rule.Replace("against the PR number", "against the merge commit", StringComparison.Ordinal))
+            .Should().ContainSingle().Which.Should().StartWith("CLAUDE.md: ").And.Contain("with closedIn checked against the PR number");
     }
 
     [TestMethod]

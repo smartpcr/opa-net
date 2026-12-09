@@ -168,6 +168,74 @@ changed, and prints `0 case(s) activated, stage already closed in pr-<number>` w
 | [30-fuzz-and-regression-testing.yml](suites/30-fuzz-and-regression-testing.yml) | 20 | 124 | 16 | 2 | 0 | 2 | 0 |
 | **Total** | **708** | **3934** | **317** | **72** | **14** | **305** | **12** |
 
+#### Finalizing a closing PR (`scripts/finalize-closing-pr.ps1`)
+
+A closing candidate's CI evidence and `closedIn` are filled in by `scripts/finalize-closing-pr.ps1`, the only tool for
+these steps (D-13, D-14 of the story's implementation plan). It calls only `gh` (with the `gh` login of the party that
+creates and merges the PR, P-10) and `git`, plus `suiterun ledger check` after a `closedIn` correction.
+
+```powershell
+pwsh scripts/finalize-closing-pr.ps1 -PullRequest 123 -Phase PreMerge -Wait         # after the PR's CI, before merge
+pwsh scripts/finalize-closing-pr.ps1 -PullRequest 123 -Phase PreMerge -FixClosedIn  # on a clean checkout of the head
+pwsh scripts/finalize-closing-pr.ps1 -PullRequest 123 -Phase PostMerge -Wait        # after the main run on the merge
+```
+
+**Who and when (D-13).** Before the PR exists, the stage owner writes the record to `.forge/pr-description.md` with
+`<!-- gate-evidence:begin -->pending-ci<!-- gate-evidence:end -->` in place of the CI fields, and the local part of
+the closing rule. The party that creates and merges the PR (the forge orchestrator, under operator supervision) runs
+`-Phase PreMerge` once the `pull_request` run of `build.yml` on the current head has completed, immediately before
+merge; the PR merges only after a `PreMerge` run that exited 0 on its current head, so any later push means running
+it again. After merge, once the `push` run of `build.yml` on the merge commit has completed, the same party runs
+`-Phase PostMerge`.
+
+- `PreMerge` requires the PR to be `OPEN`. It checks `closedIn` (below), then takes the latest `pull_request` run of
+  `build.yml` on `headRefOid`. The four `build-and-test` jobs (`ubuntu-latest`/`windows-latest`, Debug/Release) and
+  every `acceptance-process` job must have concluded `success`; each leg's `test-results-<os>-<configuration>`
+  artifact must hold `acceptance-expected.json` with `headSha` = `headRefOid` (D-12) and one `OpaNet.Acceptance.MsTest`
+  TRX, whose `TestRun/Times` `start` to `finish` is the leg's duration. It then replaces the text between the
+  `gate-evidence` markers with `headSha`, `gateRuns[]` (one job URL per leg), `gateDurations[]` (seconds per leg) and,
+  when the run has one, `acceptanceProcessRun`, and saves the body with `gh pr edit --body-file`. Just before saving it
+  reads the PR again: if `headRefOid` moved while the gate was checked (for example during `-Wait`) it exits 2 and
+  edits nothing; otherwise it applies the block (and any `closedIn` correction) to that fresh body, so a reviewed note
+  or checklist ticks added meanwhile are kept.
+- **Budget overrun (HC-25).** When a leg ran longer than 600 seconds (compared on the exact TRX duration; the shown
+  `seconds` are rounded up to a tenth), the block ends with
+  `budgetOverrun: required (<legs>)`, or `budgetOverrun: see reviewed note (<legs>)` once the body holds a reviewed
+  note: the human-written `budgetOverrun` fields of S-11 (legs, cause, remedy, owner, approving reviewer) between
+  `<!-- budget-overrun-note:begin -->` and `<!-- budget-overrun-note:end -->`, outside the generated block. An overrun is
+  a reminder, not a failure, but the PR merges only once the reviewed note is in the body. The script never writes or
+  edits the note and never reads its own block as input, so a rerun on the same head and note state writes a
+  byte-identical body. Missing `gate-evidence` markers, unpaired note markers, note markers inside the generated block
+  and a note span that encloses the generated block exit 1.
+- `PostMerge` requires `MERGED` and the `push` run of `build.yml` on `main` for `mergeCommit`. It posts one PR comment
+  beginning `<!-- post-merge-evidence -->` with `mergeCommit`, `mainGateRun` and its conclusion, and posts none only
+  when the latest such comment records the same three values. A rerun of a red `main` run keeps its URL, so a green
+  rerun posts a new comment and the latest one always matches the exit code. A red `main` run is still recorded, then
+  exits 1: a follow-up PR sets the stage back to `open`.
+
+**`closedIn` correction (D-14).** Before the PR exists its number is predicted, so a closing stage may carry the wrong
+`pr-<p>`, and `ledger apply` refuses a different `--closed-in` on a closed stage. `PreMerge` finds the stages the PR
+closes (`status: closed` at `headRefOid` and, at the merge base `git merge-base origin/<baseRefName> <headRefOid>`,
+either not `closed` or `closed` with a different `closedIn`, so a re-closure such as D-15's is checked too; a stage
+closed with the same `closedIn` at the merge base and at head is not closed by this PR, even when `main` re-closed that
+stage after the PR branched, because the base tip would then differ from a head that never touched it) and exits 1
+naming each one whose
+`closedIn` is not `pr-<n>`, and each stale `closedIn: pr-<old>` field of those stages' records in the PR body (outside
+the generated block and the reviewed note), editing nothing. A body `closedIn:` field belongs to the nearest `stage:`
+field before it in the same paragraph; a field of another stage's record and a prose citation such as
+`needs stage-h0 (closedIn: pr-96)` are history and are never flagged or rewritten. With `-FixClosedIn`, on a clean
+checkout of `headRefName` at `headRefOid`, it rewrites only the `closedIn:` line of each such stage and those PR body
+fields, runs
+`suiterun ledger check` (restoring `stages.yaml` if it fails), commits `fix(stages): closedIn pr-<n>`, pushes and exits
+3; run `PreMerge` again once the gate has run on the new head. If the PR body edit fails after the push (exit 1), rerun
+with `-FixClosedIn`: `stages.yaml` already reads `pr-<n>`, so it commits nothing and corrects the body in memory, saving
+it together with the gate evidence of the current head only once every check passes (exit 2 or 1 edits nothing).
+
+Exit codes: 0 done, 1 violation (nothing edited), 2 the required run has not completed and `-Wait` is absent, or the
+PR head moved while the gate was checked (nothing edited), 3
+`closedIn` corrected and pushed. No run at all on the commit is a violation (1). The Pester tests in
+`scripts/tests/finalize-closing-pr.Tests.ps1` shim `gh` and `git` on `PATH`.
+
 ### The acceptance guard
 
 `AcceptanceGuardTests` in `OpaNet.Acceptance.UnitTest` runs on the gate and applies `GuardRules` to the committed
@@ -354,10 +422,15 @@ a non-generic `IDictionary`). No generator configuration, suite content or later
 operator decided (`mstest3-generator-blocker`, 2026-12-08 UTC; architecture AD-14, tech-spec R-2), the project's
 `BddSuiteMsTest3Compatibility` target compiles rewritten copies from
 `obj/<cfg>/net10.0/BddSuite.MsTest3/` instead: `[TestMethod("...")]` and `Properties.Contains(name) ?
-Properties[name]`. Nothing else changes; the build fails if a copy still has either construct. Remove the target
+Properties[name]`. Nothing else changes; the build fails if a copy still has either construct. The rewrite runs in the
+inline `RoslynCodeTaskFactory` task `BddSuiteMsTest3Rewrite`, which reads and writes the files itself (UTF-8, no BOM,
+only when the bytes differ), so the text never passes through an MSBuild item, where MSBuild on Unix would turn the
+`\` of a `\"` escape into `/` (D-15). Remove the target
 once an upstream 0.8.x emits MSTest 3-compatible code. `GeneratedSuitesTests` in `OpaNet.Acceptance.UnitTest`
 reflects over the generated assembly: 30 `Suite_*` classes, display names kept, effective tags as categories, and
-MSTest 3.6.4 (`AssemblyInformationalVersion`; its `AssemblyVersion` is 14.0.0.0).
+MSTest 3.6.4 (`AssemblyInformationalVersion`; its `AssemblyVersion` is 14.0.0.0). `GeneratedSuitesRewriteTests`
+requires every `BddSuite.MsTest3/*.g.cs` copy of the build configuration to equal its `BddSuite/*.g.cs` source after
+the two rewrites, byte for byte, and the copies to contain a `\"` escape.
 
 **Fixtures and goldens the suites name but that do not exist yet.** They are owed by the deliverable in brackets
 ([feature-parity.md §4.2](../../docs/parity/feature-parity.md#42-deliverables)):

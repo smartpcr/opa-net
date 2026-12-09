@@ -78,8 +78,7 @@ public static partial class GuardRules
     /// <summary>
     /// Gets the clauses of the HD-10 stage switch-on rule, compared after code spans are unwrapped and whitespace runs
     /// are collapsed: one closing candidate, the activation command, stubs implemented, the stage closed in the same
-    /// PR, the gate green on the PR head as recorded by finalize-closing-pr.ps1 (D-13), closedIn checked against the PR
-    /// number (D-14), and the harness stages under the same rule.
+    /// PR, the gate green on the PR head, and the harness stages under the same rule.
     /// </summary>
     public static IReadOnlyList<string> SwitchOnRuleClauses { get; } =
     [
@@ -89,9 +88,17 @@ public static partial class GuardRules
         "implements any stub those cases reach",
         "closes stage-pg-NN in tests/bdd/stages.yaml in the same PR",
         "merges only with the gate (and acceptance-process when a ci-only case is activated) green on the PR's head commit",
+        "The same rule applies to the harness switch-on stages",
+    ];
+
+    /// <summary>
+    /// Gets the evidence clauses the same rule states, checked like <see cref="SwitchOnRuleClauses"/>: the green gate is
+    /// recorded in the PR body by finalize-closing-pr.ps1 (D-13), and closedIn is checked against the PR number (D-14).
+    /// </summary>
+    public static IReadOnlyList<string> SwitchOnRuleEvidenceClauses { get; } =
+    [
         "as recorded in the PR body by scripts/finalize-closing-pr.ps1 -Phase PreMerge",
         "with closedIn checked against the PR number",
-        "The same rule applies to the harness switch-on stages",
     ];
 
     /// <summary>Runs every document rule.</summary>
@@ -211,7 +218,8 @@ public static partial class GuardRules
 
     /// <summary>
     /// The HD-10 stage switch-on rule (Stage 1.7): <paramref name="file"/> states, in prose, every clause of
-    /// <see cref="SwitchOnRuleClauses"/>. Line wrapping, repeated whitespace and Markdown code spans do not matter.
+    /// <see cref="SwitchOnRuleClauses"/> and <see cref="SwitchOnRuleEvidenceClauses"/>. Line wrapping, repeated
+    /// whitespace and Markdown code spans do not matter.
     /// </summary>
     /// <param name="file">The repository-relative file name, for the message.</param>
     /// <param name="text">The file's text.</param>
@@ -221,6 +229,7 @@ public static partial class GuardRules
         ArgumentNullException.ThrowIfNull(text);
         var prose = Whitespace().Replace(text.Replace("`", string.Empty, StringComparison.Ordinal), " ");
         return SwitchOnRuleClauses
+            .Concat(SwitchOnRuleEvidenceClauses)
             .Where(clause => !prose.Contains(clause, StringComparison.Ordinal))
             .Select(clause => $"{file}: the stage-pg-NN switch-on rule (HD-10) is missing \"{clause}\"")
             .ToArray();
