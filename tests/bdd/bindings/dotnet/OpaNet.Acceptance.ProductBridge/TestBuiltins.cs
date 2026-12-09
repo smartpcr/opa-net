@@ -35,16 +35,17 @@ internal static class TestBuiltins
     };
 
     /// <summary>
-    /// Returns <paramref name="resolved"/> with every test builtin the profile does not already declare appended,
-    /// keeping its features, future keywords and <c>allow_net</c>.
+    /// Returns <paramref name="resolved"/> with each test builtin declared by its spec's signature: a declaration the
+    /// profile already has for that name (a product builtin such as <c>count</c>, or a capabilities file entry) is
+    /// replaced, any other is appended. The profile's other builtins, features, future keywords and <c>allow_net</c>
+    /// are kept.
     /// </summary>
     /// <param name="requested"><c>supported</c> (or <see langword="null"/>), <c>v1.23.0</c>, or capabilities JSON.</param>
     /// <param name="resolved">The profile <paramref name="requested"/> resolves to.</param>
     /// <param name="specs">The test builtins.</param>
     public static Capabilities Declare(string? requested, Capabilities resolved, IReadOnlyList<TestBuiltinSpec> specs)
     {
-        var undeclared = specs.Where(s => !resolved.ContainsBuiltin(s.Name)).ToList();
-        if (undeclared.Count == 0)
+        if (specs.Count == 0)
         {
             return resolved;
         }
@@ -75,14 +76,24 @@ internal static class TestBuiltins
             document = JsonNode.Parse(requested)!.AsObject();
         }
 
-        var declared = document["builtins"]!.AsArray();
-        foreach (var spec in undeclared)
+        if (document["builtins"] is not JsonArray declared)
         {
-            declared.Add(new JsonObject
+            declared = new JsonArray();
+            document["builtins"] = declared;
+        }
+
+        foreach (var spec in specs)
+        {
+            var existing = declared.OfType<JsonObject>().Where(b => b["name"]?.GetValue<string>() == spec.Name).ToList();
+            if (existing.Count == 0)
             {
-                ["name"] = spec.Name,
-                ["decl"] = JsonNode.Parse(spec.DeclJson),
-            });
+                declared.Add(new JsonObject { ["name"] = spec.Name, ["decl"] = JsonNode.Parse(spec.DeclJson) });
+            }
+
+            foreach (var builtin in existing)
+            {
+                builtin["decl"] = JsonNode.Parse(spec.DeclJson);
+            }
         }
 
         using var merged = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(document));

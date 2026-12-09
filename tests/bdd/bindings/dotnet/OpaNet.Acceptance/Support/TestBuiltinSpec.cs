@@ -176,11 +176,100 @@ public sealed partial record TestBuiltinSpec(string Name, string DeclJson, strin
         return (JsonText.Write(json, $"{step.Action}.{where}"), (string)((OrderedMap)resultType!).Value("type")!);
     }
 
-    // A long-form type node is passed through; the product's capabilities reader checks what lies below its kind.
-    private static object? LongType(StepReader step, string where, object? raw) =>
-        raw is OrderedMap node && node.Value("type") is string kind && TypeNames.Contains(kind, StringComparer.Ordinal)
-            ? node
-            : throw step.Fail($"parameter '{where}' must be a type map {{ type: {string.Join("|", TypeNames)} }}");
+    // The long form, checked recursively against the keys the capabilities.json reader knows for each kind: the
+    // product reader ignores any other key, so the binding refuses it (HC-17).
+    private static OrderedMap LongType(StepReader step, string where, object? raw)
+    {
+        if (raw is not OrderedMap node || node.Value("type") is not string kind || !TypeNames.Contains(kind, StringComparer.Ordinal))
+        {
+            throw step.Fail($"parameter '{where}' must be a type map {{ type: {string.Join("|", TypeNames)} }}");
+        }
+
+        string[] allowed = kind switch
+        {
+            "any" or "set" => ["type", "of"],
+            "array" or "object" => ["type", "static", "dynamic"],
+            _ => ["type"],
+        };
+        RefuseUnknown(step, where, node, allowed, $"a {kind} type takes {string.Join(", ", allowed)}");
+
+        switch (kind)
+        {
+            case "any":
+                LongTypes(step, $"{where}.of", node.Value("of"));
+                break;
+            case "set":
+                LongTypeOrNull(step, $"{where}.of", node.Value("of"));
+                break;
+            case "array":
+                LongTypes(step, $"{where}.static", node.Value("static"));
+                LongTypeOrNull(step, $"{where}.dynamic", node.Value("dynamic"));
+                break;
+            case "object":
+                var statics = ListOf(step, $"{where}.static", node.Value("static"));
+                for (var i = 0; i < statics.Count; i++)
+                {
+                    var path = $"{where}.static[{i}]";
+                    var property = Property(step, path, statics[i]);
+                    if (property.Value("key") is not string)
+                    {
+                        throw step.Fail($"parameter '{path}.key' must be a string");
+                    }
+
+                    LongType(step, $"{path}.value", property.Value("value"));
+                }
+
+                if (node.Value("dynamic") is { } dynamic)
+                {
+                    var property = Property(step, $"{where}.dynamic", dynamic);
+                    LongType(step, $"{where}.dynamic.key", property.Value("key"));
+                    LongType(step, $"{where}.dynamic.value", property.Value("value"));
+                }
+
+                break;
+        }
+
+        return node;
+    }
+
+    private static void LongTypeOrNull(StepReader step, string where, object? raw)
+    {
+        if (raw is not null)
+        {
+            LongType(step, where, raw);
+        }
+    }
+
+    private static void LongTypes(StepReader step, string where, object? raw)
+    {
+        var list = ListOf(step, where, raw);
+        for (var i = 0; i < list.Count; i++)
+        {
+            LongType(step, $"{where}[{i}]", list[i]);
+        }
+    }
+
+    private static List<object?> ListOf(StepReader step, string where, object? raw) => raw switch
+    {
+        null => [],
+        IList list => list.Cast<object?>().ToList(),
+        var other => throw step.Fail($"parameter '{where}' is {other.GetType().Name}; expected a list"),
+    };
+
+    private static OrderedMap Property(StepReader step, string where, object? raw)
+    {
+        var property = raw as OrderedMap ?? throw step.Fail($"parameter '{where}' must be a map {{ key, value }}");
+        RefuseUnknown(step, where, property, ["key", "value"], "an object property takes key, value");
+        return property;
+    }
+
+    private static void RefuseUnknown(StepReader step, string where, OrderedMap map, string[] allowed, string why)
+    {
+        if (map.Keys.FirstOrDefault(k => !allowed.Contains(k, StringComparer.Ordinal)) is { } unknown)
+        {
+            throw NotImplemented(step, $"{where}.{unknown}", why);
+        }
+    }
 
     // A short-form name; array, set and object hold any (the capabilities.json dynamic forms).
     private static object? ShortType(StepReader step, string where, object? raw)

@@ -353,9 +353,9 @@ including `services.timeProvider`, `autoAdvance` and `autoAdvanceMs` (PG-17, D-1
 (`{ args: [number], result: number }`) or the long `capabilities.json` form, and `behavior` one of `return` (the
 `returns` JSON literal, or the result type's zero value), `throw` (a builtin error carrying `message`), `block` (waits
 only on the evaluation's cancellation token) and `sleepMs` (waits `sleepMs` on that token's wait handle, never
-`Thread.Sleep`). Any other key, behavior or computed `returns` (`2 * x`, `argument`) fails the step naming it. The
-bridge registers each one through `ConfigureBuiltins` and declares it in the capabilities profile unless the profile
-already does. A per-engine `TestBuiltinProbe` counts entries; `engine.eval` `cancelWhenBuiltinEntered: <name>` cancels
+`Thread.Sleep`). Any other key (in the long form, at any depth of a type node), behavior or computed `returns`
+(`2 * x`, `argument`) fails the step naming it. The bridge registers each one through `ConfigureBuiltins` and declares
+it in the capabilities profile with the spec's signature, replacing the profile's own declaration of that name. A per-engine `TestBuiltinProbe` counts entries; `engine.eval` `cancelWhenBuiltinEntered: <name>` cancels
 the evaluation once that builtin is entered (a name that is not a test builtin of the engine fails the step; the
 step's `timeoutSec` bounds the wait), and `builtinCalls` lists every test builtin, 0 when not called.
 `engine.inspect` `what: annotations` and `what: ruleIndex` fail as not supported by OpaNet yet.

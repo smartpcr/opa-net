@@ -191,6 +191,13 @@ public sealed class TestBuiltinTests
     [DataRow("{ name: t.x, decl: { args: [], result: number }, behavior: return, sleepMs: 5 }", "customBuiltins[0].sleepMs")]
     [DataRow("{ name: t.x, decl: { args: [], result: number }, behavior: sleepMs }", "customBuiltins[0].sleepMs")]
     [DataRow("{ decl: { args: [], result: number }, behavior: return }", "customBuiltins[0].name")]
+    [DataRow("{ name: t.x, decl: { type: function, args: [{ type: number, ignoredKey: true }], result: { type: number } }, behavior: return }", "customBuiltins[0].decl.args[0].ignoredKey")]
+    [DataRow("{ name: t.x, decl: { type: function, args: [], result: { type: number, recordContext: true } }, behavior: return }", "customBuiltins[0].decl.result.recordContext")]
+    [DataRow("{ name: t.x, decl: { type: function, args: [], result: { type: set, of: { type: string, x: 1 } } }, behavior: return }", "customBuiltins[0].decl.result.of.x")]
+    [DataRow("{ name: t.x, decl: { type: function, args: [], result: { type: array, of: { type: any } } }, behavior: return }", "customBuiltins[0].decl.result.of")]
+    [DataRow("{ name: t.x, decl: { type: function, args: [], result: { type: any, of: [{ type: number, n: 1 }] } }, behavior: return }", "customBuiltins[0].decl.result.of[0].n")]
+    [DataRow("{ name: t.x, decl: { type: function, args: [], result: { type: object, static: [{ key: a, value: { type: number }, doc: d }] } }, behavior: return }", "customBuiltins[0].decl.result.static[0].doc")]
+    [DataRow("{ name: t.x, decl: { type: function, args: [], result: { type: object, dynamic: { key: { type: string }, value: { type: any, y: 2 } } } }, behavior: return }", "customBuiltins[0].decl.result.dynamic.value.y")]
     public void UnsupportedForm_FailsTheStepNamingIt(string builtin, string parameter)
     {
         var (run, _) = Begin();
@@ -198,6 +205,47 @@ public sealed class TestBuiltinTests
         var act = () => Step(run, "engine.build", $"modules:\n  p.rego: \"package p\\n\"\ncustomBuiltins:\n  - {builtin}");
 
         act.Should().Throw<ActionException>().Which.Message.Should().Contain($"'{parameter}'");
+    }
+
+    [TestMethod]
+    public void LongForm_EveryCompositeKind_Builds()
+    {
+        var (run, _) = Begin();
+        var built = Step(run, "engine.build", """
+            modules:
+              p.rego: "package p\nv := t.shape([1], {\"a\"}, {\"k\": 1})\n"
+            customBuiltins:
+              - name: t.shape
+                decl:
+                  type: function
+                  args:
+                    - { type: array, static: [{ type: number }], dynamic: { type: any, of: [{ type: number }, { type: string }] } }
+                    - { type: set, of: { type: string } }
+                    - { type: object, static: [{ key: k, value: { type: number } }], dynamic: { key: { type: string }, value: { type: any } } }
+                  result: { type: string }
+                behavior: return
+                returns: ok
+            """);
+
+        built.Value("ok").Should().Be(true);
+        Step(run, "engine.eval", "query: data.p.v").Value("value").Should().Be("ok");
+    }
+
+    [TestMethod]
+    public void SameNameAsAProductBuiltin_TheSpecsSignatureReplacesTheProfiles()
+    {
+        var (run, _) = Begin();
+        var built = Step(run, "engine.build", """
+            modules:
+              p.rego: "package p\nv := count()\n"
+            customBuiltins:
+              - { name: count, decl: { args: [], result: boolean }, behavior: return, returns: true }
+            """);
+
+        built.Value("ok").Should().Be(true);
+        var eval = Step(run, "engine.eval", "query: data.p.v");
+        eval.Value("value").Should().Be(true);
+        ((OrderedMap)eval.Value("builtinCalls")!).Value("count").Should().Be(1L);
     }
 
     [TestMethod]
@@ -214,14 +262,15 @@ public sealed class TestBuiltinTests
         act.Should().Throw<ActionException>().Which.Message.Should().Contain("'t.x' is registered twice");
     }
 
-    // A capabilities file that already declares the builtin keeps its declaration; one that lacks it gets the spec's.
+    // A capabilities file that already declares the builtin, here with another arity, gets the spec's declaration in
+    // its place; one that lacks it gets the spec's appended.
     [TestMethod]
     [DataRow(true)]
     [DataRow(false)]
     public void CapabilitiesFile_DeclaresOrLacksTheBuiltin_Builds(bool declared)
     {
         using var temp = new TempDirFixture();
-        var decl = declared ? """{"name":"test.block","decl":{"type":"function","args":[],"result":{"type":"boolean"}}}""" : string.Empty;
+        var decl = declared ? """{"name":"test.block","decl":{"type":"function","args":[{"type":"number"}],"result":{"type":"string"}}}""" : string.Empty;
         File.WriteAllText(Path.Combine(temp.Path, "caps.json"), $$"""{"builtins":[{{decl}}],"features":["rego_v1","rego_v2","keywords_in_refs","template_strings"]}""");
         var (run, context) = Begin();
         context.AddWorkspace(temp.Path, _ => { });
