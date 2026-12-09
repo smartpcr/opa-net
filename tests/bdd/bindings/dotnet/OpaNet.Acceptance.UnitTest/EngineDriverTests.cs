@@ -6,6 +6,7 @@
 
 namespace OpaNet.Acceptance.UnitTest;
 
+using System.Diagnostics;
 using Bdd.Suite.Actions;
 using Bdd.Suite.Model;
 using FluentAssertions;
@@ -373,6 +374,63 @@ public sealed class EngineDriverTests
 
         end.Value("disposed").Should().Be(1L, "only the engine still on the case is disposed at case.end");
         ((List<object?>)end.Value("leaks")!).Should().BeEmpty();
+    }
+
+    [TestMethod]
+    public void Dispose_AnOpaNetRegoActivityStillRunning_IsReportedAsLive()
+    {
+        using var source = new ActivitySource(LeftBehindProbe.ActivitySourceName);
+        LeftBehindProbe.Start();
+        var (run, _) = Begin();
+        using var before = source.StartActivity("rego.eval");
+        Step(run, "engine.build", Allow);
+        Step(run, "engine.eval", "query: data.p.allow\ninput: { x: 1 }");
+        using var leaked = source.StartActivity("rego.eval");
+
+        var disposed = Step(run, "engine.dispose", string.Empty);
+
+        before.Should().NotBeNull("the probe's listener samples OpaNet.Rego");
+        leaked.Should().NotBeNull();
+        disposed.Value("liveActivities").Should().Be(1L, "only the activity started after engine.build counts");
+        leaked!.Stop();
+        Step(run, "engine.build", Allow);
+        Step(run, "engine.dispose", string.Empty).Value("liveActivities").Should().Be(0L);
+    }
+
+    [TestMethod]
+    public void Dispose_AnActivityThatStopsWithinTimeoutSec_IsNotLive()
+    {
+        using var source = new ActivitySource(LeftBehindProbe.ActivitySourceName);
+        var (run, _) = Begin();
+        Step(run, "engine.build", Allow);
+        var activity = source.StartActivity("rego.eval");
+        using var stop = new Timer(_ => activity?.Stop(), null, TimeSpan.FromMilliseconds(200), Timeout.InfiniteTimeSpan);
+
+        var disposed = Step(run, "engine.dispose", "timeoutSec: 10");
+
+        disposed.Value("liveActivities").Should().Be(0L);
+    }
+
+    [TestMethod]
+    public void Dispose_ThreadsStartedAfterTheBuildStillAlive_AreInTheThreadDelta()
+    {
+        var (run, _) = Begin();
+        Step(run, "engine.build", Allow);
+        using var release = new ManualResetEventSlim();
+        var threads = Enumerable.Range(0, 4).Select(_ => new Thread(() => release.Wait()) { IsBackground = true }).ToList();
+        threads.ForEach(t => t.Start());
+
+        try
+        {
+            var disposed = Step(run, "engine.dispose", string.Empty);
+
+            ((long)disposed.Value("threadDelta")!).Should().BeGreaterThanOrEqualTo(1L);
+        }
+        finally
+        {
+            release.Set();
+            threads.ForEach(t => t.Join());
+        }
     }
 
     private static (AcceptanceRun Run, AcceptanceCase Case) Begin()

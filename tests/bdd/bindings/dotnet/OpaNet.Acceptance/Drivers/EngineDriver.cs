@@ -6,6 +6,7 @@
 
 namespace OpaNet.Acceptance.Drivers;
 
+using System.Diagnostics;
 using Bdd.Suite.Model;
 using OpaNet.Acceptance.Hosting;
 using OpaNet.Acceptance.Product;
@@ -23,6 +24,11 @@ public sealed class EngineDriver : AcceptanceDriver
 
     /// <summary>The plug-in packages the builder always registers; <c>builtinPackages</c> must name all of them.</summary>
     public static readonly IReadOnlySet<string> BuiltinPackages = new HashSet<string>(["crypto", "net", "graphql", "jsonschema"], StringComparer.Ordinal);
+
+    /// <summary>How long <c>engine.dispose</c> waits for activities and threads to settle when the step has no <c>timeoutSec</c>.</summary>
+    public static readonly TimeSpan DefaultSettle = TimeSpan.FromSeconds(1);
+
+    private static readonly TimeSpan SettlePoll = TimeSpan.FromMilliseconds(50);
 
     // services keys that need a TimeProvider seam the facade does not have (D-17 (d)).
     private static readonly string[] TimeSeamKeys = ["timeProvider", "autoAdvance", "autoAdvanceMs", "advanceTimeMs"];
@@ -93,6 +99,8 @@ public sealed class EngineDriver : AcceptanceDriver
             [.. (step.TextList("bundles") ?? []).Select(path => this.ExistingPath(step, "bundles", path))],
             this.ReadSchemas(step),
             ServiceSeams.From(services));
+        // Taken before the build, so a rego.compile activity the build leaves running is counted too.
+        var leftBehind = LeftBehindProbe.Start();
         var outcome = this.product.BuildEngine(spec);
 
         var key = EngineEntry.KeyOf(name);
@@ -113,7 +121,7 @@ public sealed class EngineDriver : AcceptanceDriver
         options.Set("dataMounts", (long)spec.Data.Count);
         options.Set("bundles", step.TextList("bundles")?.Cast<object?>().ToList() ?? []);
 
-        var entry = new EngineEntry(name, version, outcome.Engine, outcome.Errors, spec.Seams, options);
+        var entry = new EngineEntry(name, version, outcome.Engine, outcome.Errors, spec.Seams, options, leftBehind);
         this.Case.Items[key] = entry;
         if (entry.Engine is not null)
         {
@@ -240,7 +248,11 @@ public sealed class EngineDriver : AcceptanceDriver
 
     /// <summary>
     /// Runs <c>engine.dispose</c>: takes the engine off the case, releases it and, with <c>collect</c>, forces a full
-    /// collection and reports whether the <c>RegoEngine</c> became unreachable.
+    /// collection and reports whether the <c>RegoEngine</c> became unreachable. It then reports what the product left
+    /// behind (<see cref="LeftBehindProbe"/>): <c>liveActivities</c>, the <c>OpaNet.Rego</c> activities started since
+    /// <c>engine.build</c> that have not stopped, and <c>threadDelta</c>, the process thread count minus its count at
+    /// <c>engine.build</c>. Both are polled until no activity is live and the delta is at most 0, for up to 90% of the
+    /// step's <c>timeoutSec</c> (<see cref="DefaultSettle"/> without one); the last sample is reported.
     /// </summary>
     /// <returns>The capture: <c>disposed, unreachable, liveActivities, threadDelta</c>.</returns>
     public OrderedMap Dispose(StepReader step)
@@ -257,15 +269,41 @@ public sealed class EngineDriver : AcceptanceDriver
             GC.Collect();
         }
 
-        // Every running evaluation holds one rego.eval activity and one dedicated thread (PreparedQuery.EvaluateAsync).
-        var running = (long)(entry.Engine?.RunningEvaluations ?? 0);
+        var settle = Stopwatch.StartNew();
+        var budget = SettleBudget(step);
+        int liveActivities;
+        int threadDelta;
+        while (true)
+        {
+            liveActivities = entry.LeftBehind.LiveActivities;
+            threadDelta = entry.LeftBehind.ThreadDelta;
+            if ((liveActivities == 0 && threadDelta <= 0) || settle.Elapsed >= budget)
+            {
+                break;
+            }
+
+            if (step.Request.Cancellation.WaitHandle.WaitOne(SettlePoll))
+            {
+                throw HandlerErrors.TimedOut(step.Request, "engine.dispose");
+            }
+        }
+
         return CaptureBuilder.For(step.Action)
             .Set("disposed", true)
             .Set("unreachable", entry.Engine is null || !entry.Engine.EngineAlive)
-            .Set("liveActivities", running)
-            .Set("threadDelta", running)
+            .Set("liveActivities", (long)liveActivities)
+            .Set("threadDelta", (long)threadDelta)
             .Build();
     }
+
+    // timeoutSec is a runtime key (StepReader.RuntimeKeys); the 10% margin leaves the runtime's own deadline unhit.
+    private static TimeSpan SettleBudget(StepReader step) => step.Request.Step?.Value("timeoutSec") switch
+    {
+        long seconds => TimeSpan.FromSeconds(Math.Max(0, seconds * 0.9)),
+        int seconds => TimeSpan.FromSeconds(Math.Max(0, seconds * 0.9)),
+        double seconds => TimeSpan.FromSeconds(Math.Max(0, seconds * 0.9)),
+        _ => DefaultSettle,
+    };
 
     private static OrderedMap Map(params (string Key, object? Value)[] entries)
     {
