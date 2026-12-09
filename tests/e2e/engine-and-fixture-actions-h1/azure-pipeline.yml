@@ -1,6 +1,6 @@
 # Azure Pipelines twin of .github/workflows/e2e-engine-and-fixture-actions-h1.yml.
 # Story harness:IMPLEMENT-E2E-USING-, Phase 2 "Engine and Fixture Actions H1", Stage 2.1 Handler Support Types and
-# Service Seams.
+# Service Seams, and Stage 2.5 Generated Run Case Identity (child `dotnet test --no-build` runs, TRX logger, no docker).
 # Microsoft-hosted agents only: no lab pool, Key Vault, variable group or secret is needed, and no job runs docker
 # (docs/test-scenarios/implementation.md, Phase 2 Setup).
 trigger:
