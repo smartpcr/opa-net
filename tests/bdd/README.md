@@ -19,8 +19,9 @@ authored and lint clean, and they run as tests:
 - **Switching a case on.** A case runs on the gate only once its stage closes. The stage's closing-candidate PR
   implements every handler its cases reach, runs `suiterun ledger apply --activate <stage-id> --closed-in
   pr-<number>` (which flips the cases to `active` and closes the stage in `stages.yaml` together, see "Switching a
-  stage's cases on"), and merges only with the gate green on its head commit. Product stages (`stage-pg-NN`) follow
-  the same rule inside the product PR.
+  stage's cases on"), and merges only with the gate green on its head commit, as recorded in the PR body by
+  `scripts/finalize-closing-pr.ps1 -Phase PreMerge` (D-13), with `closedIn` checked against the PR number (D-14).
+  Product stages (`stage-pg-NN`) follow the same rule inside the product PR.
 
 H0 delivered the host, the tags, the ledger tool, the guard and the run verification, and activated no case. Apart
 from the per-case lifecycle (`case.begin`, `case.end`), every C# action handler is still a stub that throws
@@ -214,7 +215,11 @@ it again. After merge, once the `push` run of `build.yml` on the merge commit ha
 
 **`closedIn` correction (D-14).** Before the PR exists its number is predicted, so a closing stage may carry the wrong
 `pr-<p>`, and `ledger apply` refuses a different `--closed-in` on a closed stage. `PreMerge` finds the stages the PR
-closes (`status: closed` at `headRefOid`, not closed at `origin/<baseRefName>`) and exits 1 naming each one whose
+closes (`status: closed` at `headRefOid` and, at the merge base `git merge-base origin/<baseRefName> <headRefOid>`,
+either not `closed` or `closed` with a different `closedIn`, so a re-closure such as D-15's is checked too; a stage
+closed with the same `closedIn` at the merge base and at head is not closed by this PR, even when `main` re-closed that
+stage after the PR branched, because the base tip would then differ from a head that never touched it) and exits 1
+naming each one whose
 `closedIn` is not `pr-<n>`, and each stale `closedIn: pr-<old>` field of those stages' records in the PR body (outside
 the generated block and the reviewed note), editing nothing. A body `closedIn:` field belongs to the nearest `stage:`
 field before it in the same paragraph; a field of another stage's record and a prose citation such as
@@ -417,10 +422,15 @@ a non-generic `IDictionary`). No generator configuration, suite content or later
 operator decided (`mstest3-generator-blocker`, 2026-12-08 UTC; architecture AD-14, tech-spec R-2), the project's
 `BddSuiteMsTest3Compatibility` target compiles rewritten copies from
 `obj/<cfg>/net10.0/BddSuite.MsTest3/` instead: `[TestMethod("...")]` and `Properties.Contains(name) ?
-Properties[name]`. Nothing else changes; the build fails if a copy still has either construct. Remove the target
+Properties[name]`. Nothing else changes; the build fails if a copy still has either construct. The rewrite runs in the
+inline `RoslynCodeTaskFactory` task `BddSuiteMsTest3Rewrite`, which reads and writes the files itself (UTF-8, no BOM,
+only when the bytes differ), so the text never passes through an MSBuild item, where MSBuild on Unix would turn the
+`\` of a `\"` escape into `/` (D-15). Remove the target
 once an upstream 0.8.x emits MSTest 3-compatible code. `GeneratedSuitesTests` in `OpaNet.Acceptance.UnitTest`
 reflects over the generated assembly: 30 `Suite_*` classes, display names kept, effective tags as categories, and
-MSTest 3.6.4 (`AssemblyInformationalVersion`; its `AssemblyVersion` is 14.0.0.0).
+MSTest 3.6.4 (`AssemblyInformationalVersion`; its `AssemblyVersion` is 14.0.0.0). `GeneratedSuitesRewriteTests`
+requires every `BddSuite.MsTest3/*.g.cs` copy of the build configuration to equal its `BddSuite/*.g.cs` source after
+the two rewrites, byte for byte, and the copies to contain a `\"` escape.
 
 **Fixtures and goldens the suites name but that do not exist yet.** They are owed by the deliverable in brackets
 ([feature-parity.md §4.2](../../docs/parity/feature-parity.md#42-deliverables)):

@@ -105,6 +105,20 @@ public sealed class AcceptanceGuardTests
             .Should().BeEmpty();
     }
 
+    /// <summary>
+    /// ProcessTextGuardTests (Stage 1.7, D-13): the PR template holds none of the markers finalize-closing-pr.ps1
+    /// actually uses, so a closing PR body keeps the evidence record's one <c>gate-evidence</c> placeholder block.
+    /// </summary>
+    [TestMethod]
+    public void ProcessTextGuardTests_ThePrTemplate_LeavesTheFinalizerOneGateEvidenceBlock()
+    {
+        const string Template = ".github/PULL_REQUEST_TEMPLATE.md";
+        const string Finalizer = "scripts/finalize-closing-pr.ps1";
+
+        GuardRules.FinalizerMarkersMatchScript(Finalizer, File.ReadAllText(RepoPath.Resolve(Finalizer))).Should().BeEmpty();
+        GuardRules.NoFinalizerBodyMarker(Template, File.ReadAllText(RepoPath.Resolve(Template))).Should().BeEmpty();
+    }
+
     [TestMethod]
     public void TheGeneratedAssembly_IsNotParallelized()
     {

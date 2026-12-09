@@ -105,12 +105,20 @@ public sealed class ClosingPrFinalizationToolingSteps
         exit 9
         """;
 
-    // git (canned): logs argv to git.log; `git show <rev>:<path>` replays git-show/<rev with / as _>.yaml.
+    // git (canned): logs argv to git.log; `git merge-base` prints merge-base.txt (exit 1 when absent);
+    // `git show <rev>:<path>` replays git-show/<rev with / as _>.yaml.
     private const string CannedGitShim = """
         Set-StrictMode -Off
         $argv = @($args | ForEach-Object { "$_" })
         $state = $env:FINALIZE_SHIM_STATE
         Add-Content -LiteralPath (Join-Path $state 'git.log') -Value (ConvertTo-Json -Compress -InputObject $argv)
+        if ($argv[0] -eq 'merge-base') {
+            $file = Join-Path $state 'merge-base.txt'
+            if (-not (Test-Path -LiteralPath $file)) { exit 1 }
+            [System.IO.File]::ReadAllText($file).Trim()
+            exit 0
+        }
+
         if ($argv[0] -eq 'show') {
             $revision = ($argv[1] -split ':', 2)[0]
             $file = Join-Path $state "git-show/$($revision -replace '[\\/]', '_').yaml"
@@ -219,13 +227,22 @@ public sealed class ClosingPrFinalizationToolingSteps
         this.WriteText($"git-show/{revision.Replace('/', '_')}.yaml", StagesYaml(status, closedIn));
     }
 
+    [Given("the shimmed {string} prints the merge base {string}")]
+    public void GivenGitMergeBasePrints(string command, string mergeBase)
+    {
+        command.Should().Be("git merge-base origin/main hhh111");
+        this.WriteText("merge-base.txt", mergeBase);
+    }
+
+    // The PR closes the stage: it is open at the merge base (mmm000) and closed at head.
     [Given("an {string} PR {int} on head {string} whose stages.yaml closes {string} with closedIn {string}")]
     public void GivenAClosingPr(string prState, int number, string head, string stage, string closedIn)
     {
         number.Should().Be(97);
         stage.Should().Be("stage-h0");
         this.WritePr(prState, head, "ws/stage-h0", "main", DefaultBody, mergeCommit: null);
-        this.WriteText("git-show/origin_main.yaml", StagesYaml("open", "null"));
+        this.WriteText("merge-base.txt", "mmm000");
+        this.WriteText("git-show/mmm000.yaml", StagesYaml("open", "null"));
         this.WriteText($"git-show/{head}.yaml", StagesYaml("closed", closedIn));
     }
 

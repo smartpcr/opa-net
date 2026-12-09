@@ -91,6 +91,16 @@ public static partial class GuardRules
         "The same rule applies to the harness switch-on stages",
     ];
 
+    /// <summary>
+    /// Gets the evidence clauses the same rule states, checked like <see cref="SwitchOnRuleClauses"/>: the green gate is
+    /// recorded in the PR body by finalize-closing-pr.ps1 (D-13), and closedIn is checked against the PR number (D-14).
+    /// </summary>
+    public static IReadOnlyList<string> SwitchOnRuleEvidenceClauses { get; } =
+    [
+        "as recorded in the PR body by scripts/finalize-closing-pr.ps1 -Phase PreMerge",
+        "with closedIn checked against the PR number",
+    ];
+
     /// <summary>Runs every document rule.</summary>
     /// <param name="documents">The documents.</param>
     /// <returns>Every violation.</returns>
@@ -208,7 +218,8 @@ public static partial class GuardRules
 
     /// <summary>
     /// The HD-10 stage switch-on rule (Stage 1.7): <paramref name="file"/> states, in prose, every clause of
-    /// <see cref="SwitchOnRuleClauses"/>. Line wrapping, repeated whitespace and Markdown code spans do not matter.
+    /// <see cref="SwitchOnRuleClauses"/> and <see cref="SwitchOnRuleEvidenceClauses"/>. Line wrapping, repeated
+    /// whitespace and Markdown code spans do not matter.
     /// </summary>
     /// <param name="file">The repository-relative file name, for the message.</param>
     /// <param name="text">The file's text.</param>
@@ -218,8 +229,76 @@ public static partial class GuardRules
         ArgumentNullException.ThrowIfNull(text);
         var prose = Whitespace().Replace(text.Replace("`", string.Empty, StringComparison.Ordinal), " ");
         return SwitchOnRuleClauses
+            .Concat(SwitchOnRuleEvidenceClauses)
             .Where(clause => !prose.Contains(clause, StringComparison.Ordinal))
             .Select(clause => $"{file}: the stage-pg-NN switch-on rule (HD-10) is missing \"{clause}\"")
+            .ToArray();
+    }
+
+    /// <summary>
+    /// Gets the PR-body markers <c>scripts/finalize-closing-pr.ps1</c> counts by plain text search (D-13): the generated
+    /// <c>gate-evidence</c> block and the reviewed <c>budget-overrun-note</c>. Markdown code spans do not hide them.
+    /// </summary>
+    public static IReadOnlyList<string> FinalizerBodyMarkers { get; } =
+    [
+        "<!-- gate-evidence:begin -->",
+        "<!-- gate-evidence:end -->",
+        "<!-- budget-overrun-note:begin -->",
+        "<!-- budget-overrun-note:end -->",
+    ];
+
+    /// <summary>
+    /// Gets the <c>scripts/finalize-closing-pr.ps1</c> variables that hold <see cref="FinalizerBodyMarkers"/>, in the
+    /// same order.
+    /// </summary>
+    public static IReadOnlyList<string> FinalizerMarkerVariables { get; } = ["GateBegin", "GateEnd", "NoteBegin", "NoteEnd"];
+
+    /// <summary>
+    /// <c>scripts/finalize-closing-pr.ps1</c> assigns each of <see cref="FinalizerMarkerVariables"/> exactly once, as a
+    /// single-quoted literal equal to the matching <see cref="FinalizerBodyMarkers"/> entry (D-13). Without it, a marker
+    /// renamed in the script would leave <see cref="NoFinalizerBodyMarker"/> checking a stale string.
+    /// </summary>
+    /// <param name="file">The repository-relative file name, for the message.</param>
+    /// <param name="text">The script's text.</param>
+    /// <returns>One message per variable that is missing, assigned more than once, or holds another marker.</returns>
+    public static IReadOnlyList<string> FinalizerMarkersMatchScript(string file, string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var assignments = MarkerAssignment().Matches(text)
+            .ToLookup(m => m.Groups["name"].Value, m => m.Groups["value"].Value, StringComparer.Ordinal);
+        var messages = new List<string>();
+        for (var i = 0; i < FinalizerMarkerVariables.Count; i++)
+        {
+            var name = FinalizerMarkerVariables[i];
+            var expected = FinalizerBodyMarkers[i];
+            var values = assignments[name].ToArray();
+            if (values.Length != 1)
+            {
+                messages.Add($"{file}: assigns ${name} as a single-quoted literal {values.Length} time(s), expected once with '{expected}' (D-13)");
+            }
+            else if (!string.Equals(values[0], expected, StringComparison.Ordinal))
+            {
+                messages.Add($"{file}: ${name} is '{values[0]}' but GuardRules.FinalizerBodyMarkers expects '{expected}' (D-13)");
+            }
+        }
+
+        return messages;
+    }
+
+    /// <summary>
+    /// The PR template holds none of <see cref="FinalizerBodyMarkers"/> (Stage 1.7, D-13). A closing PR's body is the
+    /// template plus the evidence record with its one <c>gate-evidence</c> placeholder block, and the finalizer
+    /// refuses a body with a second marker pair or an empty note pair that would count as a reviewed note.
+    /// </summary>
+    /// <param name="file">The repository-relative file name, for the message.</param>
+    /// <param name="text">The file's text.</param>
+    /// <returns>One message per marker found, naming the file.</returns>
+    public static IReadOnlyList<string> NoFinalizerBodyMarker(string file, string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return FinalizerBodyMarkers
+            .Where(marker => text.Contains(marker, StringComparison.Ordinal))
+            .Select(marker => $"{file}: holds the finalize-closing-pr.ps1 body marker '{marker}'; a closing PR body built from it would carry it twice (D-13)")
             .ToArray();
     }
 
@@ -431,6 +510,9 @@ public static partial class GuardRules
 
     [GeneratedRegex(@"\s+")]
     private static partial Regex Whitespace();
+
+    [GeneratedRegex(@"^[ \t]*\$(?<name>[A-Za-z]+(?:Begin|End))[ \t]*=[ \t]*'(?<value>[^'\r\n]*)'[ \t]*\r?$", RegexOptions.Multiline)]
+    private static partial Regex MarkerAssignment();
 
     [GeneratedRegex(@"\$\{\s*(?<root>row|param)\.(?<name>[A-Za-z_][A-Za-z0-9_]*)\s*\}")]
     private static partial Regex Reference();
