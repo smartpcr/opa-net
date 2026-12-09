@@ -60,18 +60,36 @@
     <_E2ECategoryProperty>[global::Microsoft.VisualStudio.TestTools.UnitTesting.TestPropertyAttribute("Category", "e2e")]</_E2ECategoryProperty>
   </PropertyGroup>
 
+  <!--
+    The code-behind is read and written inside this inline task, never through an MSBuild item (WriteLinesToFile), so
+    MSBuild on Unix cannot turn the `\` of a `\"` escape into `/` and break every feature's code-behind (as D-15).
+  -->
+  <UsingTask TaskName="E2EAddCategoryProperty" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <CodeBehind ParameterType="System.String" Required="true" />
+      <Tag ParameterType="System.String" Required="true" />
+      <Property ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Text" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+if (File.Exists(CodeBehind))
+{
+    var text = File.ReadAllText(CodeBehind);
+    if (text.Contains(Tag) && !text.Contains(Property))
+    {
+        File.WriteAllText(CodeBehind, text.Replace(Tag, Tag + Property), new UTF8Encoding(false));
+    }
+}
+]]></Code>
+    </Task>
+  </UsingTask>
+
   <Target Name="AddE2ECategoryTraitToCodeBehind"
           AfterTargets="CoreProcessReqnrollFeatureFilesInProject"
           Outputs="%(ReqnrollFeatureFile.Identity)">
-    <PropertyGroup>
-      <_E2ECodeBehindFile>@(ReqnrollFeatureFile->'%(CodeBehindFile)')</_E2ECodeBehindFile>
-      <_E2ECodeBehindText Condition="Exists('$(_E2ECodeBehindFile)')">$([System.IO.File]::ReadAllText('$(_E2ECodeBehindFile)'))</_E2ECodeBehindText>
-    </PropertyGroup>
-    <WriteLinesToFile
-      Condition="'$(_E2ECodeBehindText)' != '' and $(_E2ECodeBehindText.Contains('$(_E2ECategoryTag)')) and !$(_E2ECodeBehindText.Contains('$(_E2ECategoryProperty)'))"
-      File="$(_E2ECodeBehindFile)"
-      Lines="$([MSBuild]::Escape($(_E2ECodeBehindText.Replace('$(_E2ECategoryTag)', '$(_E2ECategoryTag)$(_E2ECategoryProperty)'))))"
-      Overwrite="true" />
+    <E2EAddCategoryProperty CodeBehind="@(ReqnrollFeatureFile->'%(CodeBehindFile)')" Tag="$(_E2ECategoryTag)" Property="$(_E2ECategoryProperty)" />
   </Target>
 
   <!-- Every engine assembly is referenced so the scenarios load the built outputs. -->
