@@ -175,10 +175,11 @@ public sealed class H0GateRecoverySteps
     private ProcessRun? classRun;
     private string? resultsDirectory;
     private Leg? localLeg;
-    private List<Leg> legs = [];
+    private List<Leg> replay = [];
+    private List<Leg>? hosted;
+    private string? verdictReason;
     private List<Leg> shimLegs = [];
     private string? headSha;
-    private string? evidenceSource;
     private string? state;
     private string? work;
     private string? origin;
@@ -411,55 +412,84 @@ public sealed class H0GateRecoverySteps
             artifact);
     }
 
-    [When("the leg evidence of this head is gathered: the four {string} jobs of the completed pull_request run of {string} when GitHub has one, else this host's leg standing in for each")]
-    public async Task WhenTheLegEvidenceIsGathered(string job, string workflow)
+    [Then("this host's leg carries only its own job name, for this OS and this run's configuration, and concluded {string}")]
+    public void ThenThisHostsLegIsOneLeg(string conclusion)
     {
-        job.Should().Be("build-and-test");
-        workflow.Should().Be("build.yml");
-        var manifest = Path.Combine(this.localLeg!.ArtifactDirectory!, "acceptance-expected.json");
+        var os = OperatingSystem.IsWindows() ? "windows-latest" : "ubuntu-latest";
+        this.localLeg!.Name.Should().Be($"build-and-test ({os}, {BuildConfiguration})");
+        this.localLeg.Url.Should().StartWith("local://");
+        this.localLeg.Conclusion.Should().Be(conclusion, "this host's leg ran green\n{0}", this.localLeg.Log);
+        var manifest = Path.Combine(this.localLeg.ArtifactDirectory!, "acceptance-expected.json");
         File.Exists(manifest).Should().BeTrue("this host's leg writes {0} (AcceptanceGuardTests)\n{1}", manifest, this.localLeg.Log);
         this.headSha = (string?)JsonNode.Parse(File.ReadAllText(manifest))!["headSha"];
         this.headSha.Should().MatchRegex("^[0-9a-f]{40}$");
+    }
 
-        var (hosted, source) = await this.GatherHostedAsync(RunGhAsync, this.headSha!);
-        if (hosted is not null)
+    [When("the hosted evidence of this head is read with gh: the four {string} jobs of the completed pull_request run of {string}, each with its log and test-results artifact")]
+    public async Task WhenTheHostedEvidenceIsRead(string job, string workflow)
+    {
+        job.Should().Be("build-and-test");
+        workflow.Should().Be("build.yml");
+        (this.hosted, this.verdictReason) = await this.GatherHostedAsync(RunGhAsync, this.headSha!);
+    }
+
+    [When("a validator replay of this host's leg is built under the four job names, every URL starting {string}")]
+    public void WhenTheReplayIsBuilt(string prefix)
+    {
+        prefix.Should().Be("replay://");
+        this.replay = GateOses.SelectMany(os => GateConfigurations.Select(cfg => this.localLeg! with
         {
-            this.legs = hosted;
-            this.evidenceSource = $"GitHub {source}";
-        }
-        else
+            Name = $"build-and-test ({os}, {cfg})", Url = $"{prefix}{os}/{cfg}/from/{this.localLeg.Url["local://".Length..]}",
+        })).ToList();
+    }
+
+    [Then("the four-leg verdict is {string} only from that hosted run, else {string} with its reason, and no local or replayed leg counts as a hosted leg")]
+    public void ThenTheVerdictIsExplicit(string verified, string unverified)
+    {
+        if (this.hosted is not null)
         {
-            this.legs = GateOses.SelectMany(os => GateConfigurations.Select(cfg => this.localLeg with { Name = $"{job} ({os}, {cfg})" })).ToList();
-            this.evidenceSource = $"this host's leg {this.localLeg.Name} standing in for each of the four legs ({source})";
+            this.hosted.Should().NotContain(l => l.Url.StartsWith("local://", StringComparison.Ordinal) || l.Url.StartsWith("replay://", StringComparison.Ordinal));
+            this.hosted.Should().OnlyContain(l => l.Url.StartsWith("https://", StringComparison.Ordinal));
         }
 
-        this.output.WriteLine($"leg evidence of {this.headSha}: {this.evidenceSource}");
-        foreach (var leg in this.legs)
+        var verdict = this.hosted is not null ? verified : unverified;
+        this.output.WriteLine($"FOUR-LEG GATE EVIDENCE of {this.headSha}: {verdict.ToUpperInvariant()} ({this.verdictReason}).");
+        this.output.WriteLine(this.hosted is not null
+            ? "The four hosted legs are checked below."
+            : $"Only {this.localLeg!.Name} ran here; the validator replay checked below covers the checks, not the other three legs.");
+        foreach (var leg in this.hosted ?? [])
         {
-            this.output.WriteLine($"  {leg.Name}: {leg.Status}/{leg.Conclusion} {leg.Url} artifact={leg.ArtifactDirectory ?? "(none)"}");
+            this.output.WriteLine($"  hosted {leg.Name}: {leg.Status}/{leg.Conclusion} {leg.Url} artifact={leg.ArtifactDirectory ?? "(none)"}");
+        }
+
+        if (this.hosted is null)
+        {
+            this.verdictReason.Should().NotBeNullOrWhiteSpace();
+            Environment.GetEnvironmentVariable("OPANET_E2E_REQUIRE_HOSTED_EVIDENCE").Should().NotBe(
+                "1", "OPANET_E2E_REQUIRE_HOSTED_EVIDENCE=1 requires the four hosted legs, and they are unverified: {0}", this.verdictReason);
         }
     }
 
-    [Then("the evidence holds the jobs {string} once each")]
+    [Then("the four-leg sets hold the jobs {string} once each")]
     public void ThenTheEvidenceHoldsTheJobs(string jobs)
     {
         var expected = jobs.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         expected.Should().Equal(GateOses.SelectMany(os => GateConfigurations.Select(cfg => $"build-and-test ({os}, {cfg})")));
-        this.Check(legs => expected
-            .Select(name => (name, count: legs.Count(l => l.Name == name)))
-            .Where(p => p.count != 1)
-            .Select(p => $"job '{p.name}' appears {p.count} time(s), expected once")
-            .Concat(legs.Where(l => !expected.Contains(l.Name)).Select(l => $"job '{l.Name}' is not a gate leg")));
+        this.Check(
+            legs => expected
+                .Select(name => (name, count: legs.Count(l => l.Name == name)))
+                .Where(p => p.count != 1)
+                .Select(p => $"job '{p.name}' appears {p.count} time(s), expected once")
+                .Concat(legs.Where(l => !expected.Contains(l.Name)).Select(l => $"job '{l.Name}' is not a gate leg")),
+            fourLegSetsOnly: true);
     }
 
     [Then("every leg is {string} and concluded {string}, and no leg concluded {string}")]
     public void ThenEveryLegSucceeded(string status, string conclusion, string cancelled)
     {
-        this.localLeg!.Conclusion.Should().Be(conclusion, "this host's leg ran green\n{0}", this.localLeg.Log);
         this.Check(legs => legs
             .Where(l => l.Status != status || l.Conclusion != conclusion || l.Conclusion == cancelled)
             .Select(l => $"job '{l.Name}' is '{l.Status}' and concluded '{l.Conclusion}' ({l.Url}), expected '{status}' and '{conclusion}'"));
-        this.legs.Should().NotContain(l => l.Conclusion == cancelled);
     }
 
     [Then("no leg's log reports any of {string} for a {string} file")]
@@ -483,7 +513,7 @@ public sealed class H0GateRecoverySteps
     [Then("{string} exits {int} on every leg's artifact")]
     public async Task ThenTheVerifierExitsOnEveryLeg(string script, int exitCode)
     {
-        foreach (var artifact in this.legs.Select(l => l.ArtifactDirectory).Distinct())
+        foreach (var artifact in this.EvidenceSets().SelectMany(s => s.Legs).Select(l => l.ArtifactDirectory).Distinct())
         {
             artifact.Should().NotBeNull("every leg has a test-results artifact");
             var run = await RunPwshAsync(["-File", RepoPath(script), "-ResultsDirectory", artifact!], RepoRoot, null);
@@ -491,7 +521,7 @@ public sealed class H0GateRecoverySteps
         }
     }
 
-    [When("the committed gate check of {string} reads that evidence for PR {int} through shimmed {string} and {string}")]
+    [When("the committed gate check of {string} reads the validator replay for PR {int} through shimmed {string} and {string}")]
     public Task WhenTheGateCheckReadsTheEvidence(string script, int pullRequest, string gh, string git)
     {
         script.Should().Be(FinalizeScript);
@@ -503,11 +533,11 @@ public sealed class H0GateRecoverySteps
         // stage-h0 closed alike at base and head: the PR closes no stage, so only the gate evidence is checked.
         this.WriteText($"git-show/{this.headSha}.yaml", StagesYaml("closed", "pr-96"));
         this.WriteText("git-show/mmm000.yaml", StagesYaml("closed", "pr-96"));
-        this.WriteEvidence(this.legs);
+        this.WriteEvidence(this.replay);
         return this.RunFinalizeAsync($"-PullRequest {pullRequest} -Phase PreMerge", this.State);
     }
 
-    [Then("the gate check exits {int} and its gate-evidence block reads this head and lists the four legs")]
+    [Then("the gate check exits {int} and its gate-evidence block reads this head and lists the four replayed legs")]
     public void ThenTheGateCheckRecordsTheLegs(int exitCode)
     {
         this.LastRun.ExitCode.Should().Be(exitCode, this.LastRun.Describe());
@@ -515,17 +545,17 @@ public sealed class H0GateRecoverySteps
         var block = Normalize(Block(this.LastRun.Edits[0])).Split('\n');
         block.Should().Contain($"headSha: {this.headSha}");
         var runs = block.SkipWhile(l => l != "gateRuns[]:").Skip(1).TakeWhile(l => l.StartsWith("  - ", StringComparison.Ordinal)).ToList();
-        runs.Should().Equal(this.legs.Select(l =>
+        runs.Should().Equal(this.replay.Select(l =>
         {
             var parts = JobName.Match(l.Name);
             return $"  - {{ os: {parts.Groups["os"].Value}, configuration: {parts.Groups["cfg"].Value}, url: {l.Url} }}";
         }));
     }
 
-    [When("the evidence's {string} job instead concluded {string}")]
+    [When("the replay's {string} job instead concluded {string}")]
     public Task WhenALegConcluded(string job, string conclusion)
     {
-        this.WriteEvidence(this.legs);
+        this.WriteEvidence(this.replay);
         var path = Path.Combine(this.State, "run-view.json");
         var run = JsonNode.Parse(File.ReadAllText(path, Utf8))!;
         run["jobs"]!.AsArray().Single(j => (string?)j!["name"] == job)!["conclusion"] = conclusion;
@@ -533,11 +563,11 @@ public sealed class H0GateRecoverySteps
         return this.RegatherThroughShimAsync();
     }
 
-    [When("the evidence's {string} log instead reports {string} for a {string} file")]
+    [When("the replay's {string} log instead reports {string} for a {string} file")]
     public Task WhenALegLogReports(string job, string error, string folder)
     {
-        this.WriteEvidence(this.legs);
-        var index = this.legs.FindIndex(l => l.Name == job) + 1;
+        this.WriteEvidence(this.replay);
+        var index = this.replay.FindIndex(l => l.Name == job) + 1;
         index.Should().BePositive();
         File.AppendAllText(
             Path.Combine(this.State, "logs", $"{index}.log"),
@@ -894,11 +924,27 @@ public sealed class H0GateRecoverySteps
         return violations;
     }
 
-    // Applies one evidence check to the gathered legs and keeps it for the negative cases.
-    private void Check(Func<IReadOnlyList<Leg>, IEnumerable<string>> check)
+    // Applies one evidence check to every evidence set (this host's leg, the validator replay and, when GitHub has it,
+    // the hosted run) and keeps it for the negative cases.
+    private void Check(Func<IReadOnlyList<Leg>, IEnumerable<string>> check, bool fourLegSetsOnly = false)
     {
         this.evidenceChecks.Add(check);
-        check(this.legs).Should().BeEmpty("the leg evidence ({0}) passes the gate", this.evidenceSource);
+        var violations = this.EvidenceSets()
+            .Where(set => set.FourLegs || !fourLegSetsOnly)
+            .SelectMany(set => check(set.Legs).Select(v => $"[{set.Label}] {v}"))
+            .ToList();
+        violations.Should().BeEmpty("every evidence set passes the gate (hosted: {0})", this.verdictReason);
+    }
+
+    private IEnumerable<(string Label, IReadOnlyList<Leg> Legs, bool FourLegs)> EvidenceSets()
+    {
+        yield return ("this host's leg", [this.localLeg!], false);
+        this.replay.Should().HaveCount(4, "the validator replay is built before the checks");
+        yield return ("validator replay", this.replay, true);
+        if (this.hosted is not null)
+        {
+            yield return ("hosted run", this.hosted, true);
+        }
     }
 
     // The build-and-test jobs of the latest completed pull_request run of build.yml on head, with each job's log and
