@@ -205,14 +205,19 @@ public sealed class AcceptanceTestHostProjectSteps
     }
 
     // ---------------- Plain gate run (service:vstest-trx) ----------------
-    [Given("no generated acceptance test method carries the {string} category")]
-    public void GivenNoGeneratedMethodCarries(string category)
+    [Given("the generated acceptance test methods carrying the {string} category are exactly the {int} methods of the cases of the closed stages in {string}")]
+    public void GivenTheGeneratedMethodsCarryingAreTheClosedStageMethods(string category, int expected, string stagesFile)
     {
+        var closed = ClosedStageActiveSet.ClosedStages(RepoPath(stagesFile));
         var methods = GeneratedSuiteClasses().SelectMany(TestMethods).ToList();
         methods.Should().NotBeEmpty();
-        methods.Where(method => Categories(method).Contains(category))
-            .Select(method => $"{method.DeclaringType!.Name}.{method.Name}")
-            .Should().BeEmpty("no case is switched on at this stage");
+        static string Name(MethodInfo method) => $"{method.DeclaringType!.Name}.{method.Name}";
+        var carrying = methods.Where(method => Categories(method).Contains(category)).Select(Name).ToList();
+        carrying.Should().BeEquivalentTo(
+            methods.Where(method => Categories(method).Overlaps(closed)).Select(Name),
+            "a case is switched on exactly when its stage is closed ({0})",
+            string.Join(", ", closed.Order(StringComparer.Ordinal)));
+        carrying.Should().HaveCount(expected);
     }
 
     [Given("{string} is committed in {string} with TestCategory {string}")]

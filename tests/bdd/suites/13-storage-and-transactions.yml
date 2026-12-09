@@ -18,7 +18,7 @@ tests:
       STO-001 In-memory storage initialization. OpaNet scenario(s): E2E-P1-14. Driven through the engine facade, whose data
       is an InMemoryStore snapshot: a build with data is a committed root, an evaluation is a read transaction and rebuilding
       under the same name commits a new root. Direct store transactions need the proposed store.transact action (13.proposals.md).
-    tags: [STO-001, p0, E2E-P1-14, in-process, gate, existing, cover, pending, stage-h1]
+    tags: [STO-001, p0, E2E-P1-14, in-process, gate, existing, cover, active, stage-h1]
     steps:
       - given: 'a new InMemoryStore initialized with {"a": 1, "b": 1}'
         action: engine.build
@@ -76,7 +76,7 @@ tests:
     description: >-
       STO-003 Read transaction. OpaNet scenario(s): E2E-P1-14. Proxy through the engine facade: the open read transaction
       is a snapshot engine kept under its own name while the store commits a new root (store.transact proposal, 13.proposals.md).
-    tags: [STO-003, p0, E2E-P1-14, in-process, gate, existing, cover, pending, stage-h1]
+    tags: [STO-003, p0, E2E-P1-14, in-process, gate, existing, cover, active, stage-h1]
     steps:
       - given: an open read transaction on InMemoryStore that has read /a = 1
         action: engine.build
@@ -116,7 +116,7 @@ tests:
     description: >-
       STO-004 Write transaction. OpaNet scenario(s): E2E-P1-14. Proxy through the engine facade (store.transact proposal,
       13.proposals.md).
-    tags: [STO-004, p0, E2E-P1-14, in-process, gate, existing, cover, pending, stage-h1]
+    tags: [STO-004, p0, E2E-P1-14, in-process, gate, existing, cover, active, stage-h1]
     steps:
       - given: an InMemoryStore with /a = 1
         action: engine.build
@@ -199,7 +199,7 @@ tests:
       STO-006 Abort transaction. OpaNet scenario(s): PAR-STO-03. Proxy through the engine facade: an aborted write is a rebuild
       that fails before it commits, and the released lock shows as the next rebuild succeeding at once (store.transact proposal,
       13.proposals.md).
-    tags: [STO-006, p0, PAR-STO-03, in-process, gate, new, cover, pending, stage-h1]
+    tags: [STO-006, p0, PAR-STO-03, in-process, gate, new, cover, active, stage-h1]
     steps:
       - given: 'an InMemoryStore initialized with {"a": 1, "b": 1}'
         action: engine.build
@@ -395,7 +395,7 @@ tests:
     description: >-
       STO-010 Reader/writer isolation. OpaNet scenario(s): E2E-P1-14. Proxy through the engine facade (store.transact proposal,
       13.proposals.md).
-    tags: [STO-010, p0, E2E-P1-14, in-process, gate, existing, cover, pending, stage-h1]
+    tags: [STO-010, p0, E2E-P1-14, in-process, gate, existing, cover, active, stage-h1]
     steps:
       - given: an open read transaction on InMemoryStore that has read /a = 1
         action: engine.build

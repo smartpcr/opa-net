@@ -1607,7 +1607,7 @@ tests:
             equals: 0
   - name: rego-037-undefined-values
     description: 'REGO-037 Undefined values. OpaNet scenario(s): E2E-P4-01, E2E-P4-16, PAR-ENG-01.'
-    tags: [REGO-037, p0, E2E-P4-01, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-h1]
+    tags: [REGO-037, p0, E2E-P4-01, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover, active, stage-h1]
     steps:
       - given: authz.rego and input {"user":{"admin":false,"suspended":true}}
         action: engine.build

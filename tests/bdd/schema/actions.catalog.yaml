@@ -315,15 +315,15 @@ actions:
         value: { type: any }
         results: { type: array, items: { type: any } }
         resultCount: { type: integer }
-        error: { type: object, additionalProperties: true, description: '{ code, message, location } when evaluation failed.' }
-        trace: { type: array, items: { type: object, additionalProperties: true }, description: 'The trace events; null when trace is off.' }
-        metrics: { type: object, additionalProperties: true }
+        error: { type: [object, 'null'], additionalProperties: true, description: '{ code, message, location } when evaluation failed; null otherwise.' }
+        trace: { type: [array, 'null'], items: { type: object, additionalProperties: true }, description: 'The trace events; null when trace is off.' }
+        metrics: { type: [object, 'null'], additionalProperties: true, description: 'The evaluation metrics; null unless metrics is true.' }
         printOutput: { type: array, items: { type: string } }
         durationMs: { type: number }
         traceCounts: { type: object, additionalProperties: true, description: 'Trace events counted by op (Enter, Exit, Eval, Redo, Fail, Note, Unify, Index).' }
         builtinCalls: { type: object, additionalProperties: true, description: 'Calls per builtin name during this evaluation.' }
         ndCacheEntries: { type: integer, description: 'Entries in the nondeterministic-builtin cache after evaluation.' }
-        query: { type: string, description: 'The prepared query text (PreparedQuery.Query); null when the query did not prepare.' }
+        query: { type: [string, 'null'], description: 'The prepared query text (PreparedQuery.Query); null when the query did not prepare.' }
 
   - name: engine.evalMany
     summary: Runs many evaluations concurrently against one or more engines and records how many succeeded, failed or disagreed.

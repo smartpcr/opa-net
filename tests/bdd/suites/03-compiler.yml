@@ -16,7 +16,7 @@ tests:
   - name: cmp-001-compile-valid-policy
     description: >-
       CMP-001 Compile valid policy. OpaNet scenario(s): E2E-P4-01, E2E-P3-09, E2E-P3-03, E2E-P4-16.
-    tags: [CMP-001, p0, E2E-P4-01, E2E-P3-09, E2E-P3-03, E2E-P4-16, in-process, gate, existing, cover, pending, stage-h1]
+    tags: [CMP-001, p0, E2E-P4-01, E2E-P3-09, E2E-P3-03, E2E-P4-16, in-process, gate, existing, cover, active, stage-h1]
     steps:
       - given: a RegoEngineBuilder with default options and authz.rego added with AddModule
         action: engine.build
@@ -145,7 +145,7 @@ tests:
             contains: rego_unsafe_var_error
   - name: cmp-003-detect-recursive-rules
     description: 'CMP-003 Detect recursive rules. OpaNet scenario(s): E2E-P3-04.'
-    tags: [CMP-003, p0, E2E-P3-04, in-process, gate, existing, cover, pending, stage-h1]
+    tags: [CMP-003, p0, E2E-P3-04, in-process, gate, existing, cover, active, stage-h1]
     steps:
       - given: the module body "p if q" and "q if p"
         action: core.set
@@ -489,7 +489,7 @@ tests:
   - name: cmp-007-detect-type-mismatches
     description: >-
       CMP-007 Detect type mismatches. OpaNet scenario(s): E2E-P3-11, E2E-P3-12, E2E-P5-10, E2E-P4-10.
-    tags: [CMP-007, p0, E2E-P3-11, E2E-P3-12, E2E-P5-10, E2E-P4-10, in-process, gate, existing, cover, pending, stage-h1]
+    tags: [CMP-007, p0, E2E-P3-11, E2E-P3-12, E2E-P5-10, E2E-P4-10, in-process, gate, existing, cover, active, stage-h1]
     setup:
       - action: engine.build
         name: count

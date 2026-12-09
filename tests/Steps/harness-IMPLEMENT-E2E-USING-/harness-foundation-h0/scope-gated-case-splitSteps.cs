@@ -54,6 +54,7 @@ public sealed class ScopeGatedCaseSplitSteps
     private string checkError = string.Empty;
     private IReadOnlyDictionary<string, int>? stageCounts;
     private int[]? preSplit;
+    private List<string>? hc23Moves;
 
     private string? suiterun;
     private string? lintWorkingDirectory;
@@ -171,14 +172,15 @@ public sealed class ScopeGatedCaseSplitSteps
         this.Remainders().Where(r => Coverage(r).Contains(coverage)).Select(Key).Should().BeEmpty();
     }
 
-    [Then("each remainder keeps a {string} or {string} vote, the switch {string} and exactly one stage tag, the remainder stage of its id")]
-    public void ThenEachRemainderOwesItsStage(string firstVote, string secondVote, string switchTag)
+    [Then("each remainder keeps a {string} or {string} vote, the switch {string} once its stage closes and {string} before, and exactly one stage tag, the remainder stage of its id")]
+    public void ThenEachRemainderOwesItsStage(string firstVote, string secondVote, string closedSwitch, string openSwitch)
     {
         foreach (var split in this.splitIds.Where(s => s.Remainder is not null))
         {
             var remainder = this.remainderCandidates[split.Id].Single();
+            var closed = this.Stage(split.Remainder!) is { } stage && (bool)Acceptance.Get(stage, "IsClosed")!;
             Vote(remainder).Should().BeOneOf([firstVote, secondVote], "{0}'s remainder keeps its vote", split.Id);
-            Switches(remainder).Should().Equal([switchTag], "{0}'s remainder is switched off until its stage closes", split.Id);
+            Switches(remainder).Should().Equal([closed ? closedSwitch : openSwitch], "{0}'s remainder is switched on exactly when {1} closes", split.Id, split.Remainder);
             Stages(remainder).Should().Equal([split.Remainder!], "{0}'s remainder carries exactly one stage tag", split.Id);
         }
     }
@@ -326,17 +328,29 @@ public sealed class ScopeGatedCaseSplitSteps
         this.cases.Count(c => Stages(c).Any(id => id.StartsWith("stage-h", StringComparison.Ordinal))).Should().Be(total);
     }
 
-    [Then("the harness owes {string} are the pre-split owes {string} plus the remainder stages of the split ids")]
-    public void ThenTheHarnessOwesReconcile(string owes, string preSplitOwes)
+    [Then("the harness owes {string} are the pre-split owes {string} plus the remainder stages of the split ids, less the HC-23 moves {string} out of {string}")]
+    public void ThenTheHarnessOwesReconcile(string owes, string preSplitOwes, string moves, string movedFrom)
     {
         var actual = this.HarnessOwes();
         actual.Should().Equal(ParseTotals(owes));
         this.preSplit = ParseTotals(preSplitOwes);
-        File.ReadAllText(RepoPath(ProductPlan)).Should().Contain($"pre-split harness totals ({preSplitOwes})");
+        var plan = File.ReadAllText(RepoPath(ProductPlan));
+        plan.Should().Contain($"pre-split harness totals ({preSplitOwes})");
+        this.hc23Moves = SplitList(moves).ToList();
+        foreach (var id in this.hc23Moves)
+        {
+            plan.Should().Contain($"| {id} (", "table 7.1 lists the HC-23 move of {0}", id);
+            var owed = this.cases.Where(c => CatalogId(c) == id && Stages(c).Count > 0).Should().ContainSingle(id).Subject;
+            var now = Stages(owed).Single();
+            now.Should().StartWith("stage-pg-", "{0} moved from {1} to a product stage under HC-23", id, movedFrom);
+            Strings(Acceptance.Get(this.Stage(now)!, "Cases")).Should().Contain(id, "{0} lists its moved case", now);
+        }
+
         for (var h = 1; h <= 6; h++)
         {
             var moved = this.splitIds.Count(s => s.Remainder == $"stage-h{h}");
-            actual[h - 1].Should().Be(this.preSplit[h - 1] + moved, "stage-h{0} gained {1} split remainder(s)", h, moved);
+            var movedOut = movedFrom == $"stage-h{h}" ? this.hc23Moves.Count : 0;
+            actual[h - 1].Should().Be(this.preSplit[h - 1] + moved - movedOut, "stage-h{0} gained {1} split remainder(s) and lost {2} HC-23 move(s)", h, moved, movedOut);
         }
     }
 
@@ -356,14 +370,15 @@ public sealed class ScopeGatedCaseSplitSteps
         File.ReadAllText(RepoPath(StoryPlan)).Should().Contain($"({total} owed: {cells})", "the story plan states the provisional totals");
     }
 
-    [Then("the {int} owed are the provisional {int} less the split ids without a remainder, {string}, which no stage owes")]
+    [Then("the {int} owed are the provisional {int} less the split ids without a remainder, {string}, which no stage owes, and less the HC-23 moves")]
     public void ThenTheOwedAreTheProvisionalLessTheUnsplit(int owed, int provisional, string ids)
     {
+        this.hc23Moves.Should().NotBeNull("the HC-23 moves are read first");
         var unsplit = this.splitIds.Where(s => s.Remainder is null).ToList();
         unsplit.Select(s => s.Id).Should().Equal(SplitList(ids));
         var harnessOwes = this.HarnessOwes().Sum();
         harnessOwes.Should().Be(owed);
-        (provisional - unsplit.Count(s => s.Provisional.StartsWith("stage-h", StringComparison.Ordinal))).Should().Be(owed);
+        (provisional - unsplit.Count(s => s.Provisional.StartsWith("stage-h", StringComparison.Ordinal)) - this.hc23Moves!.Count).Should().Be(owed);
         foreach (var id in unsplit.Select(s => s.Id))
         {
             this.cases.Where(c => CatalogId(c) == id).Should().OnlyContain(c => Stages(c).Count == 0, "no stage owes {0}", id);

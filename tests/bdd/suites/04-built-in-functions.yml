@@ -1315,7 +1315,7 @@ tests:
             notEquals: 1.23.0
   - name: blt-039-debugging
     description: 'BLT-039 Debugging. OpaNet scenario(s): PAR-BI-19.'
-    tags: [BLT-039, p0, PAR-BI-19, in-process, gate, new, cover, pending, stage-h1]
+    tags: [BLT-039, p0, PAR-BI-19, in-process, gate, new, cover, active, stage-h1]
     steps:
       - given: a default RegoEngineBuilder with module "p if { trace(\"marker\"); true }"
         action: engine.build
@@ -1414,7 +1414,7 @@ tests:
             equals: 0
   - name: blt-041-built-in-error-handling
     description: 'BLT-041 Built-in error handling. OpaNet scenario(s): PAR-BI-20, E2E-P4-16.'
-    tags: [BLT-041, p0, PAR-BI-20, E2E-P4-16, in-process, gate, new, cover, pending, stage-h1]
+    tags: [BLT-041, p0, PAR-BI-20, E2E-P4-16, in-process, gate, new, cover, active, stage-h1]
     steps:
       - given: a default RegoEngineBuilder
         action: engine.build

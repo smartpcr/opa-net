@@ -393,7 +393,8 @@ public sealed class LedgerTests
         {
             var tags = testCase.Tags;
             tags.Validate(testCase.Name, requireLedgerTags: true).Should().BeEmpty($"{testCase.Suite}/{testCase.Name}");
-            tags.Switches.Should().Equal([TagSet.Pending], $"{testCase.Name} is not switched on before its stage closes");
+            var closed = tags.Stages.Count == 1 && ledger.Find(tags.Stages[0])?.IsClosed == true;
+            tags.Switches.Should().Equal([closed ? TagSet.Active : TagSet.Pending], $"{testCase.Name} is switched on exactly when its stage closes");
             tags.Stages.Should().HaveCount(tags.OwesStage ? 1 : 0, testCase.Name);
         }
 

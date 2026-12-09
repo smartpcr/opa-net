@@ -141,16 +141,18 @@ Feature: harness_foundation_h0_gate_execution_identity_check
             | drop --results-directory TestResults             | the gate 'dotnet test' step 'Test' lacks --results-directory TestResults                                                                      |
             | set continue-on-error on the build-and-test job  | the 'build-and-test' job sets continue-on-error (HC-6)                                                                                        |
 
+    # H0 closed with no case switched on (0 ledger cases); since the H1 closing candidate (Stage 2.4) the gate runs the
+    # 30 stage-h1 cases, which expand to 34 generated tests (PAR-002 has 5 examples rows).
     @service:vstest-trx @gate @ES-1.21
-    Scenario: Gate run verifies with an empty active set
+    Scenario: Gate run verifies the active set of the closed stages
         Given the gate identity rule "WorkflowGuardTests.GateIdentityFindings" of the built "OpaNet.Syntax.Tests"
         And the committed ".github/workflows/build.yml" yields no gate identity finding
-        And no case under "tests/bdd/suites" carries the "active" tag
+        And the cases under "tests/bdd/suites" carrying the "active" tag are exactly the 30 cases of the closed stages in "tests/bdd/stages.yaml"
         When the gate's dotnet test runs "OpaNet.Acceptance.MsTest, OpaNet.Acceptance.UnitTest" with the TRX logger into a fresh results directory, with OPANET_ACCEPTANCE_JOURNAL set to "acceptance-executed.jsonl" there
         And "scripts/verify-acceptance-run.ps1" verifies the results directory
         Then every gate dotnet test run exited 0
-        And the results directory holds "acceptance-expected.json" with selection "gate" and ledgerCases 0
-        And the results directory holds exactly one TRX of "OpaNet.Acceptance.MsTest.dll", reporting total 0 and notExecuted 0
+        And the results directory holds "acceptance-expected.json" with selection "gate", ledgerCases 30 and 34 expected case rows and TRX tests
+        And the results directory holds exactly one TRX of "OpaNet.Acceptance.MsTest.dll", reporting total 34 and notExecuted 0
         And the verifier exits 0 with no violation
-        And the verifier prints "ledgerCases": 0 with empty "missing", "unexpected", "duplicates" and "failed"
-        And the verifier reports 0 journal lines and 0 TRX results
+        And the verifier prints "ledgerCases": 30 with empty "missing", "unexpected", "duplicates" and "failed"
+        And the verifier reports 34 journal lines and 34 TRX results

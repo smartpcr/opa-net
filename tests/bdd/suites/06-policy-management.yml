@@ -388,7 +388,7 @@ tests:
     description: >-
       POL-006 Reject syntactically invalid policy. OpaNet scenario(s): E2E-P4-02, PAR-EMB-06. Split under ID-10: the OPA
       server policies API part (PAR-SRV-04) is the out case pol-006-reject-syntactically-invalid-policy-scope-gated.
-    tags: [POL-006, p0, E2E-P4-02, PAR-EMB-06, in-process, gate, new, cover, pending, stage-h1]
+    tags: [POL-006, p0, E2E-P4-02, PAR-EMB-06, in-process, gate, new, cover, active, stage-h1]
     steps:
       - given: engine A built from "example.rego" = S1 and its prepared query "data.example.allow"
         action: engine.build
@@ -450,7 +450,7 @@ tests:
     description: >-
       POL-007 Reject policy with compilation errors. OpaNet scenario(s): E2E-P4-02, PAR-EMB-06. Split under ID-10: the OPA
       server policies API part (PAR-SRV-04) is the out case pol-007-reject-policy-with-compilation-errors-scope-gated.
-    tags: [POL-007, p0, E2E-P4-02, PAR-EMB-06, in-process, gate, new, cover, pending, stage-h1]
+    tags: [POL-007, p0, E2E-P4-02, PAR-EMB-06, in-process, gate, new, cover, active, stage-h1]
     steps:
       - given: engine A built from "example.rego" = S1 and its prepared query "data.example.allow"
         action: engine.build
@@ -510,7 +510,7 @@ tests:
         action: core.noop
   - name: pol-008-reject-conflicting-policy
     description: 'POL-008 Reject conflicting policy. OpaNet scenario(s): E2E-P4-10, PAR-EMB-06.'
-    tags: [POL-008, p0, E2E-P4-10, PAR-EMB-06, in-process, gate, new, cover, pending, stage-h1]
+    tags: [POL-008, p0, E2E-P4-10, PAR-EMB-06, in-process, gate, new, cover, active, stage-h1]
     steps:
       - given: engine A built from "example.rego" = S1
         action: engine.build
@@ -832,7 +832,7 @@ tests:
     description: >-
       POL-012 Preserve previous policy after failed update. OpaNet scenario(s): PAR-EMB-06. Split under ID-10: the OPA server
       policies API part (PAR-SRV-04) is the out case pol-012-preserve-previous-policy-after-failed-update-scope-gated.
-    tags: [POL-012, p0, PAR-EMB-06, in-process, gate, new, cover, pending, stage-h1]
+    tags: [POL-012, p0, PAR-EMB-06, in-process, gate, new, cover, active, stage-h1]
     steps:
       - given: engine A built from "example.rego" = S1
         action: engine.build
@@ -929,7 +929,7 @@ tests:
         action: core.noop
   - name: pol-013-delete-policy-with-dependent-rules
     description: 'POL-013 Delete policy with dependent rules. OpaNet scenario(s): PAR-EMB-06.'
-    tags: [POL-013, p0, PAR-EMB-06, in-process, gate, new, cover, pending, stage-h1]
+    tags: [POL-013, p0, PAR-EMB-06, in-process, gate, new, cover, active, stage-h1]
     steps:
       - given: '"lib.rego" = "package lib" with "helper(x) := x" and "ok := true"'
         action: core.set

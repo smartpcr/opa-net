@@ -333,6 +333,7 @@ public sealed class EngineDriverTests
         ((OrderedMap)eval.Value("builtinCalls")!).Value("count").Should().Be(1L, "builtinCalls covers the last evaluation only");
         var again = Step(run, "engine.eval", "query: data.p.n\ninput: { xs: [1] }");
         ((OrderedMap)again.Value("builtinCalls")!).Value("count").Should().Be(1L, "every evaluation gets its own counters");
+        CatalogShape.AssertMatches("engine.eval", eval);
     }
 
     // walk is a relation builtin: counting it must keep its many results (the root and data.a here).
@@ -471,6 +472,21 @@ public sealed class EngineDriverTests
         eval.Value("trace").Should().BeNull();
         ((OrderedMap)eval.Value("traceCounts")!).Keys.Should().BeEmpty();
         eval.Value("query").Should().Be("data.p.allow");
+        CatalogShape.AssertMatches("engine.eval", eval);
+    }
+
+    [TestMethod]
+    public void Eval_QueryThatDoesNotPrepare_IsAnErrorWithNullQueryAndTrace()
+    {
+        var (run, _) = Begin();
+        Step(run, "engine.build", Allow);
+
+        var eval = Step(run, "engine.eval", "query: nope(1)\ntrace: full");
+
+        ((OrderedMap)eval.Value("error")!).Value("code").Should().Be("rego_type_error");
+        eval.Value("query").Should().BeNull("the query did not prepare");
+        eval.Value("trace").Should().BeNull("nothing was evaluated");
+        CatalogShape.AssertMatches("engine.eval", eval);
     }
 
     [TestMethod]

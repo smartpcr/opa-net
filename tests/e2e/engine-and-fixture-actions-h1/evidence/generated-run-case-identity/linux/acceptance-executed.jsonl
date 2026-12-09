@@ -3,7 +3,6 @@
 {"suite":"compiler","case":"cmp-001-compile-valid-policy","row":null}
 {"suite":"compiler","case":"cmp-003-detect-recursive-rules","row":null}
 {"suite":"compiler","case":"cmp-007-detect-type-mismatches","row":null}
-{"suite":"compiler","case":"cmp-014-rule-indexing","row":null}
 {"suite":"go-sdk","case":"sdk-001-initialize-embedded-opa-instance","row":null}
 {"suite":"go-sdk","case":"sdk-002-load-policy-programmatically","row":null}
 {"suite":"go-sdk","case":"sdk-003-load-data-programmatically","row":null}
@@ -19,7 +18,6 @@
 {"suite":"parser","case":"par-010-parse-deeply-nested-expressions","row":null}
 {"suite":"policy-evaluation-engine","case":"eva-001-evaluate-policy-returning-true","row":null}
 {"suite":"policy-evaluation-engine","case":"eva-003-evaluate-undefined-decision","row":null}
-{"suite":"policy-evaluation-engine","case":"eva-007-evaluate-conflicting-rule-results","row":null}
 {"suite":"policy-evaluation-engine","case":"eva-009-evaluate-null-input","row":null}
 {"suite":"policy-evaluation-engine","case":"eva-021-built-in-execution-failure","row":null}
 {"suite":"policy-evaluation-engine","case":"eva-027-evaluation-tracing","row":null}
@@ -29,7 +27,6 @@
 {"suite":"policy-management","case":"pol-012-preserve-previous-policy-after-failed-update","row":null}
 {"suite":"policy-management","case":"pol-013-delete-policy-with-dependent-rules","row":null}
 {"suite":"rego-language","case":"rego-037-undefined-values","row":null}
-{"suite":"security","case":"sec-027-default-deny-enforcement-integration","row":null}
 {"suite":"storage-and-transactions","case":"sto-001-in-memory-storage-initialization","row":null}
 {"suite":"storage-and-transactions","case":"sto-003-read-transaction","row":null}
 {"suite":"storage-and-transactions","case":"sto-004-write-transaction","row":null}

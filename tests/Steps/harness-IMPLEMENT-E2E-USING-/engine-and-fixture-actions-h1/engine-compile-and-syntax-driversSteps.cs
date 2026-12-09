@@ -10,7 +10,6 @@ using System.Collections;
 using System.Globalization;
 using System.Reflection;
 using System.Text;
-using System.Text.RegularExpressions;
 using FluentAssertions;
 using Reqnroll;
 
@@ -30,15 +29,6 @@ public sealed class EngineCompileAndSyntaxDriversSteps
     private const string FeatureTitle = "engine_and_fixture_actions_h1_engine_compile_and_syntax_drivers";
 
     private const string ScriptedClockType = "OpaNet.Acceptance.Support.ScriptedClock";
-
-    private static readonly Regex UnproducedKey = new("^key '(?<key>[A-Za-z]+)' is null, not (object|array)$", RegexOptions.CultureInvariant);
-
-    /// <summary>The only (action, key) pairs whose catalog object/array type may be <see langword="null"/> in a capture.</summary>
-    private static readonly HashSet<(string Action, string Key)> NullableUnproducedKeys =
-    [
-        ("engine.eval", "error"),
-        ("engine.eval", "metrics"),
-    ];
 
     private readonly Dictionary<string, object> captures = new(StringComparer.Ordinal);
     private readonly List<object> evals = [];
@@ -486,26 +476,14 @@ public sealed class EngineCompileAndSyntaxDriversSteps
     }
 
     /// <summary>
-    /// <c>CatalogShape.Check</c>, except that the keys in <see cref="NullableUnproducedKeys"/> may be
-    /// <see langword="null"/>: <c>engine.eval</c> writes <c>error: null</c> and <c>metrics: null</c> when there is no error
-    /// and no metrics were asked for, which the suites assert with <c>isNull: true</c> (01-rego-language.yml), while the
-    /// catalog declares those keys <c>type: object</c> without <c>null</c>. Every other difference fails the step.
+    /// <c>CatalogShape.Check</c> with no exemption: a capture key may be <see langword="null"/> only where
+    /// actions.catalog.yaml declares <c>'null'</c> among its types (<c>engine.eval</c> <c>error</c>, <c>trace</c>,
+    /// <c>metrics</c> and <c>query</c>).
     /// </summary>
     private static void AssertCatalogTypes(string action, object capture)
     {
         var problems = ((IEnumerable<string>)AcceptanceBinding.CallStatic("OpaNet.Acceptance.UnitTest.CatalogShape", "Check", action, capture)!).ToList();
-        var unproduced = problems.Where(problem =>
-        {
-            var match = UnproducedKey.Match(problem);
-            if (!match.Success)
-            {
-                return false;
-            }
-
-            var key = match.Groups["key"].Value;
-            return NullableUnproducedKeys.Contains((action, key)) && AcceptanceBinding.Call(capture, "Value", key) is null;
-        }).ToList();
-        problems.Except(unproduced).Should().BeEmpty("the capture of {0} matches actions.catalog.yaml", action);
+        problems.Should().BeEmpty("the capture of {0} matches actions.catalog.yaml", action);
     }
 
     private object Case() =>

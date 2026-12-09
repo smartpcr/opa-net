@@ -1,18 +1,18 @@
 {
   "os": "windows",
   "host": "Windows 11",
-  "sdk": "10.0.405",
+  "sdk": "11.0.101",
   "configuration": "Debug",
-  "commit": "63e5f056dac5099f48caaf2ba7626f43e2886533",
+  "commit": "a25a30dd8144fb92e4db253ce6c39e3b3c76654c",
   "trees": {
     "src": "0b289cccbd957c504e613b4cdc38f1c7cd32f988",
-    "tests/bdd": "50665ec5b5143e7ebb98a8284e146705fb1a5467"
+    "tests/bdd": "ae8aed3b2628f63e3819eae9e9d258121f419b6d"
   },
   "command": "OPANET_ACCEPTANCE_JOURNAL={results}/acceptance-executed.jsonl dotnet test tests/bdd/bindings/dotnet/OpaNet.Acceptance.MsTest/OpaNet.Acceptance.MsTest.csproj -c Debug --no-build --filter \"TestCategory=stage-h1&TestCategory=gate\" --logger \"trx;LogFileName=stage-h1-rehearsal.trx\" --results-directory {results}",
-  "exitCode": 1,
-  "note": "Exit 1 is expected: every stage-h1 case is pending and fails in a step after case.begin (Stage 2.4).",
+  "exitCode": 0,
+  "note": "Stage 2.4 closing candidate: run on the working tree of commit a25a30d plus the stage-h1 activation (ledger apply --activate stage-h1 --closed-in pr-115); trees are the src and tests/bdd trees of that run, which the closing commit carries. Every stage-h1 case is active and passes; CMP-014, EVA-007 and SEC-027 moved to product stages under HC-23.",
   "trx": "stage-h1-rehearsal.trx.gz",
-  "trxSha256": "d200da47393dccd6f13e90683fdc6eda8fb355fd53193a8b1f7ebddc7f077dd0",
+  "trxSha256": "5a14cf4f7e597f63b2356444fee7a66722ba586718a86601a99f110b11aa9295",
   "redactions": [
     "{results}",
     "{repo}",
@@ -21,10 +21,10 @@
     "{host}"
   ],
   "counters": {
-    "total": 37,
-    "executed": 37,
-    "passed": 0,
-    "failed": 37
+    "total": 34,
+    "executed": 34,
+    "passed": 34,
+    "failed": 0
   },
   "journal": "acceptance-executed.jsonl"
 }

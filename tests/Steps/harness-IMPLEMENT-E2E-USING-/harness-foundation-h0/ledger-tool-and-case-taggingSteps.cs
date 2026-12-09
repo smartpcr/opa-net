@@ -114,6 +114,7 @@ public sealed class LedgerToolAndCaseTaggingSteps
     private List<object> repoCases = [];
     private IReadOnlyDictionary<string, int>? stageCounts;
     private Dictionary<string, int>? preSplitTotals;
+    private Dictionary<string, int>? postSplitTotals;
 
     private HashSet<string>? implemented;
     private TempDirFixture? workspace;
@@ -309,8 +310,8 @@ public sealed class LedgerToolAndCaseTaggingSteps
         this.repoCases.Should().HaveCount(LoadTable71Total(document)[^1]);
     }
 
-    [Then("each case has exactly one vote tag and exactly one switch tag, which is {string}")]
-    public void ThenEachCaseHasOneVoteAndOneSwitch(string switchTag)
+    [Then("each case has exactly one vote tag and exactly one switch tag, which is {string} when its stage tag names a closed stage and {string} otherwise")]
+    public void ThenEachCaseHasOneVoteAndOneSwitch(string closedSwitch, string openSwitch)
     {
         var problems = new List<string>();
         foreach (var c in this.repoCases)
@@ -318,7 +319,9 @@ public sealed class LedgerToolAndCaseTaggingSteps
             var tags = Acceptance.Get(c, "Tags")!;
             var votes = Objects(Acceptance.Get(tags, "Kinds")).Count(kind => kind.ToString() == "Vote");
             var switches = Strings(Acceptance.Get(tags, "Switches"));
-            if (votes != 1 || !switches.SequenceEqual([switchTag]))
+            var stages = StagesOf(c);
+            var closed = stages.Count == 1 && Acceptance.Call(this.repoLedger!, "Find", stages[0]) is { } stage && (bool)Acceptance.Get(stage, "IsClosed")!;
+            if (votes != 1 || !switches.SequenceEqual([closed ? closedSwitch : openSwitch]))
             {
                 problems.Add($"{Key(c)}: {votes} vote tag(s), switches [{string.Join(", ", switches)}]");
             }
@@ -413,7 +416,7 @@ public sealed class LedgerToolAndCaseTaggingSteps
         this.stageCounts!.Keys.Should().BeSubsetOf(stages.Select(s => (string)Acceptance.Get(s, "Id")!), "every stage tag names a ledger stage");
     }
 
-    [Then("the harness stages H1 to H6 owe {string} after the split")]
+    [Then("the harness stages H1 to H6 owe {string} after the split and the HC-23 moves")]
     public void ThenTheHarnessStagesOwe(string totals)
     {
         var expected = ParseTotals(totals);
@@ -427,13 +430,35 @@ public sealed class LedgerToolAndCaseTaggingSteps
         this.HarnessOwes().Should().Equal(LoadTable71Total(document)[..6]);
     }
 
-    [Then("the pre-split totals {string} reconcile to them through the split remainders of table 7.1:")]
+    [Then("the post-split totals {string} reconcile to them through the HC-23 moves of table 7.1:")]
+    public void ThenThePostSplitTotalsReconcile(string postSplit, Table moves)
+    {
+        var plan = File.ReadAllText(Path.Combine(RepoRoot, "docs", "test-scenarios", "implementation.md"));
+        var current = string.Join("/", Enumerable.Range(1, 6).Select(h => this.stageCounts!.GetValueOrDefault($"stage-h{h}")));
+        plan.Should().Contain($"{postSplit} ({current} after the Stage 2.4 moves", "table 7.1 states the post-split totals and the totals after the HC-23 moves");
+
+        var totals = Enumerable.Range(1, 6).ToDictionary(h => $"stage-h{h}", h => this.stageCounts!.GetValueOrDefault($"stage-h{h}"));
+        this.Reconcile(plan, totals, moves);
+        foreach (var row in moves.Rows)
+        {
+            row["now"].Should().StartWith("stage-pg-", "an HC-23 move goes to the owning product stage");
+            var stage = Acceptance.Call(this.repoLedger!, "Find", row["now"]);
+            stage.Should().NotBeNull(row["now"]);
+            Strings(Acceptance.Get(stage!, "Cases")).Should().Contain(row["cases"], "{0} lists its moved case", row["now"]);
+        }
+
+        Enumerable.Range(1, 6).Select(h => totals[$"stage-h{h}"]).Should().Equal(ParseTotals(postSplit));
+        this.postSplitTotals = totals;
+    }
+
+    [Then("the pre-split totals {string} reconcile to the post-split totals through the split remainders of table 7.1:")]
     public void ThenThePreSplitTotalsReconcile(string preSplit, Table remainders)
     {
         var plan = File.ReadAllText(Path.Combine(RepoRoot, "docs", "test-scenarios", "implementation.md"));
         plan.Should().Contain($"pre-split harness totals ({preSplit})");
+        this.postSplitTotals.Should().NotBeNull("the post-split totals are reconciled first");
 
-        var totals = Enumerable.Range(1, 6).ToDictionary(h => $"stage-h{h}", h => this.stageCounts!.GetValueOrDefault($"stage-h{h}"));
+        var totals = new Dictionary<string, int>(this.postSplitTotals!);
         this.Reconcile(plan, totals, remainders);
         remainders.Rows.SelectMany(r => SplitList(r["cases"])).Should().OnlyHaveUniqueItems().And.HaveCount(17, "ID-10 splits 17 of the 18 mixed cases; WASM-013 went back to the vote");
         foreach (var id in remainders.Rows.SelectMany(r => SplitList(r["cases"])))
