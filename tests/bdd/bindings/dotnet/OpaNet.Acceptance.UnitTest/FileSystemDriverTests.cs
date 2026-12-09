@@ -1,0 +1,328 @@
+// -----------------------------------------------------------------------
+// <copyright file="FileSystemDriverTests.cs" company="Microsoft Corp.">
+//     Copyright (c) Microsoft Corp. All rights reserved.
+// </copyright>
+// -----------------------------------------------------------------------
+
+namespace OpaNet.Acceptance.UnitTest;
+
+using System.Text;
+using Bdd.Suite.Actions;
+using Bdd.Suite.Model;
+using FluentAssertions;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using OpaNet.Acceptance.Drivers;
+using OpaNet.Acceptance.Hosting;
+using OpaNet.Acceptance.Support;
+using OpaNet.TestFixtures;
+
+/// <summary>
+/// Stage 2.2: <see cref="FileSystemDriver"/> through the <c>fixture.*</c> and <c>fs.*</c> handlers - parameters, error
+/// results, the catalog's capture shape on every call, and workspace cleanup through <c>case.end</c>.
+/// </summary>
+[TestClass]
+public sealed class FileSystemDriverTests
+{
+    private static readonly Dictionary<string, Func<ActionRequest, object?>> Handlers = new(StringComparer.Ordinal)
+    {
+        ["case.begin"] = OpaNetActions.CaseBegin,
+        ["case.end"] = OpaNetActions.CaseEnd,
+        ["fixture.workspace"] = OpaNetActions.FixtureWorkspace,
+        ["fixture.writeFiles"] = OpaNetActions.FixtureWriteFiles,
+        ["fixture.copy"] = OpaNetActions.FixtureCopy,
+        ["fixture.generate"] = OpaNetActions.FixtureGenerate,
+        ["fs.read"] = OpaNetActions.FileSystemRead,
+        ["fs.list"] = OpaNetActions.FileSystemList,
+        ["fs.mutate"] = OpaNetActions.FileSystemMutate,
+    };
+
+    private TempDirFixture root = null!;
+    private AcceptanceRun run = null!;
+
+    [TestInitialize]
+    public void Initialize()
+    {
+        this.root = new TempDirFixture();
+        this.run = this.NewRun(AppContext.BaseDirectory);
+    }
+
+    [TestCleanup]
+    public void Cleanup() => this.root.Dispose();
+
+    [TestMethod]
+    public void Workspace_IsRemovedByCaseEnd()
+    {
+        this.Step("case.begin");
+        var workspace = this.Step("fixture.workspace").Text("path")!;
+        var written = this.Step("fixture.writeFiles", "files: { 'a.rego': \"package a\\r\\nx := 1\\n\", 'sub/b.json': { k: [1, 2] } }");
+
+        workspace.Should().StartWith(this.root.Path);
+        var paths = ((List<object?>)written.Value("paths")!).Cast<string>().ToList();
+        paths.Should().Equal(Path.Combine(workspace, "a.rego"), Path.Combine(workspace, "sub", "b.json"));
+        File.ReadAllBytes(paths[0]).Should().Equal(Encoding.UTF8.GetBytes("package a\r\nx := 1\n"), "UTF-8 without a BOM, line endings as authored");
+        File.ReadAllText(paths[1]).Should().Be("{\"k\":[1,2]}");
+
+        var end = this.Step("case.end");
+
+        Directory.Exists(workspace).Should().BeFalse();
+        ((List<object?>)end.Value("leaks")!).Should().BeEmpty();
+    }
+
+    [TestMethod]
+    public void Workspace_Name_IsASubFolder_AndMustBeOneSegment()
+    {
+        this.Step("case.begin");
+        this.Step("fixture.workspace", "name: second").Text("path").Should().EndWith($"{Path.DirectorySeparatorChar}second");
+        this.Failing("fixture.workspace", "name: a/b").Message.Should().Contain("single folder name");
+    }
+
+    [TestMethod]
+    public void RelativePath_WithoutAWorkspace_Fails()
+    {
+        this.Step("case.begin");
+        this.Failing("fs.read", "path: a.txt").Message.Should().Contain("no fixture.workspace");
+        this.Failing("fixture.writeFiles", "files: { a.txt: x }").Message.Should().StartWith("fixture.writeFiles:");
+    }
+
+    [TestMethod]
+    public void Writes_OutsideTheWorkspace_Fail()
+    {
+        this.Begin();
+        this.Failing("fixture.writeFiles", "files: { '../escape.txt': x }").Message.Should().Contain("outside the case's workspaces");
+        this.Failing("fs.mutate", "path: '..'\nop: delete").Message.Should().Contain("outside the case's workspaces");
+        File.Exists(Path.Combine(this.root.Path, "escape.txt")).Should().BeFalse();
+    }
+
+    [TestMethod]
+    public void Generate_SameSeed_ProducesTheSameBytesInTwoWorkspaces()
+    {
+        this.Step("case.begin");
+        var hashes = new List<string>();
+        for (var i = 0; i < 2; i++)
+        {
+            this.Step("fixture.workspace");
+            var generated = this.Step("fixture.generate", "kind: json\nseed: 42\ncount: 50\npath: data.json");
+            hashes.Add(this.Step("fs.read", "path: data.json").Text("sha256")!);
+            generated.Value("bytes").Should().Be(new FileInfo(generated.Text("path")!).Length);
+        }
+
+        hashes[0].Should().Be(hashes[1]).And.NotBeEmpty();
+        var other = this.Step("fixture.generate", "kind: json\nseed: 7\ncount: 50");
+        other.Text("path").Should().BeEmpty("nothing is written without path");
+        JsonText.Write(other.Value("value"), "value").Should().NotBe(this.Step("fs.read", "path: data.json").Text("content"));
+    }
+
+    [TestMethod]
+    public void Generate_Json_HonoursDepthSizeAndRoot()
+    {
+        this.Begin();
+        JsonText.Write(this.Step("fixture.generate", "kind: json\ndepth: 3\nshape: { arrays: true }").Value("value"), "v").Should().MatchRegex(@"^\[\[\[\d+\]\]\]$");
+        var deep = (OrderedMap)this.Step("fixture.generate", "kind: input\ndepth: 2\nshape: { root: doc }").Value("value")!;
+        deep.Map("doc")!.Map("next")!.Value("next").Should().BeOfType<long>();
+        var sized = this.Step("fixture.generate", "kind: json\nsize: 10KiB\npath: big.json");
+        ((long)sized.Value("bytes")!).Should().BeInRange(10 * 1024, (10 * 1024) + 67);
+    }
+
+    [TestMethod]
+    public void Generate_Module_HasExactlyOneRuleForEachIncludedValue()
+    {
+        this.Begin();
+        var module = this.Step(
+            "fixture.generate",
+            "kind: module\ncount: 100\nseed: 42\nshape: { package: routes, guard: 'startswith(input.path, <value>)', include: [/api/v7] }\npath: routes.rego").Text("value")!;
+
+        var rules = module.Split('\n').Where(l => l.StartsWith("allow if ", StringComparison.Ordinal)).ToList();
+        module.Should().StartWith("package routes\n");
+        rules.Should().HaveCount(100).And.OnlyHaveUniqueItems();
+        rules.Should().ContainSingle(r => r.Contains("\"/api/v7\"", StringComparison.Ordinal));
+        rules.Should().OnlyContain(r => r.StartsWith("allow if startswith(input.path, \"/api/v", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    public void Generate_FailsOnWhatItDoesNotGenerate()
+    {
+        this.Begin();
+        this.Failing("fixture.generate", "kind: bundle").Message.Should().Contain("kind 'bundle' is not generated");
+        this.Failing("fixture.generate", "kind: json\nshape: { keys: 3 }").Message.Should().Contain("'keys'");
+        this.Failing("fixture.generate", "kind: json\ncount: 2\ndepth: 2").Message.Should().Contain("at most one of");
+        this.Failing("fixture.generate", "kind: json\nsize: 10 rules").Message.Should().Contain("not a byte size");
+        this.Failing("fixture.generate", "kind: module\nshape: { guard: 'input.x' }").Message.Should().Contain("<value>");
+    }
+
+    [TestMethod]
+    public void List_IsOrdinalAndSeparatorStable()
+    {
+        this.Begin();
+        this.Step("fixture.writeFiles", "files: { beta/x.rego: a, alpha/y.rego: b, Zeta/z.rego: c }");
+
+        var all = this.Step("fs.list", "path: .");
+        var top = this.Step("fs.list", "path: .\nrecursive: false");
+
+        ((List<object?>)all.Value("entries")!).Should().Equal("Zeta/z.rego", "alpha/y.rego", "beta/x.rego");
+        all.Value("count").Should().Be(3L);
+        ((List<object?>)top.Value("entries")!).Should().Equal("Zeta", "alpha", "beta");
+        this.Step("fs.list", "path: missing").Value("count").Should().Be(0L);
+        this.Failing("fs.list", "path: beta/x.rego").Message.Should().Contain("neither a folder nor a .tar.gz archive");
+    }
+
+    [TestMethod]
+    public void Copy_FromCorpus_ReadsTheEmbeddedArchive_NotTheRepository()
+    {
+        // The repository root is an empty folder, so the corpus can only come from the embedded resource.
+        this.run = this.NewRun(Directory.CreateDirectory(Path.Combine(this.root.Path, "empty-repo")).FullName);
+        this.Begin();
+        var archive = EmbeddedCorpus.ReadArchive(typeof(FileSystemDriver).Assembly, EmbeddedCorpus.CasesResource);
+        var dir = archive.Keys.First()[..archive.Keys.First().IndexOf('/', StringComparison.Ordinal)];
+        var expected = archive.Where(e => e.Key.StartsWith(dir + "/", StringComparison.Ordinal)).ToList();
+
+        var copy = this.Step("fixture.copy", $"from: 'corpus:{dir}'\nto: cases");
+
+        var destination = copy.Text("path")!;
+        ((List<object?>)copy.Value("files")!).Should().Equal(expected.Select(e => (object?)e.Key[(dir.Length + 1)..]));
+        foreach (var (key, bytes) in expected)
+        {
+            File.ReadAllBytes(Path.Combine(destination, key[(dir.Length + 1)..])).Should().Equal(bytes, key);
+        }
+
+        this.Step("fixture.copy", $"from: 'corpus:{expected[0].Key}'").Value("files").Should().BeEquivalentTo(new[] { Path.GetFileName(expected[0].Key) });
+        this.Failing("fixture.copy", "from: 'corpus:no-such-dir'").Message.Should().Contain("names no file or directory");
+    }
+
+    [TestMethod]
+    public void Copy_FromTheRepository_CopiesAFolderOrFile_AndRefusesAnEscape()
+    {
+        var repo = new TempDirFixture(this.root.Path);
+        repo.WriteFile("testdata/fixture/b.json", "{}");
+        repo.WriteFile("testdata/fixture/nested/a.rego", "package a\n");
+        this.run = this.NewRun(repo.Path);
+        this.Begin();
+
+        var copy = this.Step("fixture.copy", "from: testdata/fixture");
+
+        copy.Text("path").Should().EndWith($"{Path.DirectorySeparatorChar}fixture");
+        ((List<object?>)copy.Value("files")!).Should().Equal("b.json", "nested/a.rego");
+        File.ReadAllText(Path.Combine(copy.Text("path")!, "nested", "a.rego")).Should().Be("package a\n");
+        ((List<object?>)this.Step("fixture.copy", "from: testdata/fixture/b.json\nto: c.json").Value("files")!).Should().Equal("c.json");
+        this.Failing("fixture.copy", "from: ../outside").Message.Should().StartWith("fixture.copy:");
+        this.Failing("fixture.copy", "from: testdata/missing").Message.Should().Contain("does not exist");
+    }
+
+    [TestMethod]
+    public void Read_ReportsAnAbsentFile_AndParsesJsonAndYaml()
+    {
+        this.Begin();
+        var absent = this.Step("fs.read", "path: none.json");
+        absent.Value("exists").Should().Be(false);
+        absent.Text("content").Should().BeEmpty();
+        absent.Value("json").Should().BeNull();
+
+        this.Step("fixture.writeFiles", "files: { d.json: '{\"a\": [1, 2.5]}', e.yaml: \"b: true\\n\", f.txt: \"one\\r\\ntwo\\n\" }");
+        var json = this.Step("fs.read", "path: d.json");
+        json.Value("exists").Should().Be(true);
+        json.Map("json")!.List("a").Should().Equal(1L, 2.5);
+        json.Text("sha256").Should().Be(EmbeddedCorpus.Sha256Hex(Encoding.UTF8.GetBytes("{\"a\": [1, 2.5]}")));
+        json.Text("lastWriteTime").Should().NotBeEmpty();
+        this.Step("fs.read", "path: e.yaml").Map("json")!.Value("b").Should().Be(true);
+        var text = this.Step("fs.read", "path: f.txt");
+        ((List<object?>)text.Value("lines")!).Should().Equal("one", "two");
+        text.Value("json").Should().BeNull();
+        text.Text("mode").Should().MatchRegex(OperatingSystem.IsWindows() ? "^$" : "^[0-7]{3}$");
+        this.Failing("fs.read", "path: .").Message.Should().Contain("is a directory");
+    }
+
+    [TestMethod]
+    public void Mutate_ChangesTheFile_PerOp()
+    {
+        this.Begin();
+        this.Step("fixture.writeFiles", "files: { f.txt: abcdef, g.txt: x }");
+        this.Step("fs.mutate", "path: f.txt\nop: append\ncontent: gh").Value("ok").Should().Be(true);
+        this.Step("fs.mutate", "path: f.txt\nop: replace\nfind: cd\ncontent: CD");
+        this.Step("fs.read", "path: f.txt").Text("content").Should().Be("abCDefgh");
+        this.Step("fs.mutate", "path: f.txt\nop: truncate");
+        this.Step("fs.read", "path: f.txt").Text("content").Should().Be("abCD");
+        this.Step("fs.mutate", "path: f.txt\nop: corrupt");
+        File.ReadAllBytes(Path.Combine(this.Workspace, "f.txt"))[2].Should().Be((byte)('C' ^ 0xFF));
+        this.Step("fs.mutate", "path: new/h.txt\nop: write\ncontent: hi");
+        this.Step("fs.read", "path: new/h.txt").Text("content").Should().Be("hi");
+        this.Step("fs.mutate", "path: g.txt\nop: delete");
+        this.Step("fs.read", "path: g.txt").Value("exists").Should().Be(false);
+        this.Step("fs.mutate", "path: new\nop: delete");
+        Directory.Exists(Path.Combine(this.Workspace, "new")).Should().BeFalse();
+    }
+
+    [TestMethod]
+    public void Mutate_FailsOnAMismatchedParameterOrAnImpossibleOp()
+    {
+        this.Begin();
+        this.Step("fixture.writeFiles", "files: { f.txt: abc }");
+        this.Failing("fs.mutate", "path: f.txt\nop: delete\ncontent: x").Message.Should().Contain("op delete does not take 'content'");
+        this.Failing("fs.mutate", "path: f.txt\nop: replace\ncontent: x").Message.Should().Contain("op replace requires 'find'");
+        this.Failing("fs.mutate", "path: f.txt\nop: replace\nfind: zz\ncontent: x").Message.Should().Contain("does not occur");
+        this.Failing("fs.mutate", "path: gone.txt\nop: truncate").Message.Should().Contain("does not exist");
+        this.Failing("fs.mutate", "path: gone.txt\nop: delete").Message.Should().Contain("does not exist");
+        this.Failing("fs.mutate", "path: f.txt\nop: rename").Message.Should().StartWith("fs.mutate:");
+        this.Failing("fs.mutate", "path: f.txt\nop: chmod\nmode: '9'").Message.Should().Contain("not an octal permission");
+    }
+
+    [TestMethod]
+    public void Mutate_Chmod_SetsTheMode_OrFailsWhereTheOsCannot()
+    {
+        this.Begin();
+        this.Step("fixture.writeFiles", "files: { f.txt: abc }");
+        if (OperatingSystem.IsWindows())
+        {
+            this.Failing("fs.mutate", "path: f.txt\nop: chmod\nmode: '444'").Message.Should().Contain("not supported on Windows");
+            return;
+        }
+
+        this.Step("fs.mutate", "path: f.txt\nop: chmod\nmode: '444'");
+        this.Step("fs.read", "path: f.txt").Text("mode").Should().Be("444");
+    }
+
+    [TestMethod]
+    public void Mutate_Lock_HoldsTheFileUntilCaseEnd()
+    {
+        this.Begin();
+        var path = this.Step("fixture.writeFiles", "files: { f.txt: abc }").List("paths")![0] as string;
+        this.Step("fs.mutate", "path: f.txt\nop: lock");
+        if (OperatingSystem.IsWindows())
+        {
+            var open = () => File.ReadAllBytes(path!);
+            open.Should().Throw<IOException>();
+        }
+
+        ((List<object?>)this.Step("case.end").Value("leaks")!).Should().BeEmpty();
+        Directory.Exists(Path.GetDirectoryName(path)).Should().BeFalse();
+    }
+
+    private string Workspace => FileSystemDriver.For(this.Request("case.begin")).Workspaces[^1];
+
+    private AcceptanceRun NewRun(string repoRoot) => new(repoRoot, Path.Combine(repoRoot, "packages"), this.root.Path);
+
+    private ActionRequest Request(string action, string yaml = "") => FakeActionRequest.For(action, yaml, this.run);
+
+    private void Begin()
+    {
+        this.Step("case.begin");
+        this.Step("fixture.workspace");
+    }
+
+    private OrderedMap Step(string action, string yaml = "")
+    {
+        var capture = (OrderedMap)Handlers[action](this.Request(action, yaml))!;
+        if (action.StartsWith("fixture.", StringComparison.Ordinal) || action.StartsWith("fs.", StringComparison.Ordinal))
+        {
+            CatalogShape.AssertMatches(action, capture);
+        }
+
+        return capture;
+    }
+
+    private ActionException Failing(string action, string yaml)
+    {
+        var act = () => Handlers[action](this.Request(action, yaml));
+        var failure = act.Should().Throw<ActionException>().Which;
+        failure.Reason.Should().Be("action");
+        return failure;
+    }
+}

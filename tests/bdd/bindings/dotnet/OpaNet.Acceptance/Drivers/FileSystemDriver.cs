@@ -1,0 +1,561 @@
+// -----------------------------------------------------------------------
+// <copyright file="FileSystemDriver.cs" company="Microsoft Corp.">
+//     Copyright (c) Microsoft Corp. All rights reserved.
+// </copyright>
+// -----------------------------------------------------------------------
+
+namespace OpaNet.Acceptance.Drivers;
+
+using System.Formats.Tar;
+using System.Globalization;
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Bdd.Suite.Actions;
+using Bdd.Suite.Model;
+using OpaNet.Acceptance.Hosting;
+using OpaNet.Acceptance.Support;
+using OpaNet.TestFixtures;
+
+/// <summary>
+/// The driver behind <c>fixture.workspace</c>, <c>fixture.writeFiles</c>, <c>fixture.copy</c>, <c>fixture.generate</c>
+/// and <c>fs.*</c> (architecture 4.x, <c>local-fs</c>). A workspace is a <see cref="TempDirFixture"/> under
+/// <see cref="AcceptanceRun.FsRoot"/> or the OS temp directory, registered on the case's <see cref="ResourceStack"/> so
+/// <c>case.end</c> deletes it. A relative path is resolved against the case's most recent workspace; reads and lists
+/// accept any path, while every write stays inside one of the case's workspaces. Text is written as UTF-8 without a BOM
+/// and with its line endings as authored; listed paths use <c>/</c> and are sorted ordinally on every OS.
+/// </summary>
+public sealed class FileSystemDriver : AcceptanceDriver
+{
+    /// <summary>The <see cref="AcceptanceCase.Items"/> key of the case's workspaces.</summary>
+    public const string WorkspacesItem = "fs.workspaces";
+
+    /// <summary>The <c>fixture.copy</c> prefix that names a directory of the embedded OPA corpus.</summary>
+    public const string CorpusPrefix = "corpus:";
+
+    /// <summary>The largest generated text whose value <c>fixture.generate</c> also captures.</summary>
+    public const int SmallValueLimit = 1024 * 1024;
+
+    private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
+
+    private static readonly Lazy<IReadOnlyDictionary<string, byte[]>> Corpus =
+        new(() => EmbeddedCorpus.ReadArchive(typeof(FileSystemDriver).Assembly, EmbeddedCorpus.CasesResource));
+
+    private static readonly EnumerationOptions AllFiles = new() { RecurseSubdirectories = true, AttributesToSkip = 0 };
+
+    private readonly AcceptanceRun run;
+
+    /// <summary>Initializes a new instance of the <see cref="FileSystemDriver"/> class.</summary>
+    /// <param name="run">The run, for the workspace root and the repository root.</param>
+    /// <param name="context">The case whose workspaces the driver uses.</param>
+    /// <param name="seams">The deterministic services.</param>
+    public FileSystemDriver(AcceptanceRun run, AcceptanceCase context, ServiceSeams seams)
+        : base(context, seams)
+    {
+        this.run = run ?? throw new ArgumentNullException(nameof(run));
+    }
+
+    /// <summary>Gets the case's workspaces, oldest first; the last one resolves relative paths.</summary>
+    public IReadOnlyList<string> Workspaces => this.State.Snapshot();
+
+    private WorkspaceList State => (WorkspaceList)this.Case.Items.GetOrAdd(WorkspacesItem, _ => new WorkspaceList());
+
+    /// <summary>Returns the driver for the case <paramref name="request"/>'s step belongs to.</summary>
+    /// <exception cref="ActionException">The case has not begun.</exception>
+    public static FileSystemDriver For(ActionRequest request)
+    {
+        var run = AcceptanceRun.Of(request);
+        return new FileSystemDriver(run, run.For(request), ServiceSeams.Default());
+    }
+
+    /// <summary><c>fixture.workspace</c>: creates a workspace and makes it the current one.</summary>
+    public OrderedMap Workspace(StepReader reader)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        var name = reader.Text("name");
+        if (name is not null && (name is "" or "." or ".." || name.IndexOfAny(['/', '\\']) >= 0 || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0))
+        {
+            throw reader.Fail($"name '{name}' must be a single folder name");
+        }
+
+        var path = this.run.CreateWorkspace(this.Case).Path;
+        if (name is not null)
+        {
+            path = Path.Combine(path, name);
+            Directory.CreateDirectory(path);
+        }
+
+        this.State.Add(path);
+        return CaptureBuilder.For(reader.Spec).Set("path", path).Build();
+    }
+
+    /// <summary><c>fixture.writeFiles</c>: writes each file as UTF-8 without a BOM; an object or array as JSON.</summary>
+    public OrderedMap WriteFiles(StepReader reader)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        var files = reader.Map("files")!;
+        var dir = reader.Text("dir");
+        if (dir is not null && Path.IsPathRooted(dir))
+        {
+            throw reader.Fail($"dir '{dir}' must be relative to the workspace");
+        }
+
+        var paths = new List<object?>();
+        foreach (var key in files.Keys)
+        {
+            if (key.Length == 0 || Path.IsPathRooted(key))
+            {
+                throw reader.Fail($"file '{key}' must be a relative path");
+            }
+
+            var target = this.Resolve(reader, dir is null ? key : Path.Combine(dir, key), write: true);
+            var value = files.Value(key);
+            WriteBytes(target, Utf8.GetBytes(value as string ?? JsonText.Write(value, $"{reader.Action}.files.{key}")));
+            paths.Add(target);
+        }
+
+        return CaptureBuilder.For(reader.Spec).Set("paths", paths).Build();
+    }
+
+    /// <summary>
+    /// <c>fixture.copy</c>: copies a directory or file of the embedded corpus (<c>corpus:&lt;dir&gt;</c>, never the
+    /// file system) or of the repository checkout (read-only, through <see cref="RepoPath"/>) into the workspace.
+    /// </summary>
+    /// <returns><c>path</c>, the absolute destination, and <c>files</c>, the copied files relative to it, sorted.</returns>
+    public OrderedMap Copy(StepReader reader)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        var from = reader.RequiredText("from");
+        var (sources, single, name) = from.StartsWith(CorpusPrefix, StringComparison.Ordinal)
+            ? CorpusSources(reader, from[CorpusPrefix.Length..].Trim('/'))
+            : this.RepositorySources(reader, from);
+        var to = reader.Text("to") ?? name;
+        if (Path.IsPathRooted(to))
+        {
+            throw reader.Fail($"to '{to}' must be relative to the workspace");
+        }
+
+        var destination = this.Resolve(reader, to, write: true);
+        var files = new List<object?>();
+        foreach (var (relative, read) in sources.OrderBy(s => s.Relative, StringComparer.Ordinal))
+        {
+            WriteBytes(single ? destination : Path.GetFullPath(Path.Combine(destination, relative)), read());
+            files.Add(single ? Path.GetFileName(destination) : relative);
+        }
+
+        return CaptureBuilder.For(reader.Spec).Set("path", destination).Set("files", files).Build();
+    }
+
+    /// <summary>
+    /// <c>fixture.generate</c>: generates seeded data (<see cref="FixtureGenerator"/>) and writes it to <c>path</c> when
+    /// given. <c>path</c> is empty when nothing was written; <c>value</c> is <see langword="null"/> above
+    /// <see cref="SmallValueLimit"/> bytes.
+    /// </summary>
+    public OrderedMap Generate(StepReader reader)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        var generated = FixtureGenerator.Generate(reader);
+        var bytes = Utf8.GetBytes(generated.Text);
+        var path = string.Empty;
+        if (reader.Text("path") is { } relative)
+        {
+            path = this.Resolve(reader, relative, write: true);
+            WriteBytes(path, bytes);
+        }
+
+        return CaptureBuilder.For(reader.Spec)
+            .Set("path", path)
+            .Set("bytes", (long)bytes.Length)
+            .Set("value", bytes.Length <= SmallValueLimit ? generated.Value : null)
+            .Build();
+    }
+
+    /// <summary><c>fs.read</c>: reads a file, or reports <c>exists: false</c> with empty values when it is absent.</summary>
+    public OrderedMap Read(StepReader reader)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        var path = this.Resolve(reader, reader.RequiredText("path"), write: false);
+        if (Directory.Exists(path))
+        {
+            throw reader.Fail($"'{path}' is a directory; use fs.list");
+        }
+
+        var capture = CaptureBuilder.For(reader.Spec);
+        if (!File.Exists(path))
+        {
+            return capture.Set("exists", false).Set("content", string.Empty).Set("json", null).Set("bytes", 0L)
+                .Set("lines", new List<object?>()).Set("mode", string.Empty).Set("sha256", string.Empty).Set("lastWriteTime", string.Empty).Build();
+        }
+
+        var bytes = File.ReadAllBytes(path);
+        var content = Utf8.GetString(bytes);
+        var lines = content.Split('\n').Select(l => (object?)l.TrimEnd('\r')).ToList();
+        if (lines.Count > 0 && (string)lines[^1]! == string.Empty)
+        {
+            lines.RemoveAt(lines.Count - 1);
+        }
+
+        return capture.Set("exists", true).Set("content", content).Set("json", ParseContent(path, content)).Set("bytes", (long)bytes.Length)
+            .Set("lines", lines).Set("mode", Mode(path)).Set("sha256", EmbeddedCorpus.Sha256Hex(bytes))
+            .Set("lastWriteTime", File.GetLastWriteTimeUtc(path).ToString("O", CultureInfo.InvariantCulture)).Build();
+    }
+
+    /// <summary>
+    /// <c>fs.list</c>: lists the files under a folder (with its folders too when not recursive) or the entries of a
+    /// <c>.tar.gz</c> archive, relative, with <c>/</c> separators, sorted ordinally. A missing path lists nothing.
+    /// </summary>
+    public OrderedMap List(StepReader reader)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        var path = this.Resolve(reader, reader.RequiredText("path"), write: false);
+        var recursive = reader.Bool("recursive") ?? true;
+        IEnumerable<string> entries;
+        if (Directory.Exists(path))
+        {
+            entries = recursive
+                ? Directory.EnumerateFiles(path, "*", AllFiles)
+                : Directory.EnumerateFileSystemEntries(path, "*", new EnumerationOptions { AttributesToSkip = 0 });
+            entries = entries.Select(e => Path.GetRelativePath(path, e).Replace('\\', '/'));
+        }
+        else if (File.Exists(path))
+        {
+            entries = path.EndsWith(".tar.gz", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".tgz", StringComparison.OrdinalIgnoreCase)
+                ? ArchiveEntries(path, recursive)
+                : throw reader.Fail($"'{path}' is neither a folder nor a .tar.gz archive");
+        }
+        else
+        {
+            entries = [];
+        }
+
+        var sorted = entries.Order(StringComparer.Ordinal).Cast<object?>().ToList();
+        return CaptureBuilder.For(reader.Spec).Set("entries", sorted).Set("count", (long)sorted.Count).Build();
+    }
+
+    /// <summary>
+    /// <c>fs.mutate</c>: changes a file inside a workspace to set up a fault. Each <c>op</c> takes exactly its own
+    /// parameters; an op the OS cannot perform (<c>chmod</c> on Windows) fails the step.
+    /// </summary>
+    public OrderedMap Mutate(StepReader reader)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        var op = reader.RequiredText("op");
+        string[] takes = op switch
+        {
+            "write" or "append" => ["content"],
+            "replace" => ["find", "content"],
+            "chmod" => ["mode"],
+            "symlink" => ["target"],
+            _ => [],
+        };
+        foreach (var name in new[] { "content", "find", "mode", "target" })
+        {
+            if (reader.Has(name) != takes.Contains(name))
+            {
+                throw reader.Fail(takes.Contains(name) ? $"op {op} requires '{name}'" : $"op {op} does not take '{name}'");
+            }
+        }
+
+        var path = this.Resolve(reader, reader.RequiredText("path"), write: true);
+        var exists = File.Exists(path);
+        if (op is not ("write" or "append" or "symlink" or "delete") && !exists)
+        {
+            throw reader.Fail($"op {op}: file '{path}' does not exist");
+        }
+
+        switch (op)
+        {
+            case "write":
+                WriteBytes(path, Utf8.GetBytes(reader.Text("content")!));
+                break;
+            case "append":
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                using (var stream = new FileStream(path, FileMode.Append, FileAccess.Write))
+                {
+                    stream.Write(Utf8.GetBytes(reader.Text("content")!));
+                }
+
+                break;
+            case "replace":
+                var text = Utf8.GetString(File.ReadAllBytes(path));
+                var find = reader.Text("find")!;
+                if (find.Length == 0 || !text.Contains(find, StringComparison.Ordinal))
+                {
+                    throw reader.Fail($"op replace: '{find}' does not occur in '{path}'");
+                }
+
+                File.WriteAllBytes(path, Utf8.GetBytes(text.Replace(find, reader.Text("content")!, StringComparison.Ordinal)));
+                break;
+            case "delete":
+                if (Directory.Exists(path))
+                {
+                    Directory.Delete(path, recursive: true);
+                }
+                else
+                {
+                    File.Delete(exists ? path : throw reader.Fail($"op delete: '{path}' does not exist"));
+                }
+
+                break;
+            case "corrupt":
+                var bytes = File.ReadAllBytes(path);
+                if (bytes.Length == 0)
+                {
+                    throw reader.Fail($"op corrupt: '{path}' is empty");
+                }
+
+                bytes[bytes.Length / 2] ^= 0xFF;
+                File.WriteAllBytes(path, bytes);
+                break;
+            case "truncate":
+                using (var stream = new FileStream(path, FileMode.Open, FileAccess.Write))
+                {
+                    stream.SetLength(stream.Length / 2);
+                }
+
+                break;
+            case "chmod":
+                Chmod(reader, path, reader.Text("mode")!);
+                break;
+            case "symlink":
+                this.Symlink(reader, path, reader.Text("target")!);
+                break;
+            case "lock":
+                this.Lock(path);
+                break;
+        }
+
+        return CaptureBuilder.For(reader.Spec).Set("ok", true).Build();
+    }
+
+    private static (IEnumerable<(string Relative, Func<byte[]> Read)> Sources, bool Single, string Name) CorpusSources(StepReader reader, string dir)
+    {
+        var corpus = Corpus.Value;
+        var name = dir.Contains('/', StringComparison.Ordinal) ? dir[(dir.LastIndexOf('/') + 1)..] : dir;
+        if (dir.Length > 0 && corpus.TryGetValue(dir, out var file))
+        {
+            return ([(name, () => file)], true, name);
+        }
+
+        var prefix = dir.Length == 0 ? string.Empty : dir + "/";
+        var sources = corpus.Where(e => e.Key.StartsWith(prefix, StringComparison.Ordinal))
+            .Select(e => (e.Key[prefix.Length..], (Func<byte[]>)(() => e.Value))).ToList();
+        return sources.Count > 0
+            ? (sources, false, dir.Length == 0 ? "corpus" : name)
+            : throw reader.Fail($"'{CorpusPrefix}{dir}' names no file or directory of the embedded corpus {EmbeddedCorpus.CasesResource}");
+    }
+
+    private (IEnumerable<(string Relative, Func<byte[]> Read)> Sources, bool Single, string Name) RepositorySources(StepReader reader, string from)
+    {
+        string source;
+        try
+        {
+            source = RepoPath.Resolve(this.run.RepoRoot, from);
+        }
+        catch (ArgumentException ex)
+        {
+            throw reader.Fail($"from '{from}': {ex.Message}");
+        }
+
+        var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(source));
+        if (File.Exists(source))
+        {
+            return ([(name, () => File.ReadAllBytes(source))], true, name);
+        }
+
+        return Directory.Exists(source)
+            ? (Directory.EnumerateFiles(source, "*", AllFiles)
+                .Select(f => (Path.GetRelativePath(source, f).Replace('\\', '/'), (Func<byte[]>)(() => File.ReadAllBytes(f)))).ToList(), false, name)
+            : throw reader.Fail($"from '{from}' does not exist under the repository root {this.run.RepoRoot}");
+    }
+
+    private static IEnumerable<string> ArchiveEntries(string path, bool recursive)
+    {
+        var names = new List<string>();
+        using var file = File.OpenRead(path);
+        using var gzip = new GZipStream(file, CompressionMode.Decompress);
+        using var tar = new TarReader(gzip);
+        while (tar.GetNextEntry() is { } entry)
+        {
+            var name = entry.Name.Replace('\\', '/');
+            if (entry.EntryType is TarEntryType.RegularFile or TarEntryType.V7RegularFile &&
+                (recursive || name.TrimStart('/').IndexOf('/', StringComparison.Ordinal) < 0))
+            {
+                names.Add(name);
+            }
+        }
+
+        return names;
+    }
+
+    private static object? ParseContent(string path, string content)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(content);
+            return FromJson(document.RootElement);
+        }
+        catch (JsonException)
+        {
+        }
+
+        if (path.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".yml", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                return SuiteDocument.Load(content).Value;
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+            }
+        }
+
+        return null;
+    }
+
+    private static object? FromJson(JsonElement element)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Object:
+                var map = new OrderedMap();
+                foreach (var property in element.EnumerateObject())
+                {
+                    map.Set(property.Name, FromJson(property.Value));
+                }
+
+                return map;
+            case JsonValueKind.Array:
+                return element.EnumerateArray().Select(FromJson).ToList();
+            case JsonValueKind.String:
+                return element.GetString();
+            case JsonValueKind.Number:
+                return element.TryGetInt64(out var integer) ? integer : element.GetDouble();
+            case JsonValueKind.True:
+                return true;
+            case JsonValueKind.False:
+                return false;
+            default:
+                return null;
+        }
+    }
+
+    private static string Mode(string path) =>
+        OperatingSystem.IsWindows() ? string.Empty : Convert.ToString((int)File.GetUnixFileMode(path) & 0x1FF, 8).PadLeft(3, '0');
+
+    private static void Chmod(StepReader reader, string path, string mode)
+    {
+        if (mode.Length is < 3 or > 4 || mode.Any(c => c is < '0' or > '7'))
+        {
+            throw reader.Fail($"op chmod: mode '{mode}' is not an octal permission such as 000 or 444");
+        }
+
+        if (OperatingSystem.IsWindows())
+        {
+            throw reader.Fail("op chmod is not supported on Windows");
+        }
+
+        File.SetUnixFileMode(path, (UnixFileMode)Convert.ToInt32(mode, 8));
+    }
+
+    private static void WriteBytes(string path, byte[] bytes)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllBytes(path, bytes);
+    }
+
+    private void Symlink(StepReader reader, string path, string target)
+    {
+        if (Directory.Exists(path))
+        {
+            throw reader.Fail($"op symlink: '{path}' is a directory");
+        }
+
+        var resolved = this.Resolve(reader, target, write: false);
+        File.Delete(path);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        if (Directory.Exists(resolved))
+        {
+            Directory.CreateSymbolicLink(path, resolved);
+        }
+        else
+        {
+            File.CreateSymbolicLink(path, resolved);
+        }
+    }
+
+    // The lock is held until case.end disposes the case's resources, so a later step meets a file it cannot open.
+    private void Lock(string path)
+    {
+        var stream = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        try
+        {
+            this.Case.Resources.Push($"lock {path}", stream);
+        }
+        catch
+        {
+            stream.Dispose();
+            throw;
+        }
+    }
+
+    private string Resolve(StepReader reader, string path, bool write)
+    {
+        string full;
+        if (Path.IsPathRooted(path))
+        {
+            full = Path.GetFullPath(path);
+        }
+        else
+        {
+            var current = this.State.Current ?? throw reader.Fail($"path '{path}' is relative and the case has no fixture.workspace");
+            full = Path.GetFullPath(Path.Combine(current, path));
+        }
+
+        if (write && !this.State.Contains(full))
+        {
+            throw reader.Fail($"'{full}' is outside the case's workspaces; the harness writes only inside fixture.workspace folders");
+        }
+
+        return full;
+    }
+
+    /// <summary>The case's workspaces; steps of one case may run on different threads.</summary>
+    private sealed class WorkspaceList
+    {
+        private static readonly StringComparison PathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        private readonly List<string> paths = [];
+
+        public string? Current
+        {
+            get
+            {
+                lock (this.paths)
+                {
+                    return this.paths.Count == 0 ? null : this.paths[^1];
+                }
+            }
+        }
+
+        public void Add(string path)
+        {
+            lock (this.paths)
+            {
+                this.paths.Add(Path.GetFullPath(path));
+            }
+        }
+
+        public IReadOnlyList<string> Snapshot()
+        {
+            lock (this.paths)
+            {
+                return [.. this.paths];
+            }
+        }
+
+        // Strictly below a workspace: the workspace folder itself is never written over or deleted by a step.
+        public bool Contains(string full) => this.Snapshot().Any(root =>
+            full.Length > root.Length + 1 && full.StartsWith(Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar, PathComparison));
+    }
+}

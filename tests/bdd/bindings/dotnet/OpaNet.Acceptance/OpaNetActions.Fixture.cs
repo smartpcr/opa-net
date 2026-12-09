@@ -9,6 +9,8 @@
 namespace OpaNet.Acceptance;
 
 using Bdd.Suite.Actions;
+using OpaNet.Acceptance.Drivers;
+using OpaNet.Acceptance.Support;
 
 /// <summary>Test fixtures: workspaces, files, keys, certificates and generated data.</summary>
 public static partial class OpaNetActions
@@ -24,9 +26,8 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
     public static object? FixtureWorkspace(ActionRequest request) =>
-        throw new NotImplementedException("fixture.workspace: not implemented in the C# binding yet (tests/bdd/README.md)");
+        Invoke(request, () => FileSystemDriver.For(request).Workspace(StepReader.For(request)));
 
     /// <summary>Writes text files into the workspace, creating folders as needed.</summary>
     /// <remarks>
@@ -40,9 +41,8 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
     public static object? FixtureWriteFiles(ActionRequest request) =>
-        throw new NotImplementedException("fixture.writeFiles: not implemented in the C# binding yet (tests/bdd/README.md)");
+        Invoke(request, () => FileSystemDriver.For(request).WriteFiles(StepReader.For(request)));
 
     /// <summary>Copies a committed test fixture (corpus directory, golden, integration fixture) into the workspace.</summary>
     /// <remarks>
@@ -56,9 +56,8 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
     public static object? FixtureCopy(ActionRequest request) =>
-        throw new NotImplementedException("fixture.copy: not implemented in the C# binding yet (tests/bdd/README.md)");
+        Invoke(request, () => FileSystemDriver.For(request).Copy(StepReader.For(request)));
 
     /// <summary>Generates a key pair or secret at test time and writes it to the workspace as PEM (never committed).</summary>
     /// <remarks>
@@ -109,9 +108,8 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
     public static object? FixtureGenerate(ActionRequest request) =>
-        throw new NotImplementedException("fixture.generate: not implemented in the C# binding yet (tests/bdd/README.md)");
+        Invoke(request, () => FileSystemDriver.For(request).Generate(StepReader.For(request)));
 
     /// <summary>Builds a signed JWT at test time from a header, claims and a key from fixture.keys.</summary>
     /// <remarks>

@@ -9,6 +9,8 @@
 namespace OpaNet.Acceptance;
 
 using Bdd.Suite.Actions;
+using OpaNet.Acceptance.Drivers;
+using OpaNet.Acceptance.Support;
 
 /// <summary>Reading and changing files to set up and observe faults.</summary>
 public static partial class OpaNetActions
@@ -24,9 +26,8 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
     public static object? FileSystemRead(ActionRequest request) =>
-        throw new NotImplementedException("fs.read: not implemented in the C# binding yet (tests/bdd/README.md)");
+        Invoke(request, () => FileSystemDriver.For(request).Read(StepReader.For(request)));
 
     /// <summary>Lists the files under a folder or inside a .tar.gz archive.</summary>
     /// <remarks>
@@ -40,9 +41,8 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
     public static object? FileSystemList(ActionRequest request) =>
-        throw new NotImplementedException("fs.list: not implemented in the C# binding yet (tests/bdd/README.md)");
+        Invoke(request, () => FileSystemDriver.For(request).List(StepReader.For(request)));
 
     /// <summary>Changes a file on disk - append, replace, delete, corrupt, truncate, chmod or replace with a symlink - to set up a fault.</summary>
     /// <remarks>
@@ -60,7 +60,6 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
     public static object? FileSystemMutate(ActionRequest request) =>
-        throw new NotImplementedException("fs.mutate: not implemented in the C# binding yet (tests/bdd/README.md)");
+        Invoke(request, () => FileSystemDriver.For(request).Mutate(StepReader.For(request)));
 }
