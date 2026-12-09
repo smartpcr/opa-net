@@ -13,7 +13,9 @@ Feature: engine_and_fixture_actions_h1_generated_run_case_identity
     rewrite scenario reads the obj output that this project's build-order reference wrote for OpaNet.Acceptance.MsTest in
     this configuration and runs the committed GeneratedSuitesRewriteTests with the TRX logger. The rehearsal scenario runs
     the generated OpaNet.Acceptance.MsTest project with the stage-h1&gate filter on this runner's OS (the e2e workflow runs
-    it on ubuntu-latest and windows-latest) with its own TRX and journal; failures in later steps belong to Stage 2.4.
+    it on ubuntu-latest and windows-latest) with its own TRX and journal; failures in later steps belong to Stage 2.4. The
+    stage owner's local Linux (WSL2 Ubuntu 24.04) and Windows rehearsal runs are committed as evidence (gzipped TRX with
+    only machine, user and path names redacted, verbatim journal, manifest naming the commit) and checked on every runner.
 
     @service:local-fs @gate
     Scenario: Each generated case gets its own key
@@ -53,3 +55,6 @@ Feature: engine_and_fixture_actions_h1_generated_run_case_identity
         Then the TRX of "OpaNet.Acceptance.MsTest.dll" holds at least 1 executed test and every failure names the action it failed in
         And the TRX holds no failure whose message comes from "case.begin"
         And the journal holds one distinct case key per executed test
+        And the committed rehearsal evidence under "tests/e2e/engine-and-fixture-actions-h1/evidence/generated-run-case-identity" holds a manifest, a gzipped TRX and a journal for each OS "linux, windows"
+        And each OS's evidence TRX matches its manifest's SHA-256 and counters, was written on that OS, and holds no failure whose message comes from "case.begin"
+        And each OS's evidence journal holds one distinct case key per executed test of its TRX, and both OSes began the same cases

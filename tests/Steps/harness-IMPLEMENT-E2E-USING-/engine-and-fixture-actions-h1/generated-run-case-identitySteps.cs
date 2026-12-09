@@ -9,12 +9,15 @@ namespace Forge.Tests.Stories.harness_IMPLEMENT_E2E_USING_.engine_and_fixture_ac
 using System.Collections;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.IO.Compression;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Runtime.ExceptionServices;
 using System.Runtime.Loader;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using FluentAssertions;
@@ -83,6 +86,7 @@ public sealed class GeneratedRunCaseIdentitySteps
     private ProcessRun? childRun;
     private XDocument? rehearsalTrx;
     private string? rehearsalJournal;
+    private readonly Dictionary<string, Evidence> evidence = new(StringComparer.Ordinal);
 
     [AfterScenario]
     public void DisposeScenarioResources()
@@ -478,14 +482,7 @@ public sealed class GeneratedRunCaseIdentitySteps
     [Then("the TRX holds no failure whose message comes from {string}")]
     public void ThenNoFailureComesFrom(string action)
     {
-        var fromAction = Results(this.rehearsalTrx!)
-            .Where(result => result.Outcome != "Passed")
-            .Where(result => FailedAction.Match(result.Message ?? string.Empty).Groups["action"].Value == action ||
-                (result.Message ?? string.Empty).Contains(action, StringComparison.Ordinal) ||
-                (result.Message ?? string.Empty).Contains("ActionRequest.Ref", StringComparison.Ordinal))
-            .Select(result => $"{result.Name}: {result.Message}")
-            .ToList();
-        fromAction.Should().BeEmpty("generated runs give {0} its case identity through ObservedSuiteRun (D-18)", action);
+        FailuresFrom(this.rehearsalTrx!, action).Should().BeEmpty("generated runs give {0} its case identity through ObservedSuiteRun (D-18)", action);
     }
 
     [Then("the journal holds one distinct case key per executed test")]
@@ -495,6 +492,71 @@ public sealed class GeneratedRunCaseIdentitySteps
         File.Exists(this.rehearsalJournal).Should().BeTrue("case.begin journals each case it begins");
         var lines = File.ReadAllLines(this.rehearsalJournal!).Where(line => line.Length > 0).ToList();
         lines.Should().HaveCount(executed, "every executed test began its case").And.OnlyHaveUniqueItems("each expanded test has its own CaseKey");
+    }
+
+    [Then("the committed rehearsal evidence under {string} holds a manifest, a gzipped TRX and a journal for each OS {string}")]
+    public void ThenTheCommittedEvidenceExists(string directory, string oses)
+    {
+        foreach (var os in SplitList(oses))
+        {
+            var root = RepoPath($"{directory}/{os}");
+            using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "manifest.json")));
+            var m = manifest.RootElement;
+            m.GetProperty("os").GetString().Should().Be(os);
+            m.GetProperty("commit").GetString().Should().MatchRegex("^[0-9a-f]{40}$", "the manifest names the commit the {0} run was built from", os);
+            m.GetProperty("command").GetString().Should().Contain("--filter \"TestCategory=stage-h1&TestCategory=gate\"").And.Contain(MsTestProject);
+
+            var trxBytes = Gunzip(Path.Combine(root, m.GetProperty("trx").GetString()!));
+            var journal = File.ReadAllLines(Path.Combine(root, m.GetProperty("journal").GetString()!)).Where(line => line.Length > 0).ToList();
+            this.evidence[os] = new Evidence(
+                os,
+                m.GetProperty("trxSha256").GetString()!,
+                m.GetProperty("counters").GetProperty("executed").GetInt32(),
+                trxBytes,
+                XDocument.Parse(Utf8.GetString(trxBytes)),
+                journal);
+        }
+
+        this.evidence.Keys.Should().BeEquivalentTo(SplitList(oses));
+    }
+
+    [Then("each OS's evidence TRX matches its manifest's SHA-256 and counters, was written on that OS, and holds no failure whose message comes from {string}")]
+    public void ThenEachEvidenceTrxHoldsNoFailureFrom(string action)
+    {
+        foreach (var (os, run) in this.evidence)
+        {
+            Convert.ToHexString(SHA256.HashData(run.TrxBytes)).Should().BeEquivalentTo(run.Sha256, "the {0} TRX is the one its manifest recorded", os);
+            var executed = (int)Counters(run.Trx).Attribute("executed")!;
+            executed.Should().Be(run.Executed).And.BeGreaterThan(0, "the {0} run executed the stage-h1 cases", os);
+            var results = Results(run.Trx);
+            results.Should().HaveCount(executed);
+            results.Where(result => result.Outcome == "Failed" && !FailedAction.IsMatch(result.Message ?? string.Empty))
+                .Select(result => $"{result.Name}: {result.Message}")
+                .Should().BeEmpty("every {0} failure names the action it failed in", os);
+
+            // The generated stack frames point into the repo with the run's own path separator.
+            var separator = os == "windows" ? "{repo}\\tests\\bdd\\" : "{repo}/tests/bdd/";
+            Utf8.GetString(run.TrxBytes).Should().Contain(separator, "the {0} TRX was written by a run on {0}", os);
+
+            FailuresFrom(run.Trx, action).Should().BeEmpty("the {0} rehearsal gives {1} its case identity through ObservedSuiteRun (D-18)", os, action);
+        }
+    }
+
+    [Then("each OS's evidence journal holds one distinct case key per executed test of its TRX, and both OSes began the same cases")]
+    public void ThenEachEvidenceJournalMatchesItsTrx()
+    {
+        foreach (var (os, run) in this.evidence)
+        {
+            run.Journal.Should().HaveCount(run.Executed, "every executed {0} test began its case", os).And.OnlyHaveUniqueItems();
+            var journalCases = run.Journal.Select(line => JsonDocument.Parse(line).RootElement.GetProperty("case").GetString()!);
+            journalCases.Should().BeEquivalentTo(
+                Results(run.Trx).Select(result => result.Name),
+                "the {0} journal holds one line for each test of its TRX, examples rows included, under the test's own expanded name",
+                os);
+        }
+
+        this.evidence.Values.Select(run => run.Journal.Order(StringComparer.Ordinal).ToList()).Distinct(new SequenceComparer()).Should()
+            .ContainSingle("Linux and Windows began the same cases with the same keys");
     }
 
     // ---------------- helpers ----------------
@@ -525,6 +587,24 @@ public sealed class GeneratedRunCaseIdentitySteps
         value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
 
     private static XElement Counters(XDocument trx) => trx.Descendants(XName.Get("Counters", TrxNamespace)).Single();
+
+    private static List<string> FailuresFrom(XDocument trx, string action) =>
+        Results(trx)
+            .Where(result => result.Outcome != "Passed")
+            .Where(result => FailedAction.Match(result.Message ?? string.Empty).Groups["action"].Value == action ||
+                (result.Message ?? string.Empty).Contains(action, StringComparison.Ordinal) ||
+                (result.Message ?? string.Empty).Contains("ActionRequest.Ref", StringComparison.Ordinal))
+            .Select(result => $"{result.Name}: {result.Message}")
+            .ToList();
+
+    private static byte[] Gunzip(string path)
+    {
+        using var file = File.OpenRead(path);
+        using var gzip = new GZipStream(file, CompressionMode.Decompress);
+        using var buffer = new MemoryStream();
+        gzip.CopyTo(buffer);
+        return buffer.ToArray();
+    }
 
     private static List<(string Name, string Outcome, string? Message)> Results(XDocument trx)
     {
@@ -667,6 +747,15 @@ public sealed class GeneratedRunCaseIdentitySteps
             .ToList();
 
     /// <summary>One finished child process.</summary>
+    private sealed record Evidence(string Os, string Sha256, int Executed, byte[] TrxBytes, XDocument Trx, List<string> Journal);
+
+    private sealed class SequenceComparer : IEqualityComparer<List<string>>
+    {
+        public bool Equals(List<string>? x, List<string>? y) => x is not null && y is not null && x.SequenceEqual(y, StringComparer.Ordinal);
+
+        public int GetHashCode(List<string> obj) => obj.Count;
+    }
+
     private sealed record ProcessRun(string Command, int ExitCode, string StdOut, string StdErr)
     {
         public string Describe() => $"{this.Command} exited {this.ExitCode}\n{Tail(this.StdOut)}\n{Tail(this.StdErr)}";
