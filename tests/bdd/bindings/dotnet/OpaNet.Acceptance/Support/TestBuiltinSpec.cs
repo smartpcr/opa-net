@@ -326,8 +326,11 @@ public sealed partial record TestBuiltinSpec(string Name, string DeclJson, strin
     private static Bdd.Suite.Actions.ActionException NotImplemented(StepReader step, string parameter, string why) =>
         step.Fail($"parameter '{parameter}' is not implemented in the C# binding (D-17 (b)): {why}");
 
-    // returns: argument, returns: 2 * x, returns: args[0]: forms that compute from the call, which only a product
-    // stage implements (HC-17).
-    [GeneratedRegex(@"^\s*argument\s*$|\s[-+*/%]\s|\bargs?\s*\[", RegexOptions.CultureInvariant)]
+    // returns: argument, returns: args[0], returns: 2 * x (or x+1): forms that compute from the call, which only a
+    // product stage implements (HC-17). Only these closed forms match, so a literal such as 'a - b' or '10 / 20' is
+    // still returned as written.
+    [GeneratedRegex(
+        @"^\s*(?:argument|args?\s*\[[^\]]*\]|\d+(?:\.\d+)?\s*[-+*/%]\s*[A-Za-z_]\w*|[A-Za-z_]\w*\s*[-+*/%]\s*\d+(?:\.\d+)?)\s*$",
+        RegexOptions.CultureInvariant)]
     private static partial Regex ExpressionForm();
 }

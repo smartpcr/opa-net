@@ -117,6 +117,21 @@ public sealed class TestBuiltinTests
         ((OrderedMap)count.Value("builtinCalls")!).Value("t.count").Should().Be(1L);
     }
 
+    // A string with a spaced operator is a literal, not an expression over the arguments.
+    [TestMethod]
+    public void Return_SpacedHyphenStringLiteral_IsReturnedAsWritten()
+    {
+        var (run, _) = Begin();
+        Step(run, "engine.build", """
+            modules:
+              p.rego: "package p\nv := t.label()\n"
+            customBuiltins:
+              - { name: t.label, decl: { args: [], result: string }, behavior: return, returns: a - b }
+            """).Value("ok").Should().Be(true);
+
+        Step(run, "engine.eval", "query: data.p.v").Value("value").Should().Be("a - b");
+    }
+
     [TestMethod]
     [DataRow("boolean", "false")]
     [DataRow("string", "\"\"")]
@@ -180,7 +195,7 @@ public sealed class TestBuiltinTests
 
     [TestMethod]
     [DataRow("{ name: t.x, decl: { args: [number], result: number }, behavior: return, returns: 2 * x }", "customBuiltins[0].returns")]
-    [DataRow("{ name: t.x, decl: { args: [number], result: number }, behavior: return, returns: argument }", "customBuiltins[0].returns")]
+        [DataRow("{ name: t.x, decl: { args: [number], result: number }, behavior: return, returns: 2*x }", "customBuiltins[0].returns")]    [DataRow("{ name: t.x, decl: { args: [number], result: number }, behavior: return, returns: argument }", "customBuiltins[0].returns")]
     [DataRow("{ name: t.x, decl: { args: [number], result: number }, behavior: return, returns: 'args[0]' }", "customBuiltins[0].returns")]
     [DataRow("{ name: t.x, decl: { args: [string], result: string }, behavior: return, returns: { k: v } }", "customBuiltins[0].returns")]
     [DataRow("{ name: t.x, decl: { args: [], result: number }, behavior: return, returns: one }", "customBuiltins[0].returns")]
