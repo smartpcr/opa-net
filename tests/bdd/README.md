@@ -24,7 +24,9 @@ authored and lint clean, and they run as tests:
   Product stages (`stage-pg-NN`) follow the same rule inside the product PR.
 
 H0 delivered the host, the tags, the ledger tool, the guard and the run verification, and activated no case. Apart
-from the per-case lifecycle (`case.begin`, `case.end`), every C# action handler is still a stub that throws
+from the per-case lifecycle (`case.begin`, `case.end`) and the file-system fixtures (`fixture.workspace`,
+`fixture.writeFiles`, `fixture.copy`, `fixture.generate`, `fs.read`, `fs.list`, `fs.mutate`, see below), every C#
+action handler is still a stub that throws
 `NotImplementedException` until its stage (H1 to H6) implements it, so every case is `pending` today. The plan is
 [docs/test-scenarios/implementation.md](../../docs/test-scenarios/implementation.md), staged in
 [docs/stories/harness-IMPLEMENT-E2E-USING/implementation-plan.md](../../docs/stories/harness-IMPLEMENT-E2E-USING/implementation-plan.md).
@@ -353,6 +355,30 @@ Every suite runs `case.begin` in `beforeEach` and `case.end` in `afterEach` (the
 - `case.end` disposes those resources newest first, removes the case and captures `{ disposed, leaks }`. It runs
   after a failed step too. A resource that throws, overruns its budget or still runs afterwards is a leak, and any
   leak fails the case with a message naming each one. Workspace deletes retry a few times on a locked file.
+
+`FileSystemDriver` (`Drivers/FileSystemDriver.cs`) backs `fixture.workspace`, `fixture.writeFiles`, `fixture.copy`,
+`fixture.generate` and `fs.*`:
+
+- `fixture.workspace` creates a `TempDirFixture` under `OPANET_E2E_FS_ROOT` or the OS temp directory, registered
+  so `case.end` deletes it. A relative path resolves against the case's latest workspace; reads and lists take any
+  path, every write and `fs.mutate` stays inside one of the case's workspaces and fails when its path goes through a
+  link or junction (only `delete`, `rename` and `symlink` may name a link itself, and `delete` removes the link only).
+- `fixture.writeFiles` writes UTF-8 without a BOM, line endings as authored (an object or array as compact JSON).
+- `fixture.copy` reads `corpus:<dir>` from the embedded `opa-1.23.0/cases.tar.gz` (`EmbeddedCorpus`), never from the
+  checkout, and any other `from` read-only from the repository through `RepoPath`. A folder copy creates its
+  destination even when the source is empty, and may target the workspace root (`to: .`).
+- `fixture.generate` (`FixtureGenerator`) draws from its own `System.Random(seed)`, so a seed gives the same bytes on
+  every OS. It generates kinds `json`/`input` (one of `depth`, `count`, `size`; shape `arrays`, `root`) and `module`
+  (`count`; shape `package`, `rule`, `guard` with a `<value>` placeholder, `include`, `distinctValues`); any other
+  kind or shape key fails the step until a stage implements it, and so does a `package`, `rule` or `guard` that is not
+  a non-empty string.
+- `fs.list` returns paths with `/`, sorted ordinally, on both OSes (folders or `.tar.gz` entries; a missing path lists
+  nothing). `fs.mutate` takes exactly the parameters of its `op`; `rename` moves a file or folder to `target`, which
+  must not exist; `chmod` fails the step on Windows. `symlink` replaces a file or link at `path` (never a folder)
+  with a link to `target`, which may lie outside the workspace and, when relative, resolves against the workspace,
+  not the link's folder. Creating a symbolic link on Windows needs `SeCreateSymbolicLinkPrivilege` or Developer Mode;
+  without it a folder target falls back to a directory junction (no privilege needed, and still a link every write
+  refuses), while a file target fails the step with `op symlink needs symlink privilege on Windows`.
 
 Smartpcr.BddSuite 0.8.1 sets `request.Ref` only when the run has a step observer (`suiterun --events`, or a
 `SuiteSession` whose `RunOptions.Observer` implements `IStepObserver`). The generated MSTest tests have none, so

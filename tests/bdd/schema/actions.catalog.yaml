@@ -227,15 +227,15 @@ actions:
         count: { type: integer }
 
   - name: fs.mutate
-    summary: Changes a file on disk - append, replace, delete, corrupt, truncate, chmod or replace with a symlink - to set up a fault.
+    summary: Changes a file on disk - write, append, replace, delete, rename, corrupt, truncate, chmod, replace with a symlink or lock - to set up a fault.
     bindings: [csharp]
     interruptible: true
     params:
       - { name: path, type: string, required: true }
-      - { name: op, type: string, required: true, enum: [write, append, replace, delete, corrupt, truncate, chmod, symlink, lock] }
+      - { name: op, type: string, required: true, enum: [write, append, replace, delete, rename, corrupt, truncate, chmod, symlink, lock] }
       - { name: content, type: string }
       - { name: find, type: string, description: 'For replace: the text to replace with content.' }
-      - { name: target, type: string, description: 'For symlink.' }
+      - { name: target, type: string, description: 'For symlink: the path the link points to. For rename: the new path, which must not exist.' }
       - { name: mode, type: string, description: 'For chmod, such as 000 or 444.' }
     captures:
       type: object

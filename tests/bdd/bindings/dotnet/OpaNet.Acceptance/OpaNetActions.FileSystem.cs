@@ -9,6 +9,8 @@
 namespace OpaNet.Acceptance;
 
 using Bdd.Suite.Actions;
+using OpaNet.Acceptance.Drivers;
+using OpaNet.Acceptance.Support;
 
 /// <summary>Reading and changing files to set up and observe faults.</summary>
 public static partial class OpaNetActions
@@ -24,9 +26,8 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
     public static object? FileSystemRead(ActionRequest request) =>
-        throw new NotImplementedException("fs.read: not implemented in the C# binding yet (tests/bdd/README.md)");
+        Invoke(request, () => FileSystemDriver.For(request).Read(StepReader.For(request)));
 
     /// <summary>Lists the files under a folder or inside a .tar.gz archive.</summary>
     /// <remarks>
@@ -40,27 +41,25 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
     public static object? FileSystemList(ActionRequest request) =>
-        throw new NotImplementedException("fs.list: not implemented in the C# binding yet (tests/bdd/README.md)");
+        Invoke(request, () => FileSystemDriver.For(request).List(StepReader.For(request)));
 
-    /// <summary>Changes a file on disk - append, replace, delete, corrupt, truncate, chmod or replace with a symlink - to set up a fault.</summary>
+    /// <summary>Changes a file on disk - write, append, replace, delete, rename, corrupt, truncate, chmod, replace with a symlink or lock - to set up a fault.</summary>
     /// <remarks>
     /// <para>Action <c>fs.mutate</c>.</para>
     /// <para>Parameters, read from <see cref="ActionRequest.Step"/>:</para>
     /// <list type="bullet">
     /// <item><c>path</c> (string, required)</item>
-    /// <item><c>op</c> (string, required)(one of write, append, replace, delete, corrupt, truncate, chmod, symlink, lock)</item>
+    /// <item><c>op</c> (string, required)(one of write, append, replace, delete, rename, corrupt, truncate, chmod, symlink, lock)</item>
     /// <item><c>content</c> (string)</item>
     /// <item><c>find</c> (string): For replace: the text to replace with content.</item>
-    /// <item><c>target</c> (string): For symlink.</item>
+    /// <item><c>target</c> (string): For symlink: the path the link points to. For rename: the new path, which must not exist.</item>
     /// <item><c>mode</c> (string): For chmod, such as 000 or 444.</item>
     /// </list>
     /// <para>Returns the value published under the step's captureAs, with <c>ok</c>.</para>
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
     public static object? FileSystemMutate(ActionRequest request) =>
-        throw new NotImplementedException("fs.mutate: not implemented in the C# binding yet (tests/bdd/README.md)");
+        Invoke(request, () => FileSystemDriver.For(request).Mutate(StepReader.For(request)));
 }

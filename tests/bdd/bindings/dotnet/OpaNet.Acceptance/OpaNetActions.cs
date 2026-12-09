@@ -22,6 +22,13 @@ public static partial class OpaNetActions
     {
         "case.begin",
         "case.end",
+        "fixture.copy",
+        "fixture.generate",
+        "fixture.workspace",
+        "fixture.writeFiles",
+        "fs.list",
+        "fs.mutate",
+        "fs.read",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
