@@ -21,6 +21,8 @@
       CiOnlyFilterCanaryTests fails if the default ever stops applying.
     -->
     <AcceptanceDefaultTestCaseFilter>TestCategory!=ci-only</AcceptanceDefaultTestCaseFilter>
+    <!-- As in OpaNet.Acceptance.csproj: keep RAR from pulling OpaNet.Compiler's JsonPointer.Net 7 in (MSB3277). -->
+    <_FindDependencies>false</_FindDependencies>
   </PropertyGroup>
 
   <Import Project="..\AcceptanceTestCaseFilter.targets" />
