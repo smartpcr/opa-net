@@ -178,8 +178,9 @@ Test dependencies (MSTest, FluentAssertions, Moq, coverlet) are automatically ad
 
 `TestHygieneTests` (`tests/OpaNet.Syntax.Tests`) runs `HygieneScanner` (`tests/OpaNet.TestFixtures`) over every project under
 `tests/`: no `DateTime.Now`/`UtcNow`, `DateTimeOffset.Now`/`UtcNow`, `Environment.TickCount`, unseeded `new Random()`,
-`Dns.*`, `Thread.Sleep`, non-loopback binds or fixed loopback ports, and no socket bind at all (`socket-bind`) outside
-`LoopbackHttpFixture.cs`, the in-process Kestrel on `127.0.0.1:0` behind `httpstub.*`. Fix a finding, or add it with a reason to
+`Dns.*`, `Thread.Sleep`, non-loopback binds or fixed loopback ports, and no socket bind at all (`socket-bind`; the
+recognized bind and Kestrel-host APIs are listed on `HygieneRules.SocketBind`) outside `LoopbackHttpFixture.cs`, the
+in-process Kestrel on `127.0.0.1:0` behind `httpstub.*`. Fix a finding, or add it with a reason to
 `tests/OpaNet.TestFixtures/hygiene-allowlist.json`; an entry that no longer matches anything fails the test too.
 
 ## Common Package Dependencies
