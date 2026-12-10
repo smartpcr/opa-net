@@ -190,5 +190,13 @@ public sealed class SyntaxDriverTests
         public CompileOutcome Compile(CompileSpec spec) => throw new InvalidOperationException("compiler broke");
 
         public EngineBuildOutcome BuildEngine(EngineSpec spec) => throw new InvalidOperationException("builder broke");
+
+        public CliOutcome RunCli(CliSpec spec) => throw new InvalidOperationException("cli broke");
+
+        public BundlePackOutcome PackBundle(BundlePackSpec spec) => throw new InvalidOperationException("writer broke");
+
+        public BundleFilesOutcome WriteBundleFiles(BundleFilesSpec spec) => throw new InvalidOperationException("writer broke");
+
+        public BundleReadOutcome ReadBundle(BundleReadSpec spec) => throw new InvalidOperationException("reader broke");
     }
 }
