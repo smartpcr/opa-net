@@ -190,5 +190,7 @@ public sealed class SyntaxDriverTests
         public CompileOutcome Compile(CompileSpec spec) => throw new InvalidOperationException("compiler broke");
 
         public EngineBuildOutcome BuildEngine(EngineSpec spec) => throw new InvalidOperationException("builder broke");
+
+        public IProductStore CreateStore(string dataJson) => throw new InvalidOperationException("store broke");
     }
 }

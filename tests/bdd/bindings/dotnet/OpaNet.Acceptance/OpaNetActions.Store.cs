@@ -4,13 +4,13 @@
 // </copyright>
 // -----------------------------------------------------------------------
 
-// Stubs generated from tests/bdd/schema/actions.catalog.yaml (regenerate after a catalog edit; replace a stub when you implement it)
-
 namespace OpaNet.Acceptance;
 
 using Bdd.Suite.Actions;
+using OpaNet.Acceptance.Drivers;
+using OpaNet.Acceptance.Support;
 
-/// <summary>store</summary>
+/// <summary>InMemoryStore transactions through IStore (StoreDriver).</summary>
 public static partial class OpaNetActions
 {
     /// <summary>Creates a named InMemoryStore with an initial data document, for cases that drive its transactions directly.</summary>
@@ -25,9 +25,8 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
     public static object? StoreCreate(ActionRequest request) =>
-        throw new NotImplementedException("store.create: not implemented in the C# binding yet (tests/bdd/README.md)");
+        Invoke(request, () => StoreDriver.For(request).Create(StepReader.For(request)));
 
     /// <summary>Runs one InMemoryStore operation - begin a write or read transaction, read, write, commit, abort or dispose - and records the result or the exception.</summary>
     /// <remarks>
@@ -46,9 +45,8 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
     public static object? StoreTransact(ActionRequest request) =>
-        throw new NotImplementedException("store.transact: not implemented in the C# binding yet (tests/bdd/README.md)");
+        Invoke(request, () => StoreDriver.For(request).Transact(StepReader.For(request)));
 
     /// <summary>Drives concurrent readers and writers against a named InMemoryStore and records what each saw, for lock and isolation cases.</summary>
     /// <remarks>
@@ -66,7 +64,6 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
     public static object? StoreContend(ActionRequest request) =>
-        throw new NotImplementedException("store.contend: not implemented in the C# binding yet (tests/bdd/README.md)");
+        Invoke(request, () => StoreDriver.For(request).Contend(StepReader.For(request)));
 }

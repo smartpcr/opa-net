@@ -37,6 +37,9 @@ public static partial class OpaNetActions
         "httpstub.requests",
         "httpstub.start",
         "httpstub.update",
+        "store.contend",
+        "store.create",
+        "store.transact",
         "syntax.format",
         "syntax.parse",
     }.ToFrozenSet(StringComparer.Ordinal);

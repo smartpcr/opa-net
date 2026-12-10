@@ -29,6 +29,10 @@ public interface IProductHost
     /// <c>BuiltinServices</c>. A build the product rejects is an outcome with errors and no engine.
     /// </summary>
     EngineBuildOutcome BuildEngine(EngineSpec spec);
+
+    /// <summary>Creates an <c>InMemoryStore</c> over the JSON object <paramref name="dataJson"/>.</summary>
+    /// <exception cref="ArgumentException"><paramref name="dataJson"/> is not a JSON object.</exception>
+    IProductStore CreateStore(string dataJson);
 }
 
 /// <summary>

@@ -449,6 +449,22 @@ Every suite runs `case.begin` in `beforeEach` and `case.end` in `afterEach` (the
   matched, cancelled }`; `path` filters them. A request is journaled, and takes its place in a `sequence`, when its
   headers arrive, so a slow upload keeps its place; its `body` stays empty until the whole body has arrived.
 
+`StoreDriver` (`Drivers/StoreDriver.cs`) backs `store.create`, `store.transact` and `store.contend` (Stage 5.5) over the
+product's `InMemoryStore` through `IStore` and `IStoreTransaction` (bridge `BridgeStore`, harness contract
+`IProductStore`):
+
+- A store is a `StoreEntry` in `AcceptanceCase.Items`, registered on the case's `ResourceStack` as `store <name>`;
+  `case.end` disposes every named transaction (aborting one still open) and then the store. A transaction name stays
+  bound after `commit`, `abort` or `dispose`, so a later step on it gets the product's `ObjectDisposedException`; a
+  `begin*` under a name still open fails the step.
+- Every product exception is data: `error: { type, message, code }`, with `type` `StoreException` and `code` its OPA
+  storage code (such as `storage_not_found_error`) for a product `StoreException`. `beginWrite` without `timeoutMs`
+  waits until the step's `timeoutSec`; `beginWriteAsync` `cancelAfterMs: 0` is an already-cancelled token.
+- `store.contend` starts the writers first, then the readers; with `whileHeld` it commits that transaction once every
+  reader has finished. A writer counts itself open from `BeginWriteAsync` until just before `Commit`, so
+  `maxOpenWriters` is 1 exactly when the write lock serializes the writers. Two writers on one path never conflict in
+  `InMemoryStore`; they commit in turn (ES-5.12).
+
 Smartpcr.BddSuite 0.8.1 sets `request.Ref` only when the run has a step observer (`suiterun --events`, or a
 `SuiteSession` whose `RunOptions.Observer` implements `IStepObserver`). The generated MSTest code calls
 `Bdd.Suite.Testing.BddSuiteRun`, whose run has none, and no run setting, environment variable or
