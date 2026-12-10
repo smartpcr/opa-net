@@ -15,7 +15,7 @@ Feature: corpus_and_golden_actions_h2_conformance_capture_tooling
 
     @service-local-fs @gate
     Scenario: Capture tooling is deterministic
-        Given the unmoved conformance runner in "OpaNet.Conformance" with "OPANET_CAPTURE_BASELINES" unset
+        Given the moved conformance runner in "OpaNet.Conformance.Core", captured from "OpaNet.Conformance", with "OPANET_CAPTURE_BASELINES" unset
         When CaptureConformanceBaselines runs on the gate
         Then it passes and logs each of the three baseline files with a non-zero size, written into a temp directory
         And the three baseline files exist, are non-empty and are byte-equal across its two internal runs

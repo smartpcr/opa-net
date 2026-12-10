@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The conformance runner (architecture 2.11, AD-11), moved out of tests/OpaNet.Conformance so the acceptance harness
+    can run the corpus in-process too. A library, not a test project: it embeds the vendored corpus itself
+    (Embedded.props) and ConformanceCorpus reads it from typeof(ConformanceCorpus).Assembly, never the calling assembly
+    (F-10). The namespace stays OpaNet.Conformance so the public surface matches the preservation baselines
+    (testdata/harness-baselines/conformance, architecture 9.5).
+  -->
+  <PropertyGroup>
+    <!-- Explicit override: Directory.Build.props would otherwise give Windows legs net462;net10.0 (C-20, HC-1). -->
+    <TargetFrameworks>net10.0</TargetFrameworks>
+    <RootNamespace>OpaNet.Conformance</RootNamespace>
+    <AssemblyName>OpaNet.Conformance.Core</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>false</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- ConformanceSummary.WriteTo(TestContext). -->
+    <PackageReference Include="MSTest.TestFramework" />
+    <PackageReference Include="YamlDotNet" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\OpaNet\OpaNet.csproj" />
+    <ProjectReference Include="..\..\src\OpaNet.Compiler\OpaNet.Compiler.csproj" />
+    <ProjectReference Include="..\..\src\OpaNet.Syntax\OpaNet.Syntax.csproj" />
+    <ProjectReference Include="..\OpaNet.TestFixtures\OpaNet.TestFixtures.csproj" />
+  </ItemGroup>
+
+  <Import Project="..\..\testdata\opa-1.23.0\Embedded.props" />
+
+</Project>
