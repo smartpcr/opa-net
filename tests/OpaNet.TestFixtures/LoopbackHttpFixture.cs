@@ -32,7 +32,10 @@ public enum StubFault
     /// <summary>No response is ever sent; the request waits until the client gives up or the fixture stops.</summary>
     Timeout,
 
-    /// <summary>The headers announce the full body, half of it is sent, then the connection is aborted.</summary>
+    /// <summary>
+    /// The headers announce the full body (at least one byte, so an empty body is still cut short), half of it is sent,
+    /// then the connection is aborted.
+    /// </summary>
     Truncated,
 }
 
@@ -396,15 +399,17 @@ public sealed class LoopbackHttpFixture : IAsyncDisposable
         }
 
         var body = scripted.Body ?? [];
-        response.ContentLength = body.Length;
         if (scripted.Fault == StubFault.Truncated)
         {
+            // Announce at least one byte so an empty body still leaves the client short of what it was promised.
+            response.ContentLength = Math.Max(body.Length, 1);
             await response.Body.WriteAsync(body.AsMemory(0, body.Length / 2), cancellationToken).ConfigureAwait(false);
             await response.Body.FlushAsync(cancellationToken).ConfigureAwait(false);
             context.Abort();
             return;
         }
 
+        response.ContentLength = body.Length;
         await response.Body.WriteAsync(body, cancellationToken).ConfigureAwait(false);
     }
 

@@ -94,11 +94,13 @@ public sealed class LoopbackHttpFixtureTests
     }
 
     [TestMethod]
-    [DataRow(StubFault.Reset)]
-    [DataRow(StubFault.Truncated)]
-    public async Task Fault_FailsTheClientRequest(StubFault fault)
+    [DataRow(StubFault.Reset, 64)]
+    [DataRow(StubFault.Truncated, 64)]
+    [DataRow(StubFault.Truncated, 1)]
+    [DataRow(StubFault.Truncated, 0)]
+    public async Task Fault_FailsTheClientRequest(StubFault fault, int bodyLength)
     {
-        await using var fixture = await Start(Route("GET", "/f", new StubResponse(Body: new byte[64], Fault: fault)));
+        await using var fixture = await Start(Route("GET", "/f", new StubResponse(Body: new byte[bodyLength], Fault: fault)));
         using var client = Client(fixture);
 
         var act = () => client.GetAsync(new Uri(fixture.BaseAddress, "/f"));
