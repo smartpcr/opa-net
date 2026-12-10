@@ -104,6 +104,7 @@ public sealed class BundleDriver : AcceptanceDriver
             }
 
             var outcome = this.product.WriteBundleFiles(new BundleFilesSpec([.. given], output, directory));
+            ThrowIfTimedOut(step, $"BundleWriter {output}");
             if (outcome.Error is { } error)
             {
                 throw step.Fail($"{error.Code}: {error.Message}");
@@ -143,6 +144,7 @@ public sealed class BundleDriver : AcceptanceDriver
         }
 
         var outcome = this.product.ReadBundle(new BundleReadSpec(path, RegoVersion(step)));
+        ThrowIfTimedOut(step, $"BundleReader {path}");
 
         // A read that succeeds has no 'error' key, so a step guarded by 'ifCapture: read.error' skips (FUZ-005).
         var spec = ActionCatalog.Default.Get(step.Action);
@@ -153,6 +155,16 @@ public sealed class BundleDriver : AcceptanceDriver
             .Set("modules", outcome.Modules.Cast<object?>().ToList())
             .Set("warnings", new List<object?>());
         return (outcome.Error is { } error ? capture.Error(error) : capture).Build();
+    }
+
+    // bundle.write and bundle.read are interruptible: a product call that overran the step's budget is a timeout,
+    // never a capture, so it cannot pass or be recorded as the product's verdict (FUZ-005's alias bomb).
+    private static void ThrowIfTimedOut(StepReader step, string detail)
+    {
+        if (step.Request.Cancellation.IsCancellationRequested)
+        {
+            throw HandlerErrors.TimedOut(step.Request, detail);
+        }
     }
 
     private static SortedDictionary<string, byte[]> ReadFiles(StepReader step, OrderedMap? files, OrderedMap? manifest)
@@ -289,6 +301,7 @@ public sealed class BundleDriver : AcceptanceDriver
 
         // The capture has no error key: a folder the product rejects fails the step with the product's error.
         var outcome = this.product.PackBundle(new BundlePackSpec(full, output, directory));
+        ThrowIfTimedOut(step, $"BundleWriter {full}");
         return outcome.Error is { } error
             ? throw step.Fail($"{error.Code}: {error.Message}")
             : [.. outcome.Entries];

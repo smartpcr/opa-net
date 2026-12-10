@@ -222,6 +222,34 @@ public sealed class BundleDriverTests
         ((IEnumerable<object?>)end.Value("leaks")!).Should().BeEmpty();
     }
 
+    // A product call that overran the step's budget is a timeout: never a pass, and never a product error recorded as
+    // the verdict (FUZ-005's alias bomb reaches BundleReader through both actions).
+    [TestMethod]
+    [DataRow("bundle.write", "output: out.tar.gz\nfiles: { a.rego: 'package a' }")]
+    [DataRow("bundle.write", "output: out.tar.gz\nfiles: { a.rego: 'package' }")]
+    [DataRow("bundle.write", "output: out.tar.gz\nsource: policy")]
+    [DataRow("bundle.read", "path: bundle.tar.gz")]
+    [DataRow("bundle.read", "path: bad.tar.gz")]
+    public void CancelledRequest_FailsAsTimedOutWithoutACapture(string action, string yaml)
+    {
+        using var temp = new TempDirFixture();
+        Directory.CreateDirectory(Path.Combine(temp.Path, "policy"));
+        File.WriteAllText(Path.Combine(temp.Path, "policy", "authz.rego"), "package authz\nallow if true\n");
+        var run = Begin(temp);
+        Step(run, "bundle.write", TwoModules);
+        Step(run, "bundle.write", "output: bad.tar.gz\nrawEntries: [{ name: .manifest, content: '[1]' }]");
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        OrderedMap? capture = null;
+
+        var act = () => capture = Step(run, action, yaml, cancelled.Token);
+
+        var failure = act.Should().Throw<ActionException>().Which;
+        failure.Reason.Should().Be(ActionException.TimedOut("x").Reason);
+        failure.Message.Should().Contain($"{action}: ").And.Contain("timed out");
+        capture.Should().BeNull();
+    }
+
     [TestMethod]
     [DataRow("bundle.write", "output: b.tar.gz", "one of 'source', 'files', 'manifest' or 'rawEntries' is required")]
     [DataRow("bundle.write", "output: b.tar.gz\nsource: src\nfiles: { a.rego: x }", "'source' cannot be combined")]
@@ -264,9 +292,9 @@ public sealed class BundleDriverTests
         return entries;
     }
 
-    private static OrderedMap Step(AcceptanceRun run, string action, string yaml)
+    private static OrderedMap Step(AcceptanceRun run, string action, string yaml, CancellationToken cancellation = default)
     {
-        var request = FakeActionRequest.For(action, yaml, run);
+        var request = FakeActionRequest.For(action, yaml, run, cancellation: cancellation);
         return (OrderedMap)(action switch
         {
             "bundle.write" => OpaNetActions.BundleWrite(request),
