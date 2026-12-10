@@ -484,6 +484,24 @@ query once per engine through `IProductEngine.Prepare` (bridge `BridgeQuery`) an
   `cancelPoints` and `values` (result multiset: value JSON, `undefined` or `error:<code>` with counts); with `swapTo`
   also `versionsSeen` (how many of the two expected values were returned, BND-032).
 
+`TelemetryDriver` (`Drivers/TelemetryDriver.cs`, `TelemetryEntry.cs`, `OtlpDecoder.cs`) backs `telemetry.listen` and
+`telemetry.collect` (Stage 5.5, AD-12, R-13):
+
+- `engine.build`, `engine.eval` and `engine.evalMany` run under a root W3C activity from `AcceptanceCase.StartTrace`,
+  which ignores any ambient activity, records its trace id in `AcceptanceCase.TraceIds` and is `Recorded`, so the
+  product's `rego.compile` and `rego.eval` spans are children in a trace only that case started.
+- An in-process listener (`otlp: none`) is an `ActivityListener` and a `MeterListener` on `sources` (default
+  `OpaNet.Rego`), registered on the case's `ResourceStack` as `telemetry <name>` and disposed by `case.end`. It samples
+  and keeps only spans whose `TraceId` the case started, and only measurements recorded while such a trace is
+  `Activity.Current`, so a concurrent case's telemetry never reaches it. A span is `{ name, source, traceId, spanId,
+  parentSpanId, status, statusDescription, durationMs, tags }`; a measurement is `{ instrument, meter, value,
+  unit, traceId, tags }`.
+- `otlp: http` starts the OTLP/HTTP receiver instead: a `LoopbackHttpFixture` on `127.0.0.1:0` answering `POST
+  /v1/traces` and `POST /v1/metrics` with 200, its base URL captured as `endpoint`. `telemetry.collect` decodes the
+  journaled protobuf bodies (`OtlpDecoder`): spans `{ name, traceId, spanId, parentSpanId, kind, tags, resource,
+  resourceTags }` (`resource` is `key=value, ...` text) and one measurement per data point, plus `requests`, the
+  number of `POST /v1/traces` with a body. `otlp: grpc` fails the step (the fixture serves HTTP/1.1 only).
+
 Smartpcr.BddSuite 0.8.1 sets `request.Ref` only when the run has a step observer (`suiterun --events`, or a
 `SuiteSession` whose `RunOptions.Observer` implements `IStepObserver`). The generated MSTest code calls
 `Bdd.Suite.Testing.BddSuiteRun`, whose run has none, and no run setting, environment variable or

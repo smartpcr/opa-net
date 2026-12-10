@@ -7,6 +7,7 @@
 namespace OpaNet.Acceptance.Hosting;
 
 using System.Collections.Concurrent;
+using System.Diagnostics;
 
 /// <summary>
 /// The state one expanded test owns between <c>case.begin</c> and <c>case.end</c> (architecture 3.4): the resources
@@ -16,6 +17,7 @@ using System.Collections.Concurrent;
 public sealed class AcceptanceCase
 {
     private readonly TimeProvider time;
+    private readonly ConcurrentDictionary<ActivityTraceId, byte> traceIds = new();
 
     /// <summary>Initializes a new instance of the <see cref="AcceptanceCase"/> class.</summary>
     /// <param name="key">The expanded test.</param>
@@ -57,6 +59,40 @@ public sealed class AcceptanceCase
     /// </summary>
     public string? Workspace { get; private set; }
 
+    /// <summary>Gets the trace ids the case started (<see cref="StartTrace"/>), the filter of its telemetry listeners (AD-12).</summary>
+    public IReadOnlyCollection<ActivityTraceId> TraceIds => this.traceIds.Keys.ToArray();
+
+    /// <summary>Returns whether <paramref name="traceId"/> is one the case started.</summary>
+    public bool StartedTrace(ActivityTraceId traceId) => this.traceIds.ContainsKey(traceId);
+
+    /// <summary>
+    /// Starts a new root W3C activity <paramref name="name"/> as <see cref="Activity.Current"/>, ignoring any ambient
+    /// one so no two cases share a trace, and records its trace id. Product activities started under it are children
+    /// in that trace; disposing it stops the activity and restores the previous <see cref="Activity.Current"/>.
+    /// </summary>
+    /// <param name="name">The operation name.</param>
+    /// <returns>The scope that ends the trace.</returns>
+    public IDisposable StartTrace(string name)
+    {
+        var previous = Activity.Current;
+        Activity.Current = null;
+        // Recorded: the case's own trace is sampled, so a ParentBased sampler (an OpenTelemetry SDK's default) records its children.
+        var activity = new Activity(name).SetIdFormat(ActivityIdFormat.W3C);
+        activity.ActivityTraceFlags = ActivityTraceFlags.Recorded;
+        activity.Start();
+        this.traceIds.TryAdd(activity.TraceId, 0);
+        return new TraceScope(activity, previous);
+    }
+
     /// <summary>Disposes every resource of the case, newest first.</summary>
     public Task<ResourceDisposal> EndAsync() => this.Resources.DisposeAllAsync();
+
+    private sealed class TraceScope(Activity activity, Activity? previous) : IDisposable
+    {
+        public void Dispose()
+        {
+            activity.Stop();
+            Activity.Current = previous;
+        }
+    }
 }

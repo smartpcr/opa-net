@@ -110,7 +110,11 @@ public sealed partial class EngineDriver : AcceptanceDriver
             probe);
         // Taken before the build, so a rego.compile activity the build leaves running is counted too.
         var leftBehind = LeftBehindProbe.Start();
-        var outcome = this.product.BuildEngine(spec);
+        EngineBuildOutcome outcome;
+        using (this.Case.StartTrace(step.Action))
+        {
+            outcome = this.product.BuildEngine(spec);
+        }
 
         var key = EngineEntry.KeyOf(name);
         var capture = CaptureBuilder.For(step.Action)
@@ -195,7 +199,12 @@ public sealed partial class EngineDriver : AcceptanceDriver
             }
         }
 
-        var outcome = EvaluateCancellable(engine, spec, cancel, entry.Probe, cancelOn);
+        EvalOutcome outcome;
+        using (this.Case.StartTrace(step.Action))
+        {
+            outcome = EvaluateCancellable(engine, spec, cancel, entry.Probe, cancelOn);
+        }
+
         if (step.Request.Cancellation.IsCancellationRequested)
         {
             throw HandlerErrors.TimedOut(step.Request, "engine.eval");

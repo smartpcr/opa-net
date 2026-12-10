@@ -86,6 +86,7 @@ public sealed partial class EngineDriver
         var options = new ParallelOptions { MaxDegreeOfParallelism = parallelism, CancellationToken = step.Request.Cancellation };
         try
         {
+            using var trace = this.Case.StartTrace(step.Action);
             Parallel.ForEachAsync(Enumerable.Range(0, iterations), options, async (i, token) =>
             {
                 var query = i < swapAt ? first : second;

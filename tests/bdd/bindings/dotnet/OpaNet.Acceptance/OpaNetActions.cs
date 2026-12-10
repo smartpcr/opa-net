@@ -43,6 +43,8 @@ public static partial class OpaNetActions
         "store.transact",
         "syntax.format",
         "syntax.parse",
+        "telemetry.collect",
+        "telemetry.listen",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
