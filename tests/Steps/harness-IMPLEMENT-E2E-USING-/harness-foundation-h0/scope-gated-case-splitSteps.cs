@@ -367,7 +367,10 @@ public sealed class ScopeGatedCaseSplitSteps
         }
 
         var cells = string.Join(", ", provisional.Select((n, i) => $"H{i + 1} {n}"));
-        File.ReadAllText(RepoPath(StoryPlan)).Should().Contain($"({total} owed: {cells})", "the story plan states the provisional totals");
+        // The plan may qualify the list after the last cell (", before the HC-23 moves of D-17 (d))"), so the cells end at ')' or ','.
+        File.ReadAllText(RepoPath(StoryPlan)).Should().MatchRegex(
+            System.Text.RegularExpressions.Regex.Escape($"({total} owed: {cells}") + "[),]",
+            "the story plan states the provisional totals");
     }
 
     [Then("the {int} owed are the provisional {int} less the split ids without a remainder, {string}, which no stage owes, and less the HC-23 moves")]

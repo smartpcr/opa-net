@@ -11,7 +11,6 @@ using System.Globalization;
 using System.Reflection;
 using System.Runtime.Loader;
 using System.Text;
-using System.Text.RegularExpressions;
 using FluentAssertions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using OpaNet.TestFixtures;
@@ -40,15 +39,6 @@ public sealed class EngineTestBuiltinsSteps
 
     /// <summary>How long past <see cref="StepBudget"/> a handler may take to observe its cancelled token and return.</summary>
     private static readonly TimeSpan StepGrace = TimeSpan.FromSeconds(10);
-
-    private static readonly Regex UnproducedKey = new("^key '(?<key>[A-Za-z]+)' is null, not (object|array)$", RegexOptions.CultureInvariant);
-
-    /// <summary>The only (action, key) pairs whose catalog object/array type may be <see langword="null"/> in a capture.</summary>
-    private static readonly HashSet<(string Action, string Key)> NullableUnproducedKeys =
-    [
-        ("engine.eval", "error"),
-        ("engine.eval", "metrics"),
-    ];
 
     private readonly Dictionary<string, object> captures = new(StringComparer.Ordinal);
 
@@ -382,18 +372,11 @@ public sealed class EngineTestBuiltinsSteps
         ((IEnumerable<string>)AcceptanceBinding.Get(capture, "Keys")!).Should().Equal(expected, "{0} captures exactly the catalog keys", action);
     }
 
-    /// <summary><c>CatalogShape.Check</c>, except that <c>engine.eval</c> writes <c>error</c> and <c>metrics</c> as null when absent.</summary>
+    /// <summary><c>CatalogShape.Check</c>: nullable captures are declared <c>[X, 'null']</c> in the catalog itself.</summary>
     private static void AssertCatalogTypes(string action, object capture)
     {
         var problems = ((IEnumerable<string>)AcceptanceBinding.CallStatic("OpaNet.Acceptance.UnitTest.CatalogShape", "Check", action, capture)!).ToList();
-        var unproduced = problems.Where(problem =>
-        {
-            var match = UnproducedKey.Match(problem);
-            return match.Success
-                && NullableUnproducedKeys.Contains((action, match.Groups["key"].Value))
-                && AcceptanceBinding.Call(capture, "Value", match.Groups["key"].Value) is null;
-        }).ToList();
-        problems.Except(unproduced).Should().BeEmpty("the capture of {0} matches actions.catalog.yaml", action);
+        problems.Should().BeEmpty("the capture of {0} matches actions.catalog.yaml", action);
     }
 
     /// <summary>
