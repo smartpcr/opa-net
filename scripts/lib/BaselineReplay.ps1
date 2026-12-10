@@ -1,0 +1,256 @@
+# -----------------------------------------------------------------------
+# <copyright file="BaselineReplay.ps1" company="Microsoft Corp.">
+#     Copyright (c) Microsoft Corp. All rights reserved.
+# </copyright>
+# -----------------------------------------------------------------------
+
+# The checks of scripts/replay-baseline-capture.ps1 (architecture 9.5 "Replay"), dot-sourced by the script and by its
+# Pester tests. Every check returns an object with its counts and a problems list; none of them throws on a failed
+# check, so the verdict always names every problem found.
+
+Set-StrictMode -Version Latest
+
+$script:BaselineMetaSchema = 'opanet-harness-baselines/v1'
+$script:TrxNamespace = @{ t = 'http://microsoft.com/schemas/VisualStudio/TeamTest/2010' }
+
+function Get-BaselineField([object] $Object, [string] $Name) {
+    if ($null -eq $Object) { return $null }
+    $property = $Object.PSObject.Properties[$Name]
+    if ($null -eq $property) { return $null }
+    # The comma keeps a one-element array an array instead of unrolling it to its element.
+    return , $property.Value
+}
+
+# Reads and validates baselines.meta.json. Returns the meta object; throws naming every missing or mistyped field,
+# because a replay of an invalid provenance file proves nothing.
+function Read-BaselineMeta([string] $Path) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        throw "Baseline provenance file '$Path' does not exist."
+    }
+
+    $meta = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json
+    $problems = [System.Collections.Generic.List[string]]::new()
+    if ((Get-BaselineField $meta 'schema') -ne $script:BaselineMetaSchema) { $problems.Add("schema is not '$script:BaselineMetaSchema'") }
+    if (-not ((Get-BaselineField $meta 'move') -is [string])) { $problems.Add('move is missing') }
+    $moved = Get-BaselineField $meta 'movedPaths'
+    if ($moved -isnot [array] -or @($moved).Count -eq 0 -or @($moved | Where-Object { $_ -isnot [string] -or $_ -eq '' }).Count -gt 0) {
+        $problems.Add('movedPaths must be a non-empty array of repository-relative paths')
+    }
+
+    $entries = Get-BaselineField $meta 'entries'
+    if ($entries -isnot [array] -or @($entries).Count -eq 0) {
+        $problems.Add('entries must be a non-empty array')
+    }
+    else {
+        $index = 0
+        foreach ($entry in $entries) {
+            foreach ($field in 'file', 'capturedAtCommit', 'captureTest', 'command', 'sha256') {
+                $value = Get-BaselineField $entry $field
+                if ($value -isnot [string] -or $value -eq '') { $problems.Add("entries[$index].$field is missing") }
+            }
+
+            $environment = Get-BaselineField $entry 'environment'
+            if ($null -ne $environment -and $environment -isnot [System.Management.Automation.PSCustomObject]) {
+                $problems.Add("entries[$index].environment must be an object")
+            }
+
+            $index++
+        }
+    }
+
+    if ($problems.Count -gt 0) {
+        throw "Baseline provenance file '$Path' is invalid: $($problems -join '; ')."
+    }
+
+    return $meta
+}
+
+# The capture-tooling source a captureTest lives in: tests/<namespace>/<class>.cs, so
+# OpaNet.Conformance.HarnessBaselineCapture.CaptureConformanceBaselines -> tests/OpaNet.Conformance/HarnessBaselineCapture.cs.
+function Get-CaptureToolingPath([string] $CaptureTest) {
+    $parts = $CaptureTest -split '\.'
+    if ($parts.Count -lt 3) {
+        throw "captureTest '$CaptureTest' is not <namespace>.<class>.<method>."
+    }
+
+    $namespace = $parts[0..($parts.Count - 3)] -join '.'
+    return "tests/$namespace/$($parts[-2]).cs"
+}
+
+function Invoke-BaselineGit([string] $RepoRoot, [string[]] $Arguments) {
+    $output = & git -C $RepoRoot @Arguments 2>&1
+    return [pscustomobject]@{ ExitCode = $LASTEXITCODE; Output = (@($output) -join "`n") }
+}
+
+# Step 1: the capture commit must be an ancestor of main (git merge-base --is-ancestor).
+function Test-CommitAncestorOfMain([string] $RepoRoot, [string] $Commit, [string] $MainRef) {
+    $result = Invoke-BaselineGit $RepoRoot @('merge-base', '--is-ancestor', $Commit, $MainRef)
+    $problems = @()
+    if ($result.ExitCode -eq 1) { $problems = @("capturedAtCommit $Commit is not an ancestor of $MainRef") }
+    elseif ($result.ExitCode -ne 0) { $problems = @("cannot check $Commit against ${MainRef}: $($result.Output)") }
+    return [pscustomobject]@{ Passed = $result.ExitCode -eq 0; Problems = $problems }
+}
+
+# Step 2: every capture-tooling source must exist at the capture commit (git cat-file -e C:<path>).
+function Test-CaptureToolingPresent([string] $RepoRoot, [string] $Commit, [string[]] $Paths) {
+    $problems = @(foreach ($path in $Paths) {
+            $result = Invoke-BaselineGit $RepoRoot @('cat-file', '-e', "${Commit}:$path")
+            if ($result.ExitCode -ne 0) { "capture tooling $path does not exist at $Commit" }
+        })
+    return [pscustomobject]@{ Passed = $problems.Count -eq 0; Problems = $problems }
+}
+
+# Step 3: movedPaths must be identical at the capture commit and before the first move (git diff --quiet C <pre-move>).
+function Test-MovedPathsUnchanged([string] $RepoRoot, [string] $Commit, [string] $PreMoveCommit, [string[]] $MovedPaths) {
+    $result = Invoke-BaselineGit $RepoRoot (@('diff', '--quiet', $Commit, $PreMoveCommit, '--') + $MovedPaths)
+    $problems = @()
+    if ($result.ExitCode -eq 1) { $problems = @("movedPaths differ between $Commit and $PreMoveCommit") }
+    elseif ($result.ExitCode -ne 0) { $problems = @("cannot compare movedPaths between $Commit and ${PreMoveCommit}: $($result.Output)") }
+    return [pscustomobject]@{ Passed = $result.ExitCode -eq 0; Problems = $problems }
+}
+
+# Step 5: the capture.trx under $TrxDirectory must report at least one executed test, notExecuted = 0, and each of
+# $CaptureTests (<className>.<method>) present, executed and Passed. A filter that matched nothing (VSTest exits 0
+# with 0 tests) fails here.
+function Test-CaptureTrx([string] $TrxDirectory, [string[]] $CaptureTests) {
+    $problems = [System.Collections.Generic.List[string]]::new()
+    $executed = 0
+    $passed = 0
+    $trx = @()
+    if (Test-Path -LiteralPath $TrxDirectory -PathType Container) {
+        $trx = @(Get-ChildItem -LiteralPath $TrxDirectory -Recurse -File -Filter 'capture.trx')
+    }
+
+    if ($trx.Count -ne 1) {
+        $problems.Add("expected one capture.trx under $TrxDirectory, found $($trx.Count)")
+        return [pscustomobject]@{ Passed = $false; TestsExecuted = 0; TestsPassed = 0; Problems = [string[]] $problems }
+    }
+
+    try {
+        [xml] $document = Get-Content -LiteralPath $trx[0].FullName -Raw
+    }
+    catch {
+        $problems.Add("capture.trx is not valid XML: $($_.Exception.Message)")
+        return [pscustomobject]@{ Passed = $false; TestsExecuted = 0; TestsPassed = 0; Problems = [string[]] $problems }
+    }
+
+    $counters = Select-Xml -Xml $document -XPath '/t:TestRun/t:ResultSummary/t:Counters' -Namespace $script:TrxNamespace | Select-Object -First 1
+    $counts = @{}
+    foreach ($name in 'executed', 'passed', 'notExecuted') {
+        $raw = if ($null -ne $counters) { $counters.Node.GetAttribute($name) } else { '' }
+        $value = 0
+        if ([int]::TryParse($raw, [ref] $value) -and $value -ge 0) { $counts[$name] = $value }
+        else {
+            $counts[$name] = 0
+            $problems.Add("capture.trx Counters has no valid $name count")
+        }
+    }
+
+    $executed = $counts['executed']
+    $passed = $counts['passed']
+    if ($executed -eq 0) { $problems.Add('capture.trx reports 0 executed tests') }
+    if ($counts['notExecuted'] -ne 0) { $problems.Add("capture.trx reports notExecuted = $($counts['notExecuted'])") }
+
+    $outcomes = @{}
+    foreach ($result in Select-Xml -Xml $document -XPath '/t:TestRun/t:Results/t:UnitTestResult' -Namespace $script:TrxNamespace) {
+        $outcomes[$result.Node.GetAttribute('testId')] = $result.Node.GetAttribute('outcome')
+    }
+
+    $definitions = @{}
+    foreach ($test in Select-Xml -Xml $document -XPath '/t:TestRun/t:TestDefinitions/t:UnitTest' -Namespace $script:TrxNamespace) {
+        $method = $test.Node.SelectSingleNode('*[local-name()="TestMethod"]')
+        if ($null -eq $method) { continue }
+        $definitions["$($method.GetAttribute('className')).$($method.GetAttribute('name'))"] = $test.Node.GetAttribute('id')
+    }
+
+    foreach ($captureTest in $CaptureTests | Sort-Object -Unique -CaseSensitive) {
+        if (-not $definitions.ContainsKey($captureTest)) {
+            $problems.Add("captureTest $captureTest is not in capture.trx")
+            continue
+        }
+
+        $outcome = $outcomes[$definitions[$captureTest]]
+        if ($null -eq $outcome) { $problems.Add("captureTest $captureTest has no result in capture.trx") }
+        elseif ($outcome -ne 'Passed') { $problems.Add("captureTest $captureTest outcome is $outcome, expected Passed") }
+    }
+
+    return [pscustomobject]@{ Passed = $problems.Count -eq 0; TestsExecuted = $executed; TestsPassed = $passed; Problems = [string[]] $problems }
+}
+
+function Get-BaselineSha256([string] $Path) {
+    return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+}
+
+# Step 6: every entry's file must be produced under $ProducedDirectory, byte-equal to the committed file under
+# $BaselineDirectory, and both must hash to the entry's sha256.
+function Test-CaptureFiles([object[]] $Entries, [string] $ProducedDirectory, [string] $BaselineDirectory) {
+    $problems = [System.Collections.Generic.List[string]]::new()
+    $produced = 0
+    $matched = 0
+    foreach ($entry in $Entries) {
+        $file = $entry.file
+        $producedPath = Join-Path $ProducedDirectory $file
+        $committedPath = Join-Path $BaselineDirectory $file
+        if (-not (Test-Path -LiteralPath $producedPath -PathType Leaf)) {
+            $problems.Add("$file was not produced")
+            continue
+        }
+
+        $produced++
+        if (-not (Test-Path -LiteralPath $committedPath -PathType Leaf)) {
+            $problems.Add("$file is not committed in $BaselineDirectory")
+            continue
+        }
+
+        $expected = "$($entry.sha256)".ToLowerInvariant()
+        $committedHash = Get-BaselineSha256 $committedPath
+        $producedHash = Get-BaselineSha256 $producedPath
+        $ok = $true
+        if ($committedHash -ne $expected) {
+            $problems.Add("$file committed SHA-256 $committedHash does not match the meta entry $expected")
+            $ok = $false
+        }
+
+        if ($producedHash -ne $committedHash) {
+            $problems.Add("$file produced bytes differ from the committed file (SHA-256 $producedHash, committed $committedHash)")
+            $ok = $false
+        }
+
+        if ($ok) { $matched++ }
+    }
+
+    return [pscustomobject]@{
+        Passed        = $problems.Count -eq 0 -and $matched -eq @($Entries).Count
+        FilesExpected = @($Entries).Count
+        FilesProduced = $produced
+        FilesMatched  = $matched
+        Problems      = [string[]] $problems
+    }
+}
+
+# Step 4: runs $Command in $WorkingDirectory with $Environment (both with <out> replaced by $OutDirectory), in a child
+# of the current PowerShell. The child's output goes to stderr so stdout stays the JSON verdict. Returns the exit code.
+function Invoke-RecordedCapture([string] $WorkingDirectory, [string] $Command, [object] $Environment, [string] $OutDirectory) {
+    $resolvedCommand = $Command.Replace('<out>', $OutDirectory)
+    $saved = @{}
+    if ($null -ne $Environment) {
+        foreach ($property in $Environment.PSObject.Properties) {
+            $saved[$property.Name] = [Environment]::GetEnvironmentVariable($property.Name)
+            [Environment]::SetEnvironmentVariable($property.Name, "$($property.Value)".Replace('<out>', $OutDirectory))
+        }
+    }
+
+    $shell = (Get-Process -Id $PID).Path
+    Push-Location -LiteralPath $WorkingDirectory
+    try {
+        [Console]::Error.WriteLine("replay: running '$resolvedCommand' in $WorkingDirectory")
+        & $shell -NoProfile -NonInteractive -Command $resolvedCommand 2>&1 | ForEach-Object { [Console]::Error.WriteLine("$_") }
+        return $LASTEXITCODE
+    }
+    finally {
+        Pop-Location
+        foreach ($name in $saved.Keys) {
+            [Environment]::SetEnvironmentVariable($name, $saved[$name])
+        }
+    }
+}

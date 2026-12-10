@@ -1,0 +1,153 @@
+// -----------------------------------------------------------------------
+// <copyright file="ApiSurfaceTests.cs" company="Microsoft Corp.">
+//     Copyright (c) Microsoft Corp. All rights reserved.
+// </copyright>
+// -----------------------------------------------------------------------
+
+namespace OpaNet.Acceptance.UnitTest;
+
+using FluentAssertions;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using OpaNet.TestFixtures;
+
+/// <summary>
+/// Stage 3.1: <see cref="ApiSurface.Describe"/> over in-memory sample types (in-process). The text the conformance-api
+/// preservation baseline is made of (architecture 9.5): visible signatures only, ordinal-sorted, <c>\n</c>-terminated.
+/// </summary>
+[TestClass]
+public sealed class ApiSurfaceTests
+{
+    private const string Owner = "OpaNet.Acceptance.UnitTest.ApiSurfaceTests+Sample";
+
+    [TestMethod]
+    public void Describe_ListsEveryVisibleSignature_Sorted_AndNothingElse()
+    {
+        var text = ApiSurface.Describe([typeof(Sample)]);
+
+        text.Should().Be(string.Concat(new[]
+        {
+            $"{Owner}+Inner: constructor public Inner()",
+            $"{Owner}+Inner: type public sealed class",
+            $"{Owner}: constructor protected Sample(System.Int32 seed)",
+            $"{Owner}: constructor public Sample()",
+            $"{Owner}: event public System.EventHandler Changed",
+            $"{Owner}: field public const System.String Name = \"sample\"",
+            $"{Owner}: field public static readonly System.Int32[] Seeds",
+            $"{Owner}: method protected virtual System.Void OnChanged()",
+            $"{Owner}: method public System.Boolean TryGet(System.String key, out System.Int32 value, System.Int32 fallback = 7)",
+            $"{Owner}: method public T First<T>(params T[] items)",
+            $"{Owner}: method public override System.String ToString()",
+            $"{Owner}: property public System.Collections.Generic.IReadOnlyList<System.String> Tags {{ get; init; }}",
+            $"{Owner}: property public System.Int32? Count {{ get; protected set; }}",
+            $"{Owner}: type public class : System.IDisposable",
+            $"{Owner}: method public System.Void Dispose()",
+        }.Order(StringComparer.Ordinal).Select(l => l + "\n")));
+    }
+
+    [TestMethod]
+    public void Describe_IsIndependentOfInputOrder_AndOfDuplicates()
+    {
+        var once = ApiSurface.Describe([typeof(Sample), typeof(Kind)]);
+
+        ApiSurface.Describe([typeof(Kind), typeof(Sample), typeof(Kind)]).Should().Be(once);
+    }
+
+    [TestMethod]
+    public void Describe_Enum_ListsItsValues_WithoutRuntimeInterfaces()
+    {
+        ApiSurface.Describe([typeof(Kind)]).Should().Be(
+            "OpaNet.Acceptance.UnitTest.ApiSurfaceTests+Kind: field public const OpaNet.Acceptance.UnitTest.ApiSurfaceTests+Kind A = 0\n" +
+            "OpaNet.Acceptance.UnitTest.ApiSurfaceTests+Kind: field public const OpaNet.Acceptance.UnitTest.ApiSurfaceTests+Kind B = 2\n" +
+            "OpaNet.Acceptance.UnitTest.ApiSurfaceTests+Kind: type public enum System.Int32\n");
+    }
+
+    [TestMethod]
+    public void Describe_Record_IsLabelledARecord()
+    {
+        ApiSurface.Describe([typeof(Point)]).Should().Contain(
+            "OpaNet.Acceptance.UnitTest.ApiSurfaceTests+Point: type public sealed record class : System.IEquatable<OpaNet.Acceptance.UnitTest.ApiSurfaceTests+Point>\n");
+    }
+
+    [TestMethod]
+    public void Describe_RenamedParameter_ChangesOnlyThatSignatureLine()
+    {
+        var before = ApiSurface.Describe([typeof(BeforeRename)]).Split('\n');
+        var after = ApiSurface.Describe([typeof(AfterRename)]).Replace(nameof(AfterRename), nameof(BeforeRename), StringComparison.Ordinal).Split('\n');
+
+        before.Except(after).Should().ContainSingle().Which.Should().EndWith("TryGet(System.String key)");
+        after.Except(before).Should().ContainSingle().Which.Should().EndWith("TryGet(System.String name)");
+    }
+
+    public enum Kind
+    {
+        A = 0,
+        B = 2,
+    }
+
+    public sealed record Point(int X, int Y);
+
+    public class Sample : IDisposable
+    {
+        public const string Name = "sample";
+
+        public static readonly int[] Seeds = [1, 2];
+
+        internal int internalField;
+
+        private int privateField;
+
+        public Sample()
+        {
+        }
+
+        protected Sample(int seed) => this.privateField = seed;
+
+        internal Sample(string unused) => this.internalField = unused.Length;
+
+        public event EventHandler? Changed;
+
+        public IReadOnlyList<string> Tags { get; init; } = [];
+
+        public int? Count { get; protected set; }
+
+        internal int Hidden { get; set; }
+
+        public bool TryGet(string key, out int value, int fallback = 7)
+        {
+            value = fallback + key.Length + this.internalField;
+            return true;
+        }
+
+        public T First<T>(params T[] items) => items[0];
+
+        public void Dispose() => this.Changed?.Invoke(this, EventArgs.Empty);
+
+        public override string ToString() => Name;
+
+        protected virtual void OnChanged()
+        {
+        }
+
+        private void Private()
+        {
+        }
+
+        public sealed class Inner
+        {
+        }
+
+        private sealed class Hidden2
+        {
+        }
+    }
+
+    public class BeforeRename
+    {
+        public bool TryGet(string key) => key.Length > 0;
+    }
+
+    public class AfterRename
+    {
+        public bool TryGet(string name) => name.Length > 0;
+    }
+}

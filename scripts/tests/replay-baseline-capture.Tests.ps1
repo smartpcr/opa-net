@@ -1,0 +1,352 @@
+# -----------------------------------------------------------------------
+# <copyright file="replay-baseline-capture.Tests.ps1" company="Microsoft Corp.">
+#     Copyright (c) Microsoft Corp. All rights reserved.
+# </copyright>
+# -----------------------------------------------------------------------
+
+# Regression tests for scripts/replay-baseline-capture.ps1 and scripts/lib/BaselineReplay.ps1 (Pester 5): sample TRX
+# files, produced and committed baseline directories, and a fixture git repository, all under TestDrive:. The fixture's
+# recorded command is a small PowerShell script, so no build and no network is needed; git must be on PATH.
+#   pwsh -c "Invoke-Pester scripts/tests/replay-baseline-capture.Tests.ps1 -Output Detailed"
+
+BeforeAll {
+    $script:ReplayScript = Join-Path $PSScriptRoot '..' 'replay-baseline-capture.ps1'
+    . (Join-Path $PSScriptRoot '..' 'lib' 'BaselineReplay.ps1')
+    $script:Shell = (Get-Process -Id $PID).Path
+    $script:CaptureTest = 'Fixture.Capture.HarnessBaselineCapture.CaptureFixtureBaselines'
+
+    # A TRX as VSTest writes it: one result per test (Name = <className>.<method>), and the Counters of the run.
+    function Write-SampleTrx([string] $Path, [object[]] $Tests = @(), [int] $NotExecuted = 0) {
+        $results = [System.Text.StringBuilder]::new()
+        $definitions = [System.Text.StringBuilder]::new()
+        foreach ($test in $Tests) {
+            $id = [guid]::NewGuid()
+            $dot = $test.Name.LastIndexOf('.')
+            $class = $test.Name.Substring(0, $dot)
+            $method = $test.Name.Substring($dot + 1)
+            [void] $results.Append("<UnitTestResult executionId=`"$([guid]::NewGuid())`" testId=`"$id`" testName=`"$method`" outcome=`"$($test.Outcome)`" />")
+            [void] $definitions.Append("<UnitTest name=`"$method`" storage=`"/repo/bin/fixture.dll`" id=`"$id`"><TestMethod codeBase=`"/repo/bin/Fixture.dll`" className=`"$class`" name=`"$method`" /></UnitTest>")
+        }
+
+        $passed = @($Tests | Where-Object Outcome -eq 'Passed').Count
+        $failed = @($Tests | Where-Object Outcome -eq 'Failed').Count
+        $xml = @"
+<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="$([guid]::NewGuid())" name="sample" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Results>$results</Results>
+  <TestDefinitions>$definitions</TestDefinitions>
+  <ResultSummary outcome="Completed">
+    <Counters total="$(@($Tests).Count + $NotExecuted)" executed="$(@($Tests).Count)" passed="$passed" failed="$failed" error="0" notExecuted="$NotExecuted" />
+  </ResultSummary>
+</TestRun>
+"@
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Path) | Out-Null
+        Set-Content -LiteralPath $Path -Value $xml
+    }
+
+    function Write-Bytes([string] $Path, [string] $Text) {
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Path) | Out-Null
+        [System.IO.File]::WriteAllBytes($Path, [System.Text.UTF8Encoding]::new($false).GetBytes($Text))
+    }
+
+    function Get-TextSha256([string] $Text) {
+        $bytes = [System.Text.UTF8Encoding]::new($false).GetBytes($Text)
+        return [System.Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+    }
+
+    function New-Entry([string] $File, [string] $Text, [string] $CaptureTest = $script:CaptureTest) {
+        return [pscustomobject]@{ file = $File; sha256 = (Get-TextSha256 $Text); captureTest = $CaptureTest }
+    }
+}
+
+Describe 'Test-CaptureTrx' {
+    BeforeEach {
+        $script:Trx = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+    }
+
+    It 'fails a run that executed nothing, with testsExecuted 0' {
+        Write-SampleTrx (Join-Path $Trx 'capture.trx') -Tests @()
+
+        $result = Test-CaptureTrx $Trx @($CaptureTest)
+
+        $result.Passed | Should -BeFalse
+        $result.TestsExecuted | Should -Be 0
+        $result.Problems | Should -Contain 'capture.trx reports 0 executed tests'
+        $result.Problems | Should -Contain "captureTest $CaptureTest is not in capture.trx"
+    }
+
+    It 'fails when the captureTest is missing although another test passed' {
+        Write-SampleTrx (Join-Path $Trx 'capture.trx') -Tests @(@{ Name = 'Fixture.Capture.Other.Test'; Outcome = 'Passed' })
+
+        $result = Test-CaptureTrx $Trx @($CaptureTest)
+
+        $result.Passed | Should -BeFalse
+        $result.TestsExecuted | Should -Be 1
+        $result.Problems | Should -Be @("captureTest $CaptureTest is not in capture.trx")
+    }
+
+    It 'fails when the captureTest failed' {
+        Write-SampleTrx (Join-Path $Trx 'capture.trx') -Tests @(@{ Name = $CaptureTest; Outcome = 'Failed' })
+
+        $result = Test-CaptureTrx $Trx @($CaptureTest)
+
+        $result.Passed | Should -BeFalse
+        $result.TestsPassed | Should -Be 0
+        $result.Problems | Should -Be @("captureTest $CaptureTest outcome is Failed, expected Passed")
+    }
+
+    It 'fails when a test was not executed' {
+        Write-SampleTrx (Join-Path $Trx 'capture.trx') -Tests @(@{ Name = $CaptureTest; Outcome = 'Passed' }) -NotExecuted 1
+
+        (Test-CaptureTrx $Trx @($CaptureTest)).Problems | Should -Be @('capture.trx reports notExecuted = 1')
+    }
+
+    It 'fails when there is no capture.trx' {
+        New-Item -ItemType Directory -Path $Trx | Out-Null
+
+        $result = Test-CaptureTrx $Trx @($CaptureTest)
+
+        $result.Passed | Should -BeFalse
+        $result.TestsExecuted | Should -Be 0
+        $result.Problems | Should -Be @("expected one capture.trx under $Trx, found 0")
+    }
+
+    It 'passes when every captureTest executed and passed' {
+        Write-SampleTrx (Join-Path $Trx 'run' 'capture.trx') -Tests @(@{ Name = $CaptureTest; Outcome = 'Passed' })
+
+        $result = Test-CaptureTrx $Trx @($CaptureTest)
+
+        $result.Passed | Should -BeTrue
+        $result.TestsExecuted | Should -Be 1
+        $result.TestsPassed | Should -Be 1
+        $result.Problems | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'Test-CaptureFiles' {
+    BeforeEach {
+        $script:Produced = Join-Path $TestDrive "produced-$([guid]::NewGuid().ToString('N'))"
+        $script:Committed = Join-Path $TestDrive "committed-$([guid]::NewGuid().ToString('N'))"
+        Write-Bytes (Join-Path $Committed 'a.txt') "alpha`n"
+        Write-Bytes (Join-Path $Committed 'b.txt') "beta`n"
+    }
+
+    It 'passes when every file is produced, byte-equal and matches its sha256' {
+        Write-Bytes (Join-Path $Produced 'a.txt') "alpha`n"
+        Write-Bytes (Join-Path $Produced 'b.txt') "beta`n"
+
+        $result = Test-CaptureFiles @((New-Entry 'a.txt' "alpha`n"), (New-Entry 'b.txt' "beta`n")) $Produced $Committed
+
+        $result.Passed | Should -BeTrue
+        $result.FilesExpected | Should -Be 2
+        $result.FilesProduced | Should -Be 2
+        $result.FilesMatched | Should -Be 2
+    }
+
+    It 'fails a missing file' {
+        Write-Bytes (Join-Path $Produced 'a.txt') "alpha`n"
+
+        $result = Test-CaptureFiles @((New-Entry 'a.txt' "alpha`n"), (New-Entry 'b.txt' "beta`n")) $Produced $Committed
+
+        $result.Passed | Should -BeFalse
+        $result.FilesProduced | Should -Be 1
+        $result.FilesMatched | Should -Be 1
+        $result.Problems | Should -Be @('b.txt was not produced')
+    }
+
+    It 'fails a byte mismatch, even one that is only a line ending' {
+        Write-Bytes (Join-Path $Produced 'a.txt') "alpha`r`n"
+
+        $result = Test-CaptureFiles @((New-Entry 'a.txt' "alpha`n")) $Produced $Committed
+
+        $result.Passed | Should -BeFalse
+        $result.FilesMatched | Should -Be 0
+        $result.Problems[0] | Should -BeLike 'a.txt produced bytes differ from the committed file*'
+    }
+
+    It 'fails a committed file whose sha256 differs from its meta entry' {
+        Write-Bytes (Join-Path $Produced 'a.txt') "alpha`n"
+
+        $result = Test-CaptureFiles @((New-Entry 'a.txt' "edited`n")) $Produced $Committed
+
+        $result.Passed | Should -BeFalse
+        $result.Problems[0] | Should -BeLike 'a.txt committed SHA-256 * does not match the meta entry *'
+    }
+}
+
+Describe 'replay-baseline-capture.ps1 against a fixture repository' {
+    BeforeAll {
+        $script:Repo = Join-Path $TestDrive 'repo'
+        function Invoke-FixtureGit {
+            $output = & git -C $script:Repo @args 2>&1
+            if ($LASTEXITCODE -ne 0) { throw "git $($args -join ' ') failed: $output" }
+            return $output
+        }
+
+        function Add-FixtureCommit([string] $Message, [hashtable] $Files) {
+            foreach ($path in $Files.Keys) { Write-Bytes (Join-Path $script:Repo $path) $Files[$path] }
+            Invoke-FixtureGit add -A | Out-Null
+            Invoke-FixtureGit commit -q -m $Message | Out-Null
+            return (Invoke-FixtureGit rev-parse HEAD)
+        }
+
+        New-Item -ItemType Directory -Path $Repo | Out-Null
+        Invoke-FixtureGit init -q | Out-Null
+        Invoke-FixtureGit config user.email 'fixture@example.invalid' | Out-Null
+        Invoke-FixtureGit config user.name 'fixture' | Out-Null
+        Invoke-FixtureGit config core.autocrlf false | Out-Null
+        Invoke-FixtureGit config commit.gpgsign false | Out-Null
+        Invoke-FixtureGit checkout -q -b main | Out-Null
+
+        # C: the capture tooling, the code that moves, and the recorded command's script. The script writes what the
+        # test's environment tells it to: CAPTURE_FILES (copied into OPANET_CAPTURE_BASELINES), CAPTURE_TRX (copied to
+        # <out>/trx/capture.trx) and CAPTURE_EXIT.
+        $captureScript = @'
+param([string] $Out)
+$files = $env:OPANET_CAPTURE_BASELINES
+New-Item -ItemType Directory -Force -Path $files, (Join-Path $Out 'trx') | Out-Null
+if ($env:CAPTURE_FILES) { Copy-Item -Path (Join-Path $env:CAPTURE_FILES '*') -Destination $files }
+if ($env:CAPTURE_TRX) { Copy-Item -LiteralPath $env:CAPTURE_TRX -Destination (Join-Path $Out 'trx' 'capture.trx') }
+Write-Output 'fixture capture ran'
+exit [int] $env:CAPTURE_EXIT
+'@
+        $script:C = Add-FixtureCommit 'capture tooling' @{
+            'tests/Fixture.Capture/HarnessBaselineCapture.cs' = "// capture tooling`n"
+            'src/moved.txt'                                   = "v1`n"
+            'capture.ps1'                                     = $captureScript
+        }
+        $script:PreMove = Add-FixtureCommit 'capture commit' @{ 'README.md' = "baselines`n" }
+        $script:Moved = Add-FixtureCommit 'move' @{ 'src/moved.txt' = "v2`n" }
+        Invoke-FixtureGit checkout -q -b side $C | Out-Null
+        $script:Side = Add-FixtureCommit 'side branch, never merged' @{ 'side.txt' = "side`n" }
+        Invoke-FixtureGit checkout -q main | Out-Null
+
+        # Writes a baseline directory (untracked) whose committed file is a.txt = "alpha\n", plus what the recorded
+        # command will produce, and returns its path.
+        function New-BaselineCase([string] $Name, [string] $Commit = $script:C, [string] $Produced = "alpha`n",
+            [object[]] $Tests = @(@{ Name = $script:CaptureTest; Outcome = 'Passed' }), [int] $Exit = 0,
+            [string] $CaptureTest = $script:CaptureTest) {
+            $directory = Join-Path $script:Repo 'testdata' 'harness-baselines' $Name
+            $inputs = Join-Path $TestDrive "inputs-$Name"
+            Write-Bytes (Join-Path $directory 'a.txt') "alpha`n"
+            New-Item -ItemType Directory -Force -Path (Join-Path $inputs 'files') | Out-Null
+            if ($Produced) { Write-Bytes (Join-Path $inputs 'files' 'a.txt') $Produced }
+            Write-SampleTrx (Join-Path $inputs 'capture.trx') -Tests $Tests
+            $meta = [ordered]@{
+                schema     = 'opanet-harness-baselines/v1'
+                move       = 'fixture-move'
+                movedPaths = @('src/moved.txt')
+                entries    = @([ordered]@{
+                        file             = 'a.txt'
+                        capturedAtCommit = $Commit
+                        captureTest      = $CaptureTest
+                        command          = "& ./capture.ps1 -Out '<out>'"
+                        environment      = [ordered]@{
+                            OPANET_CAPTURE_BASELINES = '<out>/files'
+                            CAPTURE_FILES            = (Join-Path $inputs 'files')
+                            CAPTURE_TRX              = (Join-Path $inputs 'capture.trx')
+                            CAPTURE_EXIT             = "$Exit"
+                        }
+                        sha256           = (Get-TextSha256 "alpha`n")
+                    })
+            }
+            Set-Content -LiteralPath (Join-Path $directory 'baselines.meta.json') -Value ($meta | ConvertTo-Json -Depth 5)
+            return $directory
+        }
+
+        function Invoke-Replay([string] $Directory, [string] $PreMoveCommit = $script:PreMove) {
+            $scratch = Join-Path $TestDrive "scratch-$([guid]::NewGuid().ToString('N'))"
+            $stdout = & $script:Shell -NoProfile -NonInteractive -File $script:ReplayScript -Directory $Directory -MainRef main `
+                -PreMoveCommit $PreMoveCommit -ScratchDirectory $scratch 2>$null
+            $exitCode = $LASTEXITCODE
+            return [pscustomobject]@{ ExitCode = $exitCode; Verdict = (($stdout -join "`n") | ConvertFrom-Json) }
+        }
+    }
+
+    AfterEach {
+        @(& git -C $Repo worktree list --porcelain | Where-Object { $_ -like 'worktree *' }).Count | Should -Be 1 -Because 'the replay removes its worktree'
+    }
+
+    It 'passes a faithful capture and prints every verdict field' {
+        $run = Invoke-Replay (New-BaselineCase 'faithful')
+
+        $run.ExitCode | Should -Be 0
+        $run.Verdict.verdict | Should -Be 'pass'
+        $run.Verdict.directory | Should -Be 'testdata/harness-baselines/faithful'
+        @($run.Verdict.results) | Should -HaveCount 1
+        $result = $run.Verdict.results[0]
+        $result.commit | Should -Be $C
+        $result.verdict | Should -Be 'pass'
+        $result.ancestorOfMain | Should -BeTrue
+        $result.toolingPresent | Should -BeTrue
+        $result.movedPathsUnchanged | Should -BeTrue
+        $result.commandExitCode | Should -Be 0
+        $result.testsExecuted | Should -Be 1
+        $result.testsPassed | Should -Be 1
+        $result.filesExpected | Should -Be 1
+        $result.filesProduced | Should -Be 1
+        $result.filesMatched | Should -Be 1
+        $result.problems | Should -BeNullOrEmpty
+    }
+
+    It 'fails a run that executed nothing, with testsExecuted 0' {
+        $run = Invoke-Replay (New-BaselineCase 'zero-tests' -Tests @())
+
+        $run.ExitCode | Should -Be 1
+        $run.Verdict.verdict | Should -Be 'fail'
+        $run.Verdict.results[0].testsExecuted | Should -Be 0
+        $run.Verdict.results[0].problems | Should -Contain 'capture.trx reports 0 executed tests'
+    }
+
+    It 'fails a failed captureTest' {
+        $run = Invoke-Replay (New-BaselineCase 'failed-test' -Tests @(@{ Name = $CaptureTest; Outcome = 'Failed' }) -Exit 1)
+
+        $run.Verdict.verdict | Should -Be 'fail'
+        $run.Verdict.results[0].commandExitCode | Should -Be 1
+        $run.Verdict.results[0].problems | Should -Contain "captureTest $CaptureTest outcome is Failed, expected Passed"
+    }
+
+    It 'fails a missing file' {
+        $run = Invoke-Replay (New-BaselineCase 'missing-file' -Produced '')
+
+        $run.Verdict.verdict | Should -Be 'fail'
+        $run.Verdict.results[0].filesProduced | Should -Be 0
+        $run.Verdict.results[0].problems | Should -Contain 'a.txt was not produced'
+    }
+
+    It 'fails a byte mismatch' {
+        $run = Invoke-Replay (New-BaselineCase 'byte-mismatch' -Produced "alpha`r`n")
+
+        $run.Verdict.verdict | Should -Be 'fail'
+        $run.Verdict.results[0].filesProduced | Should -Be 1
+        $run.Verdict.results[0].filesMatched | Should -Be 0
+    }
+
+    It 'fails a capture commit that is not an ancestor of main, without replaying it' {
+        $run = Invoke-Replay (New-BaselineCase 'non-ancestor' -Commit $Side)
+
+        $run.ExitCode | Should -Be 1
+        $run.Verdict.verdict | Should -Be 'fail'
+        $run.Verdict.results[0].ancestorOfMain | Should -BeFalse
+        $run.Verdict.results[0].toolingPresent | Should -BeTrue
+        $run.Verdict.results[0].testsExecuted | Should -Be 0
+        $run.Verdict.results[0].problems | Should -Contain "capturedAtCommit $Side is not an ancestor of main"
+    }
+
+    It 'fails when the capture tooling does not exist at the capture commit' {
+        $run = Invoke-Replay (New-BaselineCase 'no-tooling' -CaptureTest 'Fixture.Capture.Missing.Capture')
+
+        $run.Verdict.verdict | Should -Be 'fail'
+        $run.Verdict.results[0].ancestorOfMain | Should -BeTrue
+        $run.Verdict.results[0].toolingPresent | Should -BeFalse
+        $run.Verdict.results[0].problems | Should -Contain "capture tooling tests/Fixture.Capture/Missing.cs does not exist at $C"
+    }
+
+    It 'fails when movedPaths changed between the capture commit and the pre-move commit' {
+        $run = Invoke-Replay (New-BaselineCase 'moved-changed') -PreMoveCommit $Moved
+
+        $run.Verdict.verdict | Should -Be 'fail'
+        $run.Verdict.results[0].movedPathsUnchanged | Should -BeFalse
+        $run.Verdict.results[0].problems | Should -Contain "movedPaths differ between $C and $Moved"
+    }
+}
