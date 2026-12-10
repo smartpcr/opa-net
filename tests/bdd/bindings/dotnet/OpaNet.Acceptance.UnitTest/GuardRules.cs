@@ -351,48 +351,71 @@ public static partial class GuardRules
     /// <param name="suites">The suites.</param>
     /// <param name="pathExists">Whether a repository-relative path exists.</param>
     /// <returns>One message per case and missing path.</returns>
-    public static IReadOnlyList<string> ActiveFixtureCopiesExist(IEnumerable<GuardSuite> suites, Func<string, bool> pathExists)
+    public static IReadOnlyList<string> ActiveFixtureCopiesExist(IEnumerable<GuardSuite> suites, Func<string, bool> pathExists) =>
+        FixtureCopiesExist(suites, pathExists, IsActive);
+
+    /// <summary>
+    /// Every <c>testdata/</c> path a case <paramref name="selects"/> copies with <c>fixture.copy</c> exists in the
+    /// checkout, walked as <see cref="ActiveFixtureCopiesExist"/> walks an active case.
+    /// </summary>
+    /// <param name="suites">The suites.</param>
+    /// <param name="pathExists">Whether a repository-relative path exists.</param>
+    /// <param name="selects">Which cases to check.</param>
+    /// <returns>One message per case, step and missing path, naming all three.</returns>
+    public static IReadOnlyList<string> FixtureCopiesExist(IEnumerable<GuardSuite> suites, Func<string, bool> pathExists, Func<LedgerCase, bool> selects)
     {
         ArgumentNullException.ThrowIfNull(pathExists);
-        var errors = new List<string>();
-        foreach (var suite in suites)
+        return
+        [
+            .. suites
+                .SelectMany(suite => FixtureCopySources(suite, selects))
+                .Where(source => source.Path.StartsWith(TestData, StringComparison.Ordinal) && !pathExists(source.Path))
+                .Select(source => source.Path == source.From
+                    ? $"{Where(source.Case)}: {source.Step}: fixture.copy from '{source.From}' does not exist in the checkout"
+                    : $"{Where(source.Case)}: {source.Step}: fixture.copy from '{source.From}' resolves to '{source.Path}', which does not exist in the checkout"),
+        ];
+    }
+
+    /// <summary>
+    /// Collects the <c>fixture.copy</c> sources of the cases of <paramref name="suite"/> that <paramref name="selects"/>:
+    /// the case's steps, its hooks and every meta step they reach (nested, cycle-safe), with <c>${row.&lt;column&gt;}</c>
+    /// and <c>${param.&lt;name&gt;}</c> in <c>from</c> expanded once per row; one entry per case, step and path.
+    /// </summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="selects">Which cases to walk.</param>
+    /// <returns>The sources.</returns>
+    public static IReadOnlyList<FixtureCopySource> FixtureCopySources(GuardSuite suite, Func<LedgerCase, bool> selects)
+    {
+        ArgumentNullException.ThrowIfNull(suite);
+        ArgumentNullException.ThrowIfNull(selects);
+        var tests = suite.Root.List("tests") ?? [];
+        var metaSteps = (suite.Root.List("metaSteps") ?? []).OfType<OrderedMap>()
+            .Where(m => m.Text("name") is { Length: > 0 })
+            .GroupBy(m => m.Text("name")!, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        var suiteParams = Params(suite.Root.List("params"), null);
+        var sources = new List<FixtureCopySource>();
+
+        foreach (var testCase in suite.Ledger.Cases.Where(selects))
         {
-            var tests = suite.Root.List("tests") ?? [];
-            var metaSteps = (suite.Root.List("metaSteps") ?? []).OfType<OrderedMap>()
-                .Where(m => m.Text("name") is { Length: > 0 })
-                .GroupBy(m => m.Text("name")!, StringComparer.Ordinal)
-                .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
-            var suiteParams = Params(suite.Root.List("params"), null);
+            var caseMap = tests[testCase.Index] as OrderedMap;
+            var walker = new CopyWalker(metaSteps);
+            walker.Walk(suite.Root.List("setup"), new CopyScope(Empty, suiteParams), "suite setup");
 
-            foreach (var testCase in ActiveCases([suite.Ledger]))
+            var caseParams = Params(caseMap?.List("params"), suiteParams);
+            var rows = (caseMap?.List("examples") ?? []).OfType<OrderedMap>().ToArray();
+            foreach (var row in rows.Length == 0 ? [Empty] : rows)
             {
-                var caseMap = tests[testCase.Index] as OrderedMap;
-                var walker = new CopyWalker(metaSteps);
-                walker.Walk(suite.Root.List("setup"), new CopyScope(Empty, suiteParams));
-
-                var caseParams = Params(caseMap?.List("params"), suiteParams);
-                var rows = (caseMap?.List("examples") ?? []).OfType<OrderedMap>().ToArray();
-                foreach (var row in rows.Length == 0 ? [Empty] : rows)
-                {
-                    var scope = new CopyScope(row, caseParams);
-                    walker.Walk(suite.Root.List("beforeEach"), scope);
-                    walker.WalkCase(caseMap, scope);
-                    walker.Walk(suite.Root.List("afterEach"), scope);
-                }
-
-                foreach (var (from, path) in walker.Sources.Distinct())
-                {
-                    if (path.StartsWith(TestData, StringComparison.Ordinal) && !pathExists(path))
-                    {
-                        errors.Add(path == from
-                            ? $"{Where(testCase)}: fixture.copy from '{from}' does not exist in the checkout"
-                            : $"{Where(testCase)}: fixture.copy from '{from}' resolves to '{path}', which does not exist in the checkout");
-                    }
-                }
+                var scope = new CopyScope(row, caseParams);
+                walker.Walk(suite.Root.List("beforeEach"), scope, "beforeEach");
+                walker.WalkCase(caseMap, scope);
+                walker.Walk(suite.Root.List("afterEach"), scope, "afterEach");
             }
+
+            sources.AddRange(walker.Sources.Distinct().Select(s => new FixtureCopySource(testCase, s.Step, s.From, s.Path)));
         }
 
-        return errors;
+        return sources;
     }
 
     /// <summary>Every <c>*IntegrationTests</c> class and <c>CiOnlyFilterCanaryTests</c> carries <c>[TestCategory("ci-only")]</c>.</summary>
@@ -447,7 +470,9 @@ public static partial class GuardRules
     }
 
     private static IEnumerable<LedgerCase> ActiveCases(IEnumerable<LedgerSuite> suites) =>
-        suites.SelectMany(s => s.Cases).Where(c => c.Tags.Switches.Contains(TagSet.Active, StringComparer.Ordinal));
+        suites.SelectMany(s => s.Cases).Where(IsActive);
+
+    private static bool IsActive(LedgerCase testCase) => testCase.Tags.Switches.Contains(TagSet.Active, StringComparer.Ordinal);
 
     private static string Where(LedgerCase testCase) => $"{testCase.Suite}: {testCase.Tags.CatalogId ?? "(no id)"} {testCase.Name}";
 
@@ -522,42 +547,50 @@ public static partial class GuardRules
     // Collects every fixture.copy source a case runs. Only executable step lists are walked -- the suite hooks, the
     // case's setup/steps/cleanup, a wait's forStep and the steps of every meta step reached through `- meta:` -- so
     // action-shaped data inside a parameter (fixture.writeFiles content, an expected document) is never a step. A
-    // step that carries a `table` runs once per row.
+    // step that carries a `table` runs once per row. Each source carries the step that copies it, such as "steps[2]"
+    // or "setup[0] > meta seed-corpus steps[1]".
     private sealed class CopyWalker(IReadOnlyDictionary<string, OrderedMap> metaSteps)
     {
         private static readonly string[] CaseStepLists = ["setup", "steps", "cleanup"];
 
         private readonly Stack<string> expanding = new();
 
-        public List<(string From, string Path)> Sources { get; } = [];
+        public List<(string Step, string From, string Path)> Sources { get; } = [];
 
         public void WalkCase(OrderedMap? testCase, CopyScope scope)
         {
             foreach (var list in CaseStepLists)
             {
-                this.Walk(testCase?.List(list), scope);
+                this.Walk(testCase?.List(list), scope, list);
             }
         }
 
-        public void Walk(List<object?>? steps, CopyScope scope)
+        public void Walk(List<object?>? steps, CopyScope scope, string list)
         {
-            foreach (var step in (steps ?? []).OfType<OrderedMap>())
+            var index = 0;
+            foreach (var item in steps ?? [])
             {
+                var at = string.Create(CultureInfo.InvariantCulture, $"{list}[{index++}]");
+                if (item is not OrderedMap step)
+                {
+                    continue;
+                }
+
                 if (step.List("table") is { Count: > 0 } table)
                 {
                     foreach (var row in table.OfType<OrderedMap>())
                     {
-                        this.Visit(step, scope with { Row = row });
+                        this.Visit(step, scope with { Row = row }, at);
                     }
                 }
                 else
                 {
-                    this.Visit(step, scope);
+                    this.Visit(step, scope, at);
                 }
             }
         }
 
-        private void Visit(OrderedMap map, CopyScope scope)
+        private void Visit(OrderedMap map, CopyScope scope, string at)
         {
             if (map.Text("meta") is { Length: > 0 } name)
             {
@@ -573,7 +606,7 @@ public static partial class GuardRules
                     }
 
                     this.expanding.Push(name);
-                    this.Walk(definition.List("steps"), scope with { Params = values });
+                    this.Walk(definition.List("steps"), scope with { Params = values }, $"{at} > meta {name} steps");
                     this.expanding.Pop();
                 }
 
@@ -582,13 +615,20 @@ public static partial class GuardRules
 
             if (map.Text("action") == "fixture.copy" && map.Text("from") is { Length: > 0 } from)
             {
-                this.Sources.Add((from, StaticPrefix(Substitute(from, scope))));
+                this.Sources.Add((at, from, StaticPrefix(Substitute(from, scope))));
             }
 
             if (map.Value("forStep") is OrderedMap polled)
             {
-                this.Walk([polled], scope);
+                this.Visit(polled, scope, $"{at}.forStep");
             }
         }
     }
 }
+
+/// <summary>One <c>fixture.copy</c> source a case runs (<see cref="GuardRules.FixtureCopySources"/>).</summary>
+/// <param name="Case">The case.</param>
+/// <param name="Step">The step that copies it: its list and index, through any meta step, such as <c>setup[1]</c>.</param>
+/// <param name="From">The <c>from</c> parameter as written.</param>
+/// <param name="Path">The repository-relative path <c>from</c> resolves to for one row.</param>
+public sealed record FixtureCopySource(LedgerCase Case, string Step, string From, string Path);

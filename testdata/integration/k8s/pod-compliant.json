@@ -1,0 +1,36 @@
+{
+  "apiVersion": "admission.k8s.io/v1",
+  "kind": "AdmissionReview",
+  "request": {
+    "uid": "705ab4f5-6393-11e8-b7cc-42010a800002",
+    "kind": {"group": "", "version": "v1", "kind": "Pod"},
+    "resource": {"group": "", "version": "v1", "resource": "pods"},
+    "name": "web",
+    "operation": "CREATE",
+    "userInfo": {"username": "deployer"},
+    "dryRun": false,
+    "object": {
+      "apiVersion": "v1",
+      "kind": "Pod",
+      "metadata": {
+        "name": "web",
+        "namespace": "prod",
+        "labels": {"app": "web", "owner": "team-a"},
+        "annotations": {"example.test/cost-center": "cc-1234"}
+      },
+      "spec": {
+        "serviceAccountName": "web",
+        "containers": [
+          {
+            "name": "app",
+            "image": "registry.example.test/app@sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "securityContext": {"runAsNonRoot": true},
+            "resources": {"limits": {"cpu": "500m", "memory": "256Mi"}}
+          }
+        ]
+      }
+    },
+    "oldObject": null,
+    "namespace": "prod"
+  }
+}
