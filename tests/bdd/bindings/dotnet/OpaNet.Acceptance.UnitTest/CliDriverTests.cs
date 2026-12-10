@@ -117,6 +117,44 @@ public sealed class CliDriverTests
         capture.Value("json").Should().BeOfType<OrderedMap>();
     }
 
+    // services.http names an httpstub running in this case; the product gets a handler that reaches it. The CLI has no
+    // http.send yet (PG-12), so the request goes through the handler the product receives, as http.send will.
+    [TestMethod]
+    [DataRow("probe")]
+    [DataRow("{ stub: probe }")]
+    public async Task Run_ServicesHttpNamesARunningStub_HandsTheProductAHandlerThatReachesIt(string http)
+    {
+        var run = FakeActionRequest.NewRun();
+        OpaNetActions.CaseBegin(FakeActionRequest.For("case.begin", string.Empty, run));
+        OpaNetActions.HttpStubStart(FakeActionRequest.For("httpstub.start", "name: probe\nroutes: [ { method: GET, path: /x, status: 202, body: hit } ]", run));
+        var product = new RecordingProduct();
+        var request = FakeActionRequest.For("cli.run", $"args: [version]\nservices: {{ http: {http} }}", run);
+
+        new CliDriver(run.For(request), ServiceSeams.Default(), product).Run(StepReader.For(request));
+
+        using (var client = new HttpClient(product.Cli!.Seams.Http!, disposeHandler: false))
+        {
+            using var response = await client.GetAsync(new Uri("http://svc.test/x"));
+            response.StatusCode.Should().Be(System.Net.HttpStatusCode.Accepted);
+            (await response.Content.ReadAsStringAsync()).Should().Be("hit");
+        }
+
+        var seen = (OrderedMap)OpaNetActions.HttpStubRequests(FakeActionRequest.For("httpstub.requests", "name: probe", run))!;
+        seen.Value("count").Should().Be(1L);
+        var end = (OrderedMap)OpaNetActions.CaseEnd(FakeActionRequest.For("case.end", string.Empty, run))!;
+        ((IEnumerable<object?>)end.Value("leaks")!).Should().BeEmpty();
+    }
+
+    [TestMethod]
+    public void Run_ServicesHttpNamesNoRunningStub_FailsTheStep()
+    {
+        var (run, _) = Begin();
+
+        var act = () => Step(run, "args: [version]\nservices: { http: probe }");
+
+        act.Should().Throw<ActionException>().Which.Message.Should().Contain("no httpstub named 'probe' is running in this case");
+    }
+
     // D-17 (b): through the real handler, the custom builtin is registered and declared, so the compiler types it.
     [TestMethod]
     [DataRow("[eval, --format, json, 'test.echo()']")]

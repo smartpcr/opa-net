@@ -46,7 +46,9 @@ public sealed class CliDriver : AcceptanceDriver
         var args = ReadArgs(step);
         var environment = ReadEnvironment(step);
         var testBuiltins = step.TestBuiltins("customBuiltins");
-        var seams = ServiceSeams.From(ServicesSpec.Parse(step.Map("services"), $"{step.Action}.services"));
+        var seams = ServiceSeams.From(
+            ServicesSpec.Parse(step.Map("services"), $"{step.Action}.services"),
+            stub => HttpStubDriver.ClientHandler(this.Case, stub));
         var directory = this.WorkingDirectory(step);
 
         using var probe = testBuiltins.Count > 0 ? new TestBuiltinProbe(testBuiltins.Select(b => b.Name)) : null;
