@@ -340,12 +340,18 @@ framework, NodaTime, `Microsoft.Extensions.*`, `Bdd.Suite` and the harness assem
 implements the harness's `IProductHost` contracts and drivers (`Drivers/`) call the product only through it.
 `HarnessDependencyClosureTests` fails if the product closure stops loading there or leaks into the harness context.
 A relative path parameter (`path`, `modulePaths`, a capabilities or schema file) is resolved against the case's
-most recent `fixture.workspace`.
+most recent `fixture.workspace`. A `modulePaths` entry names its module as given, except that an absolute path inside
+that workspace is named by its workspace-relative path with `/` separators, as `opa` names a module by the path it was
+loaded from (POL-008); an absolute path outside the workspace keeps its full path as the name.
 
 `engine.build` builds a `RegoEngine` whose `BuiltinServices` are the case's `ServiceSeams`, adapted one to one by
 the bridge's `SeamsAdapter`: scripted clock, seeded random, HTTP, DNS and print sink, with no product default left.
-The engine is kept as an `EngineEntry` in the case's items and on its resource stack (`engine <name>`). A rebuild
-under the same name disposes the old entry and increments `Version`. `engine.dispose` removes the entry from the
+The engine is kept as an `EngineEntry` in the case's items and on its resource stack (`engine <name>`). Only a
+rebuild under the same name that builds replaces and disposes the old entry and increments `Version`. A rebuild that
+fails leaves the engine already serving that name, and its `Version`, in place, so a later `engine.eval` or
+`engine.inspect` still sees it, as a write transaction that never commits leaves the store unchanged (STO-006); its
+capture still reports `ok: false` and the errors. When no built engine serves the name, a failed build is kept as the
+entry, so later steps report its errors. `engine.dispose` removes the entry from the
 stack, so `case.end` no longer lists it. Options the facade cannot honour fail the step with the owning `PG-NN`,
 including `services.timeProvider`, `autoAdvance` and `autoAdvanceMs` (PG-17, D-17 (d)). `printOutput` is always
 `[]`, because the product erases `print` at compile time (D-16). `customBuiltins` registers test builtins
