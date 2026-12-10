@@ -6,6 +6,7 @@
 
 namespace OpaNet.Acceptance.UnitTest;
 
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Bdd.Suite.Actions;
@@ -23,15 +24,19 @@ using OpaNet.TestFixtures;
 /// of a <c>stage-h6</c> case exists under its fixture directory, and a directory holding copied content carries its
 /// <c>NOTICE</c> or <c>LICENSE</c>. Stage 7.2 adds <c>testdata/integration/authz</c> (suite 28): the policy, data and
 /// workspace paths its <c>stage-h6</c> cases name exist, and the policy, copied into a <c>TempDirFixture</c> workspace
-/// (service:local-fs), allows and denies the inputs those cases evaluate as they expect.
+/// (service:local-fs), allows and denies the inputs those cases evaluate as they expect. Stage 7.3 adds the
+/// <c>terraform</c>, <c>cicd</c> and <c>cloud</c> directories that suite 28's AUTH-032 to AUTH-034 copy, and pins
+/// <c>testdata/** -text</c> (HC-13) with <c>git check-attr</c>.
 /// </summary>
 [TestClass]
 public sealed partial class IntegrationFixtureTests
 {
     private const string IntegrationRoot = "testdata/integration";
     private const string Stage = "stage-h6";
+    private const string AuthSuite = "28-application-and-authorization-integration";
 
     private static readonly string[] AttributionFiles = ["NOTICE", "LICENSE"];
+    private static readonly string[] InfrastructureDirectories = ["terraform", "cicd", "cloud"];
 
     private static readonly string[] AuthorizationCases = ["AUTH-001", "AUTH-002", "AUTH-004", "AUTH-005", "AUTH-007", "AUTH-011", "AUTH-013", "AUTH-014"];
 
@@ -58,8 +63,84 @@ public sealed partial class IntegrationFixtureTests
     {
         var root = RepoPath.Resolve(IntegrationRoot);
 
-        FixtureDirectories(root).Select(Path.GetFileName).Should().Contain("k8s").And.Contain("authz");
+        FixtureDirectories(root).Select(Path.GetFileName).Should().Contain(new[] { "k8s", "authz" }.Concat(InfrastructureDirectories));
         CompileFailures(root).Should().BeEmpty();
+    }
+
+    [TestMethod]
+    [DataRow("terraform", "terraform.rego")]
+    [DataRow("cicd", "deploy.rego")]
+    [DataRow("cloud", "storage.rego")]
+    public void InfrastructurePolicies_CompileThroughTheEngineBuilder_WithRegisteredBuiltinsOnly(string directory, string policy)
+    {
+        var policies = Policies(RepoPath.Resolve($"{IntegrationRoot}/{directory}"));
+
+        var capture = Compile(policies);
+
+        policies.Select(Path.GetFileName).Should().Equal(policy);
+        capture.Value("ok").Should().Be(true, Describe(capture));
+        capture.Value("errorCount").Should().Be(0L);
+        ((List<object?>)capture.Value("missingBuiltins")!).Should().BeEmpty();
+        ((List<object?>)capture.Value("profile")!).Should().Contain("sprintf");
+    }
+
+    /// <summary>
+    /// Each infrastructure policy, given the input its case writes with <c>fixture.writeFiles</c> (read from suite 28, so
+    /// the two cannot drift), denies exactly the messages the case asserts; AUTH-033's approved deploy denies nothing.
+    /// </summary>
+    [TestMethod]
+    [DataRow("auth-032-terraform-configuration-validation", "terraform", "plan.json", "aws_s3_bucket.logs must not be public")]
+    [DataRow("auth-033-ci-cd-deployment-policy-validation", "cicd", "deploy.json", "deployment to prod requires 1 approval")]
+    [DataRow("auth-033-ci-cd-deployment-policy-validation", "cicd", "deploy-approved.json", "")]
+    [DataRow("auth-034-cloud-resource-compliance-validation", "cloud", "resources.json", "storage account \"st1\" must require HTTPS|storage account \"st1\" must use TLS1_2")]
+    public void InfrastructurePolicies_DenyExactlyWhatTheirCaseAsserts_ForTheCasesOwnInput(string caseName, string directory, string inputFile, string expected)
+    {
+        var input = CaseInput(Suite(AuthSuite), caseName, inputFile);
+
+        var eval = Evaluate(Policies(RepoPath.Resolve($"{IntegrationRoot}/{directory}")), $"data.{directory}.deny", input);
+
+        eval.Value("error").Should().BeNull();
+        eval.Value("defined").Should().Be(true);
+        ((List<object?>)eval.Value("value")!).Should().BeEquivalentTo(expected.Split('|', StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    [TestMethod]
+    public void EveryInfrastructurePathACaseCopies_ExistsUnderItsFixtureDirectory()
+    {
+        var suites = Directory.GetFiles(RepoPath.Resolve("tests/bdd/suites"), "*.yml").Order(StringComparer.Ordinal)
+            .Select(file => Suite(Path.GetFileNameWithoutExtension(file)));
+
+        var sources = suites.SelectMany(suite => GuardRules.FixtureCopySources(suite, _ => true))
+            .Where(s => InfrastructureDirectories.Any(d => IsUnder(s.Path, $"{IntegrationRoot}/{d}")))
+            .ToList();
+
+        sources.Select(s => s.Case.Tags.CatalogId).Distinct().Should().BeEquivalentTo("AUTH-032", "AUTH-033", "AUTH-034");
+        sources.Select(s => s.Path).Distinct().Should().BeEquivalentTo(InfrastructureDirectories.Select(d => $"{IntegrationRoot}/{d}"));
+        sources.Should().OnlyContain(s => RepoPath.Exists(s.Path));
+    }
+
+    /// <summary>
+    /// HC-13: <c>testdata/** -text</c> leaves every committed fixture byte as is. <c>git check-attr text</c> reports
+    /// <c>unset</c> for each file under <c>testdata/integration/</c>, and <c>set</c> for a <c>*.sh</c> control path, so a
+    /// probe that cannot tell the two apart fails here rather than passing vacuously.
+    /// </summary>
+    [TestMethod]
+    public void EveryIntegrationFixture_HasTheTextAttributeUnset()
+    {
+        var root = RepoPath.Resolve(IntegrationRoot);
+        var fixtures = Directory.GetFiles(root, "*", SearchOption.AllDirectories)
+            .Select(file => Path.GetRelativePath(RepoPath.Root, file).Replace('\\', '/'))
+            .Order(StringComparer.Ordinal)
+            .ToList();
+        const string Control = "scripts/control.sh";
+
+        var attributes = TextAttributes([.. fixtures, Control]);
+
+        fixtures.Select(Path.GetDirectoryName).Select(d => d!.Replace('\\', '/')).Distinct()
+            .Should().Contain(InfrastructureDirectories.Select(d => $"{IntegrationRoot}/{d}"));
+        attributes.Keys.Should().BeEquivalentTo([.. fixtures, Control]);
+        attributes.Where(a => a.Key != Control).Should().OnlyContain(a => a.Value == "unset");
+        attributes[Control].Should().Be("set");
     }
 
     [TestMethod]
@@ -282,6 +363,120 @@ public sealed partial class IntegrationFixtureTests
         {
             OpaNetActions.CaseEnd(FakeActionRequest.For("case.end", string.Empty, run));
         }
+    }
+
+    /// <summary>Builds an engine from <paramref name="policies"/> and evaluates <paramref name="query"/> once, as a case's
+    /// <c>engine.build</c> and <c>engine.eval</c> do, with <paramref name="inputJson"/> as the input document.</summary>
+    private static OrderedMap Evaluate(IReadOnlyList<string> policies, string query, string inputJson)
+    {
+        var run = FakeActionRequest.NewRun();
+        run.Begin(CaseKey.From(FakeActionRequest.For("case.begin", string.Empty, run)));
+        try
+        {
+            var build = (OrderedMap)OpaNetActions.EngineBuild(
+                FakeActionRequest.For("engine.build", JsonSerializer.Serialize(new { modulePaths = policies }), run))!;
+            build.Value("ok").Should().Be(true, Describe(build));
+
+            var step = $"{{\"query\": {JsonSerializer.Serialize(query)}, \"input\": {inputJson}}}";
+            return (OrderedMap)OpaNetActions.EngineEval(FakeActionRequest.For("engine.eval", step, run))!;
+        }
+        finally
+        {
+            OpaNetActions.CaseEnd(FakeActionRequest.For("case.end", string.Empty, run));
+        }
+    }
+
+    /// <summary>The JSON of file <paramref name="file"/> that case <paramref name="caseName"/> writes with its
+    /// <c>fixture.writeFiles</c> step.</summary>
+    private static string CaseInput(GuardSuite suite, string caseName, string file)
+    {
+        var testCase = (suite.Root.List("tests") ?? []).OfType<OrderedMap>().Single(t => t.Text("name") == caseName);
+        var files = (testCase.List("steps") ?? []).OfType<OrderedMap>()
+            .Where(s => s.Text("action") == "fixture.writeFiles")
+            .Select(s => s.Value("files") as OrderedMap)
+            .Single(f => f?.Keys.Contains(file, StringComparer.Ordinal) == true)!;
+
+        using var buffer = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            WriteJson(writer, files.Value(file));
+        }
+
+        return System.Text.Encoding.UTF8.GetString(buffer.ToArray());
+    }
+
+    private static void WriteJson(Utf8JsonWriter writer, object? value)
+    {
+        switch (value)
+        {
+            case null:
+                writer.WriteNullValue();
+                break;
+            case string text:
+                writer.WriteStringValue(text);
+                break;
+            case bool flag:
+                writer.WriteBooleanValue(flag);
+                break;
+            case long or int or double or decimal:
+                writer.WriteRawValue(Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture)!);
+                break;
+            case OrderedMap map:
+                writer.WriteStartObject();
+                foreach (var key in map.Keys)
+                {
+                    writer.WritePropertyName(key);
+                    WriteJson(writer, map.Value(key));
+                }
+
+                writer.WriteEndObject();
+                break;
+            case IEnumerable<object?> items:
+                writer.WriteStartArray();
+                foreach (var item in items)
+                {
+                    WriteJson(writer, item);
+                }
+
+                writer.WriteEndArray();
+                break;
+            default:
+                throw new InvalidOperationException($"unexpected YAML value of type {value.GetType()}");
+        }
+    }
+
+    /// <summary>Runs <c>git check-attr text</c> in the checkout for <paramref name="paths"/> (repository-relative) and
+    /// returns each path's value (<c>set</c>, <c>unset</c>, <c>unspecified</c> or the value given).</summary>
+    private static Dictionary<string, string> TextAttributes(IReadOnlyList<string> paths)
+    {
+        var start = new ProcessStartInfo("git")
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WorkingDirectory = RepoPath.Root,
+        };
+        foreach (var argument in (string[])["check-attr", "-z", "text", "--", .. paths])
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        using var git = Process.Start(start) ?? throw new InvalidOperationException("git did not start");
+        var stderr = git.StandardError.ReadToEndAsync();
+        var output = git.StandardOutput.ReadToEnd();
+        git.WaitForExit();
+        git.ExitCode.Should().Be(0, stderr.GetAwaiter().GetResult());
+
+        // -z: <path> NUL <attribute> NUL <value> NUL, repeated.
+        var fields = output.Split('\0');
+        var attributes = new Dictionary<string, string>(StringComparer.Ordinal);
+        for (var i = 0; i + 2 < fields.Length; i += 3)
+        {
+            attributes[fields[i]] = fields[i + 2];
+        }
+
+        return attributes;
     }
 
     private static string Describe(OrderedMap capture)
