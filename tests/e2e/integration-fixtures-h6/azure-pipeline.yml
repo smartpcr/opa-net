@@ -1,7 +1,9 @@
 # Azure Pipelines twin of .github/workflows/e2e-integration-fixtures-h6.yml.
-# Story harness:IMPLEMENT-E2E-USING-, Phase 7 "Integration Fixtures H6", Stage 7.1 Kubernetes Admission Fixtures: the
-# committed testdata/integration/k8s fixtures and suite 27 read read-only from the checkout, and the real
-# IntegrationFixtureTests methods, GuardSuite, GuardRules and the case.*, fixture.* and engine.build handlers in-process.
+# Story harness:IMPLEMENT-E2E-USING-, Phase 7 "Integration Fixtures H6", Stages 7.1 Kubernetes Admission Fixtures,
+# 7.2 Application Authorization Fixtures and 7.3 Infrastructure and Pipeline Fixtures: the committed
+# testdata/integration/{k8s,authz,terraform,cicd,cloud} fixtures, suites 27 and 28 and .gitattributes read read-only from
+# the checkout (with its git metadata, for `git check-attr`), and the real IntegrationFixtureTests methods, GuardSuite,
+# GuardRules and the case.*, fixture.*, engine.build and engine.eval handlers in-process.
 # Microsoft-hosted agents only: no lab pool, Key Vault, variable group or secret is needed, no job runs docker, and no
 # cluster, identity provider or cloud emulator is started (docs/test-scenarios/implementation.md, Phase 7 Setup).
 trigger:

@@ -1,0 +1,34 @@
+{
+  "users": {
+    "alice": {"tenant": "t1", "department": "eng", "clearance": 3},
+    "bob": {"tenant": "t1", "department": "eng", "clearance": 1},
+    "carol": {"tenant": "t1", "department": "finance", "clearance": 1},
+    "dave": {"tenant": "t2", "department": "finance", "clearance": 1},
+    "erin": {"tenant": "t1", "department": "eng", "clearance": 2}
+  },
+  "user_roles": {
+    "alice": ["editor"],
+    "bob": ["reader"],
+    "carol": ["reader", "billing"],
+    "erin": ["editor"]
+  },
+  "groups": {
+    "finance": ["dave"]
+  },
+  "group_roles": {
+    "finance": ["billing"]
+  },
+  "role_permissions": {
+    "reader": ["docs:read"],
+    "editor": ["docs:read", "docs:write"],
+    "billing": ["invoices:read"]
+  },
+  "owner_actions": ["read", "update"],
+  "clearance_levels": {
+    "public": 0,
+    "internal": 1,
+    "confidential": 2,
+    "secret": 3
+  },
+  "blocked": ["erin"]
+}
