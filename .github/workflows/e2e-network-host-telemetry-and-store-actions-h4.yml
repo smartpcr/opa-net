@@ -1,0 +1,52 @@
+# E2E for story harness:IMPLEMENT-E2E-USING-, Phase 5 "Network Host Telemetry and Store Actions H4", Stage 5.1 Loopback
+# HTTP Fixture and Stub Driver.
+# Setup (docs/stories/harness-IMPLEMENT-E2E-USING/e2e-scenarios.md, Phase 5): Type compose, but no CI job runs docker or
+# the compose file (tests/e2e/h4-network-host-store/docker-compose.yml is an optional local Linux reproduction only).
+# Stage 5.1 runs the real case.* and httpstub.* handlers in-process: each stub is a LoopbackHttpFixture, Kestrel inside
+# the test process on 127.0.0.1:0 (the OS assigns the port), reached by an HttpClient over loopback only. The hygiene
+# scenario runs TestHygieneTests from the built OpaNet.Syntax.Tests over the checkout, read-only. No scenario skips.
+# GitHub-hosted runners only, no secrets, nothing here publishes packages.
+#   - e2e: the Reqnroll scenarios of tests/Features/harness-IMPLEMENT-E2E-USING-/network-host-telemetry-and-store-actions-h4
+#          on both OSes, Debug and Release.
+# The plain solution gate (HttpStubDriverTests and LoopbackHttpFixtureTests included) runs once, in the build-and-test
+# job of build.yml (Setup "CI runner"), so this workflow does not run the gate a second time.
+name: E2E - Network Host Telemetry and Store Actions H4
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    name: e2e (${{ matrix.os }}, ${{ matrix.configuration }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        configuration: [Debug, Release]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Run e2e scenarios
+        run: dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj --configuration ${{ matrix.configuration }} --filter "Category=e2e&TestCategory=phase-network-host-telemetry-and-store-actions-h4" --logger trx --logger "console;verbosity=detailed" --results-directory TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-network-host-telemetry-and-store-actions-h4-${{ matrix.os }}-${{ matrix.configuration }}
+          path: TestResults/*.trx
