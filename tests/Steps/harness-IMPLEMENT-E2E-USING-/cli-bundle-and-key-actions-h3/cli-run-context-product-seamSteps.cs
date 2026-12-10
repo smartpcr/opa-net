@@ -290,9 +290,9 @@ public sealed class CliRunContextProductSeamSteps
     [Given(@"dotnet pack src\/OpaNet.Cli -c Release -o a temp directory")]
     public async Task GivenDotnetPackIntoATempDirectory()
     {
-        var fixture = new TempDirFixture();
-        this.disposables.Add(fixture);
         var root = Environment.GetEnvironmentVariable(FsRootVariable);
+        var fixture = string.IsNullOrEmpty(root) ? new TempDirFixture() : new TempDirFixture(root);
+        this.disposables.Add(fixture);
         if (!string.IsNullOrEmpty(root))
         {
             Path.GetFullPath(fixture.Path).Should().StartWith(Path.GetFullPath(root), $"{FsRootVariable} is set, so TempDirFixture must use it");
