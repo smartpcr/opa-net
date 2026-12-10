@@ -65,6 +65,36 @@ public sealed class TelemetryDriverTests
     }
 
     [TestMethod]
+    public void Collect_BuiltinErrorsOnAReusedEvaluationWorker_EachCaseSeesOnlyItsOwn()
+    {
+        var run = FakeActionRequest.NewRun();
+        var cases = new[] { ("a", "json.unmarshal", "json.unmarshal(\\\"{\\\")"), ("b", "to_number", "to_number(\\\"x\\\")") };
+        var contexts = cases.ToDictionary(c => c.Item1, c => Begin(run, c.Item1));
+
+        // One case after the other: the second evaluation runs on the stack worker the first one parked.
+        foreach (var (name, _, call) in cases)
+        {
+            Step(run, name, "telemetry.listen", string.Empty);
+            Step(run, name, "engine.build", $"modules:\n  p.rego: \"package p\\nv := {call}\\n\"");
+            Step(run, name, "engine.eval", "query: data.p.v");
+        }
+
+        foreach (var (name, builtin, _) in cases)
+        {
+            var errors = Step(run, name, "telemetry.collect", "instrument: opanet.builtin.errors");
+            var measurements = Maps(errors.Value("measurements"));
+            var ownIds = contexts[name].TraceIds.Select(t => t.ToHexString()).ToList();
+
+            errors.Value("measurementCount").Should().Be(1L, $"case {name} failed {builtin} once");
+            ((OrderedMap)measurements[0].Value("tags")!).Value("builtin").Should().Be(builtin);
+            ownIds.Should().Contain((string)measurements[0].Value("traceId")!);
+        }
+
+        Step(run, "a", "case.end", string.Empty);
+        Step(run, "b", "case.end", string.Empty);
+    }
+
+    [TestMethod]
     public void CaseEnd_DisposesTheListener_WhichThenRecordsNothing()
     {
         var run = FakeActionRequest.NewRun();

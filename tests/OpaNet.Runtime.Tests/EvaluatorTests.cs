@@ -362,6 +362,28 @@ public sealed class EvaluatorTests
         wrong.Should().Be(0);
     }
 
+    [TestMethod]
+    public void Evaluate_OnAReusedStackWorker_RunsUnderEachCallersExecutionContext()
+    {
+        var caller = new AsyncLocal<string?>();
+        var builtins = BuiltinRegistry.Create([new TestBuiltin("count", (_, _) => new RegoString(caller.Value ?? "none"))]);
+        var compiled = Compile("package x\n\np := count([])");
+        var (wrapper, _) = AstLowerer.Lower(Parser.ParseText("package __q\n\n__r if { data.x.p }\n"));
+        var query = new QueryCompiler(compiled).Compile(wrapper!.Rules.Single().Body);
+        var evaluator = new Evaluator(compiled, builtins, new InMemoryStore(), Services);
+
+        // Sequential callers reuse one pooled worker; each must see its own AsyncLocal (and Activity.Current) values.
+        var seen = new List<string>();
+        foreach (var name in new[] { "a", "b", "c" })
+        {
+            caller.Value = name;
+            seen.Add(RegoJson.ToJsonString(evaluator.Evaluate(query, null).Results.Single().Expressions.Single().Value));
+        }
+
+        caller.Value = null;
+        seen.Should().Equal("\"a\"", "\"b\"", "\"c\"");
+    }
+
     private static RegoValue? Eval(string policy, string query, string? input = null, InMemoryStore? store = null)
     {
         var set = Evaluate(policy, query, input is null ? null : RegoJson.Parse(input), Builtins, null, store: store);

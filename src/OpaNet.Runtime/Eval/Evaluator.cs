@@ -174,6 +174,7 @@ public sealed class Evaluator
         private readonly SemaphoreSlim start = new(0);
         private readonly SemaphoreSlim done = new(0);
         private Action? work;
+        private ExecutionContext? context;
 
         private StackWorker()
         {
@@ -182,7 +183,20 @@ public sealed class Evaluator
                 IsBackground = true,
                 Name = "OpaNet.Rego evaluation",
             };
-            thread.Start();
+
+            // The thread outlives its first caller, so it must not keep that caller's context (Activity.Current,
+            // AsyncLocal values); each work item runs under its own caller's context instead.
+            if (ExecutionContext.IsFlowSuppressed())
+            {
+                thread.Start();
+            }
+            else
+            {
+                using (ExecutionContext.SuppressFlow())
+                {
+                    thread.Start();
+                }
+            }
         }
 
         /// <summary>Runs <paramref name="action"/> on a large-stack worker and waits for it to finish.</summary>
@@ -208,6 +222,7 @@ public sealed class Evaluator
             }
 
             worker.work = action;
+            worker.context = ExecutionContext.Capture();
             worker.start.Release();
             worker.done.Wait();
 
@@ -231,7 +246,9 @@ public sealed class Evaluator
             {
                 this.start.Wait();
                 var action = this.work;
+                var context = this.context;
                 this.work = null;
+                this.context = null;
                 if (action is null)
                 {
                     return;
@@ -239,7 +256,14 @@ public sealed class Evaluator
 
                 try
                 {
-                    action();
+                    if (context is null)
+                    {
+                        action();
+                    }
+                    else
+                    {
+                        ExecutionContext.Run(context, static state => ((Action)state!)(), action);
+                    }
                 }
                 catch (Exception ex)
                 {
