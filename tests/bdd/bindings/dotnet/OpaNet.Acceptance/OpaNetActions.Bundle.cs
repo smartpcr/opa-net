@@ -9,6 +9,9 @@
 namespace OpaNet.Acceptance;
 
 using Bdd.Suite.Actions;
+using OpaNet.Acceptance.Drivers;
+using OpaNet.Acceptance.Hosting;
+using OpaNet.Acceptance.Support;
 
 /// <summary>Bundle reading, writing, signing and delta bundles (OpaNet.Bundles).</summary>
 public static partial class OpaNetActions
@@ -29,9 +32,11 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
-    public static object? BundleWrite(ActionRequest request) =>
-        throw new NotImplementedException("bundle.write: not implemented in the C# binding yet (tests/bdd/README.md)");
+    public static object? BundleWrite(ActionRequest request) => Invoke(request, () =>
+    {
+        var step = StepReader.For(request);
+        return new BundleDriver(AcceptanceRun.Of(request).For(request), ServiceSeams.Default()).Write(step);
+    });
 
     /// <summary>Reads a bundle with OpaNet.Bundles, optionally verifying its signature, and records the result or the error.</summary>
     /// <remarks>
@@ -51,9 +56,12 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
-    public static object? BundleRead(ActionRequest request) =>
-        throw new NotImplementedException("bundle.read: not implemented in the C# binding yet (tests/bdd/README.md)");
+    /// <exception cref="ActionException">A verifying read (<c>verificationKey</c> without <c>skipVerify: true</c>): not supported by OpaNet yet (PG-21).</exception>
+    public static object? BundleRead(ActionRequest request) => Invoke(request, () =>
+    {
+        var step = StepReader.For(request);
+        return new BundleDriver(AcceptanceRun.Of(request).For(request), ServiceSeams.Default()).Read(step);
+    });
 
     /// <summary>Signs a bundle, writing .signatures.json as opa sign does.</summary>
     /// <remarks>
@@ -69,10 +77,13 @@ public static partial class OpaNetActions
     /// <para>Returns the value published under the step's captureAs, with <c>signaturesPath</c>, <c>files</c>.</para>
     /// </remarks>
     /// <param name="request">The step being run.</param>
-    /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
-    public static object? BundleSign(ActionRequest request) =>
-        throw new NotImplementedException("bundle.sign: not implemented in the C# binding yet (tests/bdd/README.md)");
+    /// <returns>Never.</returns>
+    /// <exception cref="ActionException">Always: not supported by OpaNet yet (PG-21); never a fabricated result (R-12).</exception>
+    public static object? BundleSign(ActionRequest request) => Invoke(request, () =>
+    {
+        var step = StepReader.For(request);
+        throw BundleDriver.NotSupported(step.Action);
+    });
 
     /// <summary>Applies a delta bundle's patch.json to a base bundle's data and records the result or the error.</summary>
     /// <remarks>
@@ -86,8 +97,11 @@ public static partial class OpaNetActions
     /// <para>Returns the value published under the step's captureAs, with <c>ok</c>, <c>error</c>, <c>data</c>.</para>
     /// </remarks>
     /// <param name="request">The step being run.</param>
-    /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
-    public static object? BundleApplyDelta(ActionRequest request) =>
-        throw new NotImplementedException("bundle.applyDelta: not implemented in the C# binding yet (tests/bdd/README.md)");
+    /// <returns>Never.</returns>
+    /// <exception cref="ActionException">Always: not supported by OpaNet yet (PG-21); never a fabricated result (R-12).</exception>
+    public static object? BundleApplyDelta(ActionRequest request) => Invoke(request, () =>
+    {
+        var step = StepReader.For(request);
+        throw BundleDriver.NotSupported(step.Action);
+    });
 }

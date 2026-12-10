@@ -355,6 +355,37 @@ public sealed class FileSystemDriver : AcceptanceDriver
         return CaptureBuilder.For(reader.Spec).Set("ok", true).Build();
     }
 
+    /// <summary>
+    /// Resolves a path a step gives as the <c>fs.*</c> actions do: a relative path against the case's current workspace.
+    /// With <paramref name="write"/>, the path must lie strictly inside one of the case's workspaces and not go through a
+    /// link, so a driver that generates files (<see cref="KeyMaterialDriver"/>) keeps them in the workspace (HC-11).
+    /// </summary>
+    /// <exception cref="ActionException">The path is relative without a workspace, or a write would leave the workspaces.</exception>
+    public string Locate(StepReader reader, string path, bool write)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        ArgumentNullException.ThrowIfNull(path);
+        return this.Resolve(reader, path, write);
+    }
+
+    /// <summary>
+    /// Writes a new file inside the case's workspaces (<see cref="Locate"/>), creating folders as needed. An existing
+    /// file or folder fails the step: generated material is never overwritten.
+    /// </summary>
+    /// <returns>The absolute path written.</returns>
+    public string WriteNew(StepReader reader, string path, byte[] bytes)
+    {
+        ArgumentNullException.ThrowIfNull(bytes);
+        var target = this.Locate(reader, path, write: true);
+        if (File.Exists(target) || Directory.Exists(target))
+        {
+            throw reader.Fail($"'{target}' already exists; generated files are never overwritten");
+        }
+
+        WriteBytes(target, bytes);
+        return target;
+    }
+
     private static (IEnumerable<(string Relative, Func<byte[]> Read)> Sources, bool Single, string Name) CorpusSources(StepReader reader, string dir)
     {
         var corpus = Corpus.Value;
