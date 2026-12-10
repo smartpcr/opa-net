@@ -308,6 +308,25 @@ public sealed class KeyMaterialDriverTests
     }
 
     [TestMethod]
+    public void Services_GiveOnlyTheClock_AndItDefaultsToTheDefaultInstant()
+    {
+        this.Begin();
+        var plain = (OrderedMap)((OrderedMap)this.Step("fixture.certificates", "certificates: [{ name: plain }]").Value("certs")!).Value("plain")!;
+        plain.Text("notBefore").Should().Be("2026-01-01T00:00:00Z", "without services the clock is ServiceSeams.DefaultInstant");
+        plain.Text("notAfter").Should().Be("2026-01-02T00:00:00Z");
+        Decode(this.Step("fixture.jwt", "alg: none\nclaims: {}").Text("token")!.Split('.')[1])["iat"]!.GetValue<long>()
+            .Should().Be(ServiceSeams.DefaultInstant.ToUnixTimeSeconds());
+
+        const string Jwt = "alg: none\nclaims: {}";
+        this.Failing("fixture.jwt", $"services: {{ seed: 1 }}\n{Jwt}").Message.Should().Contain("fixture.jwt.services.seed: not used by fixture.jwt");
+        this.Failing("fixture.certificates", "services: { http: api }\ncertificates: [{ name: a }]").Message.Should().Contain("fixture.certificates.services.http: not used");
+        this.Failing("fixture.jwt", $"services: {{ clock: ['2030-01-01T00:00:00Z'] }}\n{Jwt}").Message.Should().Contain("services.clock: give one ISO-8601 time");
+        this.Failing("fixture.jwt", $"services: {{ clock: '2030-01-01T00:00:00' }}\n{Jwt}").Message.Should().Contain("is not an ISO-8601 time", "HC-8: no offset");
+        this.Failing("fixture.jwt", $"services: now\n{Jwt}").Message.Should().Contain("services");
+        this.Failing("fixture.keys", "kind: hmac\nservices: { clock: '2030-01-01T00:00:00Z' }").Message.Should().Contain("unknown parameter(s) 'services'");
+    }
+
+    [TestMethod]
     public void PatchJson_AppliesInOrder_AndAFailedTestFailsTheStep()
     {
         this.Begin();
@@ -401,17 +420,8 @@ public sealed class KeyMaterialDriverTests
         return capture;
     }
 
-    // Runs the driver with services.clock at clock, as engine.build's services would inject it (HC-8).
-    private OrderedMap Clocked(string clock, string action, string yaml)
-    {
-        var request = this.Request(action, yaml);
-        var services = ServicesSpec.Parse((OrderedMap)SuiteDocument.Load($"clock: '{clock}'").Value!, "engine.build.services");
-        var driver = new KeyMaterialDriver(this.run, this.run.For(request), ServiceSeams.From(services));
-        var reader = StepReader.For(request);
-        var capture = action == "fixture.jwt" ? driver.Jwt(reader) : driver.Certificates(reader);
-        CatalogShape.AssertMatches(action, capture);
-        return capture;
-    }
+    // Runs the step through its handler with services.clock at clock, as a suite gives it (HC-8).
+    private OrderedMap Clocked(string clock, string action, string yaml) => this.Step(action, $"services: {{ clock: '{clock}' }}\n{yaml}");
 
     private ActionException Failing(string action, string yaml)
     {

@@ -26,7 +26,7 @@ using OpaNet.Acceptance.Support;
 /// and written only into the case's current workspace (through <see cref="FileSystemDriver.WriteNew"/>), so
 /// <c>case.end</c> deletes it with the workspace and none is ever committed (HC-11). Every timestamp - a certificate's
 /// validity window, a token's <c>iat</c> - comes from the injected clock (<see cref="ServiceSeams.TimeProvider"/>), never
-/// the real one (HC-8).
+/// the real one (HC-8): the step's <c>services: { clock }</c>, else <see cref="ServiceSeams.DefaultInstant"/>.
 /// </summary>
 /// <remarks>
 /// <para>Files: <c>keys/&lt;keyId&gt;.&lt;kind&gt;.key.pem</c> (PKCS#8), <c>.pub.pem</c> (SubjectPublicKeyInfo),
@@ -36,6 +36,9 @@ using OpaNet.Acceptance.Support;
 /// the root). Generated files are never overwritten: a second step writing the same name fails.</para>
 /// <para>System.Security.Cryptography on net10.0 has no Ed25519, so <c>fixture.keys</c> <c>kind: ed25519</c> and
 /// <c>fixture.jwt</c> <c>alg: EdDSA</c> fail the step rather than produce something else (HC-17).</para>
+/// <para>A real TLS client checks a certificate against the real clock, not the injected one: a certificate served by
+/// <c>httpstub.start</c> <c>tls</c> needs explicit <c>notBefore</c>/<c>notAfter</c> spanning the run, since the
+/// defaults (the clock and one day later) lie in the past at <see cref="ServiceSeams.DefaultInstant"/>.</para>
 /// </remarks>
 public sealed partial class KeyMaterialDriver : AcceptanceDriver
 {
@@ -78,12 +81,41 @@ public sealed partial class KeyMaterialDriver : AcceptanceDriver
 
     private DateTimeOffset Now => this.Seams.TimeProvider.GetUtcNow();
 
-    /// <summary>Returns the driver for the case <paramref name="request"/>'s step belongs to.</summary>
-    /// <exception cref="ActionException">The case has not begun.</exception>
+    /// <summary>
+    /// Returns the driver for the case <paramref name="request"/>'s step belongs to, with the clock of the step's
+    /// <c>services: { clock }</c> (<c>fixture.certificates</c> and <c>fixture.jwt</c>), or
+    /// <see cref="ServiceSeams.DefaultInstant"/> when it gives none.
+    /// </summary>
+    /// <exception cref="ActionException">The case has not begun, or the step's parameters or <c>services</c> are invalid.</exception>
     public static KeyMaterialDriver For(ActionRequest request)
     {
         var run = AcceptanceRun.Of(request);
-        return new KeyMaterialDriver(run, run.For(request), ServiceSeams.Default());
+        var context = run.For(request);
+        return new KeyMaterialDriver(run, context, SeamsOf(StepReader.For(request)));
+    }
+
+    // Only the clock dates key material: the keys come from RandomNumberGenerator and nothing resolves or calls out, so a
+    // seed, DNS, HTTP or time-provider key would be ignored, and fails the step instead (HC-17). A clock list would
+    // only ever be read once, so it takes one instant.
+    private static ServiceSeams SeamsOf(StepReader reader)
+    {
+        if (reader.Spec.Param("services") is null || reader.Map("services") is not { } services)
+        {
+            return ServiceSeams.Default();
+        }
+
+        var where = $"{reader.Action}.services";
+        if (services.Keys.FirstOrDefault(k => k != "clock") is { } other)
+        {
+            throw reader.Fail($"{where}.{other}: not used by {reader.Action}; services may hold: clock");
+        }
+
+        if (services.Value("clock") is not (null or string))
+        {
+            throw reader.Fail($"{where}.clock: give one ISO-8601 time with a Z or ±hh:mm offset (such as 2030-06-01T00:00:00Z)");
+        }
+
+        return ServiceSeams.From(ServicesSpec.Parse(services, where));
     }
 
     /// <summary>
@@ -176,7 +208,8 @@ public sealed partial class KeyMaterialDriver : AcceptanceDriver
 
     /// <summary>
     /// <c>fixture.jwt</c>: builds a compact JWS. The header is <c>{ alg, typ: JWT }</c> with <c>header</c>'s members
-    /// over it; the claims get <c>iat</c> from the injected clock unless they give one (<c>iat: null</c> omits it).
+    /// over it; the claims get <c>iat</c> from the injected clock (<c>services.clock</c>) unless they give one
+    /// (<c>iat: null</c> omits it).
     /// <c>key</c> is the HMAC secret for <c>HS*</c> and a workspace private key PEM (<c>fixture.keys</c>'
     /// <c>privateKeyPath</c>) for <c>RS*</c>, <c>PS*</c> and <c>ES*</c>; <c>none</c> takes no key and has an empty
     /// signature.
@@ -225,7 +258,8 @@ public sealed partial class KeyMaterialDriver : AcceptanceDriver
     /// the entry with its own key. <c>notBefore</c> and <c>notAfter</c> are exact RFC 3339 dates (<c>2030-01-02</c>, UTC
     /// midnight) or date-times with <c>Z</c> or <c>±hh:mm</c>, or offsets from the injected clock such as <c>1d</c>,
     /// <c>+12h</c> or <c>-30m</c>; they default to the clock and to
-    /// <see cref="DefaultValidity"/> after <c>notBefore</c>. The root's window spans the clock and every entry's.
+    /// <see cref="DefaultValidity"/> after <c>notBefore</c>. The root's window spans the clock and every entry's. The
+    /// clock is the step's <c>services.clock</c>, else <see cref="ServiceSeams.DefaultInstant"/>.
     /// </summary>
     /// <returns><c>caPath</c>, <c>caKeyPath</c> and <c>certs</c>: by name, <c>{ certPath, keyPath, chainPath, serial,
     /// thumbprint, notBefore, notAfter }</c>.</returns>

@@ -453,7 +453,11 @@ Every suite runs `case.begin` in `beforeEach` and `case.end` in `afterEach` (the
 `KeyMaterialDriver` (`Drivers/KeyMaterialDriver.cs`) backs `fixture.keys`, `fixture.certificates`, `fixture.jwt` and
 `fixture.patchJson`. Key material is generated per case and written only into the case's latest workspace, so
 `case.end` deletes it and none is committed (HC-11); a generated file is never overwritten. Every timestamp comes from
-the injected clock (HC-8).
+the injected clock (HC-8): `fixture.certificates` and `fixture.jwt` take `services: { clock: <ISO-8601 instant> }`
+(one instant; any other `services` key fails the step), and without it the clock is `ServiceSeams.DefaultInstant`,
+2026-01-01T00:00:00Z. A real TLS client (`httpstub.start` `tls` with `SocketsHttpHandler`) checks the real clock, so a
+certificate it validates needs an explicit window spanning the run, as suites 18 and 20 give
+(`notBefore: '2000-01-01'`, `notAfter: '2999-12-31'`); the defaults, the clock and one day later, are already past.
 
 - `fixture.keys` writes `keys/<keyId>.<kind>.key.pem` (PKCS#8), `.pub.pem`, `.jwk.json` and `.pub.jwk.json` for
   `rsa` (`bits`: a multiple of 256 from 1024 to 16384) and `ecdsa-p256|384|521`; `hmac` captures a 64-hex-character

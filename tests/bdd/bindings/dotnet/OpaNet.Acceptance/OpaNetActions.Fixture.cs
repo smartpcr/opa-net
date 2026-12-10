@@ -81,6 +81,7 @@ public static partial class OpaNetActions
     /// <para>Parameters, read from <see cref="ActionRequest.Step"/>:</para>
     /// <list type="bullet">
     /// <item><c>certificates</c> (array, required): One entry per certificate: { name, subject, sans, usage (server|client), notBefore, notAfter, selfSigned }.</item>
+    /// <item><c>services</c> (object): Only { clock: ISO-8601 time with Z or an offset }: the instant entry dates and offsets count from; 2026-01-01T00:00:00Z by default. A real TLS client checks the real clock, so a certificate it validates needs an explicit notBefore/notAfter spanning the run.</item>
     /// </list>
     /// <para>Returns the value published under the step's captureAs, with <c>caPath</c>, <c>certs</c>.</para>
     /// </remarks>
@@ -118,6 +119,7 @@ public static partial class OpaNetActions
     /// <item><c>claims</c> (object, required)</item>
     /// <item><c>header</c> (object)</item>
     /// <item><c>key</c> (string): Private key path or HMAC secret.</item>
+    /// <item><c>services</c> (object): Only { clock: ISO-8601 time with Z or an offset }: the instant iat takes when claims give none; 2026-01-01T00:00:00Z by default.</item>
     /// </list>
     /// <para>Returns the value published under the step's captureAs, with <c>token</c>.</para>
     /// </remarks>
