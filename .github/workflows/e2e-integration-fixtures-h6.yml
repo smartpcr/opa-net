@@ -1,0 +1,52 @@
+# E2E for story harness:IMPLEMENT-E2E-USING-, Phase 7 "Integration Fixtures H6", Stage 7.1 Kubernetes Admission Fixtures.
+# Setup (docs/test-scenarios/implementation.md, Phase 7): Type compose, but no CI job runs docker or the compose file;
+# the fixtures are committed files read read-only from the checkout (service:repo-tree), and no Kubernetes cluster,
+# identity provider, cloud account or Terraform binary is involved. The scenarios load the built OpaNet.Acceptance.UnitTest
+# output (and the OpaNet.Acceptance binding beside it) and run the real IntegrationFixtureTests methods, GuardSuite,
+# GuardRules and the case.*, fixture.* and engine.build handlers in-process; scratch copies and case workspaces are
+# TempDirFixtures under the OS temp directory (OPANET_E2E_FS_ROOT unset). Nothing skips.
+# GitHub-hosted runners only, no secrets, nothing here publishes packages.
+#   - e2e: the Reqnroll scenarios of tests/Features/harness-IMPLEMENT-E2E-USING-/integration-fixtures-h6 on both OSes,
+#          Debug and Release.
+# The plain solution gate (IntegrationFixtureTests and the stage-h6 rehearsal) runs once, in the build-and-test job of
+# build.yml (Setup "CI runner"), so this workflow does not run the gate a second time.
+name: E2E - Integration Fixtures H6
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    name: e2e (${{ matrix.os }}, ${{ matrix.configuration }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        configuration: [Debug, Release]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Run e2e scenarios
+        run: dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj --configuration ${{ matrix.configuration }} --filter "Category=e2e&TestCategory=phase-integration-fixtures-h6" --logger trx --logger "console;verbosity=detailed" --results-directory TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-integration-fixtures-h6-${{ matrix.os }}-${{ matrix.configuration }}
+          path: TestResults/*.trx
