@@ -20,6 +20,11 @@
     <ProjectReference Include="..\OpaNet.TestFixtures\OpaNet.TestFixtures.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Preservation baselines of the runner move, compared by HarnessBaselineTests (architecture 9.5). -->
+    <EmbeddedResource Include="..\..\testdata\harness-baselines\conformance\*" LogicalName="harness-baselines/conformance/%(Filename)%(Extension)" Visible="false" />
+  </ItemGroup>
+
   <Import Project="..\..\testdata\opa-1.23.0\Embedded.props" />
 
 </Project>

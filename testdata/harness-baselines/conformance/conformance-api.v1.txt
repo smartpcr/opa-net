@@ -1,0 +1,154 @@
+OpaNet.Conformance.CaseBuiltins: method public static System.Collections.Generic.SortedSet<System.String> Referenced(System.Collections.Generic.IEnumerable<OpaNet.Conformance.ConformanceCase> cases, System.Boolean requireQuery = false)
+OpaNet.Conformance.CaseBuiltins: type public static class
+OpaNet.Conformance.ComparisonResult: constructor public ComparisonResult(System.Boolean Passed, System.String Failure, System.Boolean? ErrorTextMatched)
+OpaNet.Conformance.ComparisonResult: method public OpaNet.Conformance.ComparisonResult <Clone>$()
+OpaNet.Conformance.ComparisonResult: method public System.Boolean Equals(OpaNet.Conformance.ComparisonResult other)
+OpaNet.Conformance.ComparisonResult: method public System.Void Deconstruct(out System.Boolean Passed, out System.String Failure, out System.Boolean? ErrorTextMatched)
+OpaNet.Conformance.ComparisonResult: method public override System.Boolean Equals(System.Object obj)
+OpaNet.Conformance.ComparisonResult: method public override System.Int32 GetHashCode()
+OpaNet.Conformance.ComparisonResult: method public override System.String ToString()
+OpaNet.Conformance.ComparisonResult: method public static System.Boolean op_Equality(OpaNet.Conformance.ComparisonResult left, OpaNet.Conformance.ComparisonResult right)
+OpaNet.Conformance.ComparisonResult: method public static System.Boolean op_Inequality(OpaNet.Conformance.ComparisonResult left, OpaNet.Conformance.ComparisonResult right)
+OpaNet.Conformance.ComparisonResult: property public System.Boolean Passed { get; init; }
+OpaNet.Conformance.ComparisonResult: property public System.Boolean? ErrorTextMatched { get; init; }
+OpaNet.Conformance.ComparisonResult: property public System.String Failure { get; init; }
+OpaNet.Conformance.ComparisonResult: type public sealed record class : System.IEquatable<OpaNet.Conformance.ComparisonResult>
+OpaNet.Conformance.ConformanceActual: field public const System.String UnsupportedBuiltinPrefix = "unsupported_builtin"
+OpaNet.Conformance.ConformanceActual: method public OpaNet.Conformance.ConformanceActual <Clone>$()
+OpaNet.Conformance.ConformanceActual: method public System.Boolean Equals(OpaNet.Conformance.ConformanceActual other)
+OpaNet.Conformance.ConformanceActual: method public override System.Boolean Equals(System.Object obj)
+OpaNet.Conformance.ConformanceActual: method public override System.Int32 GetHashCode()
+OpaNet.Conformance.ConformanceActual: method public override System.String ToString()
+OpaNet.Conformance.ConformanceActual: method public static OpaNet.Conformance.ConformanceActual Error(System.String code, System.String message)
+OpaNet.Conformance.ConformanceActual: method public static OpaNet.Conformance.ConformanceActual Inconclusive(System.String reason)
+OpaNet.Conformance.ConformanceActual: method public static OpaNet.Conformance.ConformanceActual Result(System.Collections.Generic.IEnumerable<System.Collections.Generic.IReadOnlyDictionary<System.String, OpaNet.Rego.Runtime.RegoValue>> rows)
+OpaNet.Conformance.ConformanceActual: method public static OpaNet.Conformance.ConformanceActual UnsupportedBuiltin(System.String builtin)
+OpaNet.Conformance.ConformanceActual: method public static System.Boolean op_Equality(OpaNet.Conformance.ConformanceActual left, OpaNet.Conformance.ConformanceActual right)
+OpaNet.Conformance.ConformanceActual: method public static System.Boolean op_Inequality(OpaNet.Conformance.ConformanceActual left, OpaNet.Conformance.ConformanceActual right)
+OpaNet.Conformance.ConformanceActual: property public OpaNet.Conformance.ConformanceActualKind Kind { get; }
+OpaNet.Conformance.ConformanceActual: property public System.Boolean IsUnsupportedBuiltin { get; }
+OpaNet.Conformance.ConformanceActual: property public System.Collections.Generic.IReadOnlyList<System.Collections.Generic.IReadOnlyDictionary<System.String, OpaNet.Rego.Runtime.RegoValue>> Rows { get; }
+OpaNet.Conformance.ConformanceActual: property public System.String ErrorCode { get; }
+OpaNet.Conformance.ConformanceActual: property public System.String ErrorMessage { get; }
+OpaNet.Conformance.ConformanceActual: property public System.String InconclusiveReason { get; }
+OpaNet.Conformance.ConformanceActual: type public sealed record class : System.IEquatable<OpaNet.Conformance.ConformanceActual>
+OpaNet.Conformance.ConformanceActualKind: field public const OpaNet.Conformance.ConformanceActualKind Error = 1
+OpaNet.Conformance.ConformanceActualKind: field public const OpaNet.Conformance.ConformanceActualKind Inconclusive = 2
+OpaNet.Conformance.ConformanceActualKind: field public const OpaNet.Conformance.ConformanceActualKind Result = 0
+OpaNet.Conformance.ConformanceActualKind: type public enum System.Int32
+OpaNet.Conformance.ConformanceCase: constructor public ConformanceCase()
+OpaNet.Conformance.ConformanceCase: method public OpaNet.Conformance.ConformanceCase <Clone>$()
+OpaNet.Conformance.ConformanceCase: method public System.Boolean Equals(OpaNet.Conformance.ConformanceCase other)
+OpaNet.Conformance.ConformanceCase: method public override System.Boolean Equals(System.Object obj)
+OpaNet.Conformance.ConformanceCase: method public override System.Int32 GetHashCode()
+OpaNet.Conformance.ConformanceCase: method public override System.String ToString()
+OpaNet.Conformance.ConformanceCase: method public static System.Boolean op_Equality(OpaNet.Conformance.ConformanceCase left, OpaNet.Conformance.ConformanceCase right)
+OpaNet.Conformance.ConformanceCase: method public static System.Boolean op_Inequality(OpaNet.Conformance.ConformanceCase left, OpaNet.Conformance.ConformanceCase right)
+OpaNet.Conformance.ConformanceCase: property public OpaNet.Rego.Runtime.RegoObject Data { get; init; }
+OpaNet.Conformance.ConformanceCase: property public OpaNet.Rego.Runtime.RegoValue Input { get; init; }
+OpaNet.Conformance.ConformanceCase: property public System.Boolean IgnoreGeneratedVars { get; init; }
+OpaNet.Conformance.ConformanceCase: property public System.Boolean Skip { get; init; }
+OpaNet.Conformance.ConformanceCase: property public System.Boolean SortBindings { get; init; }
+OpaNet.Conformance.ConformanceCase: property public System.Boolean StrictError { get; init; }
+OpaNet.Conformance.ConformanceCase: property public System.Collections.Generic.IReadOnlyList<OpaNet.Rego.Runtime.RegoObject> WantResult { get; init; }
+OpaNet.Conformance.ConformanceCase: property public System.Collections.Generic.IReadOnlyList<System.String> Modules { get; init; }
+OpaNet.Conformance.ConformanceCase: property public System.Int32 Index { get; init; }
+OpaNet.Conformance.ConformanceCase: property public System.String File { get; init; }
+OpaNet.Conformance.ConformanceCase: property public System.String Id { get; init; }
+OpaNet.Conformance.ConformanceCase: property public System.String InputTerm { get; init; }
+OpaNet.Conformance.ConformanceCase: property public System.String Note { get; init; }
+OpaNet.Conformance.ConformanceCase: property public System.String Query { get; init; }
+OpaNet.Conformance.ConformanceCase: property public System.String WantError { get; init; }
+OpaNet.Conformance.ConformanceCase: property public System.String WantErrorCode { get; init; }
+OpaNet.Conformance.ConformanceCase: type public sealed record class : System.IEquatable<OpaNet.Conformance.ConformanceCase>
+OpaNet.Conformance.ConformanceCaseLoader: method public static OpaNet.Rego.Runtime.RegoValue ToValue(YamlDotNet.RepresentationModel.YamlNode node)
+OpaNet.Conformance.ConformanceCaseLoader: method public static System.Collections.Generic.IReadOnlyList<OpaNet.Conformance.ConformanceCase> Load(System.String file, System.String yaml)
+OpaNet.Conformance.ConformanceCaseLoader: method public static System.Collections.Generic.IReadOnlyList<OpaNet.Conformance.ConformanceCase> LoadAll(System.Collections.Generic.IReadOnlyDictionary<System.String, System.Byte[]> corpus)
+OpaNet.Conformance.ConformanceCaseLoader: type public static class
+OpaNet.Conformance.ConformanceCorpus: method public static System.Collections.Generic.IReadOnlyDictionary<System.String, System.Byte[]> LoadVerified(System.Reflection.Assembly assembly)
+OpaNet.Conformance.ConformanceCorpus: property public static OpaNet.Conformance.IConformanceTarget Target { get; }
+OpaNet.Conformance.ConformanceCorpus: property public static System.Collections.Generic.IReadOnlyDictionary<System.String, OpaNet.Conformance.ConformanceCase> ById { get; }
+OpaNet.Conformance.ConformanceCorpus: property public static System.Collections.Generic.IReadOnlyDictionary<System.String, OpaNet.Conformance.Exclusion> Exclusions { get; }
+OpaNet.Conformance.ConformanceCorpus: property public static System.Collections.Generic.IReadOnlyDictionary<System.String, System.Byte[]> Files { get; }
+OpaNet.Conformance.ConformanceCorpus: property public static System.Collections.Generic.IReadOnlyList<OpaNet.Conformance.ConformanceCase> Cases { get; }
+OpaNet.Conformance.ConformanceCorpus: property public static System.Collections.Generic.IReadOnlyList<OpaNet.Conformance.Exclusion> ExclusionList { get; }
+OpaNet.Conformance.ConformanceCorpus: type public static class
+OpaNet.Conformance.ConformanceOutcome: constructor public ConformanceOutcome(OpaNet.Conformance.ConformanceOutcomeKind Kind, System.String Message, System.Boolean? ErrorTextMatched)
+OpaNet.Conformance.ConformanceOutcome: method public OpaNet.Conformance.ConformanceOutcome <Clone>$()
+OpaNet.Conformance.ConformanceOutcome: method public System.Boolean Equals(OpaNet.Conformance.ConformanceOutcome other)
+OpaNet.Conformance.ConformanceOutcome: method public System.Void Deconstruct(out OpaNet.Conformance.ConformanceOutcomeKind Kind, out System.String Message, out System.Boolean? ErrorTextMatched)
+OpaNet.Conformance.ConformanceOutcome: method public override System.Boolean Equals(System.Object obj)
+OpaNet.Conformance.ConformanceOutcome: method public override System.Int32 GetHashCode()
+OpaNet.Conformance.ConformanceOutcome: method public override System.String ToString()
+OpaNet.Conformance.ConformanceOutcome: method public static System.Boolean op_Equality(OpaNet.Conformance.ConformanceOutcome left, OpaNet.Conformance.ConformanceOutcome right)
+OpaNet.Conformance.ConformanceOutcome: method public static System.Boolean op_Inequality(OpaNet.Conformance.ConformanceOutcome left, OpaNet.Conformance.ConformanceOutcome right)
+OpaNet.Conformance.ConformanceOutcome: property public OpaNet.Conformance.ConformanceOutcomeKind Kind { get; init; }
+OpaNet.Conformance.ConformanceOutcome: property public System.Boolean? ErrorTextMatched { get; init; }
+OpaNet.Conformance.ConformanceOutcome: property public System.String Message { get; init; }
+OpaNet.Conformance.ConformanceOutcome: type public sealed record class : System.IEquatable<OpaNet.Conformance.ConformanceOutcome>
+OpaNet.Conformance.ConformanceOutcomeKind: field public const OpaNet.Conformance.ConformanceOutcomeKind Excluded = 2
+OpaNet.Conformance.ConformanceOutcomeKind: field public const OpaNet.Conformance.ConformanceOutcomeKind Failed = 1
+OpaNet.Conformance.ConformanceOutcomeKind: field public const OpaNet.Conformance.ConformanceOutcomeKind Inconclusive = 4
+OpaNet.Conformance.ConformanceOutcomeKind: field public const OpaNet.Conformance.ConformanceOutcomeKind Passed = 0
+OpaNet.Conformance.ConformanceOutcomeKind: field public const OpaNet.Conformance.ConformanceOutcomeKind Skipped = 5
+OpaNet.Conformance.ConformanceOutcomeKind: field public const OpaNet.Conformance.ConformanceOutcomeKind Unsupported = 3
+OpaNet.Conformance.ConformanceOutcomeKind: type public enum System.Int32
+OpaNet.Conformance.ConformanceRunner: method public static OpaNet.Conformance.ConformanceOutcome Run(OpaNet.Conformance.ConformanceCase testCase, OpaNet.Conformance.IConformanceTarget target, System.Collections.Generic.IReadOnlyDictionary<System.String, OpaNet.Conformance.Exclusion> exclusions)
+OpaNet.Conformance.ConformanceRunner: type public static class
+OpaNet.Conformance.ConformanceSummary: method public System.Collections.Generic.IEnumerable<System.String> MetricLines()
+OpaNet.Conformance.ConformanceSummary: method public System.Void WriteTo(Microsoft.VisualStudio.TestTools.UnitTesting.TestContext context)
+OpaNet.Conformance.ConformanceSummary: method public static OpaNet.Conformance.ConformanceSummary FromOutcomes(System.Collections.Generic.IReadOnlyList<OpaNet.Conformance.ConformanceCase> cases, System.Collections.Generic.IReadOnlyList<OpaNet.Conformance.ConformanceOutcome> outcomes)
+OpaNet.Conformance.ConformanceSummary: method public static OpaNet.Conformance.ConformanceSummary Run(System.Collections.Generic.IReadOnlyList<OpaNet.Conformance.ConformanceCase> cases, OpaNet.Conformance.IConformanceTarget target, System.Collections.Generic.IReadOnlyDictionary<System.String, OpaNet.Conformance.Exclusion> exclusions)
+OpaNet.Conformance.ConformanceSummary: method public static System.Boolean ImportsRegoV2(System.String module)
+OpaNet.Conformance.ConformanceSummary: method public static System.Collections.Generic.IReadOnlyList<System.String> DiscoverV2Files(System.Collections.Generic.IEnumerable<OpaNet.Conformance.ConformanceCase> cases)
+OpaNet.Conformance.ConformanceSummary: property public System.Collections.Generic.IReadOnlyList<System.String> V2Files { get; }
+OpaNet.Conformance.ConformanceSummary: property public System.Int32 CaseCount { get; }
+OpaNet.Conformance.ConformanceSummary: property public System.Int32 ErrorTextCaseCount { get; }
+OpaNet.Conformance.ConformanceSummary: property public System.Int32 ErrorTextPassCount { get; }
+OpaNet.Conformance.ConformanceSummary: property public System.Int32 ExcludedCount { get; }
+OpaNet.Conformance.ConformanceSummary: property public System.Int32 FailCount { get; }
+OpaNet.Conformance.ConformanceSummary: property public System.Int32 FileCount { get; }
+OpaNet.Conformance.ConformanceSummary: property public System.Int32 InconclusiveCount { get; }
+OpaNet.Conformance.ConformanceSummary: property public System.Int32 PassCount { get; }
+OpaNet.Conformance.ConformanceSummary: property public System.Int32 SkippedCount { get; }
+OpaNet.Conformance.ConformanceSummary: property public System.Int32 UnsupportedCount { get; }
+OpaNet.Conformance.ConformanceSummary: type public sealed class
+OpaNet.Conformance.EvaluatorConformanceTarget: constructor public EvaluatorConformanceTarget()
+OpaNet.Conformance.EvaluatorConformanceTarget: method public OpaNet.Conformance.ConformanceActual Run(OpaNet.Conformance.ConformanceCase testCase)
+OpaNet.Conformance.EvaluatorConformanceTarget: type public sealed class : OpaNet.Conformance.IConformanceTarget
+OpaNet.Conformance.Exclusion: constructor public Exclusion(System.String Case, System.String Reason, System.String Owner)
+OpaNet.Conformance.Exclusion: method public OpaNet.Conformance.Exclusion <Clone>$()
+OpaNet.Conformance.Exclusion: method public System.Boolean Equals(OpaNet.Conformance.Exclusion other)
+OpaNet.Conformance.Exclusion: method public System.Void Deconstruct(out System.String Case, out System.String Reason, out System.String Owner)
+OpaNet.Conformance.Exclusion: method public override System.Boolean Equals(System.Object obj)
+OpaNet.Conformance.Exclusion: method public override System.Int32 GetHashCode()
+OpaNet.Conformance.Exclusion: method public override System.String ToString()
+OpaNet.Conformance.Exclusion: method public static System.Boolean op_Equality(OpaNet.Conformance.Exclusion left, OpaNet.Conformance.Exclusion right)
+OpaNet.Conformance.Exclusion: method public static System.Boolean op_Inequality(OpaNet.Conformance.Exclusion left, OpaNet.Conformance.Exclusion right)
+OpaNet.Conformance.Exclusion: property public System.String Case { get; init; }
+OpaNet.Conformance.Exclusion: property public System.String Owner { get; init; }
+OpaNet.Conformance.Exclusion: property public System.String Reason { get; init; }
+OpaNet.Conformance.Exclusion: type public sealed record class : System.IEquatable<OpaNet.Conformance.Exclusion>
+OpaNet.Conformance.ExclusionsFile: field public const System.String Resource = "opa-1.23.0/exclusions.json"
+OpaNet.Conformance.ExclusionsFile: method public static System.Collections.Generic.IReadOnlyList<OpaNet.Conformance.Exclusion> Load(System.Reflection.Assembly assembly)
+OpaNet.Conformance.ExclusionsFile: method public static System.Collections.Generic.IReadOnlyList<OpaNet.Conformance.Exclusion> Parse(System.String json)
+OpaNet.Conformance.ExclusionsFile: method public static System.Collections.Generic.IReadOnlyList<System.String> Validate(System.Collections.Generic.IEnumerable<OpaNet.Conformance.Exclusion> exclusions, System.Collections.Generic.IReadOnlySet<System.String> caseIds)
+OpaNet.Conformance.ExclusionsFile: type public static class
+OpaNet.Conformance.FacadeConformanceTarget: constructor public FacadeConformanceTarget()
+OpaNet.Conformance.FacadeConformanceTarget: field public const OpaNet.Rego.RegoVersion Baseline = 1
+OpaNet.Conformance.FacadeConformanceTarget: field public const System.String UnhandledExceptionCode = "opanet_unhandled_exception"
+OpaNet.Conformance.FacadeConformanceTarget: method public OpaNet.Conformance.ConformanceActual Run(OpaNet.Conformance.ConformanceCase testCase)
+OpaNet.Conformance.FacadeConformanceTarget: method public static System.String FirstUnsupportedBuiltin(OpaNet.Conformance.ConformanceCase testCase)
+OpaNet.Conformance.FacadeConformanceTarget: property public static OpaNet.Rego.Compiler.Capabilities Supported { get; }
+OpaNet.Conformance.FacadeConformanceTarget: type public sealed class : OpaNet.Conformance.IConformanceTarget
+OpaNet.Conformance.IConformanceTarget: method public abstract OpaNet.Conformance.ConformanceActual Run(OpaNet.Conformance.ConformanceCase testCase)
+OpaNet.Conformance.IConformanceTarget: type public interface
+OpaNet.Conformance.NotReadyTarget: constructor public NotReadyTarget()
+OpaNet.Conformance.NotReadyTarget: field public const System.String Reason = "engine_not_ready"
+OpaNet.Conformance.NotReadyTarget: method public OpaNet.Conformance.ConformanceActual Run(OpaNet.Conformance.ConformanceCase testCase)
+OpaNet.Conformance.NotReadyTarget: type public sealed class : OpaNet.Conformance.IConformanceTarget
+OpaNet.Conformance.ResultComparer: field public const System.String GeneratedVarPrefix = "__localq"
+OpaNet.Conformance.ResultComparer: method public static OpaNet.Conformance.ComparisonResult Compare(OpaNet.Conformance.ConformanceCase testCase, OpaNet.Conformance.ConformanceActual actual)
+OpaNet.Conformance.ResultComparer: method public static System.Boolean ErrorTextMatches(System.String want, System.String actual)
+OpaNet.Conformance.ResultComparer: method public static System.String CompareRows(System.Collections.Generic.IReadOnlyList<OpaNet.Rego.Runtime.RegoObject> want, System.Collections.Generic.IReadOnlyList<System.Collections.Generic.IReadOnlyDictionary<System.String, OpaNet.Rego.Runtime.RegoValue>> actual, System.Boolean sortBindings, System.Boolean ignoreGeneratedVars)
+OpaNet.Conformance.ResultComparer: type public static class
