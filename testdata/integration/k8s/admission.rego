@@ -1,4 +1,6 @@
-# Validating admission policy for Kubernetes Pods (suite 27, K8S-*). Authored in this repository.
+# Validating admission policy for Kubernetes Pod CREATE/UPDATE requests (suite 27: K8S-001..014, K8S-024, K8S-030).
+# Authored in this repository. Non-Pod kinds (RBAC, Ingress, NetworkPolicy, PV/PVC, Deployment, CRD), immutable-label
+# UPDATE rules and DELETE rules (K8S-015..023) are not implemented yet; those requests are admitted with an empty deny.
 #
 # Query data.k8s.admission.response with an AdmissionReview as input: it answers with the request uid, allowed, and,
 # when denied, status.message holding every denial message sorted and joined with "; ". data.k8s.admission.deny is the
