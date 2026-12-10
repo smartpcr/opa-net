@@ -30,6 +30,29 @@ public interface IProductHost
     /// </summary>
     EngineBuildOutcome BuildEngine(EngineSpec spec);
 
+    /// <summary>
+    /// Runs one <c>opanet</c> command in-process through <c>CliApp.Run(args, CliRunContext)</c> with a
+    /// <c>StringConsole</c>, and <see cref="CliSpec.Seams"/> adapted to <c>BuiltinServices</c>.
+    /// </summary>
+    CliOutcome RunCli(CliSpec spec);
+
+    /// <summary>
+    /// Reads the bundle folder <see cref="BundlePackSpec.Source"/> with <c>BundleReader</c> and writes it with
+    /// <c>BundleWriter</c>. A bundle the product rejects is an outcome with an error and nothing written.
+    /// </summary>
+    BundlePackOutcome PackBundle(BundlePackSpec spec);
+
+    /// <summary>
+    /// Reads <see cref="BundleFilesSpec.Files"/> with <c>BundleReader</c> over an <c>InMemoryBundleSource</c> and
+    /// writes the bundle with <c>BundleWriter</c>, unless the reader rejects the files or the writer would not keep one
+    /// of them (a module or the manifest under its own path, a <c>data.json</c> merged into the root one); then
+    /// nothing is written and <see cref="BundleFilesOutcome.Fallback"/> says why.
+    /// </summary>
+    BundleFilesOutcome WriteBundleFiles(BundleFilesSpec spec);
+
+    /// <summary>Reads a bundle folder or <c>.tar.gz</c> with <c>BundleReader</c>; an error it raises is an outcome.</summary>
+    BundleReadOutcome ReadBundle(BundleReadSpec spec);
+
     /// <summary>Creates an <c>InMemoryStore</c> over the JSON object <paramref name="dataJson"/>.</summary>
     /// <exception cref="ArgumentException"><paramref name="dataJson"/> is not a JSON object.</exception>
     IProductStore CreateStore(string dataJson);
@@ -212,3 +235,71 @@ public sealed record CompileSpec(
 /// <param name="RequiredBuiltins">The builtins the modules call (<c>BuildRequiredCapabilities</c>).</param>
 /// <param name="Stages">The compiler stages that ran, in order.</param>
 public sealed record CompileOutcome(IReadOnlyList<ProductError> Errors, IReadOnlyList<string> RequiredBuiltins, IReadOnlyList<string> Stages);
+
+/// <summary>A <c>cli.run</c> request (<c>CliRunContext</c>).</summary>
+/// <param name="Args">The command line, without the program name.</param>
+/// <param name="WorkingDirectory">
+/// The folder a <c>PhysicalFileSystemView</c> resolves paths against, or <see langword="null"/> for an
+/// <c>InMemoryFileSystemView</c> holding <paramref name="MemoryFiles"/>.
+/// </param>
+/// <param name="MemoryFiles">The in-memory files by path; used only without <paramref name="WorkingDirectory"/>.</param>
+/// <param name="Stdin">The standard input, or <see langword="null"/> for none.</param>
+/// <param name="Environment">The run's environment; never the process environment.</param>
+/// <param name="Seams">The builtin services and the <c>TimeProvider</c> of the run.</param>
+/// <param name="TestBuiltins">The <c>customBuiltins</c> to register through <c>IBuiltinRegistryBuilder</c>; none when <see langword="null"/>.</param>
+/// <param name="Probe">Records the entries into <paramref name="TestBuiltins"/>; required when there are any.</param>
+/// <param name="Cancellation">Cancels the run.</param>
+public sealed record CliSpec(
+    IReadOnlyList<string> Args,
+    string? WorkingDirectory,
+    IReadOnlyList<KeyValuePair<string, string>>? MemoryFiles,
+    string? Stdin,
+    IReadOnlyDictionary<string, string> Environment,
+    ServiceSeams Seams,
+    IReadOnlyList<TestBuiltinSpec>? TestBuiltins = null,
+    Drivers.TestBuiltinProbe? Probe = null,
+    CancellationToken Cancellation = default);
+
+/// <summary>The outcome of a command.</summary>
+/// <param name="ExitCode">The exit code <c>CliApp.Run</c> returned.</param>
+/// <param name="Stdout">Everything written to standard output.</param>
+/// <param name="Stderr">Everything written to standard error.</param>
+public sealed record CliOutcome(int ExitCode, string Stdout, string Stderr);
+
+/// <summary>A <c>bundle.write</c> of a workspace folder.</summary>
+/// <param name="Source">The full path of the bundle folder.</param>
+/// <param name="Output">The full path of the folder or archive to write.</param>
+/// <param name="Directory">Whether to write a folder (<c>WriteDirectory</c>) rather than a <c>.tar.gz</c> (<c>Write</c>).</param>
+public sealed record BundlePackSpec(string Source, string Output, bool Directory);
+
+/// <summary>The outcome of a pack.</summary>
+/// <param name="Entries">The paths <c>BundleWriter.ToEntries</c> wrote, in ordinal order.</param>
+/// <param name="Error">Why <c>BundleReader</c> or <c>BundleWriter</c> rejected the folder, or <see langword="null"/>.</param>
+public sealed record BundlePackOutcome(IReadOnlyList<string> Entries, ProductError? Error);
+
+/// <summary>A <c>bundle.write</c> of <c>files</c> and <c>manifest</c>.</summary>
+/// <param name="Files">The bundle files and their bytes; the manifest is the <c>.manifest</c> file.</param>
+/// <param name="Output">The full path of the folder or archive to write.</param>
+/// <param name="Directory">Whether to write a folder (<c>WriteDirectory</c>) rather than a <c>.tar.gz</c> (<c>Write</c>).</param>
+public sealed record BundleFilesSpec(IReadOnlyList<KeyValuePair<string, byte[]>> Files, string Output, bool Directory);
+
+/// <summary>The outcome of a <see cref="IProductHost.WriteBundleFiles"/>.</summary>
+/// <param name="Entries">The paths <c>BundleWriter</c> wrote, in ordinal order; empty when it wrote nothing.</param>
+/// <param name="Fallback">
+/// Why <c>BundleWriter</c> was not used (the reader's error, or a file the writer would not keep), so the caller
+/// writes the files as given; <see langword="null"/> when the product wrote the bundle.
+/// </param>
+/// <param name="Error">Why <c>BundleWriter</c> failed to write a bundle it accepted, or <see langword="null"/>.</param>
+public sealed record BundleFilesOutcome(IReadOnlyList<string> Entries, string? Fallback, ProductError? Error);
+
+/// <summary>A <c>bundle.read</c> request.</summary>
+/// <param name="Path">The full path of a bundle folder or <c>.tar.gz</c>.</param>
+/// <param name="RegoVersion">The default Rego version for modules the manifest does not version, 1 or 2.</param>
+public sealed record BundleReadSpec(string Path, int RegoVersion);
+
+/// <summary>The outcome of a read.</summary>
+/// <param name="Error">The <c>RegoBundleException</c> or the first <c>RegoCompileException</c> error, or <see langword="null"/>.</param>
+/// <param name="ManifestJson">The manifest as <c>{ revision, roots, rego_version?, file_rego_versions?, metadata? }</c>, or <see langword="null"/> on error.</param>
+/// <param name="DataJson">The bundle's merged data, or <see langword="null"/> on error.</param>
+/// <param name="Modules">The module paths, in the order the bundle holds them.</param>
+public sealed record BundleReadOutcome(ProductError? Error, string? ManifestJson, string? DataJson, IReadOnlyList<string> Modules);

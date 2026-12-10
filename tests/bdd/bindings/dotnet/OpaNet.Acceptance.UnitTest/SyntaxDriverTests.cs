@@ -191,6 +191,14 @@ public sealed class SyntaxDriverTests
 
         public EngineBuildOutcome BuildEngine(EngineSpec spec) => throw new InvalidOperationException("builder broke");
 
+        public CliOutcome RunCli(CliSpec spec) => throw new InvalidOperationException("cli broke");
+
+        public BundlePackOutcome PackBundle(BundlePackSpec spec) => throw new InvalidOperationException("writer broke");
+
+        public BundleFilesOutcome WriteBundleFiles(BundleFilesSpec spec) => throw new InvalidOperationException("writer broke");
+
+        public BundleReadOutcome ReadBundle(BundleReadSpec spec) => throw new InvalidOperationException("reader broke");
+
         public IProductStore CreateStore(string dataJson) => throw new InvalidOperationException("store broke");
     }
 }

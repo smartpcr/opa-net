@@ -24,8 +24,9 @@ authored and lint clean, and they run as tests:
   Product stages (`stage-pg-NN`) follow the same rule inside the product PR.
 
 H0 delivered the host, the tags, the ledger tool, the guard and the run verification, and activated no case. Apart
-from the per-case lifecycle (`case.begin`, `case.end`) and the file-system fixtures (`fixture.workspace`,
-`fixture.writeFiles`, `fixture.copy`, `fixture.generate`, `fs.read`, `fs.list`, `fs.mutate`, see below), every C#
+from the per-case lifecycle (`case.begin`, `case.end`), the file-system fixtures (`fixture.workspace`,
+`fixture.writeFiles`, `fixture.copy`, `fixture.generate`, `fs.read`, `fs.list`, `fs.mutate`) and the key-material
+fixtures (`fixture.keys`, `fixture.certificates`, `fixture.jwt`, `fixture.patchJson`; see below), every C#
 action handler is still a stub that throws
 `NotImplementedException` until its stage (H1 to H6) implements it, so every case is `pending` today. The plan is
 [docs/test-scenarios/implementation.md](../../docs/test-scenarios/implementation.md), staged in
@@ -448,6 +449,30 @@ Every suite runs `case.begin` in `beforeEach` and `case.end` in `afterEach` (the
 - `httpstub.requests` captures `{ count, requests }` in arrival order, each `{ method, path, query, url, headers, body,
   matched, cancelled }`; `path` filters them. A request is journaled, and takes its place in a `sequence`, when its
   headers arrive, so a slow upload keeps its place; its `body` stays empty until the whole body has arrived.
+
+`KeyMaterialDriver` (`Drivers/KeyMaterialDriver.cs`) backs `fixture.keys`, `fixture.certificates`, `fixture.jwt` and
+`fixture.patchJson`. Key material is generated per case and written only into the case's latest workspace, so
+`case.end` deletes it and none is committed (HC-11); a generated file is never overwritten. Every timestamp comes from
+the injected clock (HC-8): `fixture.certificates` and `fixture.jwt` take `services: { clock: <ISO-8601 instant> }`
+(one instant; any other `services` key fails the step), and without it the clock is `ServiceSeams.DefaultInstant`,
+2026-01-01T00:00:00Z. A real TLS client (`httpstub.start` `tls` with `SocketsHttpHandler`) checks the real clock, so a
+certificate it validates needs an explicit window spanning the run, as suites 18 and 20 give
+(`notBefore: '2000-01-01'`, `notAfter: '2999-12-31'`); the defaults, the clock and one day later, are already past.
+
+- `fixture.keys` writes `keys/<keyId>.<kind>.key.pem` (PKCS#8), `.pub.pem`, `.jwk.json` and `.pub.jwk.json` for
+  `rsa` (`bits`: a multiple of 256 from 1024 to 16384) and `ecdsa-p256|384|521`; `hmac` captures a 64-hex-character
+  `secret` and writes only the `oct` JWK. `ed25519` fails the step: System.Security.Cryptography has no Ed25519.
+- `fixture.certificates` generates a root CA (`certs/ca.crt.pem`, `ca.key.pem`) and per entry an ECDSA P-256
+  `certs/<name>.crt.pem`, `.key.pem` and `.chain.pem`. Beyond the catalog's keys an entry takes `ca: true` (an
+  intermediate) and `issuer` (an earlier `ca` entry); `notBefore`/`notAfter` are exact RFC 3339 dates (`2030-01-02`, UTC
+  midnight) or date-times with `Z` or `±hh:mm`, or clock offsets (`1d`, `-12h`), defaulting to the clock and one day
+  later; a partial value such as `12:00` fails the step rather than taking today's date. An unknown entry key fails the step.
+- `fixture.jwt` signs `HS*` with `key` as the secret, `RS*`/`PS*`/`ES*` with the private key PEM at `key`; `none`
+  takes no key; `EdDSA` fails. `iat` comes from the clock unless `claims` gives one (`iat: null` omits it).
+- `fixture.patchJson` applies RFC 6902 operations in order (`Support/JsonPatch.cs`) to `value` or the JSON file at
+  `path`, which it does not change; a failing operation, including `test`, fails the step naming `patch[<index>]`.
+  Members an operation does not define are ignored (RFC 6902 section 4); a pointer `~` not followed by `0` or `1`
+  fails the step (RFC 6901).
 
 `StoreDriver` (`Drivers/StoreDriver.cs`) backs `store.create`, `store.transact` and `store.contend` (Stage 5.5) over the
 product's `InMemoryStore` through `IStore` and `IStoreTransaction` (bridge `BridgeStore`, harness contract

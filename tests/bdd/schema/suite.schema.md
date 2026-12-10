@@ -513,6 +513,7 @@ Bindings: `csharp`. Interruptible: true.
 | Parameter | Type | Required | Default | Meaning |
 | --- | --- | --- | --- | --- |
 | `certificates` | array | yes |  | One entry per certificate: { name, subject, sans, usage (server|client), notBefore, notAfter, selfSigned }. |
+| `services` | object |  |  | Only { clock: ISO-8601 time with Z or an offset }: the instant entry dates and offsets count from; 2026-01-01T00:00:00Z by default. A real TLS client checks the real clock, so a certificate it validates needs an explicit notBefore/notAfter spanning the run. |
 
 Captures:
 
@@ -561,6 +562,7 @@ Bindings: `csharp`. Interruptible: true.
 | `claims` | object | yes |  |  |
 | `header` | object |  |  |  |
 | `key` | string |  |  | Private key path or HMAC secret. |
+| `services` | object |  |  | Only { clock: ISO-8601 time with Z or an offset }: the instant iat takes when claims give none; 2026-01-01T00:00:00Z by default. |
 
 Captures:
 
