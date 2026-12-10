@@ -426,6 +426,30 @@ Every suite runs `case.begin` in `beforeEach` and `case.end` in `afterEach` (the
   without it a folder target falls back to a directory junction (no privilege needed, and still a link every write
   refuses), while a file target fails the step with `op symlink needs symlink privilege on Windows`.
 
+`HttpStubDriver` (`Drivers/HttpStubDriver.cs`) backs `httpstub.start`, `httpstub.requests` and `httpstub.update`
+(Stage 5.1, `service:loopback-http`):
+
+- A stub is a `LoopbackHttpFixture` (`tests/OpaNet.TestFixtures`): Kestrel in the test process on `127.0.0.1:0`, the
+  port read back from the OS into the captured `url`. Its `HttpStubEntry` (the fixture plus the certificate loaded from
+  `tls`) is registered on the case's `ResourceStack` as `httpstub <name>`, so `case.end` stops it, releases the port and
+  disposes the certificate; a request handler still running afterwards is a leak. A start the stack refuses (cleanup
+  already began) removes its own registration and disposes the entry. A certificate passed straight to the fixture stays
+  the caller's. `LoopbackHttpFixture.cs` is the only test source the hygiene rule `socket-bind` allows to bind a socket.
+- A route is `{ method, path, status, headers, body, json, delayMs, fault, abort }` or `{ method, path, sequence:
+  [responses] }` (served in order, the last one repeating; `httpstub.update` starts every sequence over). `path` is
+  exact, with the query only when it contains `?`; an unmatched request gets 404 and is journaled too. `json` sets
+  `Content-Type: application/json` unless `headers` gives one. `fault` is `reset`, `timeout` (never answers) or
+  `truncated` (half the announced body, then abort); `abort: true` is `fault: reset`. Any other key, `body` with `json`,
+  or response keys next to `sequence` fail the step.
+- `delayMs` waits on the stub's own `FakeTimeProvider` (`HttpStubDriver.TimeOf`), never on the real clock; nothing
+  advances it until an engine shares it (PG-17, D-17 (d)).
+- `tls: { cert, key }` names PEM files (relative to the workspace). `engine.build` `services.http: <stub>` gets
+  `HttpStubDriver.ClientHandler`, which sends any URL to the stub (keeping the authority in `Host`) and trusts exactly
+  its certificate.
+- `httpstub.requests` captures `{ count, requests }` in arrival order, each `{ method, path, query, url, headers, body,
+  matched, cancelled }`; `path` filters them. A request is journaled, and takes its place in a `sequence`, when its
+  headers arrive, so a slow upload keeps its place; its `body` stays empty until the whole body has arrived.
+
 `KeyMaterialDriver` (`Drivers/KeyMaterialDriver.cs`) backs `fixture.keys`, `fixture.certificates`, `fixture.jwt` and
 `fixture.patchJson`. Key material is generated per case and written only into the case's latest workspace, so
 `case.end` deletes it and none is committed (HC-11); a generated file is never overwritten. Every timestamp comes from
