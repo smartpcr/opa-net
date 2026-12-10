@@ -331,6 +331,31 @@ public sealed class KeyMaterialDriverTests
         this.Failing("fixture.patchJson", "value: {}\npatch: [{ op: frob, path: /a }]").Message.Should().Contain("patch[0]");
     }
 
+    [TestMethod]
+    public void PatchJson_IgnoresUndefinedOperationMembers()
+    {
+        // RFC 6902 section 4: members an operation does not define are ignored.
+        this.Begin();
+        const string Ops = "[{ op: add, path: /a, value: 1, comment: metadata }, { op: remove, path: /b, value: ignored, from: /x }]";
+        JsonText.Write(this.Step("fixture.patchJson", $"value: {{ b: 2 }}\npatch: {Ops}").Value("value"), "value").Should().Be("{\"a\":1}");
+    }
+
+    [TestMethod]
+    public void PatchJson_RejectsMalformedPointerEscapes_InPathAndFrom()
+    {
+        this.Begin();
+        const string Doc = "value: { 'a~2b': 1, 'a~': 1, 'x~y': 1, 'p/q': 2 }";
+        JsonText.Write(this.Step("fixture.patchJson", $"{Doc}\npatch: [{{ op: replace, path: '/x~0y', value: 9 }}, {{ op: test, path: '/p~1q', value: 2 }}]").Value("value"), "value")
+            .Should().Be("{\"a~2b\":1,\"a~\":1,\"x~y\":9,\"p/q\":2}", "~0 and ~1 are the valid escapes");
+        JsonText.Write(this.Step("fixture.patchJson", "value: { '~1': 1 }\npatch: [{ op: test, path: '/~01', value: 1 }]").Value("value"), "value")
+            .Should().Be("{\"~1\":1}", "~01 decodes to ~1, not /");
+        foreach (var bad in new[] { "/a~2b", "/a~", "/~", "/a~b" })
+        {
+            this.Failing("fixture.patchJson", $"{Doc}\npatch: [{{ op: replace, path: '{bad}', value: 2 }}]").Message.Should().Contain("patch[0]").And.Contain("'~' must be followed by 0 or 1", bad);
+            this.Failing("fixture.patchJson", $"{Doc}\npatch: [{{ op: copy, from: '{bad}', path: /c }}]").Message.Should().Contain("patch[0]").And.Contain("'~' must be followed by 0 or 1", bad);
+        }
+    }
+
     private static JsonObject Decode(string segment) => JsonNode.Parse(Base64Url.DecodeFromChars(segment))!.AsObject();
 
     // Builds the chain to the generated root only; throws when it does not build. Returns its length.

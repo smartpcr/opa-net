@@ -442,6 +442,8 @@ the injected clock (HC-8).
   takes no key; `EdDSA` fails. `iat` comes from the clock unless `claims` gives one (`iat: null` omits it).
 - `fixture.patchJson` applies RFC 6902 operations in order (`Support/JsonPatch.cs`) to `value` or the JSON file at
   `path`, which it does not change; a failing operation, including `test`, fails the step naming `patch[<index>]`.
+  Members an operation does not define are ignored (RFC 6902 section 4); a pointer `~` not followed by `0` or `1`
+  fails the step (RFC 6901).
 
 Smartpcr.BddSuite 0.8.1 sets `request.Ref` only when the run has a step observer (`suiterun --events`, or a
 `SuiteSession` whose `RunOptions.Observer` implements `IStepObserver`). The generated MSTest code calls

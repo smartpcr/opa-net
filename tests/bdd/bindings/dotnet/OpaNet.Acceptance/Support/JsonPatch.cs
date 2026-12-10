@@ -7,6 +7,7 @@
 namespace OpaNet.Acceptance.Support;
 
 using System.Globalization;
+using System.Text;
 using System.Text.Json.Nodes;
 using Bdd.Suite.Model;
 
@@ -58,12 +59,7 @@ public static class JsonPatch
             "remove" => [],
             _ => throw new JsonPatchException("op must be one of add, remove, replace, move, copy, test"),
         };
-        var extra = operation.Keys.Where(k => k is not ("op" or "path") && !takes.Contains(k)).ToArray();
-        if (extra.Length > 0)
-        {
-            throw new JsonPatchException($"unknown member(s) {string.Join(", ", extra.Select(k => $"'{k}'"))}");
-        }
-
+        // RFC 6902 section 4: members other than those an operation defines are ignored, not an error.
         if (takes.Length > 0 && !operation.Has(takes[0]))
         {
             throw new JsonPatchException($"'{takes[0]}' is required");
@@ -119,7 +115,35 @@ public static class JsonPatch
             throw new JsonPatchException($"'{pointer}' is not a JSON Pointer: it must be empty or start with '/'");
         }
 
-        return [.. pointer[1..].Split('/').Select(t => t.Replace("~1", "/", StringComparison.Ordinal).Replace("~0", "~", StringComparison.Ordinal))];
+        return [.. pointer[1..].Split('/').Select(t => Unescape(pointer, t))];
+    }
+
+    // RFC 6901 section 3: '~' is only valid as "~0" ('~') or "~1" ('/'); anything else is malformed.
+    private static string Unescape(string pointer, string token)
+    {
+        if (!token.Contains('~', StringComparison.Ordinal))
+        {
+            return token;
+        }
+
+        var decoded = new StringBuilder(token.Length);
+        for (var i = 0; i < token.Length; i++)
+        {
+            if (token[i] != '~')
+            {
+                decoded.Append(token[i]);
+                continue;
+            }
+
+            decoded.Append(i + 1 < token.Length ? token[++i] switch
+            {
+                '0' => '~',
+                '1' => '/',
+                _ => throw new JsonPatchException($"'{pointer}' is not a JSON Pointer: '~' must be followed by 0 or 1"),
+            } : throw new JsonPatchException($"'{pointer}' is not a JSON Pointer: '~' must be followed by 0 or 1"));
+        }
+
+        return decoded.ToString();
     }
 
     private static JsonNode? Get(JsonNode? root, string[] tokens)
