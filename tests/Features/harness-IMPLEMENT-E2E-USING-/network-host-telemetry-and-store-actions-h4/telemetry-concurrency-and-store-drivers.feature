@@ -9,8 +9,12 @@ Feature: network_host_telemetry_and_store_actions_h4_telemetry_concurrency_and_s
     runtime are loaded from OpaNet.Acceptance.UnitTest's output folder and the real case.*, telemetry.*, store.* and
     engine.* handlers run in-process; the OTLP receiver is Kestrel inside the test process on 127.0.0.1:0, fed by a real
     OpenTelemetry OTLP/HTTP exporter. The repo-tree scenario reads git's own merge of origin/main and HEAD; the build
-    scenario compiles the contract implementers into a private output and runs the test projects as child dotnet test
-    processes with the TRX logger. Nothing skips.
+    scenario runs build.yml's "dotnet restore OpaNet.sln" and "dotnet build OpaNet.sln --no-restore" in this run's
+    configuration, checks every project's output carries HEAD's commit, runs the test projects on those outputs as child
+    dotnet test processes with the TRX logger, and reads the hosted build-and-test legs of HEAD and their TRX through gh:
+    a hosted TRX with a failure fails the scenario, and without hosted legs (no gh, no PR run of HEAD yet, a leg with no
+    artifact) the hosted verdict is "unverified" with its reason (OPANET_E2E_REQUIRE_HOSTED_EVIDENCE=1 turns that into a
+    failure). Nothing skips.
 
     @in-process @gate
     Scenario: Telemetry ignores other cases' spans
@@ -88,10 +92,14 @@ Feature: network_host_telemetry_and_store_actions_h4_telemetry_concurrency_and_s
     Scenario: The merged head builds and every contract implementer compiles
         Given the checked-out HEAD and "origin/main" resolved by git
         And "git merge-tree --write-tree origin/main HEAD" reports no conflicted file
-        When this host's leg of "build-and-test" compiles "OpaNet.Acceptance, OpaNet.Acceptance.ProductBridge, OpaNet.Acceptance.UnitTest" into a private output
-        Then every build exits 0 and reports 0 errors
+        When this host's leg of "build-and-test" runs "dotnet restore OpaNet.sln" and then "dotnet build OpaNet.sln --no-restore" in its configuration
+        Then the solution build exits 0 and its summary reports 0 errors
+        And the build wrote an output for every project "dotnet sln OpaNet.sln list" names, each stamped with HEAD's commit
         And "ProductBridgeHost", "ThrowingProduct" and "RecordingProduct" each implement every IProductHost member, including "CreateStore, RunCli, PackBundle, WriteBundleFiles, ReadBundle"
         When the gate's dotnet test runs "OpaNet.Acceptance.UnitTest, OpaNet.Runtime.Tests, OpaNet.Acceptance.MsTest" with the TRX logger into a fresh results directory
         Then every run exits 0 and its TRX reports 0 failed out of at least 1 executed
+        And every TRX tested the solution build's own output of its project
         And the TRX of "OpaNet.Runtime.Tests" reports "ConcurrentEvaluations_EachReturnTheirOwnResult, Evaluate_OnAReusedStackWorker_RunsUnderEachCallersExecutionContext" Passed
         And the TRX of "OpaNet.Acceptance.UnitTest" reports "Collect_TwoCasesEvaluatingConcurrently_EachSeesOnlyTheTracesItStarted, Listen_OtlpHttp_ARealEvaluationExportsExactlyOnePostWithItsSpan, Contend_TwoWritersOnTheSamePath_SerializeAndBothCommit, Transact_StoreException_IsCapturedAsDataWithItsCode, EvalMany_SeedThreeSwapAtHundred_TwoRunsReturnTheSameMultisetAndCancellationPoints" Passed
+        When the hosted evidence of HEAD is read with gh: the "build-and-test" legs of the latest completed pull_request run of "build.yml" and their test-results artifacts
+        Then each hosted leg's TRX of every tested project reports 0 failed, and the verdict is "verified" only from that run, else "unverified" with its reason
