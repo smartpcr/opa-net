@@ -45,7 +45,7 @@ Feature: network_host_telemetry_and_store_actions_h4_loopback_http_fixture_and_s
         And no TCP listener remains on that port
         And the run holds no live case
 
-    @service-repo-tree @gate @ES-5.04
+    @service-repo-tree @gate
     Scenario: Socket binding is allowed only in the fixture
         Given the checked-out test sources that HygieneScanner reads, including "tests/OpaNet.TestFixtures/LoopbackHttpFixture.cs" and "tests/bdd/bindings/dotnet/OpaNet.Acceptance/Drivers/HttpStubDriver.cs"
         When TestHygieneTests runs every test method in-process from the built "OpaNet.Syntax.Tests"
