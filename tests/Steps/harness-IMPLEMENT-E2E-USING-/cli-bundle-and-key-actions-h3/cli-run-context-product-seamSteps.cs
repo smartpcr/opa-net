@@ -53,9 +53,8 @@ public sealed class CliRunContextProductSeamSteps
     private bool probeSet;
     private CliRunContext? injected;
     private CliRunContext? omitted;
-    private IReadOnlyDictionary<string, string>? injectedEnvironmentBefore;
-    private readonly List<IReadOnlyDictionary<string, string>> injectedReceived = [];
-    private readonly List<IReadOnlyDictionary<string, string>> omittedReceived = [];
+    private int injectedHookCalls;
+    private int omittedHookCalls;
     private (int Exit, string StdOut, string StdErr) injectedRun;
     private (int Exit, string StdOut, string StdErr) omittedRun;
 
@@ -152,7 +151,10 @@ public sealed class CliRunContextProductSeamSteps
         runs.Should().Equal("Run(String[],CliRunContext)", "Run(String[],IConsole,IFileSystemView)");
     }
 
-    // ---------------- ES-4.02: the environment comes only from the context ----------------
+    // ---------------- ES-4.02: each run fires its context's hook; an omitted environment is empty ----------------
+    // No opanet command reads an environment variable before BLT-038 (D-21 (c)), so nothing at run time can observe the
+    // environment a command holds. These steps prove only the hook and the default; the source scan below is the
+    // ES-4.02 proof that a run reads no process environment.
 
     [Given("the process environment variable {string} is {string}")]
     public void GivenTheProcessEnvironmentVariable(string name, string value)
@@ -168,15 +170,13 @@ public sealed class CliRunContextProductSeamSteps
     public void GivenACliRunContextWithEnvironment(string name, string value)
     {
         var environment = new Dictionary<string, string>(StringComparer.Ordinal) { [name] = value };
-        this.injected = this.ObservedContext(environment, this.injectedReceived);
-        this.injectedEnvironmentBefore = new Dictionary<string, string>(this.injected.Environment, StringComparer.Ordinal);
+        this.injected = HookedContext(() => this.injectedHookCalls++) with { Environment = environment };
     }
 
     [Given("a second CliRunContext with Environment omitted")]
     public void GivenASecondCliRunContextWithEnvironmentOmitted()
     {
-        this.omitted = this.ObservedContext(environment: null, this.omittedReceived);
-        this.omitted.Environment.Should().BeSameAs(CliRunContext.EmptyEnvironment, "an omitted environment is the empty map, not a process snapshot");
+        this.omitted = HookedContext(() => this.omittedHookCalls++);
     }
 
     [When(@"CliApp.Run\(args, CliRunContext\) runs {string} with each context")]
@@ -200,20 +200,18 @@ public sealed class CliRunContextProductSeamSteps
         }
     }
 
-    [Then("the environment the command receives holds {string} = {string} in the first run")]
-    public void ThenTheFirstRunReceives(string name, string value)
+    [Then("each context's ConfigureBuiltins hook fires once for its own run")]
+    public void ThenEachContextsHookFiresOnce()
     {
-        this.injectedReceived.Should().ContainSingle("the command builds one engine from its context");
-        this.injectedReceived[0].Should().ContainKey(name).WhoseValue.Should().Be(value);
-        this.injectedReceived[0].Should().HaveCount(1, "the context's environment is not merged with the process's");
+        this.injectedHookCalls.Should().Be(1, "the first run builds one engine with the first context's builtin hook");
+        this.omittedHookCalls.Should().Be(1, "the second run builds one engine with the second context's builtin hook");
     }
 
-    [Then("the environment the command receives holds no {string} in the second run")]
-    public void ThenTheSecondRunReceivesNothing(string name)
+    [Then("the omitted Environment is CliRunContext.EmptyEnvironment and holds no {string}")]
+    public void ThenTheOmittedEnvironmentIsEmpty(string name)
     {
-        this.omittedReceived.Should().ContainSingle("the command builds one engine from its context");
-        this.omittedReceived[0].Should().NotContainKey(name, "an omitted environment is empty, not the process's");
-        this.omittedReceived[0].Should().BeEmpty();
+        this.omitted!.Environment.Should().BeSameAs(CliRunContext.EmptyEnvironment, "an omitted environment is the empty map, not a process snapshot");
+        this.omitted.Environment.Should().NotContainKey(name).And.BeEmpty();
     }
 
     [Then(@"CliApp.ProcessEnvironment\(\) still reads {string} = {string}")]
@@ -225,14 +223,12 @@ public sealed class CliRunContextProductSeamSteps
         snapshot.Should().ContainKey(name).WhoseValue.Should().Be(value);
     }
 
-    [Then("both runs exit 0 with identical stdout and neither context's Environment changed")]
+    [Then("both runs exit 0 with identical stdout")]
     public void ThenBothRunsExitZero()
     {
         this.injectedRun.Exit.Should().Be(ExitCodes.Ok, this.injectedRun.StdErr);
         this.omittedRun.Exit.Should().Be(ExitCodes.Ok, this.omittedRun.StdErr);
         this.omittedRun.StdOut.Should().Be(this.injectedRun.StdOut);
-        this.injected!.Environment.Should().Equal(this.injectedEnvironmentBefore!, "a run never writes the context's environment");
-        this.omitted!.Environment.Should().BeEmpty("a run never fills an omitted environment from the process");
     }
 
     // ---------------- ES-4.02: the source scan ----------------
@@ -348,23 +344,10 @@ public sealed class CliRunContextProductSeamSteps
             ["broken.rego"] = "package b\n\nx if {\n",
         });
 
-    // A context whose ConfigureBuiltins hook records the Environment of the context at the moment its command builds an
-    // engine: the hook is read off the context the command holds, so each record is one command run with this context.
-    private CliRunContext ObservedContext(IReadOnlyDictionary<string, string>? environment, List<IReadOnlyDictionary<string, string>> received)
-    {
-        CliRunContext? self = null;
-        var context = new CliRunContext(new StringConsole(), Files())
-        {
-            ConfigureBuiltins = _ => received.Add(new Dictionary<string, string>(self!.Environment, StringComparer.Ordinal)),
-        };
-        if (environment is not null)
-        {
-            context = context with { Environment = environment };
-        }
-
-        self = context;
-        return context;
-    }
+    // A context whose ConfigureBuiltins hook counts the engines a run builds with it; it observes the hook only, not the
+    // environment the command holds.
+    private static CliRunContext HookedContext(Action onHook) =>
+        new(new StringConsole(), Files()) { ConfigureBuiltins = _ => onHook() };
 
     private static string FindRepoRoot()
     {

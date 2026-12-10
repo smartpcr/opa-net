@@ -5,8 +5,10 @@ Feature: cli_bundle_and_key_actions_h3_cli_run_context_product_seam
     three-argument CliApp.Run(args, IConsole, IFileSystemView) delegates to it with a snapshot of the process
     environment and is otherwise unchanged (S-12, HC-19). A run reads its environment only from
     CliRunContext.Environment (empty when omitted) and its clock only from the context (HC-8, D-21 (a)). No opanet
-    command reads an environment variable yet, so the observable read is BLT-038's at PG-13 (D-21 (c)) and this stage
-    proves the seam structurally: the context a command runs with, and the source scan of src/OpaNet.Cli.
+    command reads an environment variable yet, so the observable read is BLT-038's at PG-13 (D-21 (c)). Nothing at run
+    time can observe the environment a command holds, so the ES-4.02 proof is the source scan of src/OpaNet.Cli; the
+    in-process ES-4.02 scenario proves only that each run fires its own context's builtin hook and that an omitted
+    environment is CliRunContext.EmptyEnvironment.
     Gate provisioning: no docker and no service. CliApp.Run runs in the test process with StringConsole and
     InMemoryFileSystemView; the source scan reads the checkout read-only; the package check packs src/OpaNet.Cli into a
     TempDirFixture (under OPANET_E2E_FS_ROOT when set, else the OS temp directory) and runs scripts/verify-packages.ps1
@@ -31,15 +33,15 @@ Feature: cli_bundle_and_key_actions_h3_cli_run_context_product_seam
             | fmt policy.rego                            | 0    |
 
     @in-process @gate @ES-4.02
-    Scenario: Environment comes only from the context
+    Scenario: Each run fires its context's builtin hook and an omitted environment is empty
         Given the process environment variable "OPANET_PROBE" is "process"
         And a CliRunContext whose Environment is "OPANET_PROBE" = "ctx"
         And a second CliRunContext with Environment omitted
         When CliApp.Run(args, CliRunContext) runs "eval -d policy.rego data.p" with each context
-        Then the environment the command receives holds "OPANET_PROBE" = "ctx" in the first run
-        And the environment the command receives holds no "OPANET_PROBE" in the second run
+        Then each context's ConfigureBuiltins hook fires once for its own run
+        And the omitted Environment is CliRunContext.EmptyEnvironment and holds no "OPANET_PROBE"
         And CliApp.ProcessEnvironment() still reads "OPANET_PROBE" = "process"
-        And both runs exit 0 with identical stdout and neither context's Environment changed
+        And both runs exit 0 with identical stdout
 
     @service-repo-tree @gate @ES-4.02
     Scenario: Only the three-argument overload reads the process environment
