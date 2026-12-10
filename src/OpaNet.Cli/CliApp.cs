@@ -6,6 +6,8 @@
 
 namespace OpaNet.Rego.Cli;
 
+using System.Collections;
+using System.Collections.Frozen;
 using System.Text.Json;
 using CommandLine;
 using OpaNet.Rego.Bundles;
@@ -25,12 +27,12 @@ public static class ExitCodes
 
 /// <summary>
 /// The <c>opanet</c> command line: <c>eval</c>, <c>fmt</c>, <c>check</c>, <c>parse</c> and <c>build</c>
-/// (architecture.md 4.3). All I/O goes through <see cref="IConsole"/> and <see cref="IFileSystemView"/>, so
-/// <see cref="Run"/> is the whole program and runs equally in memory and against real files.
+/// (architecture.md 4.3). All I/O goes through <see cref="CliRunContext"/> (console, files, environment, clock), so
+/// <see cref="Run(string[], CliRunContext)"/> is the whole program and runs equally in memory and against real files.
 /// </summary>
 public static class CliApp
 {
-    /// <summary>Runs one command.</summary>
+    /// <summary>Runs one command with the process environment.</summary>
     /// <param name="args">The command line, without the program name.</param>
     /// <param name="console">Receives standard output and error.</param>
     /// <param name="files">The file system every path resolves against.</param>
@@ -40,6 +42,18 @@ public static class CliApp
         ArgumentNullException.ThrowIfNull(args);
         ArgumentNullException.ThrowIfNull(console);
         ArgumentNullException.ThrowIfNull(files);
+        return Run(args, new CliRunContext(console, files) { Environment = ProcessEnvironment() });
+    }
+
+    /// <summary>Runs one command; it reads only what <paramref name="context"/> carries (AD-10).</summary>
+    /// <param name="args">The command line, without the program name.</param>
+    /// <param name="context">The console, files, environment, builtin services, clock and cancellation of the run.</param>
+    /// <returns>The exit code (<see cref="ExitCodes"/>).</returns>
+    public static int Run(string[] args, CliRunContext context)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        ArgumentNullException.ThrowIfNull(context);
+        var console = context.Console;
 
         using var parser = new Parser(settings =>
         {
@@ -60,19 +74,39 @@ public static class CliApp
             (EvalVerb v) => Execute(console, () =>
             {
                 (v.Data, v.Bundles) = (repeated["data"], repeated["bundle"]);
-                return new Commands(console, files).Eval(v);
+                return new Commands(context).Eval(v);
             }),
-            (FmtVerb v) => Execute(console, () => new Commands(console, files).Fmt(v)),
-            (CheckVerb v) => Execute(console, () => new Commands(console, files).Check(v)),
-            (ParseVerb v) => Execute(console, () => new Commands(console, files).Parse(v)),
+            (FmtVerb v) => Execute(console, () => new Commands(context).Fmt(v)),
+            (CheckVerb v) => Execute(console, () => new Commands(context).Check(v)),
+            (ParseVerb v) => Execute(console, () => new Commands(context).Parse(v)),
             (BuildVerb v) => Execute(console, () =>
             {
                 v.Bundles = repeated["bundle"];
-                return new Commands(console, files).Build(v);
+                return new Commands(context).Build(v);
             }),
             errors => errors.All(e => e.Tag is ErrorType.HelpRequestedError or ErrorType.HelpVerbRequestedError)
                 ? ExitCodes.Ok
                 : ExitCodes.Usage);
+    }
+
+    /// <summary>
+    /// Snapshots the process environment: the only process-environment read of <c>opanet</c>, made by the
+    /// three-argument <see cref="Run(string[], IConsole, IFileSystemView)"/> and never by
+    /// <see cref="Run(string[], CliRunContext)"/>.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, string> ProcessEnvironment()
+    {
+        var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var snapshot = new Dictionary<string, string>(comparer);
+        foreach (DictionaryEntry entry in Environment.GetEnvironmentVariables())
+        {
+            if (entry is { Key: string name, Value: string value })
+            {
+                snapshot[name] = value;
+            }
+        }
+
+        return snapshot.ToFrozenDictionary(comparer);
     }
 
     // CommandLineParser 2.9.1 binds only one instance of a sequence option limited to one value per flag, so the
