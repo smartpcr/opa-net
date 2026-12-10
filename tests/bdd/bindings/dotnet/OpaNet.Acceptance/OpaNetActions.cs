@@ -26,6 +26,7 @@ public static partial class OpaNetActions
         "engine.build",
         "engine.dispose",
         "engine.eval",
+        "engine.evalMany",
         "engine.inspect",
         "fixture.copy",
         "fixture.generate",

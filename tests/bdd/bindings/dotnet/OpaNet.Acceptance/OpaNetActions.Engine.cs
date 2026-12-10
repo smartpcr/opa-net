@@ -99,9 +99,11 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
-    public static object? EngineEvalMany(ActionRequest request) =>
-        throw new NotImplementedException("engine.evalMany: not implemented in the C# binding yet (tests/bdd/README.md)");
+    public static object? EngineEvalMany(ActionRequest request) => Invoke(request, () =>
+    {
+        var step = StepReader.For(request);
+        return new EngineDriver(AcceptanceRun.Of(request).For(request), ServiceSeams.Default()).EvalMany(step);
+    });
 
     /// <summary>Reads an engine's compiled facts - annotations, rule index decisions, required capabilities, options - for assertions.</summary>
     /// <remarks>

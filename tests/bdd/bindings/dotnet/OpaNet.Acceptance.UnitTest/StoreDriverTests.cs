@@ -10,8 +10,10 @@ using Bdd.Suite.Actions;
 using Bdd.Suite.Model;
 using FluentAssertions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Moq;
 using OpaNet.Acceptance.Drivers;
 using OpaNet.Acceptance.Hosting;
+using OpaNet.Acceptance.Product;
 using OpaNet.Acceptance.Support;
 
 /// <summary>
@@ -133,7 +135,44 @@ public sealed class StoreDriverTests
         contend.Value("maxOpenWriters").Should().Be(1L);
         contend.Value("exceptions").Should().Be(0L);
         contend.Value("final").Should().Be(16L);
+        contend.Value("writersQueuedAtRelease").Should().Be(16L, "every writer was queued on W's write lock before W committed");
         Error(Step(run, "store.transact", "op: commit\ntransaction: W")).Value("type").Should().Be("ObjectDisposedException", "store.contend committed W");
+    }
+
+    [TestMethod]
+    public void Create_RefusedBecauseCleanupBegan_DisposesTheStoreAndForgetsIt()
+    {
+        var (run, context) = Begin();
+        context.Resources.DisposeAllAsync().GetAwaiter().GetResult();
+        var store = new Mock<IProductStore>();
+        var product = new Mock<IProductHost>();
+        product.Setup(p => p.CreateStore(It.IsAny<string>())).Returns(store.Object);
+        var request = FakeActionRequest.For("store.create", "data: { x: 1 }", run);
+
+        var act = () => new StoreDriver(context, ServiceSeams.Default(), product.Object).Create(StepReader.For(request));
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*cleanup began*");
+        store.Verify(s => s.Dispose(), Times.Once());
+        context.Items.Should().NotContainKey(StoreEntry.KeyOf("store"));
+    }
+
+    [TestMethod]
+    public void Contend_StepCancelledWhileWritersWait_CaseEndDrainsTheWorkersBeforeDisposingTheStore()
+    {
+        var (run, context) = Begin();
+        Step(run, "store.create", "data: { counter: 0 }");
+        Step(run, "store.transact", "op: beginWrite\ntransaction: W");
+        var entry = (StoreEntry)context.Items[StoreEntry.KeyOf("store")];
+        using var cancel = new CancellationTokenSource();
+        cancel.CancelAfter(TimeSpan.FromMilliseconds(200));
+
+        // W is held but not named in whileHeld, so the writers wait on the write lock until the step is cancelled.
+        var act = () => OpaNetActions.StoreContend(FakeActionRequest.For("store.contend", "path: /counter\nwriters: 4", run, cancellation: cancel.Token));
+
+        act.Should().Throw<ActionException>().WithMessage("*did not finish*");
+        var end = Step(run, "case.end", string.Empty);
+        ((System.Collections.IList)end.Value("leaks")!).Count.Should().Be(0);
+        entry.StillRunning.Should().BeFalse("case.end waited for every contend worker before it disposed the store");
     }
 
     [TestMethod]

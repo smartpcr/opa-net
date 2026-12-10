@@ -210,6 +210,18 @@ public sealed class Evaluator
             worker.work = action;
             worker.start.Release();
             worker.done.Wait();
+
+            // Park only after this caller consumed done: a worker parked before that could be popped by the next
+            // caller, whose done.Wait would take this call's signal and return before its own work ran.
+            if (Interlocked.Increment(ref idleCount) > MaxIdle)
+            {
+                Interlocked.Decrement(ref idleCount);
+                worker.start.Release(); // no work: the worker exits
+            }
+            else
+            {
+                Idle.Push(worker);
+            }
         }
 
         private void Loop()
@@ -218,8 +230,13 @@ public sealed class Evaluator
             while (true)
             {
                 this.start.Wait();
-                var action = this.work!;
+                var action = this.work;
                 this.work = null;
+                if (action is null)
+                {
+                    return;
+                }
+
                 try
                 {
                     action();
@@ -229,15 +246,7 @@ public sealed class Evaluator
                     Debug.Fail($"Evaluation work escaped its handler: {ex}");
                 }
 
-                // Signal before parking: only the caller that popped this worker waits on done.
                 this.done.Release();
-                if (Interlocked.Increment(ref idleCount) > MaxIdle)
-                {
-                    Interlocked.Decrement(ref idleCount);
-                    return;
-                }
-
-                Idle.Push(this);
             }
         }
     }

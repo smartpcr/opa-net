@@ -68,7 +68,18 @@ public sealed class StoreDriver : AcceptanceDriver
             throw step.Fail($"a store named '{name}' already exists in this case");
         }
 
-        this.Case.Resources.Push($"store {name}", entry);
+        try
+        {
+            this.Case.Resources.Push($"store {name}", entry, () => entry.StillRunning);
+        }
+        catch
+        {
+            // Cleanup has begun: the stack refused the store, so this step still owns it (only this registration).
+            this.Case.Items.TryRemove(new KeyValuePair<string, object>(key, entry));
+            entry.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            throw;
+        }
+
         return CaptureBuilder.For(step.Spec).Set("name", name).Build();
     }
 
@@ -150,8 +161,11 @@ public sealed class StoreDriver : AcceptanceDriver
     /// <c>store.contend</c>: runs <c>writers</c> tasks that each increment the number at <c>path</c>
     /// <c>incrementsPerWriter</c> times (<c>BeginWriteAsync</c>, <c>Read</c>, <c>Write</c>, <c>Commit</c>) and
     /// <c>readers</c> tasks that each read it once, and captures <c>{ final, exceptions, readsCompleted,
-    /// readsCompletedWhileHeld, writersCompleted, maxOpenWriters }</c>. With <c>whileHeld</c>, the writers queue behind that
-    /// open write transaction while the readers run, and the driver commits it once every reader has finished.
+    /// readsCompletedWhileHeld, writersCompleted, maxOpenWriters, writersQueuedAtRelease }</c>. The readers start only
+    /// once every writer has called <c>BeginWriteAsync</c>; with <c>whileHeld</c>, a writer whose call returned an
+    /// unfinished task is queued on the write lock, and the driver commits the held transaction once every reader has
+    /// finished. The workers belong to the store's entry: a step that times out leaves them to <c>case.end</c>, which
+    /// cancels and drains them before it disposes the store.
     /// </summary>
     public OrderedMap Contend(StepReader step)
     {
@@ -173,13 +187,21 @@ public sealed class StoreDriver : AcceptanceDriver
         }
 
         var store = entry.Store;
-        var token = step.Request.Cancellation;
-        var stats = new ContendStats { Open = held is null ? 0 : 1, MaxOpen = held is null ? 0 : 1, Held = held is null ? 0 : 1 };
+        var workers = CancellationTokenSource.CreateLinkedTokenSource(step.Request.Cancellation, entry.Stopping);
+        var token = workers.Token;
+        var stats = new ContendStats { Open = held is null ? 0 : 1, MaxOpen = held is null ? 0 : 1, Held = held is null ? 0 : 1, Unqueued = writers };
+        if (writers == 0)
+        {
+            stats.AllQueued.TrySetResult();
+        }
 
-        // The writers start first, so with whileHeld they are already queued on the write lock when the readers run.
-        var writing = Enumerable.Range(0, writers).Select(_ => Task.Run(() => Write(store, path, increments, stats, token), token)).ToArray();
-        var reading = Enumerable.Range(0, readers).Select(_ => Task.Run(() => Read(store, path, stats), token)).ToArray();
+        var writing = Enumerable.Range(0, writers).Select(_ => entry.Track(Task.Run(() => Write(store, path, increments, stats, token)))).ToArray();
+        var all = Task.WhenAll(writing);
+        _ = all.ContinueWith(_ => workers.Dispose(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+        Wait(step, stats.AllQueued.Task);
+        var reading = Enumerable.Range(0, readers).Select(_ => entry.Track(Task.Run(() => Read(store, path, stats)))).ToArray();
         Wait(step, Task.WhenAll(reading));
+        var queuedAtRelease = Volatile.Read(ref stats.Queued);
         if (held is not null)
         {
             Interlocked.Exchange(ref stats.Held, 0);
@@ -198,30 +220,44 @@ public sealed class StoreDriver : AcceptanceDriver
             }
         }
 
-        Wait(step, Task.WhenAll(writing));
+        Wait(step, all);
         object? final;
         using (var snapshot = store.BeginRead())
         {
             final = store.Read(snapshot, path) is { } json ? JsonText.Read(json) : null;
         }
 
-        return CaptureBuilder.For(step.Spec)
+        var capture = CaptureBuilder.For(step.Spec)
             .Set("final", final)
             .Set("exceptions", (long)stats.Exceptions)
             .Set("readsCompleted", (long)stats.Reads)
             .Set("readsCompletedWhileHeld", (long)stats.ReadsWhileHeld)
             .Set("writersCompleted", (long)stats.Writers)
-            .Set("maxOpenWriters", (long)stats.MaxOpen)
-            .Build();
+            .Set("maxOpenWriters", (long)stats.MaxOpen);
+        return (held is null ? capture : capture.Set("writersQueuedAtRelease", (long)queuedAtRelease)).Build();
     }
 
     private static async Task Write(IProductStore store, string path, int increments, ContendStats stats, CancellationToken token)
     {
+        var signalled = false;
         try
         {
             for (var i = 0; i < increments; i++)
             {
-                using var transaction = await store.BeginWriteAsync(System.Threading.Timeout.InfiniteTimeSpan, token).ConfigureAwait(false);
+                var pending = store.BeginWriteAsync(System.Threading.Timeout.InfiniteTimeSpan, token);
+                if (!signalled)
+                {
+                    // The product's BeginWriteAsync joins the write lock's queue before it returns an unfinished task.
+                    signalled = true;
+                    if (!pending.IsCompleted)
+                    {
+                        Interlocked.Increment(ref stats.Queued);
+                    }
+
+                    stats.Entered();
+                }
+
+                using var transaction = await pending.ConfigureAwait(false);
                 var open = Interlocked.Increment(ref stats.Open);
                 InterlockedMax(ref stats.MaxOpen, open);
                 try
@@ -250,6 +286,13 @@ public sealed class StoreDriver : AcceptanceDriver
         catch (Exception) when (!token.IsCancellationRequested)
         {
             Interlocked.Increment(ref stats.Exceptions);
+        }
+        finally
+        {
+            if (!signalled)
+            {
+                stats.Entered();
+            }
         }
 
         static string Show(object? value) => JsonText.Write(value, "store.contend");
@@ -390,6 +433,19 @@ public sealed class StoreDriver : AcceptanceDriver
         public int Reads;
         public int ReadsWhileHeld;
         public int Writers;
+        public int Queued;
+        public int Unqueued;
 #pragma warning restore SA1401
+
+        // Completes once every writer has called BeginWriteAsync (or ended without calling it).
+        public TaskCompletionSource AllQueued { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void Entered()
+        {
+            if (Interlocked.Decrement(ref this.Unqueued) == 0)
+            {
+                this.AllQueued.TrySetResult();
+            }
+        }
     }
 }

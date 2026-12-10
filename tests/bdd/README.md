@@ -460,10 +460,29 @@ product's `InMemoryStore` through `IStore` and `IStoreTransaction` (bridge `Brid
 - Every product exception is data: `error: { type, message, code }`, with `type` `StoreException` and `code` its OPA
   storage code (such as `storage_not_found_error`) for a product `StoreException`. `beginWrite` without `timeoutMs`
   waits until the step's `timeoutSec`; `beginWriteAsync` `cancelAfterMs: 0` is an already-cancelled token.
-- `store.contend` starts the writers first, then the readers; with `whileHeld` it commits that transaction once every
-  reader has finished. A writer counts itself open from `BeginWriteAsync` until just before `Commit`, so
-  `maxOpenWriters` is 1 exactly when the write lock serializes the writers. Two writers on one path never conflict in
-  `InMemoryStore`; they commit in turn (ES-5.12).
+- `store.contend` starts the writers first; with `whileHeld` it waits until every writer is queued on the write lock
+  (its `BeginWriteAsync` task still pending) before starting the readers, records `writersQueuedAtRelease`, and commits
+  that transaction once every reader has finished. A writer counts itself open from `BeginWriteAsync` until just
+  before `Commit`, so `maxOpenWriters` is 1 exactly when the write lock serializes the writers. Two writers on one path
+  never conflict in `InMemoryStore`; they commit in turn (ES-5.12).
+- The store owns its contention workers (`StoreEntry.Track`): a step that times out or is cancelled leaves them to the
+  store, and `case.end` cancels and drains them before disposing the transactions and the store. A store whose
+  registration is refused because cleanup began is disposed and removed again.
+
+`EngineDriver.EvalMany` (`Drivers/EngineDriver.EvalMany.cs`) backs `engine.evalMany` (Stage 5.5). It prepares the
+query once per engine through `IProductEngine.Prepare` (bridge `BridgeQuery`) and runs `iterations` evaluations with
+`Parallel.ForEachAsync` straight on the product's `PreparedQuery.EvaluateAsync`, never through the serialized
+`engine.eval` path:
+
+- With `swapTo`, iterations below `iterations / 2` use `engine`, the rest `swapTo`; `expect` then holds one value per
+  engine, otherwise one value for every input or one per input (inputs cycle). Undefined matches an expected `null`.
+- `seed` (default 42) plans which iterations are cancelled (`cancelRatio`); a cancelled iteration gets an
+  already-cancelled token, so the product raises `eval_cancel_error` without timing. Two runs with one seed cancel the
+  same iterations and return the same results.
+- Captures `total`, `ok`, `errors`, `cancelled`, `mismatches`, `mixedVersions` (a mismatching object or array whose
+  members each come from one of the two versions, and from both) and `errorCodes`, plus `seed`, `swapAt`,
+  `cancelPoints` and `values` (result multiset: value JSON, `undefined` or `error:<code>` with counts); with `swapTo`
+  also `versionsSeen` (how many of the two expected values were returned, BND-032).
 
 Smartpcr.BddSuite 0.8.1 sets `request.Ref` only when the run has a step observer (`suiterun --events`, or a
 `SuiteSession` whose `RunOptions.Observer` implements `IStepObserver`). The generated MSTest code calls

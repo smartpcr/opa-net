@@ -13,11 +13,14 @@ using OpaNet.Acceptance.Product;
 /// <summary>
 /// A store a case created with <c>store.create</c> and the transactions its <c>store.transact</c> steps named. A name
 /// stays bound to its transaction after commit, abort or dispose, so a later step on it reaches the product's own
-/// ended-transaction behaviour; <c>case.end</c> disposes every transaction (aborting any still open) and then the store.
+/// ended-transaction behaviour. The entry also owns the <c>store.contend</c> workers: <c>case.end</c> cancels them and
+/// waits for them to return, then disposes every transaction (aborting any still open) and then the store.
 /// </summary>
 public sealed class StoreEntry : IAsyncDisposable
 {
     private readonly ConcurrentDictionary<string, Named> transactions = new(StringComparer.Ordinal);
+    private readonly CancellationTokenSource stopping = new();
+    private readonly List<Task> workers = [];
     private int disposed;
 
     /// <summary>Initializes a new instance of the <see cref="StoreEntry"/> class.</summary>
@@ -36,6 +39,21 @@ public sealed class StoreEntry : IAsyncDisposable
 
     /// <summary>Gets the product store.</summary>
     public IProductStore Store { get; }
+
+    /// <summary>Gets the token cancelled when the entry is disposed; the contend workers observe it.</summary>
+    public CancellationToken Stopping => this.stopping.Token;
+
+    /// <summary>Gets a value indicating whether a tracked worker has not returned (asked after disposal).</summary>
+    public bool StillRunning
+    {
+        get
+        {
+            lock (this.workers)
+            {
+                return this.workers.Exists(w => !w.IsCompleted);
+            }
+        }
+    }
 
     /// <summary>Returns the <see cref="AcceptanceCase.Items"/> key of the store <paramref name="name"/>.</summary>
     public static string KeyOf(string name) => "store:" + name;
@@ -83,21 +101,52 @@ public sealed class StoreEntry : IAsyncDisposable
         }
     }
 
-    /// <inheritdoc/>
-    public ValueTask DisposeAsync()
+    /// <summary>Tracks a worker that uses the store, so disposal waits for it.</summary>
+    /// <returns><paramref name="worker"/>.</returns>
+    public Task Track(Task worker)
     {
-        if (Interlocked.Exchange(ref this.disposed, 1) == 0)
+        ArgumentNullException.ThrowIfNull(worker);
+        lock (this.workers)
         {
-            foreach (var named in this.transactions.Values)
-            {
-                // Idempotent in the product: an ended transaction ignores it, an open write transaction aborts.
-                named.Transaction.Dispose();
-            }
-
-            this.Store.Dispose();
+            this.workers.RemoveAll(w => w.IsCompleted);
+            this.workers.Add(worker);
         }
 
-        return ValueTask.CompletedTask;
+        return worker;
+    }
+
+    /// <inheritdoc/>
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref this.disposed, 1) != 0)
+        {
+            return;
+        }
+
+        await this.stopping.CancelAsync().ConfigureAwait(false);
+        Task[] running;
+        lock (this.workers)
+        {
+            running = [.. this.workers];
+        }
+
+        try
+        {
+            // The case's stop budget bounds this wait; a worker still running after it is reported by StillRunning.
+            await Task.WhenAll(running).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // A worker's own failure was counted by store.contend; cancelled workers end here too.
+        }
+
+        foreach (var named in this.transactions.Values)
+        {
+            // Idempotent in the product: an ended transaction ignores it, an open write transaction aborts.
+            named.Transaction.Dispose();
+        }
+
+        this.Store.Dispose();
     }
 
     private sealed class Named(IProductStoreTransaction transaction)
