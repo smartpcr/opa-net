@@ -1,0 +1,47 @@
+# Azure Pipelines twin of .github/workflows/e2e-cli-bundle-and-key-actions-h3.yml.
+# Story harness:IMPLEMENT-E2E-USING-, Phase 4 "CLI, Bundle and Key Actions H3", Stage 4.1 CLI Run Context Product Seam
+# (CliApp.Run through both overloads in-process, the src/OpaNet.Cli source scan over the checkout, read-only, and
+# dotnet pack src/OpaNet.Cli into a TempDirFixture checked by scripts/verify-packages.ps1).
+# Microsoft-hosted agents only: no lab pool, Key Vault, variable group or secret is needed, and no job runs docker
+# (docs/stories/harness-IMPLEMENT-E2E-USING/e2e-scenarios.md, Phase 4 Setup).
+trigger:
+  branches:
+    include: [ main ]
+
+pr:
+  branches:
+    include: [ '*' ]
+
+stages:
+  - stage: e2e
+    displayName: E2E - CLI, Bundle and Key Actions H3
+    jobs:
+      - job: e2e
+        displayName: e2e scenarios (OPANET_E2E_FS_ROOT unset)
+        strategy:
+          matrix:
+            linux_debug: { imageName: ubuntu-latest, configuration: Debug }
+            linux_release: { imageName: ubuntu-latest, configuration: Release }
+            windows_debug: { imageName: windows-latest, configuration: Debug }
+            windows_release: { imageName: windows-latest, configuration: Release }
+        pool:
+          vmImage: $(imageName)
+        steps:
+          - checkout: self
+            fetchDepth: 0
+
+          - task: UseDotNet@2
+            displayName: Setup .NET SDK
+            inputs:
+              packageType: sdk
+              useGlobalJson: true
+
+          - script: dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj --configuration $(configuration) --filter "Category=e2e&TestCategory=phase-cli-bundle-and-key-actions-h3" --logger trx --logger "console;verbosity=detailed" --results-directory $(Agent.TempDirectory)/TestResults
+            displayName: Run e2e scenarios
+
+          - task: PublishTestResults@2
+            displayName: Publish test results
+            condition: always()
+            inputs:
+              testResultsFormat: VSTest
+              testResultsFiles: '$(Agent.TempDirectory)/TestResults/*.trx'
