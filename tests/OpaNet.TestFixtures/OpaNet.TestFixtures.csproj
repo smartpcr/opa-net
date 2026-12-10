@@ -11,4 +11,9 @@
     <PackageReference Include="MSTest.TestFramework" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- LoopbackHttpFixture hosts Kestrel in the test process on 127.0.0.1:0. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
 </Project>

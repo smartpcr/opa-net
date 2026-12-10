@@ -1120,7 +1120,13 @@ distinct `capturedAtCommit` in the meta file, the script:
 2. requires the capture-tooling source to exist at `C` (`git cat-file -e C:<path of HarnessBaselineCapture.cs>`);
 3. requires `movedPaths` to be unchanged between `C` and the parent of the move PR's first move commit
    (`git diff --quiet C <pre-move> -- <movedPaths>`), so the capture describes the exact code that moved;
-4. runs the recorded `command` and `environment` in a fresh worktree of `C`, with `<out>` a new scratch directory;
+4. requires every entry's `command` to be exactly the recorded shape above (`dotnet test tests/<namespace of its
+   captureTest> -c Release --filter "FullyQualifiedName~HarnessBaselineCapture" --logger "trx;LogFileName=capture.trx"
+   --results-directory <out>/trx`) and its `environment` to be exactly `{ "OPANET_CAPTURE_BASELINES": "<out>/files" }`.
+   The meta file comes from the PR under review, so a command or environment of any other shape (an appended
+   statement, `DOTNET_STARTUP_HOOKS`, an MSBuild property variable) would run PR-authored code outside `C`; it fails
+   the verdict and is never run. It then runs the recorded `command` and `environment` in a fresh worktree of `C`,
+   with `<out>` a new scratch directory;
 5. parses `capture.trx` and requires every `captureTest` of those entries to be present, executed and `Passed`,
    with `notExecuted = 0`. A filter that matched nothing (VSTest exits 0 with 0 tests) fails here;
 6. requires every `file` of those entries to exist in `<out>/files`, then compares each with the committed file

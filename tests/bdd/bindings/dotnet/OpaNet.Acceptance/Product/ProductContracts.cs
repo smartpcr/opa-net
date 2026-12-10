@@ -73,6 +73,12 @@ public interface IProductEngine : IDisposable
     /// </summary>
     NodaTime.IClock ServicesClock { get; }
 
+    /// <summary>
+    /// Gets the outbound HTTP handler the engine's <c>BuiltinServices</c> holds, the one <c>http.send</c> will use:
+    /// the <c>services.http</c> stub's or scripted handler, or <see langword="null"/> when outbound HTTP is off.
+    /// </summary>
+    HttpMessageHandler? ServicesHttp { get; }
+
     /// <summary>Gets a value indicating whether the <c>RegoEngine</c> is still reachable (a weak reference).</summary>
     bool EngineAlive { get; }
 

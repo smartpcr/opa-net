@@ -76,7 +76,7 @@ public sealed partial class ProductBridgeHost
             }
 
             var engine = builder.Build();
-            return new EngineBuildOutcome(new BridgeEngine(engine, counters, services.Clock), [], Names(engine.Capabilities), []);
+            return new EngineBuildOutcome(new BridgeEngine(engine, counters, services.Clock, services.HttpHandler), [], Names(engine.Capabilities), []);
         }
         catch (RegoCompileException e)
         {
