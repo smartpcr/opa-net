@@ -72,9 +72,8 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
     public static object? FixtureKeys(ActionRequest request) =>
-        throw new NotImplementedException("fixture.keys: not implemented in the C# binding yet (tests/bdd/README.md)");
+        Invoke(request, () => KeyMaterialDriver.For(request).Keys(StepReader.For(request)));
 
     /// <summary>Generates a test CA and certificates signed by it, written to the workspace as PEM.</summary>
     /// <remarks>
@@ -82,14 +81,14 @@ public static partial class OpaNetActions
     /// <para>Parameters, read from <see cref="ActionRequest.Step"/>:</para>
     /// <list type="bullet">
     /// <item><c>certificates</c> (array, required): One entry per certificate: { name, subject, sans, usage (server|client), notBefore, notAfter, selfSigned }.</item>
+    /// <item><c>services</c> (object): Only { clock: ISO-8601 time with Z or an offset }: the instant entry dates and offsets count from; 2026-01-01T00:00:00Z by default. A real TLS client checks the real clock, so a certificate it validates needs an explicit notBefore/notAfter spanning the run.</item>
     /// </list>
     /// <para>Returns the value published under the step's captureAs, with <c>caPath</c>, <c>certs</c>.</para>
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
     public static object? FixtureCertificates(ActionRequest request) =>
-        throw new NotImplementedException("fixture.certificates: not implemented in the C# binding yet (tests/bdd/README.md)");
+        Invoke(request, () => KeyMaterialDriver.For(request).Certificates(StepReader.For(request)));
 
     /// <summary>Generates seeded test data - a JSON document, Rego modules, a bundle or a policy set - of a given size.</summary>
     /// <remarks>
@@ -120,14 +119,14 @@ public static partial class OpaNetActions
     /// <item><c>claims</c> (object, required)</item>
     /// <item><c>header</c> (object)</item>
     /// <item><c>key</c> (string): Private key path or HMAC secret.</item>
+    /// <item><c>services</c> (object): Only { clock: ISO-8601 time with Z or an offset }: the instant iat takes when claims give none; 2026-01-01T00:00:00Z by default.</item>
     /// </list>
     /// <para>Returns the value published under the step's captureAs, with <c>token</c>.</para>
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
     public static object? FixtureJwt(ActionRequest request) =>
-        throw new NotImplementedException("fixture.jwt: not implemented in the C# binding yet (tests/bdd/README.md)");
+        Invoke(request, () => KeyMaterialDriver.For(request).Jwt(StepReader.For(request)));
 
     /// <summary>Applies RFC 6902 JSON Patch operations to a JSON value or file, to derive a variant input from a base fixture.</summary>
     /// <remarks>
@@ -142,7 +141,6 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
     public static object? FixturePatchJson(ActionRequest request) =>
-        throw new NotImplementedException("fixture.patchJson: not implemented in the C# binding yet (tests/bdd/README.md)");
+        Invoke(request, () => KeyMaterialDriver.For(request).PatchJson(StepReader.For(request)));
 }

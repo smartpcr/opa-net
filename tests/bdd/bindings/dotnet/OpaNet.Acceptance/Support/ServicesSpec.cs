@@ -25,7 +25,7 @@ public sealed record ServicesSpec
     // Exact formats only: a free-form parse completes a partial input ("03:04:05", "Jan 2") from the real calendar
     // and assumes an offset for a missing one, so the instant would depend on when and where the case ran (HC-8).
     // Every format carries Z or an explicit offset; AssumeUniversal only makes the literal 'Z' mean UTC, not local.
-    private static readonly string[] InstantFormats =
+    internal static readonly string[] InstantFormats =
     [
         "yyyy'-'MM'-'dd'T'HH':'mm':'ss'Z'",
         "yyyy'-'MM'-'dd'T'HH':'mm':'ss'.'FFFFFFF'Z'",
