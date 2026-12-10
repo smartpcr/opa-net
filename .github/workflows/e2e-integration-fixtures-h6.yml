@@ -1,4 +1,5 @@
-# E2E for story harness:IMPLEMENT-E2E-USING-, Phase 7 "Integration Fixtures H6": Stage 7.1 Kubernetes Admission Fixtures
+# E2E for story harness:IMPLEMENT-E2E-USING-, Phase 7 "Integration Fixtures H6": Stage 7.1 Kubernetes Admission Fixtures,
+# Stage 7.2 Application Authorization Fixtures (testdata/integration/authz, suite 28, also engine.eval in-process)
 # and Stage 7.3 Infrastructure and Pipeline Fixtures.
 # Setup (docs/test-scenarios/implementation.md, Phase 7): Type compose, but no CI job runs docker or the compose file;
 # the fixtures are committed files read read-only from the checkout (service:repo-tree), and no Kubernetes cluster,
