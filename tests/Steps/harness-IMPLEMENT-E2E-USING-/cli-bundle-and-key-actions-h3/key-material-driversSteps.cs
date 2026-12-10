@@ -36,8 +36,10 @@ public sealed class KeyMaterialDriversSteps
 
     private static readonly StringComparison PathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
+    private readonly ScenarioContext scenarioContext;
     private readonly List<IDisposable> disposables = [];
     private readonly List<string> keyFiles = [];
+    private readonly List<string> certificateFiles = [];
 
     private object? run;
     private string? caseName;
@@ -58,6 +60,8 @@ public sealed class KeyMaterialDriversSteps
     private string? patchOperations;
     private string? patched;
 
+    public KeyMaterialDriversSteps(ScenarioContext scenarioContext) => this.scenarioContext = scenarioContext;
+
     [AfterScenario]
     public void Cleanup()
     {
@@ -66,7 +70,14 @@ public sealed class KeyMaterialDriversSteps
             // A scenario that stops before its own case.end still ends the case, so the run deletes the workspace.
             if (this.caseOpen)
             {
-                this.EndCase();
+                this.caseEnd = this.EndCase();
+
+                // Check the deletion before the DeleteDirectory safety net can hide leftovers; a scenario that has
+                // already failed keeps its own error.
+                if (this.scenarioContext.TestError is null)
+                {
+                    this.AssertCaseEndCleanedUp();
+                }
             }
         }
         finally
@@ -138,6 +149,18 @@ public sealed class KeyMaterialDriversSteps
         Directory.Exists(this.workspace).Should().BeFalse("case.end deletes the case workspace and its key material (HC-11)");
     }
 
+    [Then(@"^the workspace and every certificate and key PEM file no longer exist$")]
+    public void ThenTheCertificateMaterialIsGone()
+    {
+        this.certificateFiles.Should().HaveCount(5, "the CA certificate and key, and the leaf certificate, key and chain");
+        foreach (var file in this.certificateFiles)
+        {
+            File.Exists(file).Should().BeFalse("{0} goes with the workspace (HC-11)", file);
+        }
+
+        Directory.Exists(this.workspace).Should().BeFalse("case.end deletes the case workspace and its certificates (HC-11)");
+    }
+
     // ---------------- Scenario: JWT verifies with the generated key ----------------
 
     [Given(@"^fixture\.keys of an ""(ecdsa-p256)"" key with keyId ""([^""]+)""$")]
@@ -196,12 +219,12 @@ public sealed class KeyMaterialDriversSteps
         this.certificates = this.Step(
             "fixture.certificates",
             $"services: {{ clock: {AcceptanceBinding.Quote(clock)} }}\ncertificates: [{{ name: {AcceptanceBinding.Quote(name)}, usage: server, notAfter: 1d }}]");
-        this.AssertInWorkspace(Text(this.certificates, "caPath"));
-        this.AssertInWorkspace(Text(this.certificates, "caKeyPath"));
+        this.RecordCertificateFile(Text(this.certificates, "caPath"));
+        this.RecordCertificateFile(Text(this.certificates, "caKeyPath"));
         var entry = this.Entry(name);
         foreach (var key in new[] { "certPath", "keyPath", "chainPath" })
         {
-            this.AssertInWorkspace(Text(entry, key));
+            this.RecordCertificateFile(Text(entry, key));
         }
     }
 
@@ -333,6 +356,28 @@ public sealed class KeyMaterialDriversSteps
 
         JsonNode.Parse(File.ReadAllText(Path.Combine(folder, $"{keyId}.{kind}.jwk.json")))!["d"].Should().NotBeNull("the private JWK holds d");
         JsonNode.Parse(File.ReadAllText(Path.Combine(folder, $"{keyId}.{kind}.pub.jwk.json")))!["d"].Should().BeNull("the public JWK holds no d");
+    }
+
+    private void RecordCertificateFile(string path)
+    {
+        this.AssertInWorkspace(path);
+        File.Exists(path).Should().BeTrue("fixture.certificates writes {0}", path);
+        this.certificateFiles.Add(path);
+    }
+
+    /// <summary>The checks a scenario's own case.end steps make, for a case that only <see cref="Cleanup"/> ends.</summary>
+    private void AssertCaseEndCleanedUp()
+    {
+        Strings(AcceptanceBinding.Call(this.caseEnd!, "Value", "leaks")).Should().BeEmpty("case.end reports no leaked resources");
+        foreach (var file in this.keyFiles.Concat(this.certificateFiles))
+        {
+            File.Exists(file).Should().BeFalse("{0} goes with the workspace (HC-11)", file);
+        }
+
+        if (this.workspace is not null)
+        {
+            Directory.Exists(this.workspace).Should().BeFalse("case.end deletes the case workspace (HC-11)");
+        }
     }
 
     private void AssertInWorkspace(string path)

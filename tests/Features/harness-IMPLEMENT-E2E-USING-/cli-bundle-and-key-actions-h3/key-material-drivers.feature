@@ -28,6 +28,9 @@ Feature: cli_bundle_and_key_actions_h3_key_material_drivers
         Then the signature is valid
         And the claim "sub" is "alice" and "iat" equals 1704067200
         And the token with one signature bit flipped does not verify
+        When case.end runs
+        Then case.end reports no leaked resources
+        And the workspace and every PEM and JWK file of "es" no longer exist
 
     @service-local-fs @gate @ES-4.09
     Scenario: Certificate validity follows the injected clock
@@ -36,7 +39,9 @@ Feature: cli_bundle_and_key_actions_h3_key_material_drivers
         When the leaf PEM file is loaded from the workspace
         Then the leaf NotBefore is "2030-06-01T00:00:00Z" and NotAfter is "2030-06-02T00:00:00Z"
         And the leaf chains to the generated root CA at "2030-06-01T12:00:00Z" but not at "2030-06-03T00:00:00Z"
-
+                When case.end runs
+                Then case.end reports no leaked resources
+                And the workspace and every certificate and key PEM file no longer exist
     @in-process @gate @ES-4.10
     Scenario: JSON patch applies in order
         Given a case begun without a workspace
