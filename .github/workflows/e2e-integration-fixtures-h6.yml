@@ -1,11 +1,13 @@
-# E2E for story harness:IMPLEMENT-E2E-USING-, Phase 7 "Integration Fixtures H6", Stage 7.1 Kubernetes Admission Fixtures
-# and Stage 7.2 Application Authorization Fixtures (testdata/integration/authz, suite 28, also engine.eval in-process).
+# E2E for story harness:IMPLEMENT-E2E-USING-, Phase 7 "Integration Fixtures H6": Stage 7.1 Kubernetes Admission Fixtures,
+# Stage 7.2 Application Authorization Fixtures (testdata/integration/authz, suite 28, also engine.eval in-process)
+# and Stage 7.3 Infrastructure and Pipeline Fixtures.
 # Setup (docs/test-scenarios/implementation.md, Phase 7): Type compose, but no CI job runs docker or the compose file;
 # the fixtures are committed files read read-only from the checkout (service:repo-tree), and no Kubernetes cluster,
 # identity provider, cloud account or Terraform binary is involved. The scenarios load the built OpaNet.Acceptance.UnitTest
 # output (and the OpaNet.Acceptance binding beside it) and run the real IntegrationFixtureTests methods, GuardSuite,
-# GuardRules and the case.*, fixture.* and engine.build handlers in-process; scratch copies and case workspaces are
-# TempDirFixtures under the OS temp directory (OPANET_E2E_FS_ROOT unset). Nothing skips.
+# GuardRules and the case.*, fixture.*, engine.build and engine.eval handlers in-process; scratch copies, scratch git
+# repositories and case workspaces are TempDirFixtures under the OS temp directory (OPANET_E2E_FS_ROOT unset). Stage 7.3
+# runs `git check-attr` against the checkout, so the checkout keeps its git metadata. Nothing skips.
 # GitHub-hosted runners only, no secrets, nothing here publishes packages.
 #   - e2e: the Reqnroll scenarios of tests/Features/harness-IMPLEMENT-E2E-USING-/integration-fixtures-h6 on both OSes,
 #          Debug and Release.
