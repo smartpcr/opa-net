@@ -25,6 +25,9 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\..\..\..\src\OpaNet\OpaNet.csproj" />
+    <!-- cli.run (CliApp.Run(args, CliRunContext)) and bundle.write/read (BundleWriter, BundleReader). -->
+    <ProjectReference Include="..\..\..\..\..\src\OpaNet.Cli\OpaNet.Cli.csproj" />
+    <ProjectReference Include="..\..\..\..\..\src\OpaNet.Bundles\OpaNet.Bundles.csproj" />
     <!-- The contracts and ServiceSeams; resolved from the harness's load context, never copied here. -->
     <ProjectReference Include="..\OpaNet.Acceptance\OpaNet.Acceptance.csproj" Private="false" />
   </ItemGroup>

@@ -9,6 +9,9 @@
 namespace OpaNet.Acceptance;
 
 using Bdd.Suite.Actions;
+using OpaNet.Acceptance.Drivers;
+using OpaNet.Acceptance.Hosting;
+using OpaNet.Acceptance.Support;
 
 /// <summary>The opanet command line, run in-process through CliApp.</summary>
 public static partial class OpaNetActions
@@ -29,9 +32,11 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
-    public static object? CliRun(ActionRequest request) =>
-        throw new NotImplementedException("cli.run: not implemented in the C# binding yet (tests/bdd/README.md)");
+    public static object? CliRun(ActionRequest request) => Invoke(request, () =>
+    {
+        var step = StepReader.For(request);
+        return new CliDriver(AcceptanceRun.Of(request).For(request), ServiceSeams.Default()).Run(step);
+    });
 
     /// <summary>Starts an opanet command in-process in the background, for commands that keep running such as test --watch.</summary>
     /// <remarks>

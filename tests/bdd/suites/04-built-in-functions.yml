@@ -1313,6 +1313,24 @@ tests:
             matches: ^\d+\.\d+\.\d+
           - var: eval.value.version
             notEquals: 1.23.0
+      - and: the CLI's opa.runtime().env reads the variable cli.run injects
+        why: ES-4.02's observable check (D-21 (c)); CliRunContext.Environment is the run's environment, never the
+          process's.
+        action: cli.run
+        args: [eval, --format, json, opa.runtime().env.OPANET_PROBE]
+        env:
+          OPANET_PROBE: ctx
+        captureAs: withEnv
+        asserts:
+          - var: withEnv.json.result.0.expressions.0.value
+            equals: ctx
+      - and: without env the variable is undefined, whatever the process environment holds
+        action: cli.run
+        args: [eval, --format, json, opa.runtime().env.OPANET_PROBE]
+        captureAs: withoutEnv
+        asserts:
+          - var: withoutEnv.stdout
+            matches: '^\s*\{\}\s*$'
   - name: blt-039-debugging
     description: 'BLT-039 Debugging. OpaNet scenario(s): PAR-BI-19.'
     tags: [BLT-039, p0, PAR-BI-19, in-process, gate, new, cover, active, stage-h1]
