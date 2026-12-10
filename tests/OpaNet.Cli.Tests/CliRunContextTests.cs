@@ -64,6 +64,9 @@ public sealed class CliRunContextTests
             omitted.Environment.Should().NotContainKey(Probe, "an omitted environment is empty, not the process's");
             CliApp.ProcessEnvironment()[Probe].Should().Be("process", "only the three-argument overload snapshots the process");
             CliApp.Run(["eval", "-d", "policy.rego", "data.p"], injected).Should().Be(ExitCodes.Ok);
+            CliApp.Run(["eval", "-d", "policy.rego", "data.p"], omitted).Should().Be(ExitCodes.Ok);
+            injected.Environment.Should().Equal(new Dictionary<string, string> { [Probe] = "ctx" }, "a run never writes the context's environment");
+            omitted.Environment.Should().BeEmpty("a run never fills an omitted environment from the process");
         }
         finally
         {
