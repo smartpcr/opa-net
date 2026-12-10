@@ -1,0 +1,53 @@
+# E2E for story harness:IMPLEMENT-E2E-USING-, Phase 4 "CLI, Bundle and Key Actions H3", Stage 4.1 CLI Run Context
+# Product Seam.
+# Setup (docs/stories/harness-IMPLEMENT-E2E-USING/e2e-scenarios.md, Phase 4): Type compose, but no CI job runs docker or
+# the compose file (tests/e2e/h3-cli-bundle-keys/docker-compose.yml is an optional local Linux reproduction only).
+# Stage 4.1 runs CliApp.Run through both overloads in-process over InMemoryFileSystemView and StringConsole (no child
+# opanet process, no network, no opa binary), scans src/OpaNet.Cli of the checkout read-only, and packs src/OpaNet.Cli
+# into a TempDirFixture (under OPANET_E2E_FS_ROOT when set, else the OS temp directory) checked with
+# scripts/verify-packages.ps1 (pwsh, preinstalled on both images). No scenario skips.
+# GitHub-hosted runners only, no secrets, nothing here publishes packages.
+#   - e2e: the Reqnroll scenarios of tests/Features/harness-IMPLEMENT-E2E-USING-/cli-bundle-and-key-actions-h3 on both
+#          OSes, Debug and Release.
+# The plain solution gate (CliRunContextTests included) and the Release/ubuntu pack-and-verify steps run once, in the
+# build-and-test job of build.yml (Setup "CI runner"), so this workflow does not run the gate a second time.
+name: E2E - CLI, Bundle and Key Actions H3
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    name: e2e (${{ matrix.os }}, ${{ matrix.configuration }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        configuration: [Debug, Release]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Run e2e scenarios
+        run: dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj --configuration ${{ matrix.configuration }} --filter "Category=e2e&TestCategory=phase-cli-bundle-and-key-actions-h3" --logger trx --logger "console;verbosity=detailed" --results-directory TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-cli-bundle-and-key-actions-h3-${{ matrix.os }}-${{ matrix.configuration }}
+          path: TestResults/*.trx
