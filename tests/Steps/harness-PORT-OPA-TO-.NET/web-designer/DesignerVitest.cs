@@ -24,7 +24,17 @@ internal static class DesignerVitest
 {
     private const string E2eFolderName = "__forge_e2e__";
 
+    private const int MaxVitestAttempts = 3;
+
     private static readonly TimeSpan VitestTimeout = TimeSpan.FromMinutes(5);
+
+    // Vitest's own pool errors when its worker never answers within the hard-coded 60 s START_TIMEOUT (seen on a
+    // loaded host); the spec did not run at all, so only these errors earn a rerun, never a failed or skipped test.
+    private static readonly string[] WorkerStartFailures =
+    [
+        "[vitest-pool]: Failed to start ",
+        "[vitest-pool]: Timeout starting ",
+    ];
 
     /// <summary>
     /// Gets the gate every <c>npm ci</c>, staging and Vitest run in <c>web/designer</c> takes: <c>npm ci</c> replaces
@@ -89,18 +99,29 @@ internal static class DesignerVitest
 
                 var vitest = Path.Combine(DesignerDir, "node_modules", "vitest", "vitest.mjs");
                 File.Exists(vitest).Should().BeTrue("node_modules must be restored before a spec runs");
-                result = await RunAsync(
-                    "node",
-                    [vitest, "run", specRelative, "--reporter=json", $"--outputFile={reportFile}"],
-                    DesignerDir,
-                    env =>
+                for (var attempt = 1; ; attempt++)
+                {
+                    File.Delete(reportFile);
+                    File.Delete(observationFile);
+                    result = await RunAsync(
+                        "node",
+                        [vitest, "run", specRelative, "--reporter=json", $"--outputFile={reportFile}"],
+                        DesignerDir,
+                        env =>
+                        {
+                            env["FORGE_E2E_SPEC"] = specRelative;
+                            env["FORGE_E2E_INPUT"] = inputFile;
+                            env["FORGE_E2E_OBSERVATIONS"] = observationFile;
+                            env["CI"] = "true";
+                        },
+                        VitestTimeout);
+                    if (attempt == MaxVitestAttempts || !WorkerFailedToStart(result))
                     {
-                        env["FORGE_E2E_SPEC"] = specRelative;
-                        env["FORGE_E2E_INPUT"] = inputFile;
-                        env["FORGE_E2E_OBSERVATIONS"] = observationFile;
-                        env["CI"] = "true";
-                    },
-                    VitestTimeout);
+                        break;
+                    }
+
+                    output.WriteLine($"vitest {spec}: the pool worker did not start (attempt {attempt} of {MaxVitestAttempts}); rerunning:\n{result.Tail}");
+                }
             }
             finally
             {
@@ -186,6 +207,9 @@ internal static class DesignerVitest
         process.WaitForExit();
         return new ProcessResult(process.ExitCode, Tail(log));
     }
+
+    private static bool WorkerFailedToStart(ProcessResult result) =>
+        result.ExitCode != 0 && WorkerStartFailures.Any(m => result.Tail.Contains(m, StringComparison.Ordinal));
 
     // Removes stages a killed or timed-out run left behind; a stage that cannot be removed fails the run loudly
     // rather than lingering unnoticed behind the .gitignore entry. Runs under NodeGate, so no live stage exists.
