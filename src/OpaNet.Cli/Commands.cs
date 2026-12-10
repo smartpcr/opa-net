@@ -16,7 +16,7 @@ using OpaNet.Rego.Runtime;
 using OpaNet.Rego.Syntax;
 
 /// <summary>The command implementations behind <see cref="CliApp"/> (architecture.md 4.3).</summary>
-internal sealed class Commands(IConsole console, IFileSystemView files)
+internal sealed class Commands(CliRunContext context)
 {
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
@@ -26,13 +26,13 @@ internal sealed class Commands(IConsole console, IFileSystemView files)
         var version = ToRegoVersion(verb.RegoVersion);
         RejectExtra("eval", "query", verb.Extra);
         var pretty = ParseFormat(verb.Format, "json", "pretty") == "pretty";
-        var builder = new RegoEngineBuilder().WithRegoVersion(version);
+        var builder = this.NewEngineBuilder(version);
         if (verb.Capabilities is not null)
         {
             builder.WithCapabilities(this.LoadCapabilities(verb.Capabilities));
         }
 
-        var input = verb.Input is null ? null : RegoJson.Parse(files.ReadAllBytes(verb.Input));
+        var input = verb.Input is null ? null : RegoJson.Parse(context.Files.ReadAllBytes(verb.Input));
         ResultSet results;
         try
         {
@@ -47,7 +47,7 @@ internal sealed class Commands(IConsole console, IFileSystemView files)
             }
 
             var query = builder.Build().Prepare(verb.Query);
-            results = query.EvaluateAsync(input).GetAwaiter().GetResult();
+            results = query.EvaluateAsync(input, cancellationToken: context.Cancellation).GetAwaiter().GetResult();
         }
         catch (RegoCompileException ex)
         {
@@ -60,7 +60,7 @@ internal sealed class Commands(IConsole console, IFileSystemView files)
             return ExitCodes.Error;
         }
 
-        console.Out.Write(pretty ? OutputWriter.PrettyResult(results) : OutputWriter.JsonResult(results));
+        context.Console.Out.Write(pretty ? OutputWriter.PrettyResult(results) : OutputWriter.JsonResult(results));
         return (verb.Fail && results.IsUndefined) || (verb.FailDefined && !results.IsUndefined)
             ? ExitCodes.Error
             : ExitCodes.Ok;
@@ -73,12 +73,12 @@ internal sealed class Commands(IConsole console, IFileSystemView files)
         var exit = ExitCodes.Ok;
         foreach (var path in this.ExpandRegoFiles(verb.Paths))
         {
-            var source = Utf8.GetString(files.ReadAllBytes(path));
+            var source = Utf8.GetString(context.Files.ReadAllBytes(path));
             var tree = Parser.Instance.Parse(SourceText.From(source, path), new ParserOptions(version));
             var errors = OutputWriter.WithParseDetails(tree.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error), _ => source);
             if (errors.Count > 0)
             {
-                console.Error.WriteLine("failed to parse Rego: " + OutputWriter.ErrorText(errors, duringLoading: false));
+                context.Console.Error.WriteLine("failed to parse Rego: " + OutputWriter.ErrorText(errors, duringLoading: false));
                 exit = ExitCodes.Error;
                 continue;
             }
@@ -87,17 +87,17 @@ internal sealed class Commands(IConsole console, IFileSystemView files)
             var changed = !string.Equals(formatted, source, StringComparison.Ordinal);
             if (verb.List && changed)
             {
-                console.Out.WriteLine(path);
+                context.Console.Out.WriteLine(path);
             }
 
             if (verb.Write && changed)
             {
-                files.WriteAllBytes(path, Utf8.GetBytes(formatted));
+                context.Files.WriteAllBytes(path, Utf8.GetBytes(formatted));
             }
 
             if (!verb.Write && !verb.List)
             {
-                console.Out.Write(formatted);
+                context.Console.Out.Write(formatted);
             }
 
             if (verb.Fail && changed)
@@ -114,7 +114,7 @@ internal sealed class Commands(IConsole console, IFileSystemView files)
     {
         var version = ToRegoVersion(verb.RegoVersion);
         var json = ParseFormat(verb.Format, "pretty", "json") == "json";
-        var builder = new RegoEngineBuilder().WithRegoVersion(version);
+        var builder = this.NewEngineBuilder(version);
         if (verb.Capabilities is not null)
         {
             builder.WithCapabilities(this.LoadCapabilities(verb.Capabilities));
@@ -154,7 +154,7 @@ internal sealed class Commands(IConsole console, IFileSystemView files)
         var loading = errors.All(e => e.Code == DiagnosticCodes.ParseError);
         var sources = modules.GroupBy(m => m.Path, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Text, StringComparer.Ordinal);
         errors = OutputWriter.WithParseDetails(errors, file => sources.GetValueOrDefault(file));
-        console.Error.Write(json ? OutputWriter.JsonErrors(errors) : OutputWriter.ErrorText(errors, loading) + "\n");
+        context.Console.Error.Write(json ? OutputWriter.JsonErrors(errors) : OutputWriter.ErrorText(errors, loading) + "\n");
         return ExitCodes.Error;
     }
 
@@ -164,17 +164,17 @@ internal sealed class Commands(IConsole console, IFileSystemView files)
         var version = ToRegoVersion(verb.RegoVersion);
         RejectExtra("parse", "file", verb.Extra);
         ParseFormat(verb.Format, "json");
-        var source = Utf8.GetString(files.ReadAllBytes(verb.File));
+        var source = Utf8.GetString(context.Files.ReadAllBytes(verb.File));
         var tree = Parser.Instance.Parse(SourceText.From(source, verb.File), new ParserOptions(version));
         var (module, diagnostics) = AstLowerer.Lower(tree);
         var errors = OutputWriter.WithParseDetails(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error), _ => source);
         if (errors.Count > 0 || module is null)
         {
-            console.Error.WriteLine(OutputWriter.ErrorText(errors, duringLoading: false));
+            context.Console.Error.WriteLine(OutputWriter.ErrorText(errors, duringLoading: false));
             return ExitCodes.Error;
         }
 
-        console.Out.Write(OutputWriter.NormalizeNewLines(AstJsonWriter.Write(module)) + "\n");
+        context.Console.Out.Write(OutputWriter.NormalizeNewLines(AstJsonWriter.Write(module)) + "\n");
         return ExitCodes.Ok;
     }
 
@@ -223,7 +223,7 @@ internal sealed class Commands(IConsole console, IFileSystemView files)
 
             // opa build compiles the bundle and writes nothing when it does not compile; the bundle carries each
             // module's effective Rego version (manifest and per-file overrides) into the compile.
-            new RegoEngineBuilder().WithRegoVersion(version).AddBundle(bundle).Build();
+            this.NewEngineBuilder(version).AddBundle(bundle).Build();
         }
         catch (RegoCompileException ex)
         {
@@ -233,7 +233,7 @@ internal sealed class Commands(IConsole console, IFileSystemView files)
 
         using var archive = new MemoryStream();
         BundleWriter.Write(bundle, archive);
-        files.WriteAllBytes(verb.Output, archive.ToArray());
+        context.Files.WriteAllBytes(verb.Output, archive.ToArray());
         return ExitCodes.Ok;
     }
 
@@ -356,9 +356,22 @@ internal sealed class Commands(IConsole console, IFileSystemView files)
 
     private static bool IsJson(string path) => path.EndsWith(".json", StringComparison.Ordinal);
 
+    // Every engine of a run takes its builtin services and registry edits from the run context, so time.now_ns reads
+    // the context's clock (CliRunContext.Services, else CliRunContext.TimeProvider), never the real one in tests.
+    private RegoEngineBuilder NewEngineBuilder(RegoVersion version)
+    {
+        var builder = new RegoEngineBuilder().WithRegoVersion(version).WithBuiltinServices(context.ResolveBuiltinServices());
+        if (context.ConfigureBuiltins is { } configure)
+        {
+            builder.ConfigureBuiltins(configure);
+        }
+
+        return builder;
+    }
+
     private Capabilities LoadCapabilities(string value)
     {
-        if (!files.FileExists(value))
+        if (!context.Files.FileExists(value))
         {
             return value.TrimStart('v') == "1.23.0"
                 ? Capabilities.Opa_1_23_0
@@ -367,7 +380,7 @@ internal sealed class Commands(IConsole console, IFileSystemView files)
 
         try
         {
-            using var stream = new MemoryStream(files.ReadAllBytes(value), writable: false);
+            using var stream = new MemoryStream(context.Files.ReadAllBytes(value), writable: false);
             return Capabilities.Load(stream);
         }
         catch (Exception ex) when (ex is JsonException or FormatException or InvalidDataException or ArgumentException)
@@ -381,9 +394,9 @@ internal sealed class Commands(IConsole console, IFileSystemView files)
     private List<(string Path, string Text)> AddPolicyPath(RegoEngineBuilder builder, string path, bool includeData)
     {
         var loaded = new List<(string Path, string Text)>();
-        IEnumerable<(string Full, string Mount)> candidates = files.DirectoryExists(path)
-            ? files.EnumerateFiles(path).Select(f => (Join(path, f), f.Contains('/') ? f[..f.LastIndexOf('/')] : string.Empty))
-            : files.FileExists(path)
+        IEnumerable<(string Full, string Mount)> candidates = context.Files.DirectoryExists(path)
+            ? context.Files.EnumerateFiles(path).Select(f => (Join(path, f), f.Contains('/') ? f[..f.LastIndexOf('/')] : string.Empty))
+            : context.Files.FileExists(path)
                 ? [(path, string.Empty)]
                 : throw new FileNotFoundException($"stat {path}: no such file or directory", path);
 
@@ -391,13 +404,13 @@ internal sealed class Commands(IConsole console, IFileSystemView files)
         {
             if (IsRego(full))
             {
-                var text = Utf8.GetString(files.ReadAllBytes(full));
+                var text = Utf8.GetString(context.Files.ReadAllBytes(full));
                 builder.AddModule(full, text);
                 loaded.Add((full, text));
             }
             else if (includeData && IsJson(full))
             {
-                using var document = JsonDocument.Parse(files.ReadAllBytes(full));
+                using var document = JsonDocument.Parse(context.Files.ReadAllBytes(full));
                 builder.AddData(document, mount);
             }
         }
@@ -408,26 +421,26 @@ internal sealed class Commands(IConsole console, IFileSystemView files)
     // opa check -s: a file is the input schema; a directory maps a/b.json to schema.a.b.
     private void AddSchemas(RegoEngineBuilder builder, string path)
     {
-        IEnumerable<(string Full, string Reference)> schemas = files.DirectoryExists(path)
-            ? files.EnumerateFiles(path).Where(IsJson).Select(f => (Join(path, f), f[..^".json".Length].Replace('/', '.')))
+        IEnumerable<(string Full, string Reference)> schemas = context.Files.DirectoryExists(path)
+            ? context.Files.EnumerateFiles(path).Where(IsJson).Select(f => (Join(path, f), f[..^".json".Length].Replace('/', '.')))
             : [(path, "input")];
         foreach (var (full, reference) in schemas)
         {
-            using var document = JsonDocument.Parse(files.ReadAllBytes(full));
+            using var document = JsonDocument.Parse(context.Files.ReadAllBytes(full));
             builder.AddSchema(reference, document);
         }
     }
 
     private IBundleSource OpenBundle(string path) =>
-        files.DirectoryExists(path)
-            ? new InMemoryBundleSource(files.EnumerateFiles(path).Select(f => new BundleEntry(f, files.ReadAllBytes(Join(path, f)))))
-            : new TarGzBundleSource(new MemoryStream(files.ReadAllBytes(path), writable: false));
+        context.Files.DirectoryExists(path)
+            ? new InMemoryBundleSource(context.Files.EnumerateFiles(path).Select(f => new BundleEntry(f, context.Files.ReadAllBytes(Join(path, f)))))
+            : new TarGzBundleSource(new MemoryStream(context.Files.ReadAllBytes(path), writable: false));
 
     // A build root: a directory contributes its files relative to itself, a file contributes itself by name.
     private List<BundleEntry> ReadBuildRoot(string root) =>
-        files.DirectoryExists(root)
-            ? [.. files.EnumerateFiles(root).Select(f => new BundleEntry(f, files.ReadAllBytes(Join(root, f))))]
-            : [new BundleEntry(Path.GetFileName(root), files.ReadAllBytes(root))];
+        context.Files.DirectoryExists(root)
+            ? [.. context.Files.EnumerateFiles(root).Select(f => new BundleEntry(f, context.Files.ReadAllBytes(Join(root, f))))]
+            : [new BundleEntry(Path.GetFileName(root), context.Files.ReadAllBytes(root))];
 
     // The plain build paths share one bundle namespace, so two of them that map to the same bundle file (e.g.
     // a/policy.rego and b/policy.rego, or two directories with a root data.json) are a usage error, not a silent clash.
@@ -437,7 +450,7 @@ internal sealed class Commands(IConsole console, IFileSystemView files)
         var sources = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var path in paths)
         {
-            var directory = files.DirectoryExists(path);
+            var directory = context.Files.DirectoryExists(path);
             foreach (var entry in this.ReadBuildRoot(path))
             {
                 var source = directory ? Join(path, entry.Path) : path;
@@ -458,9 +471,9 @@ internal sealed class Commands(IConsole console, IFileSystemView files)
     {
         foreach (var path in paths)
         {
-            if (files.DirectoryExists(path))
+            if (context.Files.DirectoryExists(path))
             {
-                foreach (var file in files.EnumerateFiles(path).Where(IsRego))
+                foreach (var file in context.Files.EnumerateFiles(path).Where(IsRego))
                 {
                     yield return Join(path, file);
                 }
@@ -478,11 +491,11 @@ internal sealed class Commands(IConsole console, IFileSystemView files)
         var detailed = OutputWriter.WithParseDetails(
             errors,
             file => entries.Where(e => file.TrimStart('/') == e.Path.TrimStart('/')).Select(e => Utf8.GetString(e.Content.Span)).FirstOrDefault());
-        console.Error.WriteLine(OutputWriter.ErrorText(detailed, loading));
+        context.Console.Error.WriteLine(OutputWriter.ErrorText(detailed, loading));
     }
 
     private void WriteEvalErrors(IReadOnlyList<Diagnostic> errors, bool pretty, string text)
     {
-        console.Out.Write(pretty ? text + "\n" : OutputWriter.JsonErrors(errors));
+        context.Console.Out.Write(pretty ? text + "\n" : OutputWriter.JsonErrors(errors));
     }
 }
