@@ -425,6 +425,27 @@ Every suite runs `case.begin` in `beforeEach` and `case.end` in `afterEach` (the
   without it a folder target falls back to a directory junction (no privilege needed, and still a link every write
   refuses), while a file target fails the step with `op symlink needs symlink privilege on Windows`.
 
+`HttpStubDriver` (`Drivers/HttpStubDriver.cs`) backs `httpstub.start`, `httpstub.requests` and `httpstub.update`
+(Stage 5.1, `service:loopback-http`):
+
+- A stub is a `LoopbackHttpFixture` (`tests/OpaNet.TestFixtures`): Kestrel in the test process on `127.0.0.1:0`, the
+  port read back from the OS into the captured `url`. It is registered on the case's `ResourceStack` as
+  `httpstub <name>`, so `case.end` stops it and releases the port; a request handler still running afterwards is a leak.
+  `LoopbackHttpFixture.cs` is the only test source the hygiene rule `socket-bind` allows to bind a socket.
+- A route is `{ method, path, status, headers, body, json, delayMs, fault, abort }` or `{ method, path, sequence:
+  [responses] }` (served in order, the last one repeating; `httpstub.update` starts every sequence over). `path` is
+  exact, with the query only when it contains `?`; an unmatched request gets 404 and is journaled too. `json` sets
+  `Content-Type: application/json` unless `headers` gives one. `fault` is `reset`, `timeout` (never answers) or
+  `truncated` (half the announced body, then abort); `abort: true` is `fault: reset`. Any other key, `body` with `json`,
+  or response keys next to `sequence` fail the step.
+- `delayMs` waits on the stub's own `FakeTimeProvider` (`HttpStubDriver.TimeOf`), never on the real clock; nothing
+  advances it until an engine shares it (PG-17, D-17 (d)).
+- `tls: { cert, key }` names PEM files (relative to the workspace). `engine.build` `services.http: <stub>` gets
+  `HttpStubDriver.ClientHandler`, which sends any URL to the stub (keeping the authority in `Host`) and trusts exactly
+  its certificate.
+- `httpstub.requests` captures `{ count, requests }` in arrival order, each `{ method, path, query, url, headers, body,
+  matched, cancelled }`; `path` filters them.
+
 Smartpcr.BddSuite 0.8.1 sets `request.Ref` only when the run has a step observer (`suiterun --events`, or a
 `SuiteSession` whose `RunOptions.Observer` implements `IStepObserver`). The generated MSTest code calls
 `Bdd.Suite.Testing.BddSuiteRun`, whose run has none, and no run setting, environment variable or
@@ -544,5 +565,5 @@ need exists:
 **Action proposals not adopted yet** (from authoring; add them with *Declare action* when a case needs them):
 `host.await` with a background `host.request`, `host.logs`, `host.inspect`, `syntax.corpus`, an in-process
 `lsp.request`, `tool.pack` / `tool.update`, `engine.evalMany` `swapEvery` and `engines`, httpstub route options
-`fault`, `abort`, `pathPrefix` and `requireClientCertificate`, `fs.read` `allocatedBytes`, `ci.*` checks for other
+`pathPrefix`, `echoPath` and `requireClientCertificate` and `tls.clientCa`, `fs.read` `allocatedBytes`, `ci.*` checks for other
 platforms.

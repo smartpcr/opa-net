@@ -70,8 +70,16 @@ public static class HygieneRules
     /// <summary>A fixed loopback port (<c>localhost:5000</c>, <c>127.0.0.1:8181</c>) or a bind call with a literal port other than 0.</summary>
     public const string FixedPort = "fixed-port";
 
+    /// <summary>
+    /// Any socket bind, even to loopback port 0 (<c>new TcpListener</c>, <c>TcpListener.Create</c>, <c>new UdpClient(port)</c>,
+    /// <c>.Listen(IPAddress...)</c>, <c>ListenLocalhost</c>, <c>UseUrls</c>, <c>.Bind(new IPEndPoint...)</c>): only
+    /// <c>LoopbackHttpFixture</c> may bind. A bind that already breaks <see cref="NonLoopbackBind"/> or
+    /// <see cref="FixedPort"/> reports that rule only.
+    /// </summary>
+    public const string SocketBind = "socket-bind";
+
     /// <summary>Gets every rule id.</summary>
-    public static IReadOnlyList<string> All { get; } = [RealClock, TickCount, UnseededRandom, Dns, RealWait, NonLoopbackBind, FixedPort];
+    public static IReadOnlyList<string> All { get; } = [RealClock, TickCount, UnseededRandom, Dns, RealWait, NonLoopbackBind, FixedPort, SocketBind];
 }
 
 /// <summary>
@@ -106,6 +114,11 @@ public static class HygieneScanner
     // TcpListener(port) and TcpListener.Create(port). An IPEndPoint's first argument is an address, never a port.
     private static readonly Regex BindCall = new(
         @"(?:\b(?<callee>TcpListener\s*\.\s*Create|TcpListener|UdpClient)|\bIPEndPoint|\.Listen(?=\s*\(\s*IPAddress\b))\s*\((?<args>(?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)",
+        RegexOptions.CultureInvariant);
+
+    // Every API that binds a socket, with its argument list; `new UdpClient` binds only when given a port.
+    private static readonly Regex SocketBindCall = new(
+        @"(?:\bnew\s+(?<udp>UdpClient)|\bnew\s+TcpListener|\bTcpListener\s*\.\s*Create|\.Listen(?=\s*\(\s*IPAddress\b)|\bListen(?:Localhost|AnyIP)|\bUseUrls|\.Bind(?=\s*\(\s*new\s+IPEndPoint\b))\s*\((?<args>(?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)",
         RegexOptions.CultureInvariant);
 
     private static readonly Regex TrailingPort = new(@",\s*[1-9][0-9]*\s*$", RegexOptions.CultureInvariant);
@@ -273,6 +286,23 @@ public static class HygieneScanner
     private static IEnumerable<(int Index, string Rule)> Matches(string text)
     {
         var (code, literals) = SourceMask.Split(text);
+        var matches = RuleMatches(code, literals).ToList();
+        var bindFindings = matches.Where(m => m.Rule is HygieneRules.NonLoopbackBind or HygieneRules.FixedPort).Select(m => m.Index).ToArray();
+        foreach (Match match in SocketBindCall.Matches(code))
+        {
+            var args = match.Groups["args"].Value.Trim();
+            var bindsPort = !match.Groups["udp"].Success || (args.Length > 0 && !args.StartsWith("AddressFamily", StringComparison.Ordinal));
+            if (bindsPort && !bindFindings.Any(i => i >= match.Index && i < match.Index + match.Length))
+            {
+                matches.Add((match.Index, HygieneRules.SocketBind));
+            }
+        }
+
+        return matches;
+    }
+
+    private static IEnumerable<(int Index, string Rule)> RuleMatches(string code, string literals)
+    {
         foreach (var (rule, pattern) in CodeRules)
         {
             foreach (Match match in pattern.Matches(code))

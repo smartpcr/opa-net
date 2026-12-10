@@ -105,7 +105,7 @@ public sealed partial class EngineDriver : AcceptanceDriver
             this.ReadData(step),
             bundles,
             this.ReadSchemas(step),
-            ServiceSeams.From(services),
+            ServiceSeams.From(services, stub => HttpStubDriver.ClientHandler(this.Case, stub)),
             testBuiltins,
             probe);
         // Taken before the build, so a rego.compile activity the build leaves running is counted too.
