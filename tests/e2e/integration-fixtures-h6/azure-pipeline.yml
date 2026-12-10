@@ -2,6 +2,7 @@
 # Story harness:IMPLEMENT-E2E-USING-, Phase 7 "Integration Fixtures H6", Stage 7.1 Kubernetes Admission Fixtures: the
 # committed testdata/integration/k8s fixtures and suite 27 read read-only from the checkout, and the real
 # IntegrationFixtureTests methods, GuardSuite, GuardRules and the case.*, fixture.* and engine.build handlers in-process.
+# Stage 7.2 Application Authorization Fixtures: testdata/integration/authz and suite 28 the same way, plus engine.eval.
 # Microsoft-hosted agents only: no lab pool, Key Vault, variable group or secret is needed, no job runs docker, and no
 # cluster, identity provider or cloud emulator is started (docs/test-scenarios/implementation.md, Phase 7 Setup).
 trigger:
