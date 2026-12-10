@@ -30,10 +30,29 @@ public sealed partial class EngineDriver
     /// </para>
     /// <para>
     /// <c>cancelRatio</c> picks the cancelled iterations from <c>Random(seed)</c> before any evaluation starts, so the
-    /// same seed cancels the same iterations (<c>cancelPoints</c>). A picked evaluation is handed an already cancelled
-    /// token: the product still receives the call and raises its own <c>eval_cancel_error</c>, and the outcome does
-    /// not depend on thread timing. The step's own cancellation reaches the running evaluations through the loop's
-    /// token, and the loop returns only after every evaluation has returned.
+    /// same seed cancels the same iterations (<c>cancelPoints</c>). Where a picked iteration is cancelled depends on
+    /// its engine:
+    /// </para>
+    /// <list type="bullet">
+    /// <item>
+    /// An engine with a <c>behavior: block</c> test builtin (<see cref="TestBuiltinProbe.Blocking"/>): the evaluation
+    /// gets its own token, live when the call starts, and is cancelled in flight, from inside the blocking builtin.
+    /// The probe's <see cref="TestBuiltinProbe.WatchFlow"/> reports each evaluation's own entries, and the picked
+    /// evaluations are cancelled in waves (<see cref="CancelWave"/>): once as many of them are inside the builtin as
+    /// can be (<c>parallelism</c>, or the picked evaluations still outstanding when fewer), all their tokens are
+    /// cancelled at once. The builtin wakes on <c>BuiltinContext.CancellationToken</c> and the product raises
+    /// <c>eval_cancel_error</c>. A picked evaluation that returns without entering a blocking builtin is not
+    /// cancelled; an evaluation that is not picked and enters one waits until the step's <c>timeoutSec</c>.
+    /// </item>
+    /// <item>
+    /// Any other engine: the evaluation is handed an already cancelled token, so the product still receives the call
+    /// and raises its own <c>eval_cancel_error</c>, and the outcome does not depend on thread timing. A query with no
+    /// blocking point has no in-flight moment that a cancellation can hit reproducibly.
+    /// </item>
+    /// </list>
+    /// <para>
+    /// The step's own cancellation reaches the running evaluations through the loop's token, and the loop returns only
+    /// after every evaluation has returned.
     /// </para>
     /// </remarks>
     /// <returns>
@@ -79,9 +98,14 @@ public sealed partial class EngineDriver
             cancelAt[i] = ratio > 0 && random.NextDouble() < ratio;
         }
 
-        var first = Prepare(step, this.Built(step, step.Text("engine") ?? "default"), queryText);
-        var second = swap is null ? first : Prepare(step, this.Built(step, swap), queryText);
+        var firstEntry = this.Built(step, step.Text("engine") ?? "default");
+        var secondEntry = swap is null ? firstEntry : this.Built(step, swap);
+        var first = Prepare(step, firstEntry.Engine!, queryText);
+        var second = swap is null ? first : Prepare(step, secondEntry.Engine!, queryText);
+        var firstProbe = firstEntry.Probe is { Blocking.Count: > 0 } p1 ? p1 : null;
+        var secondProbe = secondEntry.Probe is { Blocking.Count: > 0 } p2 ? p2 : null;
         var swapAt = swap is null ? iterations : iterations / 2;
+        var wave = new CancelWave(parallelism, Enumerable.Range(0, iterations).Count(i => cancelAt[i] && (i < swapAt ? firstProbe : secondProbe) is not null));
         var outcomes = new QueryOutcome[iterations];
         var options = new ParallelOptions { MaxDegreeOfParallelism = parallelism, CancellationToken = step.Request.Cancellation };
         try
@@ -90,8 +114,13 @@ public sealed partial class EngineDriver
             Parallel.ForEachAsync(Enumerable.Range(0, iterations), options, async (i, token) =>
             {
                 var query = i < swapAt ? first : second;
+                var probe = i < swapAt ? firstProbe : secondProbe;
                 var input = inputs[i % inputs.Length];
-                if (cancelAt[i])
+                if (!cancelAt[i])
+                {
+                    outcomes[i] = await query.EvaluateAsync(input, token).ConfigureAwait(false);
+                }
+                else if (probe is null)
                 {
                     using var cancelled = new CancellationTokenSource();
                     cancelled.Cancel();
@@ -99,7 +128,18 @@ public sealed partial class EngineDriver
                 }
                 else
                 {
-                    outcomes[i] = await query.EvaluateAsync(input, token).ConfigureAwait(false);
+                    // Linked to the loop's token, so the step's timeoutSec still ends an evaluation no wave releases.
+                    using var source = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    var evaluation = wave.Start(source);
+                    probe.WatchFlow(evaluation.Entered);
+                    try
+                    {
+                        outcomes[i] = await query.EvaluateAsync(input, source.Token).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        evaluation.Finished();
+                    }
                 }
             }).GetAwaiter().GetResult();
         }
@@ -251,12 +291,99 @@ public sealed partial class EngineDriver
         return map;
     }
 
-    private IProductEngine Built(StepReader step, string name)
+    private EngineEntry Built(StepReader step, string name)
     {
         var entry = this.Case.Items.TryGetValue(EngineEntry.KeyOf(name), out var value) && value is EngineEntry found
             ? found
             : throw step.Fail($"no engine named '{name}' was built in this case");
-        return entry.Engine
-            ?? throw step.Fail($"engine '{name}' did not build: {string.Join("; ", entry.BuildErrors.Select(e => e.Message))}");
+        return entry.Engine is not null
+            ? entry
+            : throw step.Fail($"engine '{name}' did not build: {string.Join("; ", entry.BuildErrors.Select(e => e.Message))}");
+    }
+
+    /// <summary>
+    /// Cancels the picked evaluations of engines with a blocking test builtin in waves. A wave is due once every
+    /// outstanding picked evaluation that can be in flight is inside a blocking builtin: <c>parallelism</c> of them,
+    /// or all still outstanding when fewer remain. Its tokens are then cancelled together, so the evaluations wake from
+    /// the builtin at once. A picked evaluation that returns without entering a blocking builtin stops being
+    /// outstanding, so the next wave never waits for it.
+    /// </summary>
+    private sealed class CancelWave(int parallelism, int outstanding)
+    {
+        private readonly object gate = new();
+        private readonly List<Evaluation> waiting = [];
+        private int outstanding = outstanding;
+
+        /// <summary>Starts tracking one picked evaluation cancelled through <paramref name="source"/>.</summary>
+        public Evaluation Start(CancellationTokenSource source) => new(this, source);
+
+        private void OnEntered(Evaluation evaluation)
+        {
+            lock (this.gate)
+            {
+                if (evaluation.State != EvaluationState.Running)
+                {
+                    return;
+                }
+
+                evaluation.State = EvaluationState.Waiting;
+                this.waiting.Add(evaluation);
+                this.ReleaseIfDue();
+            }
+        }
+
+        private void OnFinished(Evaluation evaluation)
+        {
+            lock (this.gate)
+            {
+                if (evaluation.State == EvaluationState.Released)
+                {
+                    return;
+                }
+
+                // Returned without a wave: it never entered, or the step's own cancellation ended it.
+                this.waiting.Remove(evaluation);
+                evaluation.State = EvaluationState.Released;
+                this.outstanding--;
+                this.ReleaseIfDue();
+            }
+        }
+
+        // Under gate. Cancelled while the gate is held, so a source is never cancelled after its evaluation disposed it.
+        private void ReleaseIfDue()
+        {
+            if (this.waiting.Count == 0 || this.waiting.Count < Math.Min(parallelism, this.outstanding))
+            {
+                return;
+            }
+
+            foreach (var evaluation in this.waiting)
+            {
+                evaluation.State = EvaluationState.Released;
+                evaluation.Source.Cancel();
+            }
+
+            this.outstanding -= this.waiting.Count;
+            this.waiting.Clear();
+        }
+
+        /// <summary>One picked evaluation: <see cref="Entered"/> is its probe watch, <see cref="Finished"/> runs once it returned.</summary>
+        public sealed class Evaluation(CancelWave wave, CancellationTokenSource source)
+        {
+            public CancellationTokenSource Source => source;
+
+            public EvaluationState State { get; set; }
+
+            public void Entered() => wave.OnEntered(this);
+
+            public void Finished() => wave.OnFinished(this);
+        }
+
+        public enum EvaluationState
+        {
+            Running,
+            Waiting,
+            Released,
+        }
     }
 }

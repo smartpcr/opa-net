@@ -501,9 +501,13 @@ query once per engine through `IProductEngine.Prepare` (bridge `BridgeQuery`) an
 
 - With `swapTo`, iterations below `iterations / 2` use `engine`, the rest `swapTo`; `expect` then holds one value per
   engine, otherwise one value for every input or one per input (inputs cycle). Undefined matches an expected `null`.
-- `seed` (default 42) plans which iterations are cancelled (`cancelRatio`); a cancelled iteration gets an
-  already-cancelled token, so the product raises `eval_cancel_error` without timing. Two runs with one seed cancel the
-  same iterations and return the same results.
+- `seed` (default 42) plans which iterations are cancelled (`cancelRatio`); two runs with one seed cancel the same
+  iterations (`cancelPoints`). On an engine with a `behavior: block` test builtin, a picked evaluation starts with a live
+  token and is cancelled in flight: `TestBuiltinProbe.WatchFlow` reports that evaluation's own entries into the builtin,
+  and once as many picked evaluations are blocked as can be (`parallelism`, or the picked evaluations still outstanding
+  when fewer) all their tokens are cancelled at once, so the builtin wakes on `BuiltinContext.CancellationToken`
+  (REL-024, CON-014). On any other engine a picked iteration gets an already-cancelled token, so the product raises
+  `eval_cancel_error` without timing and two runs with one seed return the same results.
 - Captures `total`, `ok`, `errors`, `cancelled`, `mismatches`, `mixedVersions` (a mismatching object or array whose
   members each come from one of the two versions, and from both) and `errorCodes`, plus `seed`, `swapAt`,
   `cancelPoints` and `values` (result multiset: value JSON, `undefined` or `error:<code>` with counts); with `swapTo`

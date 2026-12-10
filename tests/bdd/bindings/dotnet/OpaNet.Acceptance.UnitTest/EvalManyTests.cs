@@ -90,6 +90,29 @@ public sealed class EvalManyTests
         ((OrderedMap)storm.Value("errorCodes")!).Value(EngineDriver.CancelCode).Should().Be(64L);
     }
 
+    // A pre-cancelled token would raise eval_cancel_error before evaluation starts and never enter test.block, so the
+    // entry count proves each evaluation was cancelled in flight, and the step returning proves the builtin woke.
+    [TestMethod]
+    [DataRow(64, 64, DisplayName = "one wave")]
+    [DataRow(16, 40, DisplayName = "waves of 16, then 8")]
+    public void EvalMany_CancelRatioOneOnBlockingBuiltin_EachEvaluationEntersTheBuiltinAndIsReleasedByItsCancellation(int parallelism, int iterations)
+    {
+        var run = FakeActionRequest.NewRun();
+        var context = run.Begin(CaseKey.From(FakeActionRequest.For("case.begin", string.Empty, run)));
+        Step(run, "engine.build", "modules:\n  b.rego: \"package b\\nr if test.block()\\n\"\ncustomBuiltins:\n  - { name: test.block, decl: { args: [], result: boolean }, behavior: block }");
+        var probe = ((EngineEntry)context.Items[EngineEntry.KeyOf("default")]!).Probe!;
+
+        // The step's budget: without the waves every evaluation would block until it, and the step would time out.
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var storm = Step(run, "engine.evalMany", $"query: data.b.r\nparallelism: {parallelism}\niterations: {iterations}\ncancelRatio: 1.0", timeout.Token);
+
+        probe.Entries("test.block").Should().Be(iterations, "every evaluation reached test.block before it was cancelled");
+        storm.Value("cancelled").Should().Be((long)iterations);
+        storm.Value("errors").Should().Be(0L);
+        ((OrderedMap)storm.Value("errorCodes")!).Value(EngineDriver.CancelCode).Should().Be((long)iterations);
+        ((List<object?>)storm.Value("cancelPoints")!).Should().HaveCount(iterations);
+    }
+
     [TestMethod]
     public void EvalMany_ResultMixingBothVersions_CountsAsMixedVersion()
     {
@@ -127,9 +150,9 @@ public sealed class EvalManyTests
         return run;
     }
 
-    private static OrderedMap Step(AcceptanceRun run, string action, string yaml)
+    private static OrderedMap Step(AcceptanceRun run, string action, string yaml, CancellationToken cancellation = default)
     {
-        var request = FakeActionRequest.For(action, yaml, run);
+        var request = FakeActionRequest.For(action, yaml, run, cancellation: cancellation);
         return (OrderedMap)(action switch
         {
             "engine.build" => OpaNetActions.EngineBuild(request),
