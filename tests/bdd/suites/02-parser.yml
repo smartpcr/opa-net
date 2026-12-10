@@ -80,7 +80,7 @@ tests:
   - name: par-002-reject-invalid-syntax
     description: >-
       PAR-002 Reject invalid syntax. OpaNet scenario(s): PAR-002, E2E-P2-02, E2E-P2-14, E2E-P2-06, PAR-CLI-07.
-    tags: [PAR-002, p0, E2E-P2-02, E2E-P2-14, E2E-P2-06, PAR-CLI-07, in-process, gate, existing, cover, pending, stage-h1]
+    tags: [PAR-002, p0, E2E-P2-02, E2E-P2-14, E2E-P2-06, PAR-CLI-07, in-process, gate, existing, cover, active, stage-h1]
     examples:
       - source: 'package p
 
@@ -595,7 +595,7 @@ tests:
             isTrue: true
   - name: par-010-parse-deeply-nested-expressions
     description: 'PAR-010 Parse deeply nested expressions. OpaNet scenario(s): PAR-010, E2E-P2-08.'
-    tags: [PAR-010, p1, E2E-P2-08, in-process, gate, existing, cover, pending, stage-h1]
+    tags: [PAR-010, p1, E2E-P2-08, in-process, gate, existing, cover, active, stage-h1]
     steps:
       - given: an expression wrapped in 1,001 levels of parentheses
         action: core.set

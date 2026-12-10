@@ -16,7 +16,7 @@ afterEach:
 tests:
   - name: sdk-001-initialize-embedded-opa-instance
     description: 'SDK-001 Initialize embedded OPA instance. OpaNet scenario(s): E2E-P4-01.'
-    tags: [SDK-001, p0, E2E-P4-01, in-process, gate, existing, cover, pending, stage-h1]
+    tags: [SDK-001, p0, E2E-P4-01, in-process, gate, existing, cover, active, stage-h1]
     steps:
       - given: a RegoEngineBuilder with default options (Rego v2, Capabilities.Supported)
         action: core.set
@@ -59,7 +59,7 @@ tests:
             isTrue: true
   - name: sdk-002-load-policy-programmatically
     description: 'SDK-002 Load policy programmatically. OpaNet scenario(s): E2E-P4-01.'
-    tags: [SDK-002, p0, E2E-P4-01, in-process, gate, existing, cover, pending, stage-h1]
+    tags: [SDK-002, p0, E2E-P4-01, in-process, gate, existing, cover, active, stage-h1]
     steps:
       - given: a RegoEngineBuilder
         action: core.set
@@ -104,7 +104,7 @@ tests:
       SDK-003 Load data programmatically. OpaNet scenario(s): E2E-P4-07, PAR-EMB-08. The three AddData calls go through engine.build
       options.addData (an ordered list of { value, path }) because engine.build data mounts only at the root (08/14 proposals:
       engine.build dataMounts).
-    tags: [SDK-003, p0, E2E-P4-07, PAR-EMB-08, in-process, gate, new, cover, pending, stage-h1]
+    tags: [SDK-003, p0, E2E-P4-07, PAR-EMB-08, in-process, gate, new, cover, active, stage-h1]
     steps:
       - given: 'AddData({"a": {"x": 1}}), AddData({"y": 2}, "a") and AddData({"z": 3}, "b/c"), each JsonDocument disposed
           after the call'
@@ -186,7 +186,7 @@ tests:
             equals: 'Data conflict: data.a.x is already defined.'
   - name: sdk-004-evaluate-policy-through-rego-package
     description: 'SDK-004 Evaluate policy through rego package. OpaNet scenario(s): E2E-P4-01.'
-    tags: [SDK-004, p0, E2E-P4-01, in-process, gate, existing, cover, pending, stage-h1]
+    tags: [SDK-004, p0, E2E-P4-01, in-process, gate, existing, cover, active, stage-h1]
     steps:
       - given: an engine built from "authz.rego"
         action: engine.build
@@ -235,7 +235,7 @@ tests:
         action: core.noop
   - name: sdk-006-prepare-query
     description: 'SDK-006 Prepare query. OpaNet scenario(s): E2E-P4-01, E2E-P4-02.'
-    tags: [SDK-006, p0, E2E-P4-01, E2E-P4-02, in-process, gate, existing, cover, pending, stage-h1]
+    tags: [SDK-006, p0, E2E-P4-01, E2E-P4-02, in-process, gate, existing, cover, active, stage-h1]
     steps:
       - given: an engine built from "authz.rego"
         action: engine.build
@@ -621,7 +621,7 @@ tests:
     description: >-
       SDK-014 Reconfigure embedded instance. OpaNet scenario(s): PAR-EMB-02, PAR-EMB-10. Split under ID-10: v1/sdk Configure
       with plugin config (PG-28) is the out case sdk-014-reconfigure-embedded-instance-scope-gated.
-    tags: [SDK-014, p0, PAR-EMB-02, PAR-EMB-10, in-process, gate, new, merge, pending, stage-h1]
+    tags: [SDK-014, p0, PAR-EMB-02, PAR-EMB-10, in-process, gate, new, merge, active, stage-h1]
     steps:
       - given: 'engine A built with data {"cfg": {"mode": "a"}} and its prepared query "data.cfg.mode"'
         action: engine.build
@@ -1143,7 +1143,7 @@ tests:
   - name: sdk-020-handle-evaluation-errors-programmatically
     description: >-
       SDK-020 Handle evaluation errors programmatically. OpaNet scenario(s): E2E-P4-02, E2E-P4-10.
-    tags: [SDK-020, p0, E2E-P4-02, E2E-P4-10, in-process, gate, existing, cover, pending, stage-h1]
+    tags: [SDK-020, p0, E2E-P4-02, E2E-P4-10, in-process, gate, existing, cover, active, stage-h1]
     steps:
       - given: the module "p := 1 if true" and "p := 2 if true" in package x
         action: engine.build
@@ -1171,7 +1171,7 @@ tests:
           - var: conflict.error.code
             equals: eval_conflict_error
           - var: conflict.error.message
-            contains: complete rules must not produce multiple outputs
+            contains: rule data.x.p produced conflicting values
       - and: a module "p if { x > 1 }" throws RegoCompileException whose Errors[0] has code "rego_unsafe_var_error", message
           "var x is unsafe" and row 2
         action: engine.build

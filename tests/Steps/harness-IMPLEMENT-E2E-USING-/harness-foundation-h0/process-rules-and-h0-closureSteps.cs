@@ -248,18 +248,9 @@ public sealed class ProcessRulesAndH0ClosureSteps
         this.output.WriteLine($"{stage}: {status}, closedIn {Get(entry, "ClosedIn")}");
     }
 
-    [Given("no case under {string} carries the {string} tag")]
-    public void GivenNoCaseCarriesTheTag(string suitesDirectory, string tag)
-    {
-        var tagLists = Directory.GetFiles(RepoPath(suitesDirectory), "*.yml")
-            .SelectMany(file => File.ReadLines(file).Select(line => (File: Path.GetFileName(file), Match: Regex.Match(line, @"^\s+tags:\s*\[(?<tags>[^\]]*)\]"))))
-            .Where(t => t.Match.Success)
-            .Select(t => (t.File, Tags: t.Match.Groups["tags"].Value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)))
-            .ToList();
-        tagLists.Should().Contain(t => t.Tags.Contains("pending"), "the case tag lists were read");
-        tagLists.Where(t => t.Tags.Contains(tag, StringComparer.Ordinal)).Select(t => t.File)
-            .Should().BeEmpty("H0 closes with no case switched on");
-    }
+    [Given("the cases under {string} carrying the {string} tag are exactly the {int} cases of the closed stages in {string}")]
+    public void GivenTheTaggedCasesAreTheClosedStageCases(string suitesDirectory, string tag, int expected, string stagesFile) =>
+        ClosedStageActiveSet.AssertTaggedCasesAreTheClosedStageCases(RepoPath(suitesDirectory), RepoPath(stagesFile), tag, expected);
 
     [Given("the built {string} over the checkout exits {int}")]
     public async Task GivenTheBuiltCommandExits(string command, int exitCode)
@@ -337,7 +328,7 @@ public sealed class ProcessRulesAndH0ClosureSteps
     {
         XNamespace ns = TrxNamespace;
         var counters = this.Trx(dll).Descendants(ns + "Counters").Single();
-        ((int)counters.Attribute("executed")!).Should().Be(executed, "no case carries 'active'");
+        ((int)counters.Attribute("executed")!).Should().Be(executed, "the gate runs the expanded tests of the active cases");
         ((int)counters.Attribute("notExecuted")!).Should().Be(notExecuted);
         ((int)counters.Attribute("total")!).Should().Be(executed + notExecuted);
     }
@@ -393,7 +384,15 @@ public sealed class ProcessRulesAndH0ClosureSteps
     {
         ((int?)this.Verification["journalLines"]).Should().Be(journalLines);
         ((int?)this.Verification["trxResults"]).Should().Be(trxResults);
-        File.Exists(Path.Combine(this.resultsDirectory!, JournalFile)).Should().BeFalse("no case.begin ran, so no journal line was written");
+        var journal = Path.Combine(this.resultsDirectory!, JournalFile);
+        if (journalLines == 0)
+        {
+            File.Exists(journal).Should().BeFalse("no case.begin ran, so no journal line was written");
+        }
+        else
+        {
+            File.ReadLines(journal).Count(line => line.Length > 0).Should().Be(journalLines, "each case.begin writes one journal line");
+        }
     }
 
     // ---------------- helpers ----------------

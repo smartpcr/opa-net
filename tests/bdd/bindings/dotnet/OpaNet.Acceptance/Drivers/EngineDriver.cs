@@ -48,7 +48,10 @@ public sealed partial class EngineDriver : AcceptanceDriver
         this.product = product ?? ProductLoadContext.Host;
     }
 
-    /// <summary>Runs <c>engine.build</c>; a rebuild under the same name replaces and disposes the previous engine.</summary>
+    /// <summary>
+    /// Runs <c>engine.build</c>; a rebuild under the same name that builds replaces and disposes the previous engine,
+    /// and one that fails leaves a previously built engine in place.
+    /// </summary>
     /// <returns>The capture: <c>ok, name, errors, errorCount, profile, missingBuiltins</c>.</returns>
     public OrderedMap Build(StepReader step)
     {
@@ -110,6 +113,22 @@ public sealed partial class EngineDriver : AcceptanceDriver
         var outcome = this.product.BuildEngine(spec);
 
         var key = EngineEntry.KeyOf(name);
+        var capture = CaptureBuilder.For(step.Action)
+            .Set("ok", outcome.Errors.Count == 0)
+            .Set("name", name)
+            .Errors(outcome.Errors)
+            .Set("errorCount", (long)outcome.Errors.Count)
+            .Set("profile", outcome.Profile.Cast<object?>().ToList())
+            .Set("missingBuiltins", outcome.MissingBuiltins.Cast<object?>().ToList())
+            .Build();
+
+        // A host swaps in a new engine only once it builds: a failed rebuild leaves the engine already serving that
+        // name in place, as a write transaction that never commits leaves the store unchanged (STO-006).
+        if (outcome.Engine is null && this.Case.Items.TryGetValue(key, out var serving) && serving is EngineEntry { Engine: not null })
+        {
+            return capture;
+        }
+
         var version = 1;
         if (this.Case.Items.TryRemove(key, out var previous) && previous is EngineEntry old)
         {
@@ -134,14 +153,7 @@ public sealed partial class EngineDriver : AcceptanceDriver
             this.Case.Resources.Push($"engine {name}", entry, () => entry.StillRunning);
         }
 
-        return CaptureBuilder.For(step.Action)
-            .Set("ok", outcome.Errors.Count == 0)
-            .Set("name", name)
-            .Errors(outcome.Errors)
-            .Set("errorCount", (long)outcome.Errors.Count)
-            .Set("profile", outcome.Profile.Cast<object?>().ToList())
-            .Set("missingBuiltins", outcome.MissingBuiltins.Cast<object?>().ToList())
-            .Build();
+        return capture;
     }
 
     /// <summary>Runs <c>engine.eval</c>: prepares the query and evaluates it <c>repeat</c> times.</summary>
@@ -190,9 +202,10 @@ public sealed partial class EngineDriver : AcceptanceDriver
         }
 
         var results = outcome.ResultsJson.Select(JsonText.Read).ToList();
-        var trace = outcome.TraceJson is { } traceJson ? (List<object?>)JsonText.Read(traceJson)! : [];
+        // Off means no trace at all (OPA's nil Explanation), not an empty one (BLT-039).
+        var trace = outcome.TraceJson is { } traceJson ? (List<object?>)JsonText.Read(traceJson)! : null;
         var traceCounts = new OrderedMap();
-        foreach (var group in trace.OfType<OrderedMap>().GroupBy(e => (string)e.Value("op")!).OrderBy(g => g.Key, StringComparer.Ordinal))
+        foreach (var group in (trace ?? []).OfType<OrderedMap>().GroupBy(e => (string)e.Value("op")!).OrderBy(g => g.Key, StringComparer.Ordinal))
         {
             traceCounts.Set(group.Key, (long)group.Count());
         }
@@ -225,7 +238,8 @@ public sealed partial class EngineDriver : AcceptanceDriver
             .Set("builtinCalls", calls)
 
             // OpaNet has no nondeterministic-builtin cache (OPA's NDBuiltinCache); nothing is ever cached.
-            .Set("ndCacheEntries", 0L);
+            .Set("ndCacheEntries", 0L)
+            .Set("query", outcome.Query);
         if (outcome.Error is { } error)
         {
             capture.Error(error);

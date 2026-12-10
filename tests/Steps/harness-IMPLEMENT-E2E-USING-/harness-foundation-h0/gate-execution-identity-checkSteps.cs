@@ -382,21 +382,10 @@ public sealed class GateExecutionIdentityCheckSteps
         this.findings.Should().ContainSingle().Which.Should().Be(finding);
     }
 
-    // ---------------- Gate run with an empty active set (service:vstest-trx) ----------------
-    [Given("no case under {string} carries the {string} tag")]
-    public void GivenNoCaseCarriesTheTag(string suitesDirectory, string tag)
-    {
-        var suites = Directory.GetFiles(RepoPath(suitesDirectory), "*.yml");
-        suites.Should().NotBeEmpty();
-        var tagLists = suites
-            .SelectMany(file => File.ReadLines(file).Select(line => (File: Path.GetFileName(file), Match: Regex.Match(line, @"^\s+tags:\s*\[(?<tags>[^\]]*)\]"))))
-            .Where(t => t.Match.Success)
-            .Select(t => (t.File, Tags: t.Match.Groups["tags"].Value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)))
-            .ToList();
-        tagLists.Should().Contain(t => t.Tags.Contains("pending"), "the case tag lists were read");
-        tagLists.Where(t => t.Tags.Contains(tag, StringComparer.Ordinal)).Select(t => t.File)
-            .Should().BeEmpty("no case is switched on before its stage closes");
-    }
+    // ---------------- Gate run with the active set of the closed stages (service:vstest-trx) ----------------
+    [Given("the cases under {string} carrying the {string} tag are exactly the {int} cases of the closed stages in {string}")]
+    public void GivenTheTaggedCasesAreTheClosedStageCases(string suitesDirectory, string tag, int expected, string stagesFile) =>
+        ClosedStageActiveSet.AssertTaggedCasesAreTheClosedStageCases(RepoPath(suitesDirectory), RepoPath(stagesFile), tag, expected);
 
     [When("the gate's dotnet test runs {string} with the TRX logger into a fresh results directory, with OPANET_ACCEPTANCE_JOURNAL set to {string} there")]
     public async Task WhenTheGateRuns(string projects, string journal)
@@ -421,8 +410,8 @@ public sealed class GateExecutionIdentityCheckSteps
         }
     }
 
-    [Then("the results directory holds {string} with selection {string} and ledgerCases {int}")]
-    public void ThenTheResultsDirectoryHoldsTheManifest(string file, string selection, int ledgerCases)
+    [Then("the results directory holds {string} with selection {string}, ledgerCases {int} and {int} expected case rows and TRX tests")]
+    public void ThenTheResultsDirectoryHoldsTheManifest(string file, string selection, int ledgerCases, int expandedTests)
     {
         var path = this.ResultsPath(file);
         File.Exists(path).Should().BeTrue("AcceptanceGuardTests writes {0} beside {1}", file, JournalVariable);
@@ -430,8 +419,8 @@ public sealed class GateExecutionIdentityCheckSteps
         ((string?)manifest["schema"]).Should().Be("opanet-acceptance-expected/v1");
         ((string?)manifest["selection"]).Should().Be(selection);
         ((int?)manifest["ledgerCases"]).Should().Be(ledgerCases);
-        manifest["expectedCaseRows"]!.AsArray().Should().BeEmpty();
-        manifest["expectedTrxTests"]!.AsArray().Should().BeEmpty();
+        manifest["expectedCaseRows"]!.AsArray().Should().HaveCount(expandedTests);
+        manifest["expectedTrxTests"]!.AsArray().Should().HaveCount(expandedTests);
     }
 
     [Then("the results directory holds exactly one TRX of {string}, reporting total {int} and notExecuted {int}")]
@@ -472,7 +461,15 @@ public sealed class GateExecutionIdentityCheckSteps
     {
         ((int?)this.Verification["journalLines"]).Should().Be(journalLines);
         ((int?)this.Verification["trxResults"]).Should().Be(trxResults);
-        File.Exists(this.ResultsPath(JournalFile)).Should().BeFalse("no case.begin ran, so no journal line was written");
+        var journal = this.ResultsPath(JournalFile);
+        if (journalLines == 0)
+        {
+            File.Exists(journal).Should().BeFalse("no case.begin ran, so no journal line was written");
+        }
+        else
+        {
+            File.ReadLines(journal).Count(line => line.Length > 0).Should().Be(journalLines, "each case.begin writes one journal line");
+        }
     }
 
     // ---------------- helpers ----------------

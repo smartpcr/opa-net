@@ -23,10 +23,10 @@ stages:
     provides: [core.*, wait, case.begin, case.end]
   - id: stage-h1
     kind: harness
-    status: open
-    closedIn: null
+    status: closed
+    closedIn: pr-118
     needs: [stage-h0]
-    owes: 33
+    owes: 30
     provides: [fixture.workspace, fixture.writeFiles, fixture.copy, fixture.generate, fs.read, fs.list, fs.mutate,
       engine.build, engine.eval, engine.inspect, engine.dispose, compile.check, syntax.parse, syntax.format]
   - id: stage-h2
@@ -93,8 +93,8 @@ stages:
     status: open
     closedIn: null
     needs: [stage-h2, stage-h5]
-    owes: 3
-    cases: [BLT-010, BLT-011, FUZ-009]
+    owes: 4
+    cases: [BLT-010, BLT-011, CMP-014, FUZ-009]
   - id: stage-pg-07
     kind: product
     status: open
@@ -149,15 +149,15 @@ stages:
     status: open
     closedIn: null
     needs: [stage-h2, stage-h3, stage-h4]
-    owes: 5
-    cases: [CMP-005, CMP-015, EVA-015, REGO-012, REGO-028]
+    owes: 6
+    cases: [CMP-005, CMP-015, EVA-007, EVA-015, REGO-012, REGO-028]
   - id: stage-pg-17
     kind: product
     status: open
     closedIn: null
     needs: [stage-h1, stage-h2, stage-h3, stage-h4]
-    owes: 12
-    cases: [BLT-042, BLT-043, CON-009, EVA-016, EVA-017, EVA-023, EVA-024, EVA-025, PLG-015, REL-012, REL-013, SDK-011]
+    owes: 13
+    cases: [BLT-042, BLT-043, CON-009, EVA-016, EVA-017, EVA-023, EVA-024, EVA-025, PLG-015, REL-012, REL-013, SDK-011, SEC-027]
   - id: stage-pg-18
     kind: product
     status: open

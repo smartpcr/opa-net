@@ -79,9 +79,13 @@ public static class HandlerErrors
 /// <param name="File">The file of the location, if known.</param>
 /// <param name="Row">The 1-based row, if known.</param>
 /// <param name="Col">The 1-based column, if known.</param>
-public sealed record ProductError(string Code, string Message, string? File = null, int? Row = null, int? Col = null)
+/// <param name="Details">The detail lines OPA prints under the message (a type error's <c>left  : number</c>); none when empty.</param>
+public sealed record ProductError(string Code, string Message, string? File = null, int? Row = null, int? Col = null, IReadOnlyList<string>? Details = null)
 {
-    /// <summary>Returns <c>{ code, message, location: { file, row, col } }</c>; <c>location</c> only when one is known.</summary>
+    /// <summary>
+    /// Returns <c>{ code, message, location: { file, row, col }, details: [...] }</c>; <c>location</c> only when one is
+    /// known, <c>details</c> only when there are any.
+    /// </summary>
     public OrderedMap ToMap()
     {
         var map = new OrderedMap();
@@ -94,6 +98,11 @@ public sealed record ProductError(string Code, string Message, string? File = nu
             location.Set("row", (long?)this.Row);
             location.Set("col", (long?)this.Col);
             map.Set("location", location);
+        }
+
+        if (this.Details is { Count: > 0 } details)
+        {
+            map.Set("details", details.Cast<object?>().ToList());
         }
 
         return map;

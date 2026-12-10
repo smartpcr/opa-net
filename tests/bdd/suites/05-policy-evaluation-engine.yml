@@ -15,7 +15,7 @@ afterEach:
 tests:
   - name: eva-001-evaluate-policy-returning-true
     description: 'EVA-001 Evaluate policy returning true. OpaNet scenario(s): E2E-P4-01.'
-    tags: [EVA-001, p0, E2E-P4-01, in-process, gate, existing, cover, pending, stage-h1]
+    tags: [EVA-001, p0, E2E-P4-01, in-process, gate, existing, cover, active, stage-h1]
     steps:
       - given: a default RegoEngineBuilder with authz.rego and a prepared query "data.authz.allow"
         action: engine.build
@@ -96,7 +96,7 @@ tests:
             equals: ${capture.dir.caseCount}
   - name: eva-003-evaluate-undefined-decision
     description: 'EVA-003 Evaluate undefined decision. OpaNet scenario(s): E2E-P4-01.'
-    tags: [EVA-003, p0, E2E-P4-01, in-process, gate, existing, cover, pending, stage-h1]
+    tags: [EVA-003, p0, E2E-P4-01, in-process, gate, existing, cover, active, stage-h1]
     steps:
       - given: a default RegoEngineBuilder with authz.rego and a prepared query "data.authz.allow"
         action: engine.build
@@ -385,7 +385,7 @@ tests:
             equals: s4
   - name: eva-007-evaluate-conflicting-rule-results
     description: 'EVA-007 Evaluate conflicting rule results. OpaNet scenario(s): E2E-P4-10.'
-    tags: [EVA-007, p0, E2E-P4-10, in-process, gate, existing, cover, pending, stage-h1]
+    tags: [EVA-007, p0, E2E-P4-10, in-process, gate, existing, cover, pending, stage-pg-14]
     steps:
       - given: the module "p := 1 if true" and "p := 2 if true"
         action: engine.build
@@ -409,10 +409,11 @@ tests:
           - var: eval.error.code
             equals: eval_conflict_error
       - and: its message equals upstream's text
+        why: opa 1.23.0 lists each conflicting value with its rule's location (v1/topdown/conflicts.go).
         action: core.noop
         asserts:
           - var: eval.error.message
-            equals: complete rules must not produce multiple outputs
+            equals: "rule data.x.p produced conflicting values:\n  1 at x.rego:3\n  2 at x.rego:5"
   - name: eva-008-evaluate-missing-input
     description: 'EVA-008 Evaluate missing input. OpaNet scenario(s): PAR-EMB-03.'
     tags: [EVA-008, p0, PAR-EMB-03, in-process, gate, new, cover, pending, stage-h3]
@@ -479,7 +480,7 @@ tests:
             isTrue: true
   - name: eva-009-evaluate-null-input
     description: 'EVA-009 Evaluate null input. OpaNet scenario(s): PAR-EMB-03.'
-    tags: [EVA-009, p0, PAR-EMB-03, in-process, gate, new, cover, pending, stage-h1]
+    tags: [EVA-009, p0, PAR-EMB-03, in-process, gate, new, cover, active, stage-h1]
     steps:
       - given: module "kind := type_name(input)" and "missing if not input" in package x
         action: engine.build
@@ -1713,7 +1714,7 @@ tests:
       - action: host.stop
   - name: eva-021-built-in-execution-failure
     description: 'EVA-021 Built-in execution failure. OpaNet scenario(s): PAR-ENG-09, E2E-P4-10.'
-    tags: [EVA-021, p0, PAR-ENG-09, E2E-P4-10, in-process, gate, new, merge, pending, stage-h1]
+    tags: [EVA-021, p0, PAR-ENG-09, E2E-P4-10, in-process, gate, new, merge, active, stage-h1]
     steps:
       - given: module "default allow := false", "allow if to_number(input.limit) > 10" and "other := 1"
         action: engine.build
@@ -2037,7 +2038,7 @@ tests:
         action: core.noop
   - name: eva-027-evaluation-tracing
     description: 'EVA-027 Evaluation tracing. OpaNet scenario(s): E2E-P4-09, E2E-P4-12, E2E-P4-13.'
-    tags: [EVA-027, p1, E2E-P4-09, E2E-P4-12, E2E-P4-13, in-process, gate, existing, cover, pending, stage-h1]
+    tags: [EVA-027, p1, E2E-P4-09, E2E-P4-12, E2E-P4-13, in-process, gate, existing, cover, active, stage-h1]
     steps:
       - given: '"s contains 1 if input.a or input.b" at v2 and input {"a":true,"b":true}'
         action: engine.build

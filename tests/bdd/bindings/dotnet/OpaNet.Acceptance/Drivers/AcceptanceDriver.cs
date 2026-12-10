@@ -77,7 +77,11 @@ public abstract class AcceptanceDriver
         };
     }
 
-    /// <summary>Reads <c>modules</c> (file name to source) and <c>modulePaths</c> (workspace files).</summary>
+    /// <summary>
+    /// Reads <c>modules</c> (file name to source) and <c>modulePaths</c> (workspace files). A module path is named as
+    /// given, except that an absolute path inside the case's workspace is named by its workspace-relative path, as
+    /// <c>opa</c> names a module by the path it was loaded from (POL-008).
+    /// </summary>
     protected List<ModuleSource> ReadModules(StepReader step)
     {
         var modules = new List<ModuleSource>();
@@ -104,10 +108,23 @@ public abstract class AcceptanceDriver
                 throw step.Fail($"parameter 'modulePaths': {full} does not exist");
             }
 
-            modules.Add(new ModuleSource(path, File.ReadAllText(full)));
+            modules.Add(new ModuleSource(this.ModuleName(path), File.ReadAllText(full)));
         }
 
         return modules;
+    }
+
+    private string ModuleName(string path)
+    {
+        if (!Path.IsPathRooted(path) || this.Case.Workspace is not { } workspace)
+        {
+            return path;
+        }
+
+        var relative = Path.GetRelativePath(workspace, Path.GetFullPath(path));
+        return relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative)
+            ? path
+            : relative.Replace('\\', '/');
     }
 
     // supported and v1.23.0 name the built-in profiles; anything else is a capabilities file.

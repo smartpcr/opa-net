@@ -1222,7 +1222,7 @@ tests:
   - name: sec-027-default-deny-enforcement-integration
     description: >-
       SEC-027 Default-deny enforcement integration. OpaNet scenario(s): PAR-SEC-07, E2E-P4-01, E2E-P4-05.
-    tags: [SEC-027, p0, PAR-SEC-07, E2E-P4-01, E2E-P4-05, in-process, gate, new, cover, pending, stage-h1]
+    tags: [SEC-027, p0, PAR-SEC-07, E2E-P4-01, E2E-P4-05, in-process, gate, new, cover, pending, stage-pg-17]
     steps:
       - given: 'prepared queries for data.app.allow over modules where allow is: true; "default allow := false"; a never-matching
           rule; "true" (a string); 1; a set; and two complete definitions "allow = true if input.a" and "allow = false if

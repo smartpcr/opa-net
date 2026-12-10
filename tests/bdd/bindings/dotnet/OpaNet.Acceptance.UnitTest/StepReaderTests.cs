@@ -61,6 +61,40 @@ public sealed class StepReaderTests
     }
 
     [TestMethod]
+    public void For_ExpansionMarkers_AreNotParameters()
+    {
+        var reader = StepReader.For(FakeActionRequest.For(
+            "fixture.workspace",
+            "name: ws\n__provenance: case step 1\n__stepId: s/0\n__stepFile: suite.yml\n__stepPointer: /cases/0/steps/0\n"
+                + "__keyword: given\n__sentence: a workspace\n__row: { a: 1 }\n__rowIndex: 1\n__rowCount: 2"));
+
+        reader.RequiredText("name").Should().Be("ws");
+    }
+
+    [TestMethod]
+    public void For_OtherDoubleUnderscoreKey_FailsNamingIt()
+    {
+        var act = () => StepReader.For(FakeActionRequest.For("fixture.workspace", "name: ws\n__stepId: s1\n__origin: x"));
+
+        act.Should().Throw<ActionException>().WithMessage("*unknown parameter(s) '__origin';*");
+    }
+
+    [TestMethod]
+    [DataRow("__origin")]
+    [DataRow("__testIndex")]
+    [DataRow("__examplesRow")]
+    public void For_CaseLevelOrUnknownMarker_FailsNamingOnlyIt(string key)
+    {
+        // __testIndex and __examplesRow are case-map keys in BddSuite 0.8.1, never step keys (D-20).
+        var act = () => StepReader.For(FakeActionRequest.For(
+            "fixture.workspace",
+            $"name: ws\n__provenance: case step 1\n__stepId: s/0\n__stepFile: suite.yml\n__stepPointer: /cases/0/steps/0\n"
+                + $"__keyword: given\n__sentence: a workspace\n__row: {{ a: 1 }}\n__rowIndex: 1\n__rowCount: 2\n{key}: 0"));
+
+        act.Should().Throw<ActionException>().WithMessage($"*unknown parameter(s) '{key}';*");
+    }
+
+    [TestMethod]
     public void For_MissingRequiredParameter_Fails()
     {
         var act = () => StepReader.For(FakeActionRequest.For("engine.eval", "engine: e"));
@@ -144,5 +178,14 @@ public sealed class StepReaderTests
         location.Text("file").Should().Be("a.rego");
         location.Value("row").Should().Be(3L);
         location.Value("col").Should().Be(7L);
+        map.Keys.Should().NotContain("details");
+    }
+
+    [TestMethod]
+    public void ProductError_DetailLines_BecomeCaptureData()
+    {
+        var map = new ProductError("rego_type_error", "match error", "a.rego", 6, 6, ["left  : number", "right : string"]).ToMap();
+
+        map.Value("details").Should().BeEquivalentTo(new List<object?> { "left  : number", "right : string" });
     }
 }

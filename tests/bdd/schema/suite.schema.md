@@ -661,7 +661,7 @@ Builds a named engine through RegoEngineBuilder from modules, data, bundles and 
 
 Bindings: `csharp`. Interruptible: true.
 
-A build that fails is a result, not a step failure: ok is false and errors holds the OPA-coded diagnostics, so a case can assert on them. Building again under the same name replaces the engine (the swap a host does); evaluations already running keep the engine they started with. services injects the test seams: { clock: ISO time or [times], seed, dns: { host: [ips] }, http: <httpstub name>, printSink: true }.
+A build that fails is a result, not a step failure: ok is false and errors holds the OPA-coded diagnostics, so a case can assert on them. A rebuild under the same name that builds replaces and disposes the engine and increments its version (the swap a host does); evaluations already running keep the engine they started with. A rebuild that fails leaves the engine already serving that name, and its version, in place, so later steps still use it. services injects the test seams: { clock: ISO time or [times], seed, dns: { host: [ips] }, http: <httpstub name>, printSink: true }.
 
 | Parameter | Type | Required | Default | Meaning |
 | --- | --- | --- | --- | --- |

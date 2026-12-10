@@ -250,9 +250,11 @@ actions:
     interruptible: true
     notes: >-
       A build that fails is a result, not a step failure: ok is false and errors holds
-      the OPA-coded diagnostics, so a case can assert on them. Building again under the
-      same name replaces the engine (the swap a host does); evaluations already running
-      keep the engine they started with. services injects the test seams: { clock:
+      the OPA-coded diagnostics, so a case can assert on them. A rebuild under the same
+      name that builds replaces and disposes the engine and increments its version (the
+      swap a host does); evaluations already running keep the engine they started with.
+      A rebuild that fails leaves the engine already serving that name, and its version,
+      in place, so later steps still use it. services injects the test seams: { clock:
       ISO time or [times], seed, dns: { host: [ips] }, http: <httpstub name>, printSink: true }.
     params:
       - { name: name, type: string, default: default, description: 'The engine name later steps refer to.' }
@@ -279,7 +281,7 @@ actions:
       properties:
         ok: { type: boolean }
         name: { type: string }
-        errors: { type: array, items: { type: object, additionalProperties: true }, description: '{ code, message, location: { file, row, col } } per diagnostic.' }
+        errors: { type: array, items: { type: object, additionalProperties: true }, description: '{ code, message, location: { file, row, col }, details: [lines] } per diagnostic; details only when the diagnostic has detail lines.' }
         errorCount: { type: integer }
         profile: { type: array, items: { type: string }, description: 'Builtin names in the supported profile.' }
         missingBuiltins: { type: array, items: { type: string }, description: 'Builtins the modules call that the profile lacks.' }
@@ -315,14 +317,15 @@ actions:
         value: { type: any }
         results: { type: array, items: { type: any } }
         resultCount: { type: integer }
-        error: { type: object, additionalProperties: true, description: '{ code, message, location } when evaluation failed.' }
-        trace: { type: array, items: { type: object, additionalProperties: true } }
-        metrics: { type: object, additionalProperties: true }
+        error: { type: [object, 'null'], additionalProperties: true, description: '{ code, message, location } when evaluation failed; null otherwise.' }
+        trace: { type: [array, 'null'], items: { type: object, additionalProperties: true }, description: 'The trace events; null when trace is off.' }
+        metrics: { type: [object, 'null'], additionalProperties: true, description: 'The evaluation metrics; null unless metrics is true.' }
         printOutput: { type: array, items: { type: string } }
         durationMs: { type: number }
         traceCounts: { type: object, additionalProperties: true, description: 'Trace events counted by op (Enter, Exit, Eval, Redo, Fail, Note, Unify, Index).' }
         builtinCalls: { type: object, additionalProperties: true, description: 'Calls per builtin name during this evaluation.' }
         ndCacheEntries: { type: integer, description: 'Entries in the nondeterministic-builtin cache after evaluation.' }
+        query: { type: [string, 'null'], description: 'The prepared query text (PreparedQuery.Query); null when the query did not prepare.' }
 
   - name: engine.evalMany
     summary: Runs many evaluations concurrently against one or more engines and records how many succeeded, failed or disagreed.

@@ -6,6 +6,7 @@ Feature: harness_foundation_h0_process_rules_and_h0_closure
     (GuardRules.ProcessTextFiles, GuardRules.SwitchOnRuleClauses, GuardRules.SwitchOnRuleStated). The H0 closing
     candidate sets stage-h0 to status closed with closedIn pr-<number> in tests/bdd/stages.yaml, the guard keeps closedIn
     consistent with the status (GuardRules.ClosedInMatchesStatus), and the gate stays green with no case activated.
+    Since the H1 closing candidate (Stage 2.4) the gate also runs the 30 active stage-h1 cases (34 generated tests).
     Gate provisioning: no docker and no service. The process-text scenarios read the checked-out files read-only
     (service:repo-tree) and run the built ProcessTextGuardTests and GuardRules, loaded from OpaNet.Acceptance.UnitTest's
     own output folder in a separate AssemblyLoadContext; the deleted-paragraph copies stay in memory. The closedIn
@@ -47,14 +48,16 @@ Feature: harness_foundation_h0_process_rules_and_h0_closure
             | .github/PULL_REQUEST_TEMPLATE.md |
             | CLAUDE.md                        |
 
+    # stage-h2 is used since the H1 closing candidate (Stage 2.4): reopening stage-h0 in memory now also breaks HC-26 for
+    # every active stage-h1 case and stage-h1's needs, so the closedIn rule is exercised on an open stage nothing depends on.
     @in-process @gate @ES-1.23
     Scenario: closedIn must match closure
         Given the committed guard documents that AcceptanceGuardTests evaluates, in which GuardRules finds no violation
-        And an in-memory copy of the committed stages.yaml where "stage-h0" is "open" but closedIn is "pr-12"
+        And an in-memory copy of the committed stages.yaml where "stage-h2" is "open" but closedIn is "pr-12"
         When GuardRules evaluates the committed guard documents with the in-memory stages.yaml
         Then it reports exactly 1 violation
-        And the violation reads "stages.yaml: stage-h0 is open but closedIn is 'pr-12'; only a closed stage has one"
-        When the in-memory stages.yaml sets "stage-h0" to "closed" with closedIn "pr-12"
+        And the violation reads "stages.yaml: stage-h2 is open but closedIn is 'pr-12'; only a closed stage has one"
+        When the in-memory stages.yaml sets "stage-h2" to "open" with closedIn "null"
         And GuardRules evaluates the committed guard documents with the in-memory stages.yaml
         Then it reports no violation
 
@@ -75,16 +78,16 @@ Feature: harness_foundation_h0_process_rules_and_h0_closure
     @service:vstest-trx @gate @ES-1.23
     Scenario: H0 closes with the gate green
         Given the checked-out "tests/bdd/stages.yaml" has "stage-h0" at status "closed" with a closedIn matching "^pr-[0-9]+$" and owes 0
-        And no case under "tests/bdd/suites" carries the "active" tag
+        And the cases under "tests/bdd/suites" carrying the "active" tag are exactly the 30 cases of the closed stages in "tests/bdd/stages.yaml"
         And the built "suiterun ledger check" over the checkout exits 0
         When the gate's dotnet test runs "OpaNet.Acceptance.MsTest, OpaNet.Acceptance.UnitTest" with the TRX logger into a fresh results directory, with OPANET_ACCEPTANCE_JOURNAL set to "acceptance-executed.jsonl" there
         And "scripts/verify-acceptance-run.ps1" verifies the results directory
         Then every gate dotnet test run exited 0 and its TRX reports 0 failed
-        And the "OpaNet.Acceptance.MsTest.dll" TRX reports 0 executed and 0 not-executed
+        And the "OpaNet.Acceptance.MsTest.dll" TRX reports 34 executed and 0 not-executed
         And the "OpaNet.Acceptance.UnitTest.dll" TRX reports these "OpaNet.Acceptance.UnitTest.AcceptanceGuardTests" tests Passed:
             | test                                                                       |
             | ProcessTextGuardTests_ThePrTemplateAndClaudeMd_StateTheStagePgSwitchOnRule |
             | EveryGuardRule_HoldsOverTheCommittedTree                                   |
         And the verifier exits 0 with no violation
-        And the verifier prints "ledgerCases": 0 with empty "missing", "unexpected", "duplicates" and "failed"
-        And the verifier reports 0 journal lines and 0 TRX results
+        And the verifier prints "ledgerCases": 30 with empty "missing", "unexpected", "duplicates" and "failed"
+        And the verifier reports 34 journal lines and 34 TRX results

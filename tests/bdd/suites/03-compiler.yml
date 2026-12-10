@@ -16,7 +16,7 @@ tests:
   - name: cmp-001-compile-valid-policy
     description: >-
       CMP-001 Compile valid policy. OpaNet scenario(s): E2E-P4-01, E2E-P3-09, E2E-P3-03, E2E-P4-16.
-    tags: [CMP-001, p0, E2E-P4-01, E2E-P3-09, E2E-P3-03, E2E-P4-16, in-process, gate, existing, cover, pending, stage-h1]
+    tags: [CMP-001, p0, E2E-P4-01, E2E-P3-09, E2E-P3-03, E2E-P4-16, in-process, gate, existing, cover, active, stage-h1]
     steps:
       - given: a RegoEngineBuilder with default options and authz.rego added with AddModule
         action: engine.build
@@ -145,7 +145,7 @@ tests:
             contains: rego_unsafe_var_error
   - name: cmp-003-detect-recursive-rules
     description: 'CMP-003 Detect recursive rules. OpaNet scenario(s): E2E-P3-04.'
-    tags: [CMP-003, p0, E2E-P3-04, in-process, gate, existing, cover, pending, stage-h1]
+    tags: [CMP-003, p0, E2E-P3-04, in-process, gate, existing, cover, active, stage-h1]
     steps:
       - given: the module body "p if q" and "q if p"
         action: core.set
@@ -164,13 +164,13 @@ tests:
         modules:
           x.rego: ${capture.src}
         captureAs: chk
-      - then: exactly one error with code rego_recursion_error is raised
+      - then: one rego_recursion_error per rule in the cycle
         action: core.noop
         asserts:
           - var: chk.ok
             isFalse: true
           - var: chk.errorCount
-            equals: 1
+            equals: 2
           - var: chk.errors.0.code
             equals: rego_recursion_error
       - and: its message is upstream's recursion message naming p and q
@@ -489,7 +489,7 @@ tests:
   - name: cmp-007-detect-type-mismatches
     description: >-
       CMP-007 Detect type mismatches. OpaNet scenario(s): E2E-P3-11, E2E-P3-12, E2E-P5-10, E2E-P4-10.
-    tags: [CMP-007, p0, E2E-P3-11, E2E-P3-12, E2E-P5-10, E2E-P4-10, in-process, gate, existing, cover, pending, stage-h1]
+    tags: [CMP-007, p0, E2E-P3-11, E2E-P3-12, E2E-P5-10, E2E-P4-10, in-process, gate, existing, cover, active, stage-h1]
     setup:
       - action: engine.build
         name: count
@@ -536,7 +536,10 @@ tests:
                   role:
                     type: string
         captureAs: typed
-      - then: a rego_type_error reports the number/string mismatch at the rule's location
+      - then: a rego_type_error "match error" reports the number/string mismatch at the rule's location
+        why: >-
+          opa 1.23.0 reports this as "match error" with the detail lines "left  : number" and "right : string" (opa check
+          output), so the mismatch is asserted on the details, not the message.
         action: core.noop
         asserts:
           - var: typed.ok
@@ -544,9 +547,11 @@ tests:
           - var: typed.errors.0.code
             equals: rego_type_error
           - var: typed.errors.0.message
-            contains: number
-          - var: typed.errors.0.message
-            contains: string
+            equals: match error
+          - var: typed.errors.0.details.0
+            equals: 'left  : number'
+          - var: typed.errors.0.details.1
+            equals: 'right : string'
           - var: typed.errors.0.location.row
             equals: 6
       - and: without the annotation the module compiles
@@ -576,15 +581,21 @@ tests:
           - var: plain.errorCount
             equals: 0
       - and: '"p := count(input.n)" with input {"n":1} throws RegoEvalException with eval_type_error at evaluation time (E2E-P4-10)'
+        why: >-
+          opa 1.23.0 eval of this module and input is undefined by default and fails with eval_type_error only with
+          --strict-builtin-errors, so the step turns strict builtin errors on.
         action: engine.eval
         engine: count
         query: data.x.p
         input:
           n: 1
+        strictBuiltinErrors: true
         captureAs: ev
         asserts:
           - var: ev.error.code
             equals: eval_type_error
+          - var: ev.error.message
+            equals: 'count: operand 1 must be one of {array, object, set, string} but got number'
   - name: cmp-008-resolve-cross-module-dependencies
     description: >-
       CMP-008 Resolve cross-module dependencies. OpaNet scenario(s): E2E-P3-07, E2E-P4-16, E2E-P5-05.
@@ -1007,7 +1018,7 @@ tests:
     description: >-
       CMP-014 Rule indexing. OpaNet scenario(s): E2E-P3-13, E2E-P3-14, PAR-BI-05. Candidate counts are read from the Index
       trace event; engine.inspect ruleIndex takes no input yet (proposal).
-    tags: [CMP-014, p1, E2E-P3-13, E2E-P3-14, PAR-BI-05, in-process, gate, existing, cover, pending, stage-h1]
+    tags: [CMP-014, p1, E2E-P3-13, E2E-P3-14, PAR-BI-05, in-process, gate, existing, cover, pending, stage-pg-06]
     setup:
       - action: fixture.workspace
       - action: fixture.generate
