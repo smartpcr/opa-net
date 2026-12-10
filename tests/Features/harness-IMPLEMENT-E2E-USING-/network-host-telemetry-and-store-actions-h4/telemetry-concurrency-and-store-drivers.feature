@@ -11,12 +11,13 @@ Feature: network_host_telemetry_and_store_actions_h4_telemetry_concurrency_and_s
     OpenTelemetry OTLP/HTTP exporter. The repo-tree scenario reads git's own merge of origin/main and HEAD; the build
     scenario checks that merged head out into a fresh --shared clone, as actions/checkout gives build-and-test a fresh
     tree, and runs build.yml's "dotnet restore OpaNet.sln" and "dotnet build OpaNet.sln --no-restore" there in this run's
-    configuration, so it never writes over an assembly this run has loaded. It checks the clone built the merge-tree's
-    tree, every output carries the clone's commit and no output of this checkout changed, then runs the test projects on
-    the clone's outputs as child dotnet test processes with the TRX logger. The TRX evidence of HEAD's build-and-test is
-    the hosted run's when GitHub has a completed pull_request run of HEAD (read through gh; every leg, artifact and TRX is
-    required, so a gap fails like a failure), else this host's clean-checkout leg, re-checked by the same step
-    (OPANET_E2E_REQUIRE_HOSTED_EVIDENCE=1 demands the hosted run). Nothing skips.
+    configuration, so it never writes over an assembly this run has loaded. The restore and build are offline (D-27 (d)):
+    a NuGet.config outside the clone, passed as RestoreConfigFile, names this run's global packages folder as the only
+    source, with NuGetAudit off. It checks every project.assets.json in the clone lists only that folder, the clone built
+    the merge-tree's tree, every output carries the clone's commit and no output of this checkout changed, then runs the
+    test projects on the clone's outputs as child dotnet test processes with the TRX logger. Those TRX are the scenario's
+    evidence on whichever host runs it; it reads no hosted run (D-27 (a)), and the PR creator records the hosted legs in
+    the PR body (D-27 (b)). Nothing skips.
 
     @in-process @gate
     Scenario: Telemetry ignores other cases' spans
@@ -94,8 +95,9 @@ Feature: network_host_telemetry_and_store_actions_h4_telemetry_concurrency_and_s
     Scenario: The merged head builds and every contract implementer compiles
         Given the checked-out HEAD and "origin/main" resolved by git
         And "git merge-tree --write-tree origin/main HEAD" reports no conflicted file
-        When this host's leg of "build-and-test" checks the merged head out into a fresh clone and runs "dotnet restore OpaNet.sln" and then "dotnet build OpaNet.sln --no-restore" there in its configuration
+        When this host's leg of "build-and-test" checks the merged head out into a fresh clone and runs "dotnet restore OpaNet.sln" and then "dotnet build OpaNet.sln --no-restore" there in its configuration, offline with this run's global packages folder as the only source and NuGetAudit off
         Then the solution build exits 0 and its summary reports 0 errors
+        And every obj/project.assets.json in the clone, "OpaNet.Acceptance.ProductBridge"'s included, lists only the global packages folder under project.restore.sources
         And the clone's commit has the merge-tree's tree, every output is inside the clone and no output of this checkout changed
         And the build wrote an output for every project "dotnet sln OpaNet.sln list" names, each stamped with the clone's commit
         And "ProductBridgeHost", "ThrowingProduct" and "RecordingProduct", loaded from the clone's outputs, each implement every IProductHost member, including "CreateStore, RunCli, PackBundle, WriteBundleFiles, ReadBundle"
@@ -104,5 +106,4 @@ Feature: network_host_telemetry_and_store_actions_h4_telemetry_concurrency_and_s
         And every TRX tested the solution build's own output of its project
         And the TRX of "OpaNet.Runtime.Tests" reports "ConcurrentEvaluations_EachReturnTheirOwnResult, Evaluate_OnAReusedStackWorker_RunsUnderEachCallersExecutionContext" Passed
         And the TRX of "OpaNet.Acceptance.UnitTest" reports "Collect_TwoCasesEvaluatingConcurrently_EachSeesOnlyTheTracesItStarted, Listen_OtlpHttp_ARealEvaluationExportsExactlyOnePostWithItsSpan, Contend_TwoWritersOnTheSamePath_SerializeAndBothCommit, Transact_StoreException_IsCapturedAsDataWithItsCode, EvalMany_SeedThreeSwapAtHundred_TwoRunsReturnTheSameMultisetAndCancellationPoints" Passed
-        When the hosted evidence of HEAD is read with gh: the "build-and-test" legs of the latest completed pull_request run of "build.yml" and their test-results artifacts
-        Then the TRX evidence of HEAD's build-and-test reports 0 failed in every tested project: from every leg of that run when GitHub has one, with no leg, artifact or TRX missing, else from this host's clean-checkout leg
+                And the evidence is those TRX alone: no command of the scenario ran "gh" or "git fetch", and every dotnet restore and build it ran named the offline NuGet.config
