@@ -354,13 +354,26 @@ public sealed class H1CaseSwitchOnSteps
     [Then("no dry run printed a {string} or {string} line")]
     public void ThenNoDryRunWouldWrite(string first, string second)
     {
-        var dryRuns = this.suiteruns.Where(r => r.Args.Contains("--dry-run", StringComparison.Ordinal)).ToList();
-        dryRuns.Should().NotBeEmpty();
-        foreach (var (args, result) in dryRuns)
+        foreach (var (args, result) in this.DryRuns())
         {
             result.StdOut.Should().NotContain(first, args).And.NotContain(second, args);
-            result.StdOut.Should().Contain("ledger apply: 0 suite(s) changed of 1", "{0} derives the committed tags and owes unchanged", args);
         }
+    }
+
+    [Then("each dry run printed {string}")]
+    public void ThenEachDryRunPrinted(string text)
+    {
+        foreach (var (args, result) in this.DryRuns())
+        {
+            result.StdOut.Should().Contain(text, args);
+        }
+    }
+
+    private List<(string Args, ProcessRun Run)> DryRuns()
+    {
+        var dryRuns = this.suiteruns.Where(r => r.Args.Contains("--dry-run", StringComparison.Ordinal)).ToList();
+        dryRuns.Should().NotBeEmpty();
+        return dryRuns;
     }
 
     [Then("no suiterun run changed a file under {string}")]

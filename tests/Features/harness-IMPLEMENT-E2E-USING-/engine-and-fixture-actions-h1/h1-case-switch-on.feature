@@ -70,6 +70,7 @@ Feature: engine_and_fixture_actions_h1_h1_case_switch_on
         And "stage-pg-14" lists "EVA-007" in its cases and owes 6
         And "CMP-014" in "03-compiler.yml" carries "stage-pg-06" and "pending" and not "stage-h1"
         And "EVA-007" in "05-policy-evaluation-engine.yml" carries "stage-pg-14" and "pending" and not "stage-h1"
+        And each dry run printed "ledger apply: 0 suite(s) changed of 1"
         And no dry run printed a "would rewrite" or "would update owes" line
         And no suiterun run changed a file under "tests/bdd"
 
