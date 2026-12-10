@@ -174,6 +174,7 @@ public sealed class Evaluator
         private readonly SemaphoreSlim start = new(0);
         private readonly SemaphoreSlim done = new(0);
         private Action? work;
+        private ExecutionContext? context;
 
         private StackWorker()
         {
@@ -182,7 +183,20 @@ public sealed class Evaluator
                 IsBackground = true,
                 Name = "OpaNet.Rego evaluation",
             };
-            thread.Start();
+
+            // The thread outlives its first caller, so it must not keep that caller's context (Activity.Current,
+            // AsyncLocal values); each work item runs under its own caller's context instead.
+            if (ExecutionContext.IsFlowSuppressed())
+            {
+                thread.Start();
+            }
+            else
+            {
+                using (ExecutionContext.SuppressFlow())
+                {
+                    thread.Start();
+                }
+            }
         }
 
         /// <summary>Runs <paramref name="action"/> on a large-stack worker and waits for it to finish.</summary>
@@ -208,8 +222,21 @@ public sealed class Evaluator
             }
 
             worker.work = action;
+            worker.context = ExecutionContext.Capture();
             worker.start.Release();
             worker.done.Wait();
+
+            // Park only after this caller consumed done: a worker parked before that could be popped by the next
+            // caller, whose done.Wait would take this call's signal and return before its own work ran.
+            if (Interlocked.Increment(ref idleCount) > MaxIdle)
+            {
+                Interlocked.Decrement(ref idleCount);
+                worker.start.Release(); // no work: the worker exits
+            }
+            else
+            {
+                Idle.Push(worker);
+            }
         }
 
         private void Loop()
@@ -218,26 +245,32 @@ public sealed class Evaluator
             while (true)
             {
                 this.start.Wait();
-                var action = this.work!;
+                var action = this.work;
+                var context = this.context;
                 this.work = null;
+                this.context = null;
+                if (action is null)
+                {
+                    return;
+                }
+
                 try
                 {
-                    action();
+                    if (context is null)
+                    {
+                        action();
+                    }
+                    else
+                    {
+                        ExecutionContext.Run(context, static state => ((Action)state!)(), action);
+                    }
                 }
                 catch (Exception ex)
                 {
                     Debug.Fail($"Evaluation work escaped its handler: {ex}");
                 }
 
-                // Signal before parking: only the caller that popped this worker waits on done.
                 this.done.Release();
-                if (Interlocked.Increment(ref idleCount) > MaxIdle)
-                {
-                    Interlocked.Decrement(ref idleCount);
-                    return;
-                }
-
-                Idle.Push(this);
             }
         }
     }
