@@ -59,6 +59,64 @@ BeforeAll {
     }
 }
 
+Describe 'Read-BaselineMeta' {
+    BeforeAll {
+        function Write-Meta([hashtable] $Overrides = @{}) {
+            $entry = [ordered]@{
+                file             = 'a.txt'
+                capturedAtCommit = '0123456789abcdef0123456789abcdef01234567'
+                captureTest      = $script:CaptureTest
+                command          = "dotnet test --results-directory <out>/trx"
+                sha256           = (Get-TextSha256 "alpha`n")
+            }
+            foreach ($key in $Overrides.Keys) { $entry[$key] = $Overrides[$key] }
+            $meta = [ordered]@{ schema = 'opanet-harness-baselines/v1'; move = 'fixture-move'; movedPaths = @('src/moved.txt'); entries = @($entry) }
+            $path = Join-Path $TestDrive "meta-$([guid]::NewGuid().ToString('N')).json"
+            Set-Content -LiteralPath $path -Value ($meta | ConvertTo-Json -Depth 5)
+            return $path
+        }
+    }
+
+    It 'accepts a full commit id, a lowercase sha256 and a relative file' -TestCases @(
+        @{ Overrides = @{} }
+        @{ Overrides = @{ capturedAtCommit = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'; file = 'sub/a.v1.txt' } }
+    ) {
+        (Read-BaselineMeta (Write-Meta $Overrides)).entries[0].file | Should -Not -BeNullOrEmpty
+    }
+
+    It 'rejects capturedAtCommit <Commit>, which is not a pinned commit id' -TestCases @(
+        @{ Commit = 'origin/main' }
+        @{ Commit = 'HEAD' }
+        @{ Commit = '--output=x' }
+        @{ Commit = '0123456' }
+        @{ Commit = '0123456789ABCDEF0123456789ABCDEF01234567' }
+    ) {
+        { Read-BaselineMeta (Write-Meta @{ capturedAtCommit = $Commit }) } |
+            Should -Throw "*$([WildcardPattern]::Escape("entries[0].capturedAtCommit '$Commit' is not a full lowercase commit id"))*"
+    }
+
+    It 'rejects sha256 <Sha>' -TestCases @(
+        @{ Sha = 'abc' }
+        @{ Sha = '6F2B7A0F7D5E7E5CC9E4A3A0B8F1D2C3B4A5968778695A4B3C2D1E0F1A2B3C4D' }
+    ) {
+        { Read-BaselineMeta (Write-Meta @{ sha256 = $Sha }) } |
+            Should -Throw "*$([WildcardPattern]::Escape("entries[0].sha256 '$Sha' is not 64 lowercase hex digits"))*"
+    }
+
+    It 'rejects file <File>, which is not inside the baseline directory' -TestCases @(
+        @{ File = '../a.txt' }
+        @{ File = 'sub/../../a.txt' }
+        @{ File = './a.txt' }
+        @{ File = '/etc/a.txt' }
+        @{ File = 'C:\a.txt' }
+        @{ File = 'sub\a.txt' }
+        @{ File = 'sub//a.txt' }
+    ) {
+        { Read-BaselineMeta (Write-Meta @{ file = $File }) } |
+            Should -Throw "*$([WildcardPattern]::Escape("entries[0].file '$File' is not a relative path inside the baseline directory"))*"
+    }
+}
+
 Describe 'Test-CaptureTrx' {
     BeforeEach {
         $script:Trx = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))

@@ -11,7 +11,9 @@
     baselineCapture[].reproducedBy in the move PR's evidence record.
 
 .DESCRIPTION
-    Reads <Directory>/baselines.meta.json (schema opanet-harness-baselines/v1). For each distinct capturedAtCommit C of
+    Reads <Directory>/baselines.meta.json (schema opanet-harness-baselines/v1) and rejects it, before any git command,
+    unless every entry's capturedAtCommit is a full lowercase commit id (never a ref such as origin/main), its sha256 is
+    64 lowercase hex digits and its file is a relative path inside <Directory>. For each distinct capturedAtCommit C of
     its entries the script:
       1. requires C to be an ancestor of -MainRef (git merge-base --is-ancestor);
       2. requires the capture-tooling source of every captureTest to exist at C (git cat-file -e C:tests/<namespace>/<class>.cs);

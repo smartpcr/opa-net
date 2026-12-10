@@ -13,6 +13,15 @@ Set-StrictMode -Version Latest
 $script:BaselineMetaSchema = 'opanet-harness-baselines/v1'
 $script:TrxNamespace = @{ t = 'http://microsoft.com/schemas/VisualStudio/TeamTest/2010' }
 
+# capturedAtCommit must be a full object id (SHA-1 or SHA-256 repository), never a ref such as origin/main or HEAD:
+# architecture 9.5 pins the capture to one commit C, and a ref would also move with the branch. Being hex, it can
+# never start with '-' and reach git as an option.
+$script:CommitIdPattern = '^(?:[0-9a-f]{40}|[0-9a-f]{64})$'
+$script:Sha256Pattern = '^[0-9a-f]{64}$'
+# file is a relative path inside the baseline directory: '/'-separated name segments, none of them '.' or '..', so it
+# cannot be rooted, carry a drive or escape the directory through Join-Path.
+$script:BaselineFilePattern = '^(?!.*(?:^|/)\.{1,2}(?:/|$))[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*$'
+
 function Get-BaselineField([object] $Object, [string] $Name) {
     if ($null -eq $Object) { return $null }
     $property = $Object.PSObject.Properties[$Name]
@@ -47,6 +56,21 @@ function Read-BaselineMeta([string] $Path) {
             foreach ($field in 'file', 'capturedAtCommit', 'captureTest', 'command', 'sha256') {
                 $value = Get-BaselineField $entry $field
                 if ($value -isnot [string] -or $value -eq '') { $problems.Add("entries[$index].$field is missing") }
+            }
+
+            $commit = Get-BaselineField $entry 'capturedAtCommit'
+            if ($commit -is [string] -and $commit -ne '' -and $commit -cnotmatch $script:CommitIdPattern) {
+                $problems.Add("entries[$index].capturedAtCommit '$commit' is not a full lowercase commit id (40 or 64 hex digits)")
+            }
+
+            $sha256 = Get-BaselineField $entry 'sha256'
+            if ($sha256 -is [string] -and $sha256 -ne '' -and $sha256 -cnotmatch $script:Sha256Pattern) {
+                $problems.Add("entries[$index].sha256 '$sha256' is not 64 lowercase hex digits")
+            }
+
+            $file = Get-BaselineField $entry 'file'
+            if ($file -is [string] -and $file -ne '' -and $file -cnotmatch $script:BaselineFilePattern) {
+                $problems.Add("entries[$index].file '$file' is not a relative path inside the baseline directory")
             }
 
             $environment = Get-BaselineField $entry 'environment'
