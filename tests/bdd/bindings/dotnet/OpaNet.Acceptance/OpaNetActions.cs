@@ -20,8 +20,13 @@ public static partial class OpaNetActions
     /// </summary>
     public static IReadOnlySet<string> Implemented { get; } = new[]
     {
+        "bundle.applyDelta",
+        "bundle.read",
+        "bundle.sign",
+        "bundle.write",
         "case.begin",
         "case.end",
+        "cli.run",
         "compile.check",
         "engine.build",
         "engine.dispose",
