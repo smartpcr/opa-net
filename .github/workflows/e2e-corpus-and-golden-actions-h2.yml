@@ -10,8 +10,12 @@
 # GitHub-hosted runners only, no secrets, nothing here publishes packages.
 #   - e2e: the Reqnroll scenarios of tests/Features/harness-IMPLEMENT-E2E-USING-/corpus-and-golden-actions-h2 on both
 #          OSes, Debug and Release.
-# The plain solution gate and the Release/ubuntu Pester step run once, in the build-and-test job of build.yml (Setup
-# "CI runner"), so this workflow does not run the gate a second time.
+# The plain solution gate runs once, in the build-and-test job of build.yml (Setup "CI runner"); this workflow does not
+# run it again. The build.yml "Test verify-packages script" step itself runs only on build.yml's ubuntu-latest Release
+# leg, but the scenario "The gate runs the replay's Pester file" re-runs that step's run block (all four Pester files:
+# verify-packages, verify-acceptance-run, finalize-closing-pr, replay-baseline-capture) on every leg of this 2x2 matrix,
+# including windows-latest and Debug (about 4 minutes per leg), so a regression in any of the four Pester files fails
+# this workflow too.
 name: E2E - Corpus and Golden Actions H2
 
 on:
