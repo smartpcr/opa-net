@@ -18,7 +18,7 @@ using Reqnroll;
 
 /// <summary>
 /// Step definitions for <c>opanet-cli-commands.feature</c> (Stage 5.2). Every command goes through
-/// <see cref="CliApp.Run"/> with a <see cref="StringConsole"/>: the A12a / usage / --fail scenarios over an
+/// <see cref="CliApp.Run(string[], IConsole, IFileSystemView)"/> with a <see cref="StringConsole"/>: the A12a / usage / --fail scenarios over an
 /// <see cref="InMemoryFileSystemView"/>, the A12b scenarios over a <see cref="PhysicalFileSystemView"/> rooted at a
 /// real <see cref="TempDirFixture"/> directory (service:local-fs).
 /// </summary>
