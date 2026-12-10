@@ -71,6 +71,18 @@ public sealed class HarnessDependencyClosureTests
     }
 
     [TestMethod]
+    public void TheHarnessRoots_DoNotReferenceConformanceCore()
+    {
+        // Only the roots' own metadata: Core is product (D-26 (d)) and reaches the harness solely through ProductBridge.
+        var references = Roots
+            .SelectMany(root => root.GetReferencedAssemblies().Select(reference => $"{root.GetName().Name} -> {reference.Name}"))
+            .ToList();
+
+        references.Should().NotBeEmpty();
+        references.Should().NotContain(edge => edge.EndsWith(" -> OpaNet.Conformance.Core", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
     public void Walk_FollowsReferencesBeyondTheRoots()
     {
         var reached = Walk().Select(edge => edge.Reference.Name).ToHashSet(StringComparer.Ordinal);
@@ -126,7 +138,7 @@ public sealed class HarnessDependencyClosureTests
 
         failures.Should().BeEmpty("every assembly the product references must load in the product context");
         var product = loaded.Values.Where(a => IsProduct(a.GetName().Name)).ToList();
-        product.Select(a => a.GetName().Name).Should().Contain(["OpaNet", "OpaNet.Syntax", "OpaNet.Compiler", "OpaNet.Runtime"]);
+        product.Select(a => a.GetName().Name).Should().Contain(["OpaNet", "OpaNet.Syntax", "OpaNet.Compiler", "OpaNet.Runtime", "OpaNet.Conformance.Core"]);
         product.Should().OnlyContain(a => AssemblyLoadContext.GetLoadContext(a) == context, "OpaNet* loads in the product context");
         loaded["JsonSchema.Net"].GetName().Version!.Major.Should().Be(9);
         loaded["YamlDotNet"].GetName().Version!.Major.Should().Be(18);
