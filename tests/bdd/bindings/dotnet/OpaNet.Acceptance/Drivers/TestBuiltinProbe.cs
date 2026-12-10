@@ -9,25 +9,52 @@ namespace OpaNet.Acceptance.Drivers;
 /// <summary>
 /// Counts the entries into an engine's test builtins (D-17 (b)) and lets a step await one. The bridge calls
 /// <see cref="Enter"/> first thing in every test builtin call; <c>engine.eval</c> <c>cancelWhenBuiltinEntered</c>
-/// awaits <see cref="WhenEntered"/>. A harness type, so it crosses the product load context unchanged.
+/// awaits <see cref="WhenEntered"/>, and <c>engine.evalMany</c> <c>cancelRatio</c> uses <see cref="WatchFlow"/>. A
+/// harness type, so it crosses the product load context unchanged.
 /// </summary>
 public sealed class TestBuiltinProbe : IDisposable
 {
     private readonly object gate = new();
     private readonly Dictionary<string, long> entries;
+    private readonly HashSet<string> blocking;
     private readonly List<Waiter> waiters = [];
+
+    // The product runs each evaluation, and so each builtin call, under its caller's ExecutionContext.
+    private readonly AsyncLocal<Action?> flowWatch = new();
     private bool closed;
 
     /// <summary>Initializes a probe for the test builtins <paramref name="names"/>.</summary>
     /// <param name="names">The test builtin names registered on the engine.</param>
-    public TestBuiltinProbe(IEnumerable<string> names)
+    /// <param name="blocking">The names among <paramref name="names"/> whose behavior is <c>block</c>.</param>
+    /// <exception cref="ArgumentException">A <paramref name="blocking"/> name is not in <paramref name="names"/>.</exception>
+    public TestBuiltinProbe(IEnumerable<string> names, IEnumerable<string>? blocking = null)
     {
         ArgumentNullException.ThrowIfNull(names);
         this.entries = names.ToDictionary(n => n, _ => 0L, StringComparer.Ordinal);
+        this.blocking = new HashSet<string>(blocking ?? [], StringComparer.Ordinal);
+        if (this.blocking.FirstOrDefault(b => !this.entries.ContainsKey(b)) is { } unknown)
+        {
+            throw new ArgumentException($"blocking builtin '{unknown}' is not a test builtin of this engine", nameof(blocking));
+        }
     }
 
     /// <summary>Gets the test builtin names, in registration order.</summary>
     public IReadOnlyCollection<string> Names => this.entries.Keys;
+
+    /// <summary>Gets the test builtins that wait until their evaluation is cancelled (<c>behavior: block</c>).</summary>
+    public IReadOnlyCollection<string> Blocking => this.blocking;
+
+    /// <summary>
+    /// Calls <paramref name="onBlockingEntry"/> on every entry into a <see cref="Blocking"/> builtin made by an
+    /// evaluation the calling async flow starts after this call, and by no other evaluation. The call is made on the
+    /// evaluation's thread, before the builtin waits on its token.
+    /// </summary>
+    /// <param name="onBlockingEntry">The callback; must not throw.</param>
+    public void WatchFlow(Action onBlockingEntry)
+    {
+        ArgumentNullException.ThrowIfNull(onBlockingEntry);
+        this.flowWatch.Value = onBlockingEntry;
+    }
 
     /// <summary>Returns whether <paramref name="name"/> is a test builtin of this engine.</summary>
     /// <param name="name">The builtin name.</param>
@@ -51,6 +78,10 @@ public sealed class TestBuiltinProbe : IDisposable
         }
 
         released.ForEach(w => w.Signal.TrySetResult());
+        if (this.blocking.Contains(name) && this.flowWatch.Value is { } watch)
+        {
+            watch();
+        }
     }
 
     /// <summary>Returns how many times <paramref name="name"/> was entered; 0 for a name the probe does not know.</summary>

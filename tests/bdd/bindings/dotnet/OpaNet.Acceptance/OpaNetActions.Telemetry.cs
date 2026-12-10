@@ -4,11 +4,11 @@
 // </copyright>
 // -----------------------------------------------------------------------
 
-// Stubs generated from tests/bdd/schema/actions.catalog.yaml (regenerate after a catalog edit; replace a stub when you implement it)
-
 namespace OpaNet.Acceptance;
 
 using Bdd.Suite.Actions;
+using OpaNet.Acceptance.Drivers;
+using OpaNet.Acceptance.Support;
 
 /// <summary>ActivitySource and Meter listeners, and an in-test OTLP collector.</summary>
 public static partial class OpaNetActions
@@ -26,9 +26,8 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
     public static object? TelemetryListen(ActionRequest request) =>
-        throw new NotImplementedException("telemetry.listen: not implemented in the C# binding yet (tests/bdd/README.md)");
+        Invoke(request, () => TelemetryDriver.For(request).Start(StepReader.For(request)));
 
     /// <summary>Returns the spans and measurements a listener received so far.</summary>
     /// <remarks>
@@ -43,7 +42,6 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
     public static object? TelemetryCollect(ActionRequest request) =>
-        throw new NotImplementedException("telemetry.collect: not implemented in the C# binding yet (tests/bdd/README.md)");
+        Invoke(request, () => TelemetryDriver.For(request).Collect(StepReader.For(request)));
 }

@@ -19,11 +19,15 @@ using TraceLevel = OpaNet.Rego.TraceLevel;
 /// <remarks>
 /// <para>
 /// Limit: <see cref="EvaluateAsync"/> runs one evaluation of an engine at a time, so <c>builtinCalls</c> counts only
-/// that evaluation's calls. The product runs every evaluation's builtins on a pooled large-stack worker thread
-/// (<c>Evaluator.StackWorker</c>), not on the <c>PreparedQuery</c> long-running thread, and that worker keeps the
-/// execution context it was created with; <see cref="BuiltinContext"/> carries nothing the caller supplies. Neither an
-/// <see cref="AsyncLocal{T}"/> nor a <see cref="ThreadStaticAttribute"/> window set by the caller therefore reaches a
-/// concurrent evaluation's builtins, and exact per-evaluation counts under concurrency need a product seam.
+/// that evaluation's calls. The gate exists because <see cref="BuiltinCallCounters"/> holds a single counting window
+/// per engine: two overlapping evaluations would both add to whichever window is open.
+/// </para>
+/// <para>
+/// The product does not force that limit. It runs every evaluation's builtins on a pooled large-stack worker thread
+/// (<c>Evaluator.StackWorker</c>). That worker no longer keeps the context it was created with: each work item runs
+/// under the caller's captured <see cref="ExecutionContext"/>, so a caller's <see cref="AsyncLocal{T}"/> value reaches
+/// that evaluation's builtins. A <see cref="ThreadStaticAttribute"/> window still does not.
+/// Follow-up: make <see cref="BuiltinCallCounters"/> keep its window in an <see cref="AsyncLocal{T}"/> and drop the gate.
 /// </para>
 /// <para>
 /// <c>engine.eval</c> is one blocking step, so it never observes the gate. Concurrent evaluation of one engine is
@@ -116,10 +120,24 @@ internal sealed class BridgeEngine : IProductEngine
 
     public void Dispose() => this.engine = null;
 
-    private static EvalOutcome Failed(ProductError error, double durationMs = 0, IReadOnlyDictionary<string, long>? calls = null) =>
-        new([], error, null, null, calls is null ? new Dictionary<string, long>() : new Dictionary<string, long>(calls, StringComparer.Ordinal), durationMs);
+    public IProductQuery? Prepare(string query, out ProductError? error)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        var engine = this.engine ?? throw new ObjectDisposedException(nameof(BridgeEngine));
+        try
+        {
+            error = null;
+            return new BridgeQuery(engine.Prepare(query), this);
+        }
+        catch (RegoCompileException e)
+        {
+            var first = e.Errors[0];
+            error = new ProductError(first.Code, first.Message, first.Location?.File, first.Location?.Row, first.Location?.Col);
+            return null;
+        }
+    }
 
-    private static string Json(Action<Utf8JsonWriter> write)
+    internal static string Json(Action<Utf8JsonWriter> write)
     {
         using var stream = new MemoryStream();
         using (var writer = new Utf8JsonWriter(stream))
@@ -129,6 +147,13 @@ internal sealed class BridgeEngine : IProductEngine
 
         return Encoding.UTF8.GetString(stream.ToArray());
     }
+
+    internal void Entered() => Interlocked.Increment(ref this.running);
+
+    internal void Exited() => Interlocked.Decrement(ref this.running);
+
+    private static EvalOutcome Failed(ProductError error, double durationMs = 0, IReadOnlyDictionary<string, long>? calls = null) =>
+        new([], error, null, null, calls is null ? new Dictionary<string, long>() : new Dictionary<string, long>(calls, StringComparer.Ordinal), durationMs);
 
     private static string ResultJson(Result result) => Json(w =>
     {

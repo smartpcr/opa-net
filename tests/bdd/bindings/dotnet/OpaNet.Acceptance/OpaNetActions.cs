@@ -31,6 +31,7 @@ public static partial class OpaNetActions
         "engine.build",
         "engine.dispose",
         "engine.eval",
+        "engine.evalMany",
         "engine.inspect",
         "fixture.certificates",
         "fixture.copy",
@@ -46,8 +47,13 @@ public static partial class OpaNetActions
         "httpstub.requests",
         "httpstub.start",
         "httpstub.update",
+        "store.contend",
+        "store.create",
+        "store.transact",
         "syntax.format",
         "syntax.parse",
+        "telemetry.collect",
+        "telemetry.listen",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>

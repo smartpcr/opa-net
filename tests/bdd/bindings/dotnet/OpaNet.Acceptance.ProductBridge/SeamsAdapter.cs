@@ -55,9 +55,10 @@ internal static class SeamsAdapter
 /// replaced by a counting decorator that adds to the counter of the engine's open counting window.
 /// </summary>
 /// <remarks>
-/// The window is per engine, not per flow: the product runs evaluations on pooled worker threads that keep the
-/// execution context of the evaluation that started them, so an <see cref="AsyncLocal{T}"/> would only reach the
-/// first one. <see cref="BridgeEngine"/> therefore runs one evaluation of an engine at a time.
+/// The window is per engine, not per flow, so <see cref="BridgeEngine"/> runs one evaluation of an engine at a time.
+/// The product's pooled evaluation workers run each evaluation under its caller's <see cref="ExecutionContext"/>, so an
+/// <see cref="AsyncLocal{T}"/> window would now reach each evaluation's own builtins. Follow-up: move the window to an
+/// <see cref="AsyncLocal{T}"/> and drop <see cref="BridgeEngine"/>'s gate.
 /// </remarks>
 internal sealed class BuiltinCallCounters
 {

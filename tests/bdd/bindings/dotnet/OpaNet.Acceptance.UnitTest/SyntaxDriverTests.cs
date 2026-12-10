@@ -198,5 +198,7 @@ public sealed class SyntaxDriverTests
         public BundleFilesOutcome WriteBundleFiles(BundleFilesSpec spec) => throw new InvalidOperationException("writer broke");
 
         public BundleReadOutcome ReadBundle(BundleReadSpec spec) => throw new InvalidOperationException("reader broke");
+
+        public IProductStore CreateStore(string dataJson) => throw new InvalidOperationException("store broke");
     }
 }
