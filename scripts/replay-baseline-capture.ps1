@@ -17,17 +17,17 @@
       2. requires the capture-tooling source of every captureTest to exist at C (git cat-file -e C:tests/<namespace>/<class>.cs);
       3. requires movedPaths to be unchanged between C and -PreMoveCommit (git diff --quiet C <pre-move> -- <movedPaths>);
       4. runs each distinct recorded command, with its environment, in a fresh detached worktree of C, with <out> replaced
-         by a new scratch directory;
+         by a new scratch directory (unique per run, so a reused -ScratchDirectory never supplies an earlier run's output);
       5. requires <out>/trx/**/capture.trx to report at least one executed test and notExecuted = 0, and every captureTest
-         of those entries to be present and Passed;
+         of those entries to be present (ordinal, case-sensitive identity) and Passed;
       6. requires every file of those entries to exist in <out>/files, to be byte-equal to the committed file in
          -Directory, and both to hash to the entry's sha256;
-      7. removes the worktree.
+      7. removes the worktree; a worktree that cannot be removed, or stays registered, fails the verdict.
     Checks 4-6 are skipped (and the verdict fails) when any of checks 1-3 fails. The script prints one JSON verdict on
     stdout (per commit: commit, verdict, ancestorOfMain, toolingPresent, movedPathsUnchanged, commandExitCode,
-    testsExecuted, testsPassed, filesExpected, filesProduced, filesMatched, problems) and exits 0 when every commit
-    passes, 1 otherwise. The command's own output and progress go to stderr, never to stdout. Run `git fetch origin`
-    first so -MainRef is current.
+    testsExecuted, testsPassed, filesExpected, filesProduced, filesMatched, worktreeRemoved, outDirectory, problems)
+    and exits 0 when every commit passes, 1 otherwise. The command's own output and progress go to stderr, never to
+    stdout. Run `git fetch origin` first so -MainRef is current.
 
 .PARAMETER Directory
     The baseline directory, such as testdata/harness-baselines/conformance.
@@ -110,6 +110,7 @@ foreach ($commit in $commits) {
         filesExpected       = $entries.Count
         filesProduced       = 0
         filesMatched        = 0
+        worktreeRemoved     = $false
         outDirectory        = $null
         problems            = $problems
     }
@@ -133,10 +134,12 @@ foreach ($commit in $commits) {
         continue
     }
 
+    # A fresh <out> and worktree per replay: a reused -ScratchDirectory never lends a previous run's TRX or files.
     $short = $commit.Substring(0, [Math]::Min(12, $commit.Length))
-    $worktree = Join-Path $ScratchDirectory "worktree-$short"
-    $out = Join-Path $ScratchDirectory "out-$short"
-    New-Item -ItemType Directory -Force -Path $out | Out-Null
+    $unique = [guid]::NewGuid().ToString('N')
+    $worktree = Join-Path $ScratchDirectory "worktree-$short-$unique"
+    $out = Join-Path $ScratchDirectory "out-$short-$unique"
+    New-Item -ItemType Directory -Path $out | Out-Null
     $result.outDirectory = $out
     $added = Invoke-BaselineGit $repoRoot @('worktree', 'add', '--detach', $worktree, $commit)
     if ($added.ExitCode -ne 0) {
@@ -154,12 +157,10 @@ foreach ($commit in $commits) {
         }
     }
     finally {
-        $removed = Invoke-BaselineGit $repoRoot @('worktree', 'remove', '--force', $worktree)
-        if ($removed.ExitCode -ne 0) {
-            [Console]::Error.WriteLine("replay: could not remove worktree ${worktree}: $($removed.Output)")
-        }
-
-        [void] (Invoke-BaselineGit $repoRoot @('worktree', 'prune'))
+        # Step 7: a worktree left behind (or still registered) fails the verdict.
+        $removal = Remove-ReplayWorktree $repoRoot $worktree
+        $result.worktreeRemoved = $removal.Passed
+        $problems.AddRange([string[]] $removal.Problems)
     }
 
     $trx = Test-CaptureTrx (Join-Path $out 'trx') $captureTests

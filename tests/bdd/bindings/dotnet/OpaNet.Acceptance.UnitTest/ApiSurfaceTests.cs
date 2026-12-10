@@ -78,6 +78,35 @@ public sealed class ApiSurfaceTests
         after.Except(before).Should().ContainSingle().Which.Should().EndWith("TryGet(System.String name)");
     }
 
+    [TestMethod]
+    public void Describe_AddedMethodConstraint_ChangesThatSignatureLine()
+    {
+        var before = ApiSurface.Describe([typeof(Unconstrained)]).Split('\n');
+        var after = ApiSurface.Describe([typeof(Constrained)]).Replace(nameof(Constrained), nameof(Unconstrained), StringComparison.Ordinal).Split('\n');
+
+        before.Except(after).Should().ContainSingle().Which.Should().EndWith("method public T Invoke<T>()");
+        after.Except(before).Should().ContainSingle().Which.Should().EndWith("method public T Invoke<T>() where T : class");
+    }
+
+    [TestMethod]
+    public void Describe_GenericTypesAndMethods_CarryVarianceAndEveryConstraintKind()
+    {
+        const string Ns = "OpaNet.Acceptance.UnitTest.ApiSurfaceTests";
+
+        var text = ApiSurface.Describe([typeof(IVariant<,>), typeof(Bounded<>)]);
+
+        text.Should().Contain($"{Ns}+IVariant<TIn, TOut>: type public interface<in TIn, out TOut> where TOut : class\n");
+        text.Should().Contain($"{Ns}+Bounded<T>: type public sealed class<T> where T : struct, System.IComparable<T>\n");
+        text.Should().Contain(
+            $"{Ns}+Bounded<T>: method public static System.Void Make<TU, TD, TR>() where TU : unmanaged where TD : System.IDisposable, new() where TR : allows ref struct\n");
+    }
+
+    public interface IVariant<in TIn, out TOut>
+        where TOut : class
+    {
+        TOut Map(TIn value);
+    }
+
     public enum Kind
     {
         A = 0,
@@ -149,5 +178,27 @@ public sealed class ApiSurfaceTests
     public class AfterRename
     {
         public bool TryGet(string name) => name.Length > 0;
+    }
+
+    public class Unconstrained
+    {
+        public T Invoke<T>() => default!;
+    }
+
+    public class Constrained
+    {
+        public T Invoke<T>()
+            where T : class => default!;
+    }
+
+    public sealed class Bounded<T>
+        where T : struct, IComparable<T>
+    {
+        public static void Make<TU, TD, TR>()
+            where TU : unmanaged
+            where TD : IDisposable, new()
+            where TR : allows ref struct
+        {
+        }
     }
 }

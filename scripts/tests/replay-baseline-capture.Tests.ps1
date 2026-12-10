@@ -111,6 +111,16 @@ Describe 'Test-CaptureTrx' {
         $result.Problems | Should -Be @("expected one capture.trx under $Trx, found 0")
     }
 
+    It 'fails when the TRX names the captureTest only in another case (ordinal identity)' {
+        Write-SampleTrx (Join-Path $Trx 'capture.trx') -Tests @(@{ Name = $CaptureTest.ToLowerInvariant(); Outcome = 'Passed' })
+
+        $result = Test-CaptureTrx $Trx @($CaptureTest)
+
+        $result.Passed | Should -BeFalse
+        $result.TestsExecuted | Should -Be 1
+        $result.Problems | Should -Be @("captureTest $CaptureTest is not in capture.trx")
+    }
+
     It 'passes when every captureTest executed and passed' {
         Write-SampleTrx (Join-Path $Trx 'run' 'capture.trx') -Tests @(@{ Name = $CaptureTest; Outcome = 'Passed' })
 
@@ -200,13 +210,14 @@ Describe 'replay-baseline-capture.ps1 against a fixture repository' {
 
         # C: the capture tooling, the code that moves, and the recorded command's script. The script writes what the
         # test's environment tells it to: CAPTURE_FILES (copied into OPANET_CAPTURE_BASELINES), CAPTURE_TRX (copied to
-        # <out>/trx/capture.trx) and CAPTURE_EXIT.
+        # <out>/trx/capture.trx) and CAPTURE_EXIT; CAPTURE_LOCK locks its own worktree so the replay cannot remove it.
         $captureScript = @'
 param([string] $Out)
 $files = $env:OPANET_CAPTURE_BASELINES
 New-Item -ItemType Directory -Force -Path $files, (Join-Path $Out 'trx') | Out-Null
 if ($env:CAPTURE_FILES) { Copy-Item -Path (Join-Path $env:CAPTURE_FILES '*') -Destination $files }
 if ($env:CAPTURE_TRX) { Copy-Item -LiteralPath $env:CAPTURE_TRX -Destination (Join-Path $Out 'trx' 'capture.trx') }
+if ($env:CAPTURE_LOCK) { git worktree lock --reason 'fixture lock' (Get-Location).Path }
 Write-Output 'fixture capture ran'
 exit [int] $env:CAPTURE_EXIT
 '@
@@ -222,10 +233,10 @@ exit [int] $env:CAPTURE_EXIT
         Invoke-FixtureGit checkout -q main | Out-Null
 
         # Writes a baseline directory (untracked) whose committed file is a.txt = "alpha\n", plus what the recorded
-        # command will produce, and returns its path.
+        # command will produce (-NoTrx: no capture.trx; -Lock: the command locks its worktree), and returns its path.
         function New-BaselineCase([string] $Name, [string] $Commit = $script:C, [string] $Produced = "alpha`n",
             [object[]] $Tests = @(@{ Name = $script:CaptureTest; Outcome = 'Passed' }), [int] $Exit = 0,
-            [string] $CaptureTest = $script:CaptureTest) {
+            [string] $CaptureTest = $script:CaptureTest, [switch] $NoTrx, [switch] $Lock) {
             $directory = Join-Path $script:Repo 'testdata' 'harness-baselines' $Name
             $inputs = Join-Path $TestDrive "inputs-$Name"
             Write-Bytes (Join-Path $directory 'a.txt') "alpha`n"
@@ -244,8 +255,9 @@ exit [int] $env:CAPTURE_EXIT
                         environment      = [ordered]@{
                             OPANET_CAPTURE_BASELINES = '<out>/files'
                             CAPTURE_FILES            = (Join-Path $inputs 'files')
-                            CAPTURE_TRX              = (Join-Path $inputs 'capture.trx')
+                            CAPTURE_TRX              = $(if ($NoTrx) { '' } else { Join-Path $inputs 'capture.trx' })
                             CAPTURE_EXIT             = "$Exit"
+                            CAPTURE_LOCK             = $(if ($Lock) { '1' } else { '' })
                         }
                         sha256           = (Get-TextSha256 "alpha`n")
                     })
@@ -254,10 +266,10 @@ exit [int] $env:CAPTURE_EXIT
             return $directory
         }
 
-        function Invoke-Replay([string] $Directory, [string] $PreMoveCommit = $script:PreMove) {
-            $scratch = Join-Path $TestDrive "scratch-$([guid]::NewGuid().ToString('N'))"
+        function Invoke-Replay([string] $Directory, [string] $PreMoveCommit = $script:PreMove,
+            [string] $Scratch = (Join-Path $TestDrive "scratch-$([guid]::NewGuid().ToString('N'))")) {
             $stdout = & $script:Shell -NoProfile -NonInteractive -File $script:ReplayScript -Directory $Directory -MainRef main `
-                -PreMoveCommit $PreMoveCommit -ScratchDirectory $scratch 2>$null
+                -PreMoveCommit $PreMoveCommit -ScratchDirectory $Scratch 2>$null
             $exitCode = $LASTEXITCODE
             return [pscustomobject]@{ ExitCode = $exitCode; Verdict = (($stdout -join "`n") | ConvertFrom-Json) }
         }
@@ -286,7 +298,46 @@ exit [int] $env:CAPTURE_EXIT
         $result.filesExpected | Should -Be 1
         $result.filesProduced | Should -Be 1
         $result.filesMatched | Should -Be 1
+        $result.worktreeRemoved | Should -BeTrue
         $result.problems | Should -BeNullOrEmpty
+    }
+
+    It 'does not let a reused scratch directory lend an earlier run''s output to a capture that produced nothing' {
+        $scratch = Join-Path $TestDrive "scratch-reused-$([guid]::NewGuid().ToString('N'))"
+        $first = Invoke-Replay (New-BaselineCase 'reused-first') -Scratch $scratch
+        $first.Verdict.verdict | Should -Be 'pass'
+
+        $second = Invoke-Replay (New-BaselineCase 'reused-second' -Produced '' -NoTrx) -Scratch $scratch
+
+        $second.ExitCode | Should -Be 1
+        $second.Verdict.verdict | Should -Be 'fail'
+        $result = $second.Verdict.results[0]
+        $result.outDirectory | Should -Not -Be $first.Verdict.results[0].outDirectory
+        $result.testsExecuted | Should -Be 0
+        $result.filesProduced | Should -Be 0
+        $result.problems | Should -Contain 'a.txt was not produced'
+        $result.problems | Should -Contain "expected one capture.trx under $(Join-Path $result.outDirectory 'trx'), found 0"
+    }
+
+    It 'fails the verdict when the worktree cannot be removed' {
+        try {
+            $run = Invoke-Replay (New-BaselineCase 'locked-worktree' -Lock)
+
+            $run.ExitCode | Should -Be 1
+            $run.Verdict.verdict | Should -Be 'fail'
+            $result = $run.Verdict.results[0]
+            $result.filesMatched | Should -Be 1
+            $result.worktreeRemoved | Should -BeFalse
+            @($result.problems | Where-Object { $_ -like 'cannot remove worktree *' }) | Should -HaveCount 1
+            @($result.problems | Where-Object { $_ -like 'worktree * is still registered' }) | Should -HaveCount 1
+        }
+        finally {
+            foreach ($line in @(& git -C $Repo worktree list --porcelain | Where-Object { $_ -like 'worktree *' } | Select-Object -Skip 1)) {
+                $path = $line.Substring('worktree '.Length)
+                & git -C $Repo worktree unlock $path 2>&1 | Out-Null
+                & git -C $Repo worktree remove --force $path 2>&1 | Out-Null
+            }
+        }
     }
 
     It 'fails a run that executed nothing, with testsExecuted 0' {

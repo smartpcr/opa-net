@@ -16,7 +16,8 @@ using System.Text;
 /// Describes the public and protected surface of a set of types as text, for the preservation baselines of the moves
 /// (architecture 9.5): one line per type and per public or protected member signature (constructors, methods,
 /// operators, properties with their visible accessors, fields with constant values, events), plus the same for every
-/// public or protected nested type. Lines are ordinal-sorted and each ends with <c>\n</c>. The assembly name never
+/// public or protected nested type. Generic types and methods carry their parameters' variance and constraints
+/// (<c>where T : class</c>), so tightening a constraint changes the description. Lines are ordinal-sorted and each ends with <c>\n</c>. The assembly name never
 /// appears, so a type that moves to another assembly in the same namespace describes identically. Reference-type
 /// nullability annotations are not part of the description.
 /// </summary>
@@ -116,7 +117,7 @@ public static class ApiSurface
         {
             if (!accessors.Contains(method) && Access(method) is { } access)
             {
-                lines.Add($"{owner}: method {access}{MethodModifiers(method)}{ReturnPrefix(method.ReturnParameter)}{FormatType(method.ReturnType)} {method.Name}{GenericParameters(method)}({Parameters(method)})");
+                lines.Add($"{owner}: method {access}{MethodModifiers(method)}{ReturnPrefix(method.ReturnParameter)}{FormatType(method.ReturnType)} {method.Name}{GenericParameters(method)}({Parameters(method)}){MethodConstraints(method)}");
             }
         }
 
@@ -147,26 +148,27 @@ public static class ApiSurface
             : type.IsNestedFamily ? "protected"
             : type.IsNestedFamORAssem ? "protected internal"
             : "internal";
+        var generics = GenericDeclaration(type);
         string kind;
         if (type.IsInterface)
         {
-            kind = "interface";
+            kind = "interface" + generics;
         }
         else if (type.IsEnum)
         {
-            kind = "enum " + FormatType(Enum.GetUnderlyingType(type));
+            kind = "enum" + generics + " " + FormatType(Enum.GetUnderlyingType(type));
         }
         else if (typeof(Delegate).IsAssignableFrom(type.BaseType))
         {
             var invoke = type.GetMethod("Invoke")!;
-            kind = $"delegate {FormatType(invoke.ReturnType)} ({Parameters(invoke)})";
+            kind = $"delegate{generics} {FormatType(invoke.ReturnType)} ({Parameters(invoke)})";
         }
         else
         {
             var record = type.IsValueType
                 ? IsRecordStruct(type)
                 : type.GetMethod("<Clone>$", BindingFlags.Public | BindingFlags.Instance) is not null;
-            kind = (record ? "record " : string.Empty) + (type.IsValueType ? "struct" : "class");
+            kind = (record ? "record " : string.Empty) + (type.IsValueType ? "struct" : "class") + generics;
             if (!type.IsValueType)
             {
                 kind = (type.IsAbstract && type.IsSealed ? "static " : type.IsAbstract ? "abstract " : type.IsSealed ? "sealed " : string.Empty) + kind;
@@ -186,7 +188,8 @@ public static class ApiSurface
             bases.AddRange(type.GetInterfaces().Select(FormatType).Order(StringComparer.Ordinal));
         }
 
-        return $"{access} {kind}{(bases.Count == 0 ? string.Empty : " : " + string.Join(", ", bases))}";
+        var constraints = type.IsGenericTypeDefinition ? Constraints(type.GetGenericArguments()) : string.Empty;
+        return $"{access} {kind}{(bases.Count == 0 ? string.Empty : " : " + string.Join(", ", bases))}{constraints}";
     }
 
     // A record struct has a compiler-generated PrintMembers method; a plain struct does not.
@@ -273,6 +276,70 @@ public static class ApiSurface
 
     private static string GenericParameters(MethodInfo method) =>
         method.IsGenericMethodDefinition ? "<" + string.Join(", ", method.GetGenericArguments().Select(a => a.Name)) + ">" : string.Empty;
+
+    private static string MethodConstraints(MethodInfo method) =>
+        method.IsGenericMethodDefinition ? Constraints(method.GetGenericArguments()) : string.Empty;
+
+    // A type's generic parameters with their variance: "<in T, out U>"; empty for a non-generic type.
+    private static string GenericDeclaration(Type type) =>
+        type.IsGenericTypeDefinition
+            ? "<" + string.Join(", ", type.GetGenericArguments().Select(a => Variance(a.GenericParameterAttributes) + a.Name)) + ">"
+            : string.Empty;
+
+    private static string Variance(GenericParameterAttributes attributes) =>
+        (attributes & GenericParameterAttributes.VarianceMask) switch
+        {
+            GenericParameterAttributes.Covariant => "out ",
+            GenericParameterAttributes.Contravariant => "in ",
+            _ => string.Empty,
+        };
+
+    // C#-like constraint clauses, one " where T : ..." per constrained parameter in declaration order. Within a clause:
+    // class / struct / unmanaged first, then the type constraints ordinal-sorted, then new(), then allows ref struct.
+    private static string Constraints(Type[] parameters)
+    {
+        var builder = new StringBuilder();
+        foreach (var parameter in parameters)
+        {
+            var attributes = parameter.GenericParameterAttributes;
+            var isValueType = (attributes & GenericParameterAttributes.NotNullableValueTypeConstraint) != 0;
+            var clauses = new List<string>();
+            if (isValueType)
+            {
+                var unmanaged = parameter.GetCustomAttributesData()
+                    .Any(a => a.AttributeType.FullName == "System.Runtime.CompilerServices.IsUnmanagedAttribute");
+                clauses.Add(unmanaged ? "unmanaged" : "struct");
+            }
+            else if ((attributes & GenericParameterAttributes.ReferenceTypeConstraint) != 0)
+            {
+                clauses.Add("class");
+            }
+
+            // struct and unmanaged are encoded with an implicit System.ValueType constraint, which C# never spells out.
+            clauses.AddRange(parameter.GetGenericParameterConstraints()
+                .Where(c => !(isValueType && c == typeof(ValueType)))
+                .Select(FormatType)
+                .Order(StringComparer.Ordinal));
+
+            // struct implies new(); the flag is set for it but C# does not allow both.
+            if (!isValueType && (attributes & GenericParameterAttributes.DefaultConstructorConstraint) != 0)
+            {
+                clauses.Add("new()");
+            }
+
+            if ((attributes & GenericParameterAttributes.AllowByRefLike) != 0)
+            {
+                clauses.Add("allows ref struct");
+            }
+
+            if (clauses.Count > 0)
+            {
+                builder.Append(" where ").Append(parameter.Name).Append(" : ").Append(string.Join(", ", clauses));
+            }
+        }
+
+        return builder.ToString();
+    }
 
     private static string Parameters(MethodBase method) => Parameters(method.GetParameters());
 

@@ -151,12 +151,14 @@ function Test-CaptureTrx([string] $TrxDirectory, [string[]] $CaptureTests) {
     if ($executed -eq 0) { $problems.Add('capture.trx reports 0 executed tests') }
     if ($counts['notExecuted'] -ne 0) { $problems.Add("capture.trx reports notExecuted = $($counts['notExecuted'])") }
 
-    $outcomes = @{}
+    # Ordinal: a TRX entry Fixture.Capture.Run is not the captureTest fixture.capture.run (PowerShell hashtables are
+    # case-insensitive, .NET identifiers are not).
+    $outcomes = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
     foreach ($result in Select-Xml -Xml $document -XPath '/t:TestRun/t:Results/t:UnitTestResult' -Namespace $script:TrxNamespace) {
         $outcomes[$result.Node.GetAttribute('testId')] = $result.Node.GetAttribute('outcome')
     }
 
-    $definitions = @{}
+    $definitions = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
     foreach ($test in Select-Xml -Xml $document -XPath '/t:TestRun/t:TestDefinitions/t:UnitTest' -Namespace $script:TrxNamespace) {
         $method = $test.Node.SelectSingleNode('*[local-name()="TestMethod"]')
         if ($null -eq $method) { continue }
@@ -164,14 +166,15 @@ function Test-CaptureTrx([string] $TrxDirectory, [string[]] $CaptureTests) {
     }
 
     foreach ($captureTest in $CaptureTests | Sort-Object -Unique -CaseSensitive) {
-        if (-not $definitions.ContainsKey($captureTest)) {
+        $testId = $null
+        if (-not $definitions.TryGetValue($captureTest, [ref] $testId)) {
             $problems.Add("captureTest $captureTest is not in capture.trx")
             continue
         }
 
-        $outcome = $outcomes[$definitions[$captureTest]]
-        if ($null -eq $outcome) { $problems.Add("captureTest $captureTest has no result in capture.trx") }
-        elseif ($outcome -ne 'Passed') { $problems.Add("captureTest $captureTest outcome is $outcome, expected Passed") }
+        $outcome = $null
+        if (-not $outcomes.TryGetValue($testId, [ref] $outcome)) { $problems.Add("captureTest $captureTest has no result in capture.trx") }
+        elseif ($outcome -cne 'Passed') { $problems.Add("captureTest $captureTest outcome is $outcome, expected Passed") }
     }
 
     return [pscustomobject]@{ Passed = $problems.Count -eq 0; TestsExecuted = $executed; TestsPassed = $passed; Problems = [string[]] $problems }
@@ -179,6 +182,31 @@ function Test-CaptureTrx([string] $TrxDirectory, [string[]] $CaptureTests) {
 
 function Get-BaselineSha256([string] $Path) {
     return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+}
+
+# Step 7: removes $Worktree (git worktree remove --force, then git worktree prune). Fails, naming each problem, when
+# either git command fails, the directory is still there or git still lists the worktree. The worktree's leaf name is
+# unique per replay, so it identifies the worktree in `git worktree list` whatever form git prints the path in.
+function Remove-ReplayWorktree([string] $RepoRoot, [string] $Worktree) {
+    $problems = [System.Collections.Generic.List[string]]::new()
+    $removed = Invoke-BaselineGit $RepoRoot @('worktree', 'remove', '--force', $Worktree)
+    if ($removed.ExitCode -ne 0) { $problems.Add("cannot remove worktree ${Worktree}: $($removed.Output)") }
+
+    $pruned = Invoke-BaselineGit $RepoRoot @('worktree', 'prune')
+    if ($pruned.ExitCode -ne 0) { $problems.Add("git worktree prune failed: $($pruned.Output)") }
+
+    if (Test-Path -LiteralPath $Worktree) { $problems.Add("worktree directory $Worktree still exists") }
+
+    $leaf = Split-Path -Leaf $Worktree
+    $listed = Invoke-BaselineGit $RepoRoot @('worktree', 'list', '--porcelain')
+    if ($listed.ExitCode -ne 0) {
+        $problems.Add("cannot list worktrees: $($listed.Output)")
+    }
+    elseif (@($listed.Output -split "`n" | Where-Object { $_.StartsWith('worktree ') -and $_.TrimEnd().EndsWith($leaf, [System.StringComparison]::Ordinal) }).Count -gt 0) {
+        $problems.Add("worktree $Worktree is still registered")
+    }
+
+    return [pscustomobject]@{ Passed = $problems.Count -eq 0; Problems = [string[]] $problems }
 }
 
 # Step 6: every entry's file must be produced under $ProducedDirectory, byte-equal to the committed file under
