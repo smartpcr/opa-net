@@ -59,11 +59,30 @@ public sealed class AcceptanceCase
     /// </summary>
     public string? Workspace { get; private set; }
 
-    /// <summary>Gets the trace ids the case started (<see cref="StartTrace"/>), the filter of its telemetry listeners (AD-12).</summary>
+    /// <summary>
+    /// Gets the trace ids the case started (<see cref="StartTrace"/>) or adopted (<see cref="AdoptTrace"/>), the filter
+    /// of its telemetry listeners (AD-12).
+    /// </summary>
     public IReadOnlyCollection<ActivityTraceId> TraceIds => this.traceIds.Keys.ToArray();
 
-    /// <summary>Returns whether <paramref name="traceId"/> is one the case started.</summary>
+    /// <summary>Returns whether <paramref name="traceId"/> is one the case started or adopted.</summary>
     public bool StartedTrace(ActivityTraceId traceId) => this.traceIds.ContainsKey(traceId);
+
+    /// <summary>
+    /// Records <paramref name="traceId"/>, a trace the case did not start but sends as a caller-supplied W3C
+    /// <c>traceparent</c>, as one of its own, so its telemetry listeners keep the spans and measurements the product
+    /// records in that trace. Adopt before sending the request: a listener samples an activity when it is created.
+    /// </summary>
+    /// <param name="traceId">The trace id of the caller-supplied <c>traceparent</c>.</param>
+    public void AdoptTrace(ActivityTraceId traceId)
+    {
+        if (traceId == default)
+        {
+            throw new ArgumentException("An all-zero trace id is invalid (W3C Trace Context).", nameof(traceId));
+        }
+
+        this.traceIds.TryAdd(traceId, 0);
+    }
 
     /// <summary>
     /// Starts a new root W3C activity <paramref name="name"/> as <see cref="Activity.Current"/>, ignoring any ambient
@@ -84,14 +103,36 @@ public sealed class AcceptanceCase
         return new TraceScope(activity, previous);
     }
 
+    /// <summary>
+    /// Scopes one request the case sends, such as <c>host.request</c>, to a trace the case owns. With a valid
+    /// caller-supplied <paramref name="traceparent"/> the case adopts its trace id (<see cref="AdoptTrace"/>) and
+    /// <see cref="Activity.Current"/> is cleared, so the product's activities join the caller's trace; without one, or
+    /// with one that does not parse, the request runs under <see cref="StartTrace"/>.
+    /// </summary>
+    /// <param name="name">The operation name of a started trace.</param>
+    /// <param name="traceparent">The request's <c>traceparent</c> header, or <see langword="null"/>.</param>
+    /// <returns>The scope that ends the request's trace.</returns>
+    public IDisposable TraceRequest(string name, string? traceparent)
+    {
+        if (!ActivityContext.TryParse(traceparent, null, out var caller) || caller.TraceId == default)
+        {
+            return this.StartTrace(name);
+        }
+
+        this.AdoptTrace(caller.TraceId);
+        var previous = Activity.Current;
+        Activity.Current = null;
+        return new TraceScope(null, previous);
+    }
+
     /// <summary>Disposes every resource of the case, newest first.</summary>
     public Task<ResourceDisposal> EndAsync() => this.Resources.DisposeAllAsync();
 
-    private sealed class TraceScope(Activity activity, Activity? previous) : IDisposable
+    private sealed class TraceScope(Activity? activity, Activity? previous) : IDisposable
     {
         public void Dispose()
         {
-            activity.Stop();
+            activity?.Stop();
             Activity.Current = previous;
         }
     }

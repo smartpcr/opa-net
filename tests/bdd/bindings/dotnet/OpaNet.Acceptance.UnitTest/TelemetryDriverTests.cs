@@ -7,6 +7,7 @@
 namespace OpaNet.Acceptance.UnitTest;
 
 using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using Bdd.Suite.Actions;
 using Bdd.Suite.Model;
 using FluentAssertions;
@@ -152,6 +153,62 @@ public sealed class TelemetryDriverTests
         var fixture = TelemetryDriver.EntryOf(context, "collector")!;
         Step(run, "a", "case.end", string.Empty);
         fixture.IsDisposed.Should().BeTrue();
+    }
+
+    [TestMethod]
+    public void Collect_HostRequestWithCallerTraceparent_KeepsTheHostSpanAndMeasurementInTheAdoptedTrace()
+    {
+        const string traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+        var run = FakeActionRequest.NewRun();
+        var a = Begin(run, "a");
+        Begin(run, "b");
+        Step(run, "a", "telemetry.listen", "name: hostTel");
+        Step(run, "b", "telemetry.listen", "name: hostTel");
+        using var source = new ActivitySource(LeftBehindProbe.ActivitySourceName);
+        using var meter = new Meter(LeftBehindProbe.ActivitySourceName);
+        var duration = meter.CreateHistogram<double>("opanet.eval.duration");
+
+        // What SDK-019's host.request does: the host continues the caller's trace, which the case never started.
+        using (a.TraceRequest("host.request", traceparent))
+        {
+            using var server = new Activity("host.request.in").SetParentId(traceparent).Start();
+            using (source.StartActivity("rego.eval"))
+            {
+                duration.Record(1.5);
+            }
+        }
+
+        var own = Step(run, "a", "telemetry.collect", "name: hostTel\nspan: rego.eval\ninstrument: opanet.eval.duration");
+        var other = Step(run, "b", "telemetry.collect", "name: hostTel\nspan: rego.eval\ninstrument: opanet.eval.duration");
+
+        a.TraceIds.Select(t => t.ToHexString()).Should().Equal("4bf92f3577b34da6a3ce929d0e0e4736");
+        own.Value("spanCount").Should().Be(1L);
+        Maps(own.Value("spans"))[0].Value("traceId").Should().Be("4bf92f3577b34da6a3ce929d0e0e4736");
+        own.Value("measurementCount").Should().Be(1L);
+        Maps(own.Value("measurements"))[0].Value("traceId").Should().Be("4bf92f3577b34da6a3ce929d0e0e4736");
+        other.Value("spanCount").Should().Be(0L, "case b did not adopt the caller's trace");
+        other.Value("measurementCount").Should().Be(0L);
+
+        Step(run, "a", "case.end", string.Empty);
+        Step(run, "b", "case.end", string.Empty);
+    }
+
+    [TestMethod]
+    [DataRow(null)]
+    [DataRow("not-a-traceparent")]
+    [DataRow("00-00000000000000000000000000000000-00f067aa0ba902b7-01")]
+    public void TraceRequest_WithoutAValidTraceparent_StartsTheCasesOwnTrace(string? traceparent)
+    {
+        var run = FakeActionRequest.NewRun();
+        var context = Begin(run, "a");
+
+        using (context.TraceRequest("host.request", traceparent))
+        {
+            Activity.Current.Should().NotBeNull();
+            context.TraceIds.Should().Equal(Activity.Current!.TraceId);
+        }
+
+        Step(run, "a", "case.end", string.Empty);
     }
 
     [TestMethod]

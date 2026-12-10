@@ -515,10 +515,17 @@ query once per engine through `IProductEngine.Prepare` (bridge `BridgeQuery`) an
 - `engine.build`, `engine.eval` and `engine.evalMany` run under a root W3C activity from `AcceptanceCase.StartTrace`,
   which ignores any ambient activity, records its trace id in `AcceptanceCase.TraceIds` and is `Recorded`, so the
   product's `rego.compile` and `rego.eval` spans are children in a trace only that case started.
+- A request the case sends to a host (`host.request`, `HostDriver`) runs under `AcceptanceCase.TraceRequest(action,
+  traceparent)`, called before the request is sent. With a valid caller-supplied `traceparent` header the case adopts
+  its trace id (`AcceptanceCase.AdoptTrace`, also recorded in `TraceIds`), so the host's activities in the caller's
+  trace reach the case's listeners (SDK-019 expects the `rego.eval` span with trace id
+  `4bf92f3577b34da6a3ce929d0e0e4736`); without one, or with one that does not parse, the request runs under
+  `StartTrace` like `engine.eval`. An adopted trace id is whatever the suite wrote, so two cases that send the same
+  literal `traceparent` concurrently would see each other's spans; such cases must not run in parallel.
 - An in-process listener (`otlp: none`) is an `ActivityListener` and a `MeterListener` on `sources` (default
   `OpaNet.Rego`), registered on the case's `ResourceStack` as `telemetry <name>` and disposed by `case.end`. It samples
-  and keeps only spans whose `TraceId` the case started, and only measurements recorded while such a trace is
-  `Activity.Current`, so a concurrent case's telemetry never reaches it. A span is `{ name, source, traceId, spanId,
+  and keeps only spans whose `TraceId` the case started or adopted, and only measurements recorded while such a trace
+  is `Activity.Current`, so a concurrent case's telemetry never reaches it. A span is `{ name, source, traceId, spanId,
   parentSpanId, status, statusDescription, durationMs, tags }`; a measurement is `{ instrument, meter, value,
   unit, traceId, tags }`.
 - `otlp: http` starts the OTLP/HTTP receiver instead: a `LoopbackHttpFixture` on `127.0.0.1:0` answering `POST

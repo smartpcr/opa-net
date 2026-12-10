@@ -17,8 +17,10 @@ using OpaNet.TestFixtures;
 /// A <c>telemetry.listen</c> listener of a case (architecture 3.4 <c>TelemetryEntry</c>), kept in
 /// <see cref="AcceptanceCase.Items"/> under <c><see cref="TelemetryDriver.ItemPrefix"/>&lt;name&gt;</c> and pushed on the
 /// case's resource stack. In-process, it owns an <see cref="ActivityListener"/> and a <see cref="MeterListener"/> on the
-/// named sources that keep only what belongs to a trace the case started (AD-12): a span whose <c>TraceId</c> is one of
+/// named sources that keep only what belongs to a trace the case owns (AD-12): a span whose <c>TraceId</c> is one of
 /// <see cref="AcceptanceCase.TraceIds"/>, and a measurement recorded while such a trace is <see cref="Activity.Current"/>.
+/// The case owns the traces it started (<see cref="AcceptanceCase.StartTrace"/>) and the caller-supplied
+/// <c>traceparent</c> traces it adopted (<see cref="AcceptanceCase.AdoptTrace"/>, <see cref="AcceptanceCase.TraceRequest"/>).
 /// With <c>otlp: http</c> it owns the collector instead, a <see cref="LoopbackHttpFixture"/> on <c>127.0.0.1:0</c> whose
 /// journal is the telemetry; its port is the case's own, so nothing else exports to it.
 /// </summary>
@@ -69,7 +71,7 @@ public sealed class TelemetryEntry : IAsyncDisposable
         {
             ShouldListenTo = source => sources.Contains(source.Name),
 
-            // Only the case's own traces are sampled; another case's activities are not even created for this listener.
+            // Only the case's own traces (started or adopted) are sampled; another case's activities are not even created for this listener.
             Sample = (ref ActivityCreationOptions<ActivityContext> options) =>
                 owner.StartedTrace(options.TraceId) ? ActivitySamplingResult.AllDataAndRecorded : ActivitySamplingResult.None,
             ActivityStopped = activity =>
