@@ -17,10 +17,12 @@ using OpaNet.Acceptance.Support;
 
 /// <summary>
 /// <c>bundle.write</c> and <c>bundle.read</c> over <c>OpaNet.Bundles</c> (architecture 2.6). <c>source</c> (a
-/// workspace bundle folder) is read with <c>BundleReader</c> and written with <c>BundleWriter</c>. <c>files</c>,
-/// <c>manifest</c> and <c>rawEntries</c> are written as given, in <c>BundleWriter</c>'s archive format, because the
-/// cases that use them need exactly those entries, including bundles <c>BundleReader</c> rejects (BND-004, BND-008,
-/// BND-009). <c>bundle.sign</c>, <c>bundle.applyDelta</c> and a verifying <c>bundle.read</c> fail until PG-21 (R-12).
+/// workspace bundle folder) and <c>files</c>/<c>manifest</c> are read with <c>BundleReader</c> and written with
+/// <c>BundleWriter</c>. <c>files</c> the product writer cannot produce (a bundle the reader rejects, a
+/// <c>data.yaml</c>, a file the writer drops: BND-004, BND-008) and <c>rawEntries</c> (malformed archives) are written
+/// as given by the harness's fixture writer, in <c>BundleWriter</c>'s archive format; those writes are fixtures, not
+/// product-writer evidence. <c>bundle.sign</c>, <c>bundle.applyDelta</c> and a verifying <c>bundle.read</c> fail
+/// until PG-21 (R-12).
 /// </summary>
 public sealed class BundleDriver : AcceptanceDriver
 {
@@ -91,17 +93,23 @@ public sealed class BundleDriver : AcceptanceDriver
         }
         else if ((files ?? manifest) is not null)
         {
-            var verbatim = ReadFiles(step, files, manifest);
+            var given = ReadFiles(step, files, manifest);
             if (directory)
             {
-                WriteDirectory(step, output, verbatim);
+                CheckInside(step, output, given.Keys);
             }
             else
             {
-                WriteArchive(output, [.. verbatim.Select(f => new RawEntry(f.Key, f.Value, TarEntryType.RegularFile))]);
+                Directory.CreateDirectory(Path.GetDirectoryName(output)!);
             }
 
-            entries = [.. verbatim.Keys];
+            var outcome = this.product.WriteBundleFiles(new BundleFilesSpec([.. given], output, directory));
+            if (outcome.Error is { } error)
+            {
+                throw step.Fail($"{error.Code}: {error.Message}");
+            }
+
+            entries = outcome.Fallback is null ? outcome.Entries : WriteAsGiven(output, directory, given);
         }
         else
         {
@@ -117,7 +125,9 @@ public sealed class BundleDriver : AcceptanceDriver
     public OrderedMap Read(StepReader step)
     {
         ArgumentNullException.ThrowIfNull(step);
-        if (step.Text("verificationKey") is not null && step.Bool("skipVerify") != true)
+        // Read before the key check, so an invalid skipVerify fails even without a verificationKey.
+        var skipVerify = step.Bool("skipVerify") ?? false;
+        if (step.Text("verificationKey") is not null && !skipVerify)
         {
             throw NotSupported(step.Action);
         }
@@ -227,23 +237,41 @@ public sealed class BundleDriver : AcceptanceDriver
         }
     }
 
-    private static void WriteDirectory(StepReader step, string output, SortedDictionary<string, byte[]> files)
+    // The fixture writer, not product evidence: files BundleWriter cannot produce (a bundle BundleReader rejects, a
+    // data.yaml, a file the writer drops) are written as given, so the case's read or engine.build meets them.
+    private static List<string> WriteAsGiven(string output, bool directory, SortedDictionary<string, byte[]> files)
+    {
+        if (directory)
+        {
+            var root = Path.GetFullPath(output);
+            foreach (var (name, content) in files)
+            {
+                var full = Path.GetFullPath(Path.Combine(root, name));
+                Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+                File.WriteAllBytes(full, content);
+            }
+
+            Directory.CreateDirectory(root);
+        }
+        else
+        {
+            WriteArchive(output, [.. files.Select(f => new RawEntry(f.Key, f.Value, TarEntryType.RegularFile))]);
+        }
+
+        return [.. files.Keys];
+    }
+
+    private static void CheckInside(StepReader step, string output, IEnumerable<string> names)
     {
         var root = Path.GetFullPath(output);
-        foreach (var (name, content) in files)
+        foreach (var name in names)
         {
-            var full = Path.GetFullPath(Path.Combine(root, name));
-            var relative = Path.GetRelativePath(root, full);
+            var relative = Path.GetRelativePath(root, Path.GetFullPath(Path.Combine(root, name)));
             if (relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative))
             {
                 throw step.Fail($"parameter 'files.{name}' is outside the bundle folder");
             }
-
-            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-            File.WriteAllBytes(full, content);
         }
-
-        Directory.CreateDirectory(root);
     }
 
     private List<string> Pack(StepReader step, string source, string output, bool directory)

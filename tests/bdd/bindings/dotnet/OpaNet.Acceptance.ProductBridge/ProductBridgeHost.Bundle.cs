@@ -43,6 +43,57 @@ public sealed partial class ProductBridgeHost
     }
 
     /// <inheritdoc/>
+    public BundleFilesOutcome WriteBundleFiles(BundleFilesSpec spec)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+
+        // Decided before reading, so a file the writer would drop (a data.yaml alias bomb, FUZ-005) is never parsed here.
+        var unkept = spec.Files.Select(f => f.Key).FirstOrDefault(path => !IsWritable(path));
+        if (unkept is not null)
+        {
+            return new BundleFilesOutcome([], $"BundleWriter does not keep '{unkept}'", null);
+        }
+
+        Bundle bundle;
+        IReadOnlyList<BundleEntry> entries;
+        try
+        {
+            bundle = BundleReader.Read(new InMemoryBundleSource(spec.Files.Select(f => new BundleEntry(f.Key, f.Value))));
+            entries = BundleWriter.ToEntries(bundle);
+        }
+        catch (Exception e) when (BundleError(e) is { } error)
+        {
+            return new BundleFilesOutcome([], $"BundleReader rejects the files: {error.Code}: {error.Message}", null);
+        }
+
+        var written = entries.Select(e => e.Path).ToHashSet(StringComparer.Ordinal);
+        var dropped = spec.Files.Select(f => f.Key).FirstOrDefault(path => !written.Contains(path) && !IsJsonData(path));
+        if (dropped is not null)
+        {
+            return new BundleFilesOutcome([], $"BundleWriter does not keep '{dropped}'", null);
+        }
+
+        try
+        {
+            if (spec.Directory)
+            {
+                BundleWriter.WriteDirectory(bundle, spec.Output);
+            }
+            else
+            {
+                using var file = File.Create(spec.Output);
+                BundleWriter.Write(bundle, file);
+            }
+        }
+        catch (Exception e) when (BundleError(e) is { } error)
+        {
+            return new BundleFilesOutcome([], null, error);
+        }
+
+        return new BundleFilesOutcome([.. entries.Select(e => e.Path)], null, null);
+    }
+
+    /// <inheritdoc/>
     public BundleReadOutcome ReadBundle(BundleReadSpec spec)
     {
         ArgumentNullException.ThrowIfNull(spec);
@@ -60,6 +111,12 @@ public sealed partial class ProductBridgeHost
             return new BundleReadOutcome(error, null, null, []);
         }
     }
+
+    // BundleWriter writes .manifest, the modules and one root data.json; a data.json anywhere is merged into the latter.
+    private static bool IsWritable(string path) =>
+        path == ".manifest" || path.EndsWith(".rego", StringComparison.Ordinal) || IsJsonData(path);
+
+    private static bool IsJsonData(string path) => path == "data.json" || path.EndsWith("/data.json", StringComparison.Ordinal);
 
     // Only what OpaNet.Bundles raises is product evidence (architecture 2.6); anything else fails the step.
     private static ProductError? BundleError(Exception exception) => exception switch

@@ -195,6 +195,8 @@ public sealed class SyntaxDriverTests
 
         public BundlePackOutcome PackBundle(BundlePackSpec spec) => throw new InvalidOperationException("writer broke");
 
+        public BundleFilesOutcome WriteBundleFiles(BundleFilesSpec spec) => throw new InvalidOperationException("writer broke");
+
         public BundleReadOutcome ReadBundle(BundleReadSpec spec) => throw new InvalidOperationException("reader broke");
     }
 }

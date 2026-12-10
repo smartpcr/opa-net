@@ -42,6 +42,14 @@ public interface IProductHost
     /// </summary>
     BundlePackOutcome PackBundle(BundlePackSpec spec);
 
+    /// <summary>
+    /// Reads <see cref="BundleFilesSpec.Files"/> with <c>BundleReader</c> over an <c>InMemoryBundleSource</c> and
+    /// writes the bundle with <c>BundleWriter</c>, unless the reader rejects the files or the writer would not keep one
+    /// of them (a module or the manifest under its own path, a <c>data.json</c> merged into the root one); then
+    /// nothing is written and <see cref="BundleFilesOutcome.Fallback"/> says why.
+    /// </summary>
+    BundleFilesOutcome WriteBundleFiles(BundleFilesSpec spec);
+
     /// <summary>Reads a bundle folder or <c>.tar.gz</c> with <c>BundleReader</c>; an error it raises is an outcome.</summary>
     BundleReadOutcome ReadBundle(BundleReadSpec spec);
 }
@@ -258,6 +266,21 @@ public sealed record BundlePackSpec(string Source, string Output, bool Directory
 /// <param name="Entries">The paths <c>BundleWriter.ToEntries</c> wrote, in ordinal order.</param>
 /// <param name="Error">Why <c>BundleReader</c> or <c>BundleWriter</c> rejected the folder, or <see langword="null"/>.</param>
 public sealed record BundlePackOutcome(IReadOnlyList<string> Entries, ProductError? Error);
+
+/// <summary>A <c>bundle.write</c> of <c>files</c> and <c>manifest</c>.</summary>
+/// <param name="Files">The bundle files and their bytes; the manifest is the <c>.manifest</c> file.</param>
+/// <param name="Output">The full path of the folder or archive to write.</param>
+/// <param name="Directory">Whether to write a folder (<c>WriteDirectory</c>) rather than a <c>.tar.gz</c> (<c>Write</c>).</param>
+public sealed record BundleFilesSpec(IReadOnlyList<KeyValuePair<string, byte[]>> Files, string Output, bool Directory);
+
+/// <summary>The outcome of a <see cref="IProductHost.WriteBundleFiles"/>.</summary>
+/// <param name="Entries">The paths <c>BundleWriter</c> wrote, in ordinal order; empty when it wrote nothing.</param>
+/// <param name="Fallback">
+/// Why <c>BundleWriter</c> was not used (the reader's error, or a file the writer would not keep), so the caller
+/// writes the files as given; <see langword="null"/> when the product wrote the bundle.
+/// </param>
+/// <param name="Error">Why <c>BundleWriter</c> failed to write a bundle it accepted, or <see langword="null"/>.</param>
+public sealed record BundleFilesOutcome(IReadOnlyList<string> Entries, string? Fallback, ProductError? Error);
 
 /// <summary>A <c>bundle.read</c> request.</summary>
 /// <param name="Path">The full path of a bundle folder or <c>.tar.gz</c>.</param>

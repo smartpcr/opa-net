@@ -142,6 +142,87 @@ public sealed class BundleDriverTests
     }
 
     [TestMethod]
+    public void Write_Files_GoesThroughBundleWriter()
+    {
+        using var temp = new TempDirFixture();
+        var run = Begin(temp);
+
+        var written = Step(run, "bundle.write", """
+            output: b.tar.gz
+            files:
+              authz/allow.rego: "package authz\nallow if input.admin\n"
+              authz/data.json: { admins: [alice] }
+            """);
+
+        // BundleWriter's shape, not the given one: a .manifest pinning the module's version and one root data.json.
+        ((IEnumerable<object?>)written.Value("entries")!).Should().Equal(".manifest", "authz/allow.rego", "data.json");
+        var archive = ReadArchive(Path.Combine(temp.Path, "b.tar.gz"));
+        archive["data.json"].Should().Be("""{"authz":{"admins":["alice"]}}""");
+        archive[".manifest"].Should().Contain("file_rego_versions").And.Contain("authz/allow.rego");
+        archive["authz/allow.rego"].Should().Be("package authz\nallow if input.admin\n");
+    }
+
+    // Files BundleWriter cannot produce are fixtures written as given, so the case's read meets exactly them.
+    [TestMethod]
+    [DataRow("files: { authz/data.yaml: 'admins: [alice]' }", "authz/data.yaml")]
+    [DataRow("files: { other/data.json: { a: 1 } }\nmanifest: { roots: [authz] }", ".manifest,other/data.json")]
+    [DataRow("files: { a.rego: 'package a', README.md: hello }", "README.md,a.rego")]
+    public void Write_FilesTheWriterCannotProduce_AreWrittenAsGiven(string files, string expected)
+    {
+        using var temp = new TempDirFixture();
+        var run = Begin(temp);
+
+        var written = Step(run, "bundle.write", "output: b.tar.gz\n" + files);
+
+        ((IEnumerable<object?>)written.Value("entries")!).Should().Equal(expected.Split(','));
+        ReadArchive(Path.Combine(temp.Path, "b.tar.gz")).Keys.Should().Equal(expected.Split(','));
+    }
+
+    // Validated even without a verificationKey, against a bundle that exists and reads.
+    [TestMethod]
+    public void Read_InvalidSkipVerify_FailsTheStep()
+    {
+        using var temp = new TempDirFixture();
+        var run = Begin(temp);
+        Step(run, "bundle.write", TwoModules);
+
+        var act = () => Step(run, "bundle.read", "path: bundle.tar.gz\nskipVerify: not-a-boolean");
+
+        act.Should().Throw<ActionException>().Which.Message.Should().Contain("skipVerify");
+    }
+
+    // case.end owns the workspace: after writes, a read the product rejects and successful reads, nothing holds a
+    // file open, so the workspace is deleted and nothing leaks.
+    [TestMethod]
+    public void CaseEnd_AfterWritesAndReads_DeletesTheWorkspace()
+    {
+        using var root = new TempDirFixture();
+        var run = FakeActionRequest.NewRun(root.Path);
+        OpaNetActions.CaseBegin(FakeActionRequest.For("case.begin", string.Empty, run));
+        var workspace = ((OrderedMap)OpaNetActions.FixtureWorkspace(FakeActionRequest.For("fixture.workspace", string.Empty, run))!).Text("path")!;
+
+        Step(run, "bundle.write", TwoModules);
+        Step(run, "bundle.write", TwoModules.Replace("bundle.tar.gz", "dir", StringComparison.Ordinal) + "\nformat: directory");
+        Step(run, "bundle.write", "output: bad.tar.gz\nrawEntries: [{ name: .manifest, content: '[1]' }]");
+        File.WriteAllText(Path.Combine(workspace, "corrupt.tar.gz"), "not a gzip stream");
+        Step(run, "bundle.read", "path: bundle.tar.gz").Value("ok").Should().Be(true);
+        Step(run, "bundle.read", "path: dir").Value("ok").Should().Be(true);
+        Step(run, "bundle.read", "path: bad.tar.gz").Value("ok").Should().Be(false);
+        Step(run, "bundle.read", "path: corrupt.tar.gz").Value("ok").Should().Be(false);
+        foreach (var file in Directory.EnumerateFiles(workspace, "*", SearchOption.AllDirectories))
+        {
+            using (File.Open(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+            }
+        }
+
+        var end = (OrderedMap)OpaNetActions.CaseEnd(FakeActionRequest.For("case.end", string.Empty, run))!;
+
+        Directory.Exists(workspace).Should().BeFalse();
+        ((IEnumerable<object?>)end.Value("leaks")!).Should().BeEmpty();
+    }
+
+    [TestMethod]
     [DataRow("bundle.write", "output: b.tar.gz", "one of 'source', 'files', 'manifest' or 'rawEntries' is required")]
     [DataRow("bundle.write", "output: b.tar.gz\nsource: src\nfiles: { a.rego: x }", "'source' cannot be combined")]
     [DataRow("bundle.write", "output: b.tar.gz\nrawEntries: [{ name: a }]\nmanifest: { roots: [] }", "'rawEntries' cannot be combined")]
@@ -151,6 +232,7 @@ public sealed class BundleDriverTests
     [DataRow("bundle.write", "output: b\nformat: directory\nfiles: { ../x.rego: x }", "is outside the bundle folder")]
     [DataRow("bundle.write", "output: b.tar.gz\nsource: nowhere", "'source'")]
     [DataRow("bundle.read", "path: nowhere.tar.gz", "does not exist")]
+    [DataRow("bundle.read", "path: nowhere.tar.gz\nskipVerify: not-a-boolean", "'skipVerify'")]
     [DataRow("bundle.read", "path: b.tar.gz\nsizeLimitBytes: 10", "not supported by OpaNet yet (PG-21)")]
     public void InvalidParameters_FailTheStep(string action, string yaml, string message)
     {
@@ -167,6 +249,19 @@ public sealed class BundleDriverTests
         var run = FakeActionRequest.NewRun();
         run.Begin(CaseKey.From(FakeActionRequest.For("case.begin", string.Empty, run))).AddWorkspace(temp.Path, _ => { });
         return run;
+    }
+
+    private static SortedDictionary<string, string> ReadArchive(string path)
+    {
+        var entries = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        using var tar = new TarReader(new GZipStream(File.OpenRead(path), CompressionMode.Decompress));
+        while (tar.GetNextEntry() is { } entry)
+        {
+            using var reader = new StreamReader(entry.DataStream!);
+            entries[entry.Name] = reader.ReadToEnd();
+        }
+
+        return entries;
     }
 
     private static OrderedMap Step(AcceptanceRun run, string action, string yaml)

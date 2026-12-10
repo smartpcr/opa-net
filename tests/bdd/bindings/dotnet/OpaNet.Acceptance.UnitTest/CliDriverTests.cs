@@ -117,6 +117,68 @@ public sealed class CliDriverTests
         capture.Value("json").Should().BeOfType<OrderedMap>();
     }
 
+    // D-17 (b): through the real handler, the custom builtin is registered and declared, so the compiler types it.
+    [TestMethod]
+    [DataRow("[eval, --format, json, 'test.echo()']")]
+    [DataRow("[eval, --capabilities=caps.json, --format, json, 'test.echo()']")]
+    public void Run_CustomBuiltin_IsDeclaredToTheCompiler(string args)
+    {
+        var (run, context) = Begin();
+        var request = FakeActionRequest.For(
+            "cli.run",
+            $"args: {args}\ncustomBuiltins:\n  - {{ name: test.echo, decl: {{ args: [], result: boolean }}, behavior: return, returns: true }}",
+            run);
+        var files = new Dictionary<string, string> { ["caps.json"] = """{"builtins":[{"name":"eq","decl":{"type":"function","args":[{"type":"any"},{"type":"any"}],"result":{"type":"boolean"}}}]}""" };
+
+        var capture = new CliDriver(context, ServiceSeams.Default()).Run(StepReader.For(request), files);
+
+        capture.Value("stderr").Should().Be(string.Empty);
+        capture.Value("exitCode").Should().Be(0L);
+        ExpressionValue(capture).Should().Be(true);
+    }
+
+    // A capabilities value the product rejects is not rewritten: the product reports it.
+    [TestMethod]
+    public void Run_CustomBuiltinWithAMissingCapabilitiesFile_LeavesTheErrorToTheProduct()
+    {
+        var (run, _) = Begin();
+
+        var capture = Step(run, "args: [eval, --capabilities, nowhere.json, 'test.echo()']\n"
+            + "customBuiltins:\n  - { name: test.echo, decl: { args: [], result: boolean }, behavior: return, returns: true }");
+
+        capture.Value("exitCode").Should().NotBe(0L);
+        ((string)capture.Value("stderr")!).Should().Contain("nowhere.json");
+    }
+
+    // case.end owns the workspace: after a passing, a failing and a writing command, nothing holds a file open.
+    [TestMethod]
+    public void CaseEnd_AfterRuns_DeletesTheWorkspace()
+    {
+        using var root = new TempDirFixture();
+        var run = FakeActionRequest.NewRun(root.Path);
+        OpaNetActions.CaseBegin(FakeActionRequest.For("case.begin", string.Empty, run));
+        var workspace = ((OrderedMap)OpaNetActions.FixtureWorkspace(FakeActionRequest.For("fixture.workspace", string.Empty, run))!).Text("path")!;
+        Directory.CreateDirectory(Path.Combine(workspace, "policy"));
+        File.WriteAllText(Path.Combine(workspace, "policy", "p.rego"), Policy);
+        File.WriteAllText(Path.Combine(workspace, "broken.rego"), "package b\n\np if {\n");
+
+        Step(run, "args: [check, policy/p.rego]").Value("exitCode").Should().Be(0L);
+        Step(run, "args: [check, broken.rego]").Value("exitCode").Should().NotBe(0L);
+        Step(run, "args: [build, -b, policy, -o, out.tar.gz]").Value("exitCode").Should().Be(0L);
+        Step(run, "args: [eval, -b, out.tar.gz, --format, json, data.p.allow]").Value("exitCode").Should().Be(0L);
+        foreach (var file in Directory.EnumerateFiles(workspace, "*", SearchOption.AllDirectories))
+        {
+            using (File.Open(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+            }
+        }
+
+        var end = (OrderedMap)OpaNetActions.CaseEnd(FakeActionRequest.For("case.end", string.Empty, run))!;
+
+        Directory.Exists(workspace).Should().BeFalse();
+        ((IEnumerable<object?>)end.Value("leaks")!).Should().BeEmpty();
+    }
+
     // A whole-string '${row.x}' substitution types its value; the command line still gets the text.
     [TestMethod]
     public void Run_ScalarArgs_AreTheirInvariantText()
@@ -176,6 +238,8 @@ public sealed class CliDriverTests
         }
 
         public BundlePackOutcome PackBundle(BundlePackSpec spec) => throw new NotSupportedException();
+
+        public BundleFilesOutcome WriteBundleFiles(BundleFilesSpec spec) => throw new NotSupportedException();
 
         public BundleReadOutcome ReadBundle(BundleReadSpec spec) => throw new NotSupportedException();
     }
