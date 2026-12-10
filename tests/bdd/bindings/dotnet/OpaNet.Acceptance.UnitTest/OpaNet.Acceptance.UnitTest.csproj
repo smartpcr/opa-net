@@ -37,6 +37,8 @@
     <ProjectReference Include="..\OpaNet.Acceptance.MsTest\OpaNet.Acceptance.MsTest.csproj" />
     <!-- AcceptanceExpected (architecture 3.7), built by AcceptanceGuardTests for the gate selection. -->
     <ProjectReference Include="..\OpaNet.Acceptance.Cli\OpaNet.Acceptance.Cli.csproj" />
+    <!-- A real OTLP/HTTP exporter for the telemetry.listen otlp: http receiver test (TelemetryDriverTests). -->
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
   </ItemGroup>
 
   <!-- The catalog copy CatalogShape checks handler captures against (ID-7). -->

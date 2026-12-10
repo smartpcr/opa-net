@@ -474,6 +474,73 @@ certificate it validates needs an explicit window spanning the run, as suites 18
   Members an operation does not define are ignored (RFC 6902 section 4); a pointer `~` not followed by `0` or `1`
   fails the step (RFC 6901).
 
+`StoreDriver` (`Drivers/StoreDriver.cs`) backs `store.create`, `store.transact` and `store.contend` (Stage 5.5) over the
+product's `InMemoryStore` through `IStore` and `IStoreTransaction` (bridge `BridgeStore`, harness contract
+`IProductStore`):
+
+- A store is a `StoreEntry` in `AcceptanceCase.Items`, registered on the case's `ResourceStack` as `store <name>`;
+  `case.end` disposes every named transaction (aborting one still open) and then the store. A transaction name stays
+  bound after `commit`, `abort` or `dispose`, so a later step on it gets the product's `ObjectDisposedException`; a
+  `begin*` under a name still open fails the step.
+- Every product exception is data: `error: { type, message, code }`, with `type` `StoreException` and `code` its OPA
+  storage code (such as `storage_not_found_error`) for a product `StoreException`. `beginWrite` without `timeoutMs`
+  waits until the step's `timeoutSec`; `beginWriteAsync` `cancelAfterMs: 0` is an already-cancelled token.
+- `store.contend` starts the writers first; with `whileHeld` it waits until every writer is queued on the write lock
+  (its `BeginWriteAsync` task still pending) before starting the readers, records `writersQueuedAtRelease`, and commits
+  that transaction once every reader has finished or a 5-second hold bound has passed, whichever is first.
+  `readsCompletedWhileHeld` counts only the reads whose `BeginRead` and `Read` returned before that release began, so a
+  reader blocked by the held write lock lowers it instead of timing the step out. A writer counts itself open from
+  `BeginWriteAsync` until just
+  before `Commit`, so `maxOpenWriters` is 1 exactly when the write lock serializes the writers. Two writers on one path
+  never conflict in `InMemoryStore`; they commit in turn (ES-5.12).
+- The store owns its contention workers (`StoreEntry.Track`): a step that times out or is cancelled leaves them to the
+  store, and `case.end` cancels and drains them before disposing the transactions and the store. A store whose
+  registration is refused because cleanup began is disposed and removed again.
+
+`EngineDriver.EvalMany` (`Drivers/EngineDriver.EvalMany.cs`) backs `engine.evalMany` (Stage 5.5). It prepares the
+query once per engine through `IProductEngine.Prepare` (bridge `BridgeQuery`) and runs `iterations` evaluations with
+`Parallel.ForEachAsync` straight on the product's `PreparedQuery.EvaluateAsync`, never through the serialized
+`engine.eval` path:
+
+- With `swapTo`, iterations below `iterations / 2` use `engine`, the rest `swapTo`; `expect` then holds one value per
+  engine, otherwise one value for every input or one per input (inputs cycle). Undefined matches an expected `null`.
+- `seed` (default 42) plans which iterations are cancelled (`cancelRatio`); two runs with one seed cancel the same
+  iterations (`cancelPoints`). On an engine with a `behavior: block` test builtin, a picked evaluation starts with a live
+  token and is cancelled in flight: `TestBuiltinProbe.WatchFlow` reports that evaluation's own entries into the builtin,
+  and once as many picked evaluations are blocked as can be (`parallelism`, or the picked evaluations still outstanding
+  when fewer) all their tokens are cancelled at once, so the builtin wakes on `BuiltinContext.CancellationToken`
+  (REL-024, CON-014). On any other engine a picked iteration gets an already-cancelled token, so the product raises
+  `eval_cancel_error` without timing and two runs with one seed return the same results.
+- Captures `total`, `ok`, `errors`, `cancelled`, `mismatches`, `mixedVersions` (a mismatching object or array whose
+  members each come from one of the two versions, and from both) and `errorCodes`, plus `seed`, `swapAt`,
+  `cancelPoints` and `values` (result multiset: value JSON, `undefined` or `error:<code>` with counts); with `swapTo`
+  also `versionsSeen` (how many of the two expected values were returned, BND-032).
+
+`TelemetryDriver` (`Drivers/TelemetryDriver.cs`, `TelemetryEntry.cs`, `OtlpDecoder.cs`) backs `telemetry.listen` and
+`telemetry.collect` (Stage 5.5, AD-12, R-13):
+
+- `engine.build`, `engine.eval` and `engine.evalMany` run under a root W3C activity from `AcceptanceCase.StartTrace`,
+  which ignores any ambient activity, records its trace id in `AcceptanceCase.TraceIds` and is `Recorded`, so the
+  product's `rego.compile` and `rego.eval` spans are children in a trace only that case started.
+- A request the case sends to a host (`host.request`, `HostDriver`) runs under `AcceptanceCase.TraceRequest(action,
+  traceparent)`, called before the request is sent. With a valid caller-supplied `traceparent` header the case adopts
+  its trace id (`AcceptanceCase.AdoptTrace`, also recorded in `TraceIds`), so the host's activities in the caller's
+  trace reach the case's listeners (SDK-019 expects the `rego.eval` span with trace id
+  `4bf92f3577b34da6a3ce929d0e0e4736`); without one, or with one that does not parse, the request runs under
+  `StartTrace` like `engine.eval`. An adopted trace id is whatever the suite wrote, so two cases that send the same
+  literal `traceparent` concurrently would see each other's spans; such cases must not run in parallel.
+- An in-process listener (`otlp: none`) is an `ActivityListener` and a `MeterListener` on `sources` (default
+  `OpaNet.Rego`), registered on the case's `ResourceStack` as `telemetry <name>` and disposed by `case.end`. It samples
+  and keeps only spans whose `TraceId` the case started or adopted, and only measurements recorded while such a trace
+  is `Activity.Current`, so a concurrent case's telemetry never reaches it. A span is `{ name, source, traceId, spanId,
+  parentSpanId, status, statusDescription, durationMs, tags }`; a measurement is `{ instrument, meter, value,
+  unit, traceId, tags }`.
+- `otlp: http` starts the OTLP/HTTP receiver instead: a `LoopbackHttpFixture` on `127.0.0.1:0` answering `POST
+  /v1/traces` and `POST /v1/metrics` with 200, its base URL captured as `endpoint`. `telemetry.collect` decodes the
+  journaled protobuf bodies (`OtlpDecoder`): spans `{ name, traceId, spanId, parentSpanId, kind, tags, resource,
+  resourceTags }` (`resource` is `key=value, ...` text) and one measurement per data point, plus `requests`, the
+  number of `POST /v1/traces` with a body. `otlp: grpc` fails the step (the fixture serves HTTP/1.1 only).
+
 Smartpcr.BddSuite 0.8.1 sets `request.Ref` only when the run has a step observer (`suiterun --events`, or a
 `SuiteSession` whose `RunOptions.Observer` implements `IStepObserver`). The generated MSTest code calls
 `Bdd.Suite.Testing.BddSuiteRun`, whose run has none, and no run setting, environment variable or

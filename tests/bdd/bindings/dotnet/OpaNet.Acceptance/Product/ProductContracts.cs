@@ -52,6 +52,10 @@ public interface IProductHost
 
     /// <summary>Reads a bundle folder or <c>.tar.gz</c> with <c>BundleReader</c>; an error it raises is an outcome.</summary>
     BundleReadOutcome ReadBundle(BundleReadSpec spec);
+
+    /// <summary>Creates an <c>InMemoryStore</c> over the JSON object <paramref name="dataJson"/>.</summary>
+    /// <exception cref="ArgumentException"><paramref name="dataJson"/> is not a JSON object.</exception>
+    IProductStore CreateStore(string dataJson);
 }
 
 /// <summary>
@@ -89,6 +93,12 @@ public interface IProductEngine : IDisposable
 
     /// <summary>Gets a value indicating whether the <c>RegoEngine</c> is still reachable (a weak reference).</summary>
     bool EngineAlive { get; }
+
+    /// <summary>Prepares <paramref name="query"/> once for <c>engine.evalMany</c>; the result is safe to evaluate concurrently.</summary>
+    /// <param name="query">The query text.</param>
+    /// <param name="error">The first compile error when the query does not prepare.</param>
+    /// <returns>The prepared query, or <see langword="null"/> with <paramref name="error"/> set.</returns>
+    IProductQuery? Prepare(string query, out ProductError? error);
 
     /// <summary>Prepares <see cref="EvalSpec.Query"/> and evaluates it <see cref="EvalSpec.Repeat"/> times.</summary>
     /// <remarks>
