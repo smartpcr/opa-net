@@ -1,0 +1,47 @@
+# Azure Pipelines twin of .github/workflows/e2e-network-host-telemetry-and-store-actions-h4.yml.
+# Story harness:IMPLEMENT-E2E-USING-, Phase 5 "Network Host Telemetry and Store Actions H4", Stage 5.1 Loopback HTTP
+# Fixture and Stub Driver (the real case.* and httpstub.* handlers in-process, each stub a LoopbackHttpFixture on
+# 127.0.0.1:0 inside the test process, and TestHygieneTests over the checkout, read-only).
+# Microsoft-hosted agents only: no lab pool, Key Vault, variable group or secret is needed, and no job runs docker
+# (docs/stories/harness-IMPLEMENT-E2E-USING/e2e-scenarios.md, Phase 5 Setup).
+trigger:
+  branches:
+    include: [ main ]
+
+pr:
+  branches:
+    include: [ '*' ]
+
+stages:
+  - stage: e2e
+    displayName: E2E - Network Host Telemetry and Store Actions H4
+    jobs:
+      - job: e2e
+        displayName: e2e scenarios (in-process, no external service)
+        strategy:
+          matrix:
+            linux_debug: { imageName: ubuntu-latest, configuration: Debug }
+            linux_release: { imageName: ubuntu-latest, configuration: Release }
+            windows_debug: { imageName: windows-latest, configuration: Debug }
+            windows_release: { imageName: windows-latest, configuration: Release }
+        pool:
+          vmImage: $(imageName)
+        steps:
+          - checkout: self
+            fetchDepth: 0
+
+          - task: UseDotNet@2
+            displayName: Setup .NET SDK
+            inputs:
+              packageType: sdk
+              useGlobalJson: true
+
+          - script: dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj --configuration $(configuration) --filter "Category=e2e&TestCategory=phase-network-host-telemetry-and-store-actions-h4" --logger trx --logger "console;verbosity=detailed" --results-directory $(Agent.TempDirectory)/TestResults
+            displayName: Run e2e scenarios
+
+          - task: PublishTestResults@2
+            displayName: Publish test results
+            condition: always()
+            inputs:
+              testResultsFormat: VSTest
+              testResultsFiles: '$(Agent.TempDirectory)/TestResults/*.trx'
