@@ -25,16 +25,22 @@ using OpaNet.Acceptance.Support;
 /// </summary>
 public sealed class StoreDriver : AcceptanceDriver
 {
+    /// <summary>How long <c>store.contend</c> keeps <c>whileHeld</c> open for readers that have not finished.</summary>
+    public static readonly TimeSpan DefaultHoldBound = TimeSpan.FromSeconds(5);
+
     private readonly IProductHost product;
+    private readonly TimeSpan holdBound;
 
     /// <summary>Initializes a new instance of the <see cref="StoreDriver"/> class.</summary>
     /// <param name="context">The case whose stores the driver uses.</param>
     /// <param name="seams">The deterministic services.</param>
     /// <param name="product">The product; <see cref="ProductLoadContext.Host"/> when <see langword="null"/>.</param>
-    public StoreDriver(AcceptanceCase context, ServiceSeams seams, IProductHost? product = null)
+    /// <param name="holdBound">The <c>whileHeld</c> bound; <see cref="DefaultHoldBound"/> when <see langword="null"/>.</param>
+    public StoreDriver(AcceptanceCase context, ServiceSeams seams, IProductHost? product = null, TimeSpan? holdBound = null)
         : base(context, seams)
     {
         this.product = product ?? ProductLoadContext.Host;
+        this.holdBound = holdBound ?? DefaultHoldBound;
     }
 
     /// <summary>Returns the driver for the case <paramref name="request"/>'s step belongs to.</summary>
@@ -164,8 +170,11 @@ public sealed class StoreDriver : AcceptanceDriver
     /// readsCompletedWhileHeld, writersCompleted, maxOpenWriters, writersQueuedAtRelease }</c>. The readers start only
     /// once every writer has called <c>BeginWriteAsync</c>; with <c>whileHeld</c>, a writer whose call returned an
     /// unfinished task is queued on the write lock, and the driver commits the held transaction once every reader has
-    /// finished. The workers belong to the store's entry: a step that times out leaves them to <c>case.end</c>, which
-    /// cancels and drains them before it disposes the store.
+    /// finished or the hold bound (<see cref="DefaultHoldBound"/>) has passed, whichever is first. A reader counts in
+    /// <c>readsCompletedWhileHeld</c> only when its <c>BeginRead</c> and <c>Read</c> returned before the release began,
+    /// so a reader that waits on the held write lock finishes after the release and is left out of it instead of timing
+    /// the step out. The workers belong to the store's entry: a step that times out leaves them to <c>case.end</c>,
+    /// which cancels and drains them before it disposes the store.
     /// </summary>
     public OrderedMap Contend(StepReader step)
     {
@@ -200,7 +209,8 @@ public sealed class StoreDriver : AcceptanceDriver
         _ = all.ContinueWith(_ => workers.Dispose(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
         Wait(step, stats.AllQueued.Task);
         var reading = Enumerable.Range(0, readers).Select(_ => entry.Track(Task.Run(() => Read(store, path, stats)))).ToArray();
-        Wait(step, Task.WhenAll(reading));
+        var readersDone = Task.WhenAll(reading);
+        Wait(step, held is null ? readersDone : Task.WhenAny(readersDone, Task.Delay(this.holdBound, CancellationToken.None)));
         var queuedAtRelease = Volatile.Read(ref stats.Queued);
         if (held is not null)
         {
@@ -220,6 +230,7 @@ public sealed class StoreDriver : AcceptanceDriver
             }
         }
 
+        Wait(step, readersDone);
         Wait(step, all);
         object? final;
         using (var snapshot = store.BeginRead())
@@ -307,6 +318,7 @@ public sealed class StoreDriver : AcceptanceDriver
                 store.Read(transaction, path);
             }
 
+            // Held is cleared before the held transaction commits, so a read that waited on its write lock sees 0.
             Interlocked.Increment(ref stats.Reads);
             if (Volatile.Read(ref stats.Held) != 0)
             {

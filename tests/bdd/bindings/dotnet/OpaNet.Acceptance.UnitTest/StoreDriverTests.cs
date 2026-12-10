@@ -139,6 +139,47 @@ public sealed class StoreDriverTests
         Error(Step(run, "store.transact", "op: commit\ntransaction: W")).Value("type").Should().Be("ObjectDisposedException", "store.contend committed W");
     }
 
+    // readsCompletedWhileHeld is measured, not implied: a reader the held write lock blocks finishes only after the
+    // bounded hold releases W, so it counts in readsCompleted but not in readsCompletedWhileHeld.
+    [TestMethod]
+    public void Contend_WhileHeld_ReadersBlockedByTheHeldWriter_AreNotCountedWhileHeld()
+    {
+        var (run, context) = Begin();
+        using var released = new ManualResetEventSlim();
+        var held = new Mock<IProductStoreTransaction>();
+        held.SetupGet(t => t.IsWrite).Returns(true);
+        var store = new Mock<IProductStore>();
+        store.Setup(s => s.BeginWrite(It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>())).Returns(held.Object);
+        store.Setup(s => s.BeginRead()).Returns(() =>
+        {
+            released.Wait(TimeSpan.FromSeconds(30));
+            return new Mock<IProductStoreTransaction>().Object;
+        });
+        store.Setup(s => s.Commit(held.Object)).Callback(released.Set);
+        var product = new Mock<IProductHost>();
+        product.Setup(p => p.CreateStore(It.IsAny<string>())).Returns(store.Object);
+        OrderedMap Drive(string action, string yaml)
+        {
+            var driver = new StoreDriver(context, ServiceSeams.Default(), product.Object, TimeSpan.FromMilliseconds(100));
+            var step = StepReader.For(FakeActionRequest.For(action, yaml, run));
+            return action switch
+            {
+                "store.create" => driver.Create(step),
+                "store.transact" => driver.Transact(step),
+                _ => driver.Contend(step),
+            };
+        }
+
+        Drive("store.create", "data: { counter: 0 }");
+        Drive("store.transact", "op: beginWrite\ntransaction: W").Value("started").Should().Be(true);
+
+        var contend = Drive("store.contend", "path: /counter\nreaders: 4\nwhileHeld: W");
+
+        contend.Value("readsCompleted").Should().Be(4L);
+        contend.Value("readsCompletedWhileHeld").Should().Be(0L);
+        contend.Value("exceptions").Should().Be(0L);
+        store.Verify(s => s.Commit(held.Object), Times.Once());
+    }
     [TestMethod]
     public void Create_RefusedBecauseCleanupBegan_DisposesTheStoreAndForgetsIt()
     {

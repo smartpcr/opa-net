@@ -487,7 +487,10 @@ product's `InMemoryStore` through `IStore` and `IStoreTransaction` (bridge `Brid
   waits until the step's `timeoutSec`; `beginWriteAsync` `cancelAfterMs: 0` is an already-cancelled token.
 - `store.contend` starts the writers first; with `whileHeld` it waits until every writer is queued on the write lock
   (its `BeginWriteAsync` task still pending) before starting the readers, records `writersQueuedAtRelease`, and commits
-  that transaction once every reader has finished. A writer counts itself open from `BeginWriteAsync` until just
+  that transaction once every reader has finished or a 5-second hold bound has passed, whichever is first.
+  `readsCompletedWhileHeld` counts only the reads whose `BeginRead` and `Read` returned before that release began, so a
+  reader blocked by the held write lock lowers it instead of timing the step out. A writer counts itself open from
+  `BeginWriteAsync` until just
   before `Commit`, so `maxOpenWriters` is 1 exactly when the write lock serializes the writers. Two writers on one path
   never conflict in `InMemoryStore`; they commit in turn (ES-5.12).
 - The store owns its contention workers (`StoreEntry.Track`): a step that times out or is cancelled leaves them to the
