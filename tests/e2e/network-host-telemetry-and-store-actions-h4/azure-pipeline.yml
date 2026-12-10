@@ -17,7 +17,7 @@ stages:
     displayName: E2E - Network Host Telemetry and Store Actions H4
     jobs:
       - job: e2e
-        displayName: e2e scenarios (OPANET_E2E_FS_ROOT unset)
+        displayName: e2e scenarios (in-process, no external service)
         strategy:
           matrix:
             linux_debug: { imageName: ubuntu-latest, configuration: Debug }
