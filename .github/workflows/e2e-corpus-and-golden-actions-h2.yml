@@ -1,0 +1,54 @@
+# E2E for story harness:IMPLEMENT-E2E-USING-, Phase 3 "Corpus and Golden Actions H2", Stage 3.1 Conformance Capture
+# Tooling.
+# Setup (docs/stories/harness-IMPLEMENT-E2E-USING/e2e-scenarios.md, Phase 3): Type compose, but no CI job runs docker or
+# the compose file (tests/e2e/h2-corpus-golden/docker-compose.yml is an optional local Linux reproduction only).
+# Stage 3.1 runs HarnessBaselineCapture.CaptureConformanceBaselines, TestInventory and GoldenComparer in-process over the
+# embedded corpus (no opa binary, no network; OPANET_CAPTURE_BASELINES is never set, so the capture writes into a
+# TempDirFixture), and runs Pester 5 in a child pwsh: the replay's TRX check under TestDrive:, and the build.yml
+# "Test verify-packages script" step from a TempDirFixture, including its TestDrive: git fixture repository. pwsh,
+# Pester 5 and git are preinstalled on both images. No scenario skips.
+# GitHub-hosted runners only, no secrets, nothing here publishes packages.
+#   - e2e: the Reqnroll scenarios of tests/Features/harness-IMPLEMENT-E2E-USING-/corpus-and-golden-actions-h2 on both
+#          OSes, Debug and Release.
+# The plain solution gate and the Release/ubuntu Pester step run once, in the build-and-test job of build.yml (Setup
+# "CI runner"), so this workflow does not run the gate a second time.
+name: E2E - Corpus and Golden Actions H2
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    name: e2e (${{ matrix.os }}, ${{ matrix.configuration }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        configuration: [Debug, Release]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Run e2e scenarios
+        run: dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj --configuration ${{ matrix.configuration }} --filter "Category=e2e&TestCategory=phase-corpus-and-golden-actions-h2" --logger trx --logger "console;verbosity=detailed" --results-directory TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-corpus-and-golden-actions-h2-${{ matrix.os }}-${{ matrix.configuration }}
+          path: TestResults/*.trx
