@@ -130,8 +130,6 @@ if (File.Exists(CodeBehind))
     <ProjectReference Include="..\bdd\bindings\dotnet\OpaNet.Acceptance.Cli\OpaNet.Acceptance.Cli.csproj" ReferenceOutputAssembly="false" />
     <!-- Stage 1.5: build-order only; TestHygieneTests is loaded from OpaNet.Syntax.Tests' own output folder. -->
     <ProjectReference Include="..\OpaNet.Syntax.Tests\OpaNet.Syntax.Tests.csproj" ReferenceOutputAssembly="false" />
-    <!-- Story harness:IMPLEMENT-E2E-USING- Stage 5.5: build-order only; the build scenario tests it without rebuilding. -->
-    <ProjectReference Include="..\OpaNet.Runtime.Tests\OpaNet.Runtime.Tests.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <!-- Stage 6.3: the committed, generated wire types, under the "lsp/" prefix of the other language-server resources. -->
