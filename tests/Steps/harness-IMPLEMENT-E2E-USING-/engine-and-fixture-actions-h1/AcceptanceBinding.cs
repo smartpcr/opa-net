@@ -40,6 +40,12 @@ internal static class AcceptanceBinding
         ["compile.check"] = "CompileCheck",
         ["syntax.format"] = "SyntaxFormat",
 
+        // Stage 4.2 (H3): CliDriver and BundleDriver.
+        ["cli.run"] = "CliRun",
+        ["bundle.write"] = "BundleWrite",
+        ["bundle.read"] = "BundleRead",
+        ["bundle.sign"] = "BundleSign",
+
         // Stage 4.3 (H3): KeyMaterialDriver.
         ["fixture.keys"] = "FixtureKeys",
         ["fixture.certificates"] = "FixtureCertificates",
