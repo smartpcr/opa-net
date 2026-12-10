@@ -208,6 +208,8 @@ public sealed partial class IntegrationFixtureTests
             Reasons("{ user: alice, action: read, resource: { type: docs, tenant: t2 } }").Should().Equal("cross-tenant access");
             Reasons("{ user: alice, action: update, resource: { type: docs, owner: alice, tenant: t2 } }")
                 .Should().Equal(["cross-tenant access"], "ownership does not cross a tenant boundary");
+            Reasons("{ user: alice, action: write, resource: { type: docs } }")
+                .Should().Equal(["cross-tenant access"], "a resource without a tenant fails closed");
         }
         finally
         {

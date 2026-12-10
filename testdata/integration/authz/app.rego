@@ -2,7 +2,8 @@
 # AUTH-013 and -014 build it, and the decision cases AUTH-008..-012 share it. Authored in this repository.
 # It combines role-based access (roles assigned to the user and roles granted through their groups), resource
 # ownership and attribute checks (department and clearance for a classified resource) with explicit denials that take
-# precedence over every grant: a missing or unknown identity, a blocked user and cross-tenant access.
+# precedence over every grant: a missing or unknown identity, a blocked user and cross-tenant access (including a
+# resource or user with no tenant, which is never treated as matching).
 #
 # Query data.app.authz.allow for a boolean (false by default), or data.app.authz.decision for
 # {"allow": <bool>, "reasons": [<every denial message, sorted>]}. The input is
@@ -34,7 +35,13 @@ deny contains msg if {
 	msg := sprintf("user %q is blocked", [input.user])
 }
 
-deny contains "cross-tenant access" if input.resource.tenant != user.tenant
+# Fails closed: a resource or user without a tenant is denied, since its tenant cannot be shown to match.
+deny contains "cross-tenant access" if {
+	user
+	not same_tenant
+}
+
+same_tenant if input.resource.tenant == user.tenant
 
 # The roles assigned to the user directly and through every group they belong to.
 roles contains role if {
