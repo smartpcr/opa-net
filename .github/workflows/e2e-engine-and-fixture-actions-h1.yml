@@ -14,6 +14,10 @@
 # on this job's own OS and configuration.
 # Stage 2.6 Engine Test Builtins runs engine.build customBuiltins and engine.eval cancelWhenBuiltinEntered/timeoutMs
 # in-process, and TestHygieneTests from OpaNet.Syntax.Tests' own output folder over the checkout (read-only).
+# Stage 2.4 H1 Case Switch On runs the acceptance gate (OpaNet.Acceptance.MsTest with its own filter, then
+# AcceptanceGuardTests) as child `dotnet test --no-build` runs with OPANET_E2E_FS_ROOT on a TempDirFixture, verifies
+# them with scripts/verify-acceptance-run.ps1 (pwsh, preinstalled on both images), runs the built suiterun ledger check
+# and dry runs over the checkout (read-only), and runs the five H0 features of this project as a child run.
 # GitHub-hosted runners only, no secrets, nothing here publishes packages.
 #   - e2e: the Reqnroll scenarios of tests/Features/harness-IMPLEMENT-E2E-USING-/engine-and-fixture-actions-h1 on both
 #          OSes, Debug and Release.

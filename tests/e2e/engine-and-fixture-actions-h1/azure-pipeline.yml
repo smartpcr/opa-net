@@ -3,7 +3,9 @@
 # Service Seams, Stage 2.2 Fixture and File System Drivers, Stage 2.3 Engine Compile and Syntax Drivers (real engine,
 # compile and syntax handlers in-process), Stage 2.5 Generated Run Case Identity (child
 # `dotnet test --no-build` runs, TRX logger, no docker), and Stage 2.6 Engine Test Builtins (customBuiltins and
-# cancellation in-process; TestHygieneTests over the checkout, read-only).
+# cancellation in-process; TestHygieneTests over the checkout, read-only), and Stage 2.4 H1 Case Switch On (the
+# acceptance gate and scripts/verify-acceptance-run.ps1 as child runs, suiterun ledger check and dry runs over the
+# checkout, read-only; the five H0 features as a child run).
 # Microsoft-hosted agents only: no lab pool, Key Vault, variable group or secret is needed, and no job runs docker
 # (docs/test-scenarios/implementation.md, Phase 2 Setup).
 trigger:
