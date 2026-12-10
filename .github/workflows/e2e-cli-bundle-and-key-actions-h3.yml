@@ -1,11 +1,14 @@
 # E2E for story harness:IMPLEMENT-E2E-USING-, Phase 4 "CLI, Bundle and Key Actions H3", Stage 4.1 CLI Run Context
-# Product Seam.
+# Product Seam and Stage 4.3 Key Material Drivers.
 # Setup (docs/stories/harness-IMPLEMENT-E2E-USING/e2e-scenarios.md, Phase 4): Type compose, but no CI job runs docker or
 # the compose file (tests/e2e/h3-cli-bundle-keys/docker-compose.yml is an optional local Linux reproduction only).
 # Stage 4.1 runs CliApp.Run through both overloads in-process over InMemoryFileSystemView and StringConsole (no child
 # opanet process, no network, no opa binary), scans src/OpaNet.Cli of the checkout read-only, and packs src/OpaNet.Cli
 # into a TempDirFixture (under OPANET_E2E_FS_ROOT when set, else the OS temp directory) checked with
-# scripts/verify-packages.ps1 (pwsh, preinstalled on both images). No scenario skips.
+# scripts/verify-packages.ps1 (pwsh, preinstalled on both images). Stage 4.3 runs the real fixture.keys, fixture.jwt,
+# fixture.certificates and fixture.patchJson handlers in-process against TempDirFixture case workspaces (keys,
+# certificates and tokens generated per case with System.Security.Cryptography, dated by services.clock, deleted by
+# case.end; nothing committed, no secret). No scenario skips.
 # GitHub-hosted runners only, no secrets, nothing here publishes packages.
 #   - e2e: the Reqnroll scenarios of tests/Features/harness-IMPLEMENT-E2E-USING-/cli-bundle-and-key-actions-h3 on both
 #          OSes, Debug and Release.
