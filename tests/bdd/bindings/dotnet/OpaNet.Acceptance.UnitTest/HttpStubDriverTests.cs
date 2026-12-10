@@ -117,18 +117,53 @@ public sealed class HttpStubDriverTests
     {
         this.Step("case.begin");
         var workspace = this.Step("fixture.workspace").Value("path") as string;
-        using (var certificate = LoopbackHttpFixture.CreateCertificate())
-        {
-            File.WriteAllText(Path.Combine(workspace!, "server.crt"), certificate.ExportCertificatePem());
-            using var key = certificate.GetECDsaPrivateKey()!;
-            File.WriteAllText(Path.Combine(workspace!, "server.key"), key.ExportPkcs8PrivateKeyPem());
-        }
+        WriteCertificate(workspace!);
 
         var url = (string)this.Step("httpstub.start", "tls: { cert: server.crt, key: server.key }\nroutes: [ { path: /x } ]").Value("url")!;
         using var client = new HttpClient(HttpStubDriver.ClientHandler(this.run.Cases.Values.Single(), "stub")!, disposeHandler: false);
 
         url.Should().StartWith("https://127.0.0.1:");
         (await client.GetAsync(new Uri(url + "/x"))).StatusCode.Should().Be(HttpStatusCode.OK);
+        var entry = HttpStubDriver.EntryOf(this.run.Cases.Values.Single(), "stub")!;
+        entry.Certificate!.Handle.Should().NotBe(IntPtr.Zero);
+
+        ((List<object?>)this.Step("case.end").Value("leaks")!).Should().BeEmpty();
+
+        entry.IsDisposed.Should().BeTrue();
+        entry.Certificate.Handle.Should().Be(IntPtr.Zero, "the stub owns the certificate it loaded from 'tls' and releases it at case end");
+        await LoopbackHttpFixtureTests.AssertRefusedAsync(new Uri(url).Port);
+    }
+
+    [TestMethod]
+    public async Task Start_RefusedByTheResourceStack_RollsBackItsRegistration()
+    {
+        this.Step("case.begin");
+        var certificates = Directory.CreateDirectory(Path.Combine(this.root.Path, "certs")).FullName;
+        WriteCertificate(certificates);
+        var context = this.run.Cases.Values.Single();
+        await context.Resources.DisposeAllAsync();
+
+        var tls = $"tls: {{ cert: '{Path.Combine(certificates, "server.crt")}', key: '{Path.Combine(certificates, "server.key")}' }}";
+        this.Failing("httpstub.start", tls + "\nroutes: [ { path: /x } ]")
+            .Message.Should().Contain("registered after the case's cleanup began");
+
+        context.Items.Keys.Should().NotContain(k => k.StartsWith(HttpStubDriver.ItemPrefix, StringComparison.Ordinal), "the refused stub is not left behind");
+        HttpStubDriver.EntryOf(context, "stub").Should().BeNull();
+    }
+
+    [TestMethod]
+    public async Task Entry_DisposeAsync_ReleasesThePortAndTheCertificateItOwns()
+    {
+        var certificate = LoopbackHttpFixture.CreateCertificate();
+        var fixture = await LoopbackHttpFixture.StartAsync(new LoopbackHttpOptions { Certificate = certificate });
+        var entry = new HttpStubEntry("x", fixture, new Microsoft.Extensions.Time.Testing.FakeTimeProvider(), certificate);
+
+        await entry.DisposeAsync();
+        await entry.DisposeAsync();
+
+        entry.IsDisposed.Should().BeTrue();
+        certificate.Handle.Should().Be(IntPtr.Zero);
+        await LoopbackHttpFixtureTests.AssertRefusedAsync(fixture.Port);
     }
 
     [TestMethod]
@@ -172,6 +207,14 @@ public sealed class HttpStubDriverTests
     public void Start_OutsideACase_Fails()
     {
         this.Failing("httpstub.start", "routes: []").Message.Should().StartWith("httpstub.start:");
+    }
+
+    private static void WriteCertificate(string workspace)
+    {
+        using var certificate = LoopbackHttpFixture.CreateCertificate();
+        File.WriteAllText(Path.Combine(workspace, "server.crt"), certificate.ExportCertificatePem());
+        using var key = certificate.GetECDsaPrivateKey()!;
+        File.WriteAllText(Path.Combine(workspace, "server.key"), key.ExportPkcs8PrivateKeyPem());
     }
 
     private OrderedMap Step(string action, string yaml = "")

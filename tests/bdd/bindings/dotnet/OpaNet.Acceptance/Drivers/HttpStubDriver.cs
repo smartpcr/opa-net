@@ -54,17 +54,17 @@ public sealed class HttpStubDriver : AcceptanceDriver
     /// Returns a handler that sends any URL to the stub <paramref name="name"/> of <paramref name="context"/>
     /// (<c>engine.build</c> <c>services.http: &lt;stub&gt;</c>), or <see langword="null"/> when no such stub runs.
     /// </summary>
-    public static HttpMessageHandler? ClientHandler(AcceptanceCase context, string name)
-    {
-        ArgumentNullException.ThrowIfNull(context);
-        return context.Items.TryGetValue(ItemPrefix + name, out var item) && item is StubEntry entry ? entry.Fixture.CreateClientHandler() : null;
-    }
+    public static HttpMessageHandler? ClientHandler(AcceptanceCase context, string name) =>
+        EntryOf(context, name)?.Fixture.CreateClientHandler();
 
     /// <summary>Returns the fake clock the stub <paramref name="name"/> waits on, or <see langword="null"/>.</summary>
-    public static FakeTimeProvider? TimeOf(AcceptanceCase context, string name)
+    public static FakeTimeProvider? TimeOf(AcceptanceCase context, string name) => EntryOf(context, name)?.Time;
+
+    /// <summary>Returns the running stub <paramref name="name"/> of <paramref name="context"/>, or <see langword="null"/>.</summary>
+    public static HttpStubEntry? EntryOf(AcceptanceCase context, string name)
     {
         ArgumentNullException.ThrowIfNull(context);
-        return context.Items.TryGetValue(ItemPrefix + name, out var item) && item is StubEntry entry ? entry.Time : null;
+        return context.Items.TryGetValue(ItemPrefix + name, out var item) ? item as HttpStubEntry : null;
     }
 
     /// <summary><c>httpstub.start</c>: starts a stub and captures <c>{ name, url }</c>.</summary>
@@ -73,35 +73,53 @@ public sealed class HttpStubDriver : AcceptanceDriver
         ArgumentNullException.ThrowIfNull(step);
         var name = step.Text("name")!;
         var routes = ReadRoutes(step, step.List("routes")!);
-        var certificate = this.ReadTls(step);
         var key = ItemPrefix + name;
         if (this.Case.Items.ContainsKey(key))
         {
             throw step.Fail($"an httpstub named '{name}' is already running in this case");
         }
 
-        var time = this.Seams.TimeProvider;
-        var options = new LoopbackHttpOptions { Routes = routes, TimeProvider = time, Certificate = certificate };
-        var fixture = LoopbackHttpFixture.StartAsync(options, step.Request.Cancellation).GetAwaiter().GetResult();
+        // From here the driver owns the certificate: the entry takes it over, and every failure path releases it.
+        var certificate = this.ReadTls(step);
+        HttpStubEntry? entry = null;
+        var added = false;
         try
         {
-            if (!this.Case.Items.TryAdd(key, new StubEntry(fixture, time)))
+            var time = this.Seams.TimeProvider;
+            var options = new LoopbackHttpOptions { Routes = routes, TimeProvider = time, Certificate = certificate };
+            var fixture = LoopbackHttpFixture.StartAsync(options, step.Request.Cancellation).GetAwaiter().GetResult();
+            entry = new HttpStubEntry(name, fixture, time, certificate);
+            if (!this.Case.Items.TryAdd(key, entry))
             {
                 throw step.Fail($"an httpstub named '{name}' is already running in this case");
             }
 
-            this.Case.Resources.Push($"httpstub {name}", fixture, () => fixture.ActiveRequests > 0);
+            added = true;
+            this.Case.Resources.Push($"httpstub {name}", entry, () => entry.StillRunning);
         }
         catch
         {
-            this.Case.Items.TryRemove(new KeyValuePair<string, object>(key, fixture));
-            fixture.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            if (added)
+            {
+                // Only this registration: a concurrent start under the same name keeps its own entry.
+                this.Case.Items.TryRemove(new KeyValuePair<string, object>(key, entry!));
+            }
+
+            if (entry is not null)
+            {
+                entry.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            }
+            else
+            {
+                certificate?.Dispose();
+            }
+
             throw;
         }
 
         return CaptureBuilder.For(step.Spec)
             .Set("name", name)
-            .Set("url", fixture.BaseAddress.GetLeftPart(UriPartial.Authority))
+            .Set("url", entry.Fixture.BaseAddress.GetLeftPart(UriPartial.Authority))
             .Build();
     }
 
@@ -302,13 +320,9 @@ public sealed class HttpStubDriver : AcceptanceDriver
         return File.Exists(full) ? full : throw step.Fail($"parameter 'tls.{name}': {full} does not exist");
     }
 
-    private StubEntry Running(StepReader step)
+    private HttpStubEntry Running(StepReader step)
     {
         var name = step.Text("name")!;
-        return this.Case.Items.TryGetValue(ItemPrefix + name, out var item) && item is StubEntry entry
-            ? entry
-            : throw step.Fail($"no httpstub named '{name}' is running in this case");
+        return EntryOf(this.Case, name) ?? throw step.Fail($"no httpstub named '{name}' is running in this case");
     }
-
-    private sealed record StubEntry(LoopbackHttpFixture Fixture, FakeTimeProvider Time);
 }

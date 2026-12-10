@@ -138,6 +138,28 @@ public sealed class LoopbackHttpFixtureTests
         fixture.BaseAddress.Scheme.Should().Be("https");
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         fixture.Requests.Single().Url.Should().Be("https://policy.example/v1/data", "the Host header keeps the authority the caller used");
+        await fixture.DisposeAsync();
+        certificate.Handle.Should().NotBe(IntPtr.Zero, "the caller owns a certificate it passes in; the fixture does not dispose it");
+    }
+
+    [TestMethod]
+    public async Task OverlappingRequests_AreJournaledAndServedInArrivalOrder_NotBodyCompletionOrder()
+    {
+        await using var fixture = await Start(Route("POST", "/u", new StubResponse(201), new StubResponse(202)));
+        using var client = Client(fixture);
+        var uri = new Uri(fixture.BaseAddress, "/u");
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var slow = client.PostAsync(uri, new HeldContent("first-"u8.ToArray(), "upload"u8.ToArray(), release.Task));
+        await WaitUntil(() => fixture.Requests.Count == 1);
+        fixture.Requests[0].Body.Should().BeEmpty("the slow upload's body has not fully arrived");
+        using var fast = await client.PostAsync(uri, new StringContent("second"));
+        release.SetResult();
+        using var slowResponse = await slow;
+
+        slowResponse.StatusCode.Should().Be(HttpStatusCode.Created, "the slow upload arrived first, so it takes the first response");
+        fast.StatusCode.Should().Be(HttpStatusCode.Accepted);
+        fixture.Requests.Select(r => Encoding.UTF8.GetString(r.Body)).Should().Equal("first-upload", "second");
     }
 
     [TestMethod]
@@ -183,4 +205,22 @@ public sealed class LoopbackHttpFixtureTests
         LoopbackHttpFixture.StartAsync(new LoopbackHttpOptions { Routes = routes, TimeProvider = time });
 
     private static HttpClient Client(LoopbackHttpFixture fixture) => new(fixture.CreateClientHandler(), disposeHandler: false);
+
+    // A chunked body that sends its head, then holds the rest until released.
+    private sealed class HeldContent(byte[] head, byte[] tail, Task release) : HttpContent
+    {
+        protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+        {
+            await stream.WriteAsync(head);
+            await stream.FlushAsync();
+            await release;
+            await stream.WriteAsync(tail);
+        }
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = -1;
+            return false;
+        }
+    }
 }

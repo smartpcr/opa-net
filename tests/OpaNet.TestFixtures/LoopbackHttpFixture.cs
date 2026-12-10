@@ -55,13 +55,12 @@ public sealed record StubResponse(
 /// <param name="Responses">The responses; at least one.</param>
 public sealed record StubRoute(string? Method, string Path, IReadOnlyList<StubResponse> Responses);
 
-/// <summary>A request a <see cref="LoopbackHttpFixture"/> received, in arrival order.</summary>
+/// <summary>A request a <see cref="LoopbackHttpFixture"/> received, journaled in arrival order (when its headers arrive).</summary>
 /// <param name="Method">The method.</param>
 /// <param name="Path">The path.</param>
 /// <param name="Query">The query string with its leading <c>?</c>, or empty.</param>
 /// <param name="Url">The URL as the client addressed it (from the <c>Host</c> header).</param>
 /// <param name="Headers">The request headers, multiple values joined with <c>", "</c>.</param>
-/// <param name="Body">The request body.</param>
 /// <param name="Matched">Whether a route answered it (an unmatched request gets 404).</param>
 public sealed record RecordedRequest(
     string Method,
@@ -69,9 +68,17 @@ public sealed record RecordedRequest(
     string Query,
     string Url,
     IReadOnlyDictionary<string, string> Headers,
-    byte[] Body,
     bool Matched)
 {
+    private byte[] body = [];
+
+    /// <summary>Gets the request body; empty until the whole body has arrived, which is before the response starts.</summary>
+    public byte[] Body
+    {
+        get => Volatile.Read(ref this.body);
+        internal set => Volatile.Write(ref this.body, value);
+    }
+
     /// <summary>Gets a value indicating whether the client gave up (or the fixture stopped) before the response completed.</summary>
     public bool Cancelled { get; internal set; }
 }
@@ -310,29 +317,19 @@ public sealed class LoopbackHttpFixture : IAsyncDisposable
         Interlocked.Increment(ref this.active);
         try
         {
-            var request = context.Request;
-            using var body = new MemoryStream();
-            await request.Body.CopyToAsync(body, context.RequestAborted).ConfigureAwait(false);
-            var scripted = this.Match(request);
-            var recorded = new RecordedRequest(
-                request.Method,
-                request.Path.Value ?? "/",
-                request.QueryString.Value ?? string.Empty,
-                request.GetDisplayUrl(),
-                HeadersOf(request.Headers),
-                body.ToArray(),
-                scripted is not null);
-            lock (this.gate)
-            {
-                this.requests.Add(recorded);
-            }
-
+            // Kestrel runs this as soon as the headers arrive: the response is chosen and the request journaled in one
+            // step, before the (possibly slow) body is read, so journal order and response-sequence order are both
+            // arrival order.
+            var (scripted, recorded) = this.Arrive(context.Request);
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, this.stopping.Token);
             try
             {
+                using var body = new MemoryStream();
+                await context.Request.Body.CopyToAsync(body, linked.Token).ConfigureAwait(false);
+                recorded.Body = body.ToArray();
                 await this.RespondAsync(context, scripted ?? new StubResponse(StatusCodes.Status404NotFound), linked.Token).ConfigureAwait(false);
             }
-            catch (OperationCanceledException) when (linked.IsCancellationRequested)
+            catch (Exception e) when (linked.IsCancellationRequested && e is OperationCanceledException or IOException or BadHttpRequestException)
             {
                 recorded.Cancelled = true;
                 context.Abort();
@@ -344,23 +341,28 @@ public sealed class LoopbackHttpFixture : IAsyncDisposable
         }
     }
 
-    private StubResponse? Match(HttpRequest request)
+    private (StubResponse? Scripted, RecordedRequest Recorded) Arrive(HttpRequest request)
     {
         var path = request.Path.Value ?? "/";
         var withQuery = path + request.QueryString.Value;
+        var headers = HeadersOf(request.Headers);
+        var url = request.GetDisplayUrl();
         lock (this.gate)
         {
             var route = this.routes.FirstOrDefault(r =>
                 (r.Method is null || string.Equals(r.Method, request.Method, StringComparison.OrdinalIgnoreCase))
                 && string.Equals(r.Path, r.Path.Contains('?', StringComparison.Ordinal) ? withQuery : path, StringComparison.Ordinal));
-            if (route is null)
+            StubResponse? scripted = null;
+            if (route is not null)
             {
-                return null;
+                this.served.TryGetValue(route, out var count);
+                this.served[route] = count + 1;
+                scripted = route.Responses[Math.Min(count, route.Responses.Count - 1)];
             }
 
-            this.served.TryGetValue(route, out var count);
-            this.served[route] = count + 1;
-            return route.Responses[Math.Min(count, route.Responses.Count - 1)];
+            var recorded = new RecordedRequest(request.Method, path, request.QueryString.Value ?? string.Empty, url, headers, route is not null);
+            this.requests.Add(recorded);
+            return (scripted, recorded);
         }
     }
 

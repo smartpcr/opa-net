@@ -429,9 +429,11 @@ Every suite runs `case.begin` in `beforeEach` and `case.end` in `afterEach` (the
 (Stage 5.1, `service:loopback-http`):
 
 - A stub is a `LoopbackHttpFixture` (`tests/OpaNet.TestFixtures`): Kestrel in the test process on `127.0.0.1:0`, the
-  port read back from the OS into the captured `url`. It is registered on the case's `ResourceStack` as
-  `httpstub <name>`, so `case.end` stops it and releases the port; a request handler still running afterwards is a leak.
-  `LoopbackHttpFixture.cs` is the only test source the hygiene rule `socket-bind` allows to bind a socket.
+  port read back from the OS into the captured `url`. Its `HttpStubEntry` (the fixture plus the certificate loaded from
+  `tls`) is registered on the case's `ResourceStack` as `httpstub <name>`, so `case.end` stops it, releases the port and
+  disposes the certificate; a request handler still running afterwards is a leak. A start the stack refuses (cleanup
+  already began) removes its own registration and disposes the entry. A certificate passed straight to the fixture stays
+  the caller's. `LoopbackHttpFixture.cs` is the only test source the hygiene rule `socket-bind` allows to bind a socket.
 - A route is `{ method, path, status, headers, body, json, delayMs, fault, abort }` or `{ method, path, sequence:
   [responses] }` (served in order, the last one repeating; `httpstub.update` starts every sequence over). `path` is
   exact, with the query only when it contains `?`; an unmatched request gets 404 and is journaled too. `json` sets
@@ -444,7 +446,8 @@ Every suite runs `case.begin` in `beforeEach` and `case.end` in `afterEach` (the
   `HttpStubDriver.ClientHandler`, which sends any URL to the stub (keeping the authority in `Host`) and trusts exactly
   its certificate.
 - `httpstub.requests` captures `{ count, requests }` in arrival order, each `{ method, path, query, url, headers, body,
-  matched, cancelled }`; `path` filters them.
+  matched, cancelled }`; `path` filters them. A request is journaled, and takes its place in a `sequence`, when its
+  headers arrive, so a slow upload keeps its place; its `body` stays empty until the whole body has arrived.
 
 Smartpcr.BddSuite 0.8.1 sets `request.Ref` only when the run has a step observer (`suiterun --events`, or a
 `SuiteSession` whose `RunOptions.Observer` implements `IStepObserver`). The generated MSTest code calls
