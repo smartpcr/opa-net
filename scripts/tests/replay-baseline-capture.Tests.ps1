@@ -242,6 +242,58 @@ Describe 'Test-CaptureFiles' {
     }
 }
 
+Describe 'Test-RecordedCommand' {
+    BeforeAll {
+        $script:Recorded = 'dotnet test tests/Fixture.Capture -c Release --filter "FullyQualifiedName~HarnessBaselineCapture" --logger "trx;LogFileName=capture.trx" --results-directory <out>/trx'
+
+        function New-CommandEntry([string] $Command = $script:Recorded, [object] $Environment = @{ OPANET_CAPTURE_BASELINES = '<out>/files' }) {
+            $entry = [pscustomobject]@{ file = 'a.txt'; captureTest = $script:CaptureTest; command = $Command }
+            if ($null -ne $Environment) { $entry | Add-Member -NotePropertyName environment -NotePropertyValue ([pscustomobject] $Environment) }
+            return $entry
+        }
+    }
+
+    It 'accepts the recorded command for the captureTest''s project with exactly OPANET_CAPTURE_BASELINES' {
+        $result = Test-RecordedCommand @(New-CommandEntry) (Get-CaptureAllowlist)
+
+        $result.Passed | Should -BeTrue
+        $result.Problems | Should -BeNullOrEmpty
+    }
+
+    It 'rejects command <Name>' -TestCases @(
+        @{ Name = 'with an appended statement'; Suffix = '; Remove-Item -Recurse ~' }
+        @{ Name = 'with a trailing newline'; Suffix = "`n" }
+        @{ Name = 'with an extra MSBuild property'; Suffix = ' -p:RunCode=1' }
+    ) {
+        $command = "$Recorded$Suffix"
+
+        $result = Test-RecordedCommand @(New-CommandEntry -Command $command) (Get-CaptureAllowlist)
+
+        $result.Passed | Should -BeFalse
+        $result.Problems | Should -Be @("a.txt command '$command' does not have the recorded capture shape; it was not run")
+    }
+
+    It 'rejects a command for another project than the captureTest''s namespace' {
+        $result = Test-RecordedCommand @(New-CommandEntry -Command $Recorded.Replace('tests/Fixture.Capture', 'tests/Other')) (Get-CaptureAllowlist)
+
+        $result.Problems | Should -Be @("a.txt command runs tests/Other, not tests/Fixture.Capture of captureTest $CaptureTest; it was not run")
+    }
+
+    It 'rejects an environment variable other than OPANET_CAPTURE_BASELINES' {
+        $entry = New-CommandEntry -Environment ([ordered]@{ OPANET_CAPTURE_BASELINES = '<out>/files'; DOTNET_STARTUP_HOOKS = 'hook.dll' })
+
+        (Test-RecordedCommand @($entry) (Get-CaptureAllowlist)).Problems |
+            Should -Be @('a.txt environment variable DOTNET_STARTUP_HOOKS is not allowed; the command was not run')
+    }
+
+    It 'rejects a missing environment and an OPANET_CAPTURE_BASELINES value outside the out directory' {
+        (Test-RecordedCommand @(New-CommandEntry -Environment $null) (Get-CaptureAllowlist)).Problems |
+            Should -Be @('a.txt environment variable OPANET_CAPTURE_BASELINES is missing; the command was not run')
+        (Test-RecordedCommand @(New-CommandEntry -Environment @{ OPANET_CAPTURE_BASELINES = '/tmp/x' }) (Get-CaptureAllowlist)).Problems |
+            Should -Be @("a.txt environment OPANET_CAPTURE_BASELINES = '/tmp/x' does not have the recorded shape; the command was not run")
+    }
+}
+
 Describe 'replay-baseline-capture.ps1 against a fixture repository' {
     BeforeAll {
         $script:Repo = Join-Path $TestDrive 'repo'
@@ -324,10 +376,26 @@ exit [int] $env:CAPTURE_EXIT
             return $directory
         }
 
+        # The fixture's command is its capture script, not the recorded dotnet test shape, so its replays pass this
+        # test-only allowlist; one case replays without it to show the recorded shape refuses the script.
+        $script:FixtureAllowlist = Join-Path $TestDrive 'fixture-allowlist.json'
+        Set-Content -LiteralPath $FixtureAllowlist -Value ([ordered]@{
+                command     = [regex]::Escape("& ./capture.ps1 -Out '<out>'")
+                environment = [ordered]@{
+                    OPANET_CAPTURE_BASELINES = '<out>/files'
+                    CAPTURE_FILES            = '.*'
+                    CAPTURE_TRX              = '.*'
+                    CAPTURE_EXIT             = '[0-9]+'
+                    CAPTURE_LOCK             = '1?'
+                }
+            } | ConvertTo-Json -Depth 3)
+
         function Invoke-Replay([string] $Directory, [string] $PreMoveCommit = $script:PreMove,
-            [string] $Scratch = (Join-Path $TestDrive "scratch-$([guid]::NewGuid().ToString('N'))")) {
-            $stdout = & $script:Shell -NoProfile -NonInteractive -File $script:ReplayScript -Directory $Directory -MainRef main `
-                -PreMoveCommit $PreMoveCommit -ScratchDirectory $Scratch 2>$null
+            [string] $Scratch = (Join-Path $TestDrive "scratch-$([guid]::NewGuid().ToString('N'))"),
+            [string] $Allowlist = $script:FixtureAllowlist) {
+            $arguments = @('-Directory', $Directory, '-MainRef', 'main', '-PreMoveCommit', $PreMoveCommit, '-ScratchDirectory', $Scratch)
+            if ($Allowlist) { $arguments += @('-CommandAllowlist', $Allowlist) }
+            $stdout = & $script:Shell -NoProfile -NonInteractive -File $script:ReplayScript @arguments 2>$null
             $exitCode = $LASTEXITCODE
             return [pscustomobject]@{ ExitCode = $exitCode; Verdict = (($stdout -join "`n") | ConvertFrom-Json) }
         }
@@ -350,6 +418,7 @@ exit [int] $env:CAPTURE_EXIT
         $result.ancestorOfMain | Should -BeTrue
         $result.toolingPresent | Should -BeTrue
         $result.movedPathsUnchanged | Should -BeTrue
+        $result.commandAllowed | Should -BeTrue
         $result.commandExitCode | Should -Be 0
         $result.testsExecuted | Should -Be 1
         $result.testsPassed | Should -Be 1
@@ -358,6 +427,22 @@ exit [int] $env:CAPTURE_EXIT
         $result.filesMatched | Should -Be 1
         $result.worktreeRemoved | Should -BeTrue
         $result.problems | Should -BeNullOrEmpty
+    }
+
+    It 'does not run a recorded command that lacks the recorded shape' {
+        $run = Invoke-Replay (New-BaselineCase 'not-recorded-shape') -Allowlist ''
+
+        $run.ExitCode | Should -Be 1
+        $run.Verdict.verdict | Should -Be 'fail'
+        $run.Verdict.commandAllowlist | Should -Be 'recorded-shape'
+        $result = $run.Verdict.results[0]
+        $result.ancestorOfMain | Should -BeTrue
+        $result.commandAllowed | Should -BeFalse
+        $result.commandExitCode | Should -BeNullOrEmpty
+        $result.outDirectory | Should -BeNullOrEmpty
+        $result.problems | Should -Contain "a.txt command '& ./capture.ps1 -Out '<out>'' does not have the recorded capture shape; it was not run"
+        $result.problems | Should -Contain 'a.txt environment variable CAPTURE_FILES is not allowed; the command was not run'
+        $result.problems | Should -Contain 'capture not replayed: a check before the run failed'
     }
 
     It 'does not let a reused scratch directory lend an earlier run''s output to a capture that produced nothing' {

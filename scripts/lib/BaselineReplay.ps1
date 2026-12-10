@@ -22,6 +22,13 @@ $script:Sha256Pattern = '^[0-9a-f]{64}$'
 # cannot be rooted, carry a drive or escape the directory through Join-Path.
 $script:BaselineFilePattern = '^(?!.*(?:^|/)\.{1,2}(?:/|$))[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*$'
 
+# The only command and environment a replay runs (architecture 9.5). baselines.meta.json comes from the PR under review
+# and the command runs through `pwsh -Command`, so an appended `; <anything>` or a variable such as DOTNET_STARTUP_HOOKS
+# would run PR-authored code outside the trusted commit C. Each pattern must match the whole value; the command's
+# project group must also equal the captureTest's namespace.
+$script:RecordedCommandPattern = 'dotnet test tests/(?<project>[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*) -c Release --filter "FullyQualifiedName~HarnessBaselineCapture" --logger "trx;LogFileName=capture\.trx" --results-directory <out>/trx'
+$script:RecordedEnvironmentPatterns = [ordered]@{ OPANET_CAPTURE_BASELINES = '<out>/files' }
+
 function Get-BaselineField([object] $Object, [string] $Name) {
     if ($null -eq $Object) { return $null }
     $property = $Object.PSObject.Properties[$Name]
@@ -99,6 +106,88 @@ function Get-CaptureToolingPath([string] $CaptureTest) {
 
     $namespace = $parts[0..($parts.Count - 3)] -join '.'
     return "tests/$namespace/$($parts[-2]).cs"
+}
+
+# The allowlist Test-RecordedCommand checks against: Command is a regex for the whole command, Environment maps each
+# required variable name (ordinal) to a regex for its whole value. Without $Path it is the recorded shape of
+# architecture 9.5; with $Path it is read from a JSON file {"command": "<regex>", "environment": {"<name>": "<regex>"}},
+# which only the Pester fixture passes.
+function Get-CaptureAllowlist([string] $Path) {
+    $environment = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
+    if (-not $Path) {
+        foreach ($name in $script:RecordedEnvironmentPatterns.Keys) { $environment[$name] = $script:RecordedEnvironmentPatterns[$name] }
+        return [pscustomobject]@{ Command = $script:RecordedCommandPattern; Environment = $environment }
+    }
+
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        throw "Command allowlist '$Path' does not exist."
+    }
+
+    $json = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json
+    $command = Get-BaselineField $json 'command'
+    $variables = Get-BaselineField $json 'environment'
+    if ($command -isnot [string] -or $command -eq '' -or ($null -ne $variables -and $variables -isnot [System.Management.Automation.PSCustomObject])) {
+        throw "Command allowlist '$Path' must be {`"command`": `"<regex>`", `"environment`": {`"<name>`": `"<regex>`"}}."
+    }
+
+    if ($null -ne $variables) {
+        foreach ($property in $variables.PSObject.Properties) {
+            if ($property.Value -isnot [string]) { throw "Command allowlist '$Path': environment.$($property.Name) is not a regex string." }
+            $environment[$property.Name] = $property.Value
+        }
+    }
+
+    return [pscustomobject]@{ Command = $command; Environment = $environment }
+}
+
+function Test-WholeMatch([string] $Value, [string] $Pattern) {
+    $match = [regex]::Match($Value, $Pattern, [System.Text.RegularExpressions.RegexOptions]::CultureInvariant)
+    if ($match.Success -and $match.Index -eq 0 -and $match.Length -eq $Value.Length) { return $match }
+    return $null
+}
+
+# Step 4, before anything runs: every entry's command must match $Allowlist.Command as a whole (and, when the pattern
+# has a <project> group, name the captureTest's namespace), and its environment must set exactly the variables of
+# $Allowlist.Environment, each to a value matching its pattern. A command or environment of any other shape is reported
+# and never executed: the meta file is input from the PR under review, not part of the trusted commit.
+function Test-RecordedCommand([object[]] $Entries, [object] $Allowlist) {
+    $problems = [System.Collections.Generic.List[string]]::new()
+    foreach ($entry in $Entries) {
+        $file = $entry.file
+        $command = "$($entry.command)"
+        $match = Test-WholeMatch $command $Allowlist.Command
+        if ($null -eq $match) {
+            $problems.Add("$file command '$command' does not have the recorded capture shape; it was not run")
+        }
+        elseif ($match.Groups['project'].Success) {
+            $parts = "$($entry.captureTest)" -split '\.'
+            $namespace = if ($parts.Count -ge 3) { $parts[0..($parts.Count - 3)] -join '.' } else { '' }
+            if ($match.Groups['project'].Value -cne $namespace) {
+                $problems.Add("$file command runs tests/$($match.Groups['project'].Value), not tests/$namespace of captureTest $($entry.captureTest); it was not run")
+            }
+        }
+
+        $names = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+        $environment = Get-BaselineField $entry 'environment'
+        if ($null -ne $environment) {
+            foreach ($property in $environment.PSObject.Properties) {
+                [void] $names.Add($property.Name)
+                $pattern = $null
+                if (-not $Allowlist.Environment.TryGetValue($property.Name, [ref] $pattern)) {
+                    $problems.Add("$file environment variable $($property.Name) is not allowed; the command was not run")
+                }
+                elseif ($property.Value -isnot [string] -or $null -eq (Test-WholeMatch $property.Value $pattern)) {
+                    $problems.Add("$file environment $($property.Name) = '$($property.Value)' does not have the recorded shape; the command was not run")
+                }
+            }
+        }
+
+        foreach ($name in $Allowlist.Environment.Keys) {
+            if (-not $names.Contains($name)) { $problems.Add("$file environment variable $name is missing; the command was not run") }
+        }
+    }
+
+    return [pscustomobject]@{ Passed = $problems.Count -eq 0; Problems = [string[]] $problems }
 }
 
 function Invoke-BaselineGit([string] $RepoRoot, [string[]] $Arguments) {
@@ -282,6 +371,7 @@ function Test-CaptureFiles([object[]] $Entries, [string] $ProducedDirectory, [st
 
 # Step 4: runs $Command in $WorkingDirectory with $Environment (both with <out> replaced by $OutDirectory), in a child
 # of the current PowerShell. The child's output goes to stderr so stdout stays the JSON verdict. Returns the exit code.
+# Callers pass only a command and environment that Test-RecordedCommand accepted.
 function Invoke-RecordedCapture([string] $WorkingDirectory, [string] $Command, [object] $Environment, [string] $OutDirectory) {
     $resolvedCommand = $Command.Replace('<out>', $OutDirectory)
     $saved = @{}

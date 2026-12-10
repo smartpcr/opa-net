@@ -18,17 +18,23 @@
       1. requires C to be an ancestor of -MainRef (git merge-base --is-ancestor);
       2. requires the capture-tooling source of every captureTest to exist at C (git cat-file -e C:tests/<namespace>/<class>.cs);
       3. requires movedPaths to be unchanged between C and -PreMoveCommit (git diff --quiet C <pre-move> -- <movedPaths>);
-      4. runs each distinct recorded command, with its environment, in a fresh detached worktree of C, with <out> replaced
-         by a new scratch directory (unique per run, so a reused -ScratchDirectory never supplies an earlier run's output);
+      4. requires every entry's command to be exactly
+           dotnet test tests/<namespace of its captureTest> -c Release --filter "FullyQualifiedName~HarnessBaselineCapture" --logger "trx;LogFileName=capture.trx" --results-directory <out>/trx
+         and its environment to be exactly {"OPANET_CAPTURE_BASELINES": "<out>/files"}; the meta file is input from the
+         PR under review, so a command or environment of any other shape (an appended `; ...`, DOTNET_STARTUP_HOOKS, an
+         MSBuild property variable) is reported and never run. It then runs each distinct recorded command, with its
+         environment, in a fresh detached worktree of C, with <out> replaced by a new scratch directory (unique per run,
+         so a reused -ScratchDirectory never supplies an earlier run's output);
       5. requires <out>/trx/**/capture.trx to report at least one executed test and notExecuted = 0, and every captureTest
          of those entries to be present (ordinal, case-sensitive identity) and Passed;
       6. requires every file of those entries to exist in <out>/files, to be byte-equal to the committed file in
          -Directory, and both to hash to the entry's sha256;
       7. removes the worktree; a worktree that cannot be removed, or stays registered, fails the verdict.
-    Checks 4-6 are skipped (and the verdict fails) when any of checks 1-3 fails. The script prints one JSON verdict on
-    stdout (per commit: commit, verdict, ancestorOfMain, toolingPresent, movedPathsUnchanged, commandExitCode,
-    testsExecuted, testsPassed, filesExpected, filesProduced, filesMatched, worktreeRemoved, outDirectory, problems)
-    and exits 0 when every commit passes, 1 otherwise. The command's own output and progress go to stderr, never to
+    Checks 4-6 are skipped (and the verdict fails) when any of checks 1-3 fails or a command or environment does not
+    have the recorded shape. The script prints one JSON verdict on stdout (commandAllowlist, and per commit: commit,
+    verdict, ancestorOfMain, toolingPresent, movedPathsUnchanged, commandAllowed, commandExitCode, testsExecuted,
+    testsPassed, filesExpected, filesProduced, filesMatched, worktreeRemoved, outDirectory, problems) and exits 0 when
+    every commit passes, 1 otherwise. The command's own output and progress go to stderr, never to
     stdout. Run `git fetch origin` first so -MainRef is current.
 
 .PARAMETER Directory
@@ -45,6 +51,12 @@
     Where the worktrees and <out> directories are created. Default: a new directory under the OS temp directory. The
     <out> directories are kept for inspection; the worktrees are always removed.
 
+.PARAMETER CommandAllowlist
+    Test-only. A JSON file {"command": "<regex>", "environment": {"<name>": "<regex>"}} that replaces the recorded shape
+    of check 4, so the Pester fixture can run its own capture script. Each regex must match the whole value. A real
+    replay never passes it; the verdict's commandAllowlist is 'recorded-shape' only without it, and only such a verdict
+    may be recorded as reproducedBy.
+
 .EXAMPLE
     git fetch origin
     pwsh scripts/replay-baseline-capture.ps1 -Directory testdata/harness-baselines/conformance
@@ -55,7 +67,8 @@ param(
     [string] $Directory,
     [string] $MainRef = 'origin/main',
     [string] $PreMoveCommit,
-    [string] $ScratchDirectory
+    [string] $ScratchDirectory,
+    [string] $CommandAllowlist
 )
 
 Set-StrictMode -Version Latest
@@ -77,6 +90,7 @@ if ($LASTEXITCODE -ne 0 -or -not $repoRoot) {
 $repoRoot = (Resolve-Path -LiteralPath $repoRoot).Path
 $metaPath = Join-Path $baselineDirectory 'baselines.meta.json'
 $meta = Read-BaselineMeta $metaPath
+$allowlist = Get-CaptureAllowlist $CommandAllowlist
 
 if (-not $PreMoveCommit) {
     $relativeMeta = [System.IO.Path]::GetRelativePath($repoRoot, $metaPath).Replace('\', '/')
@@ -106,6 +120,7 @@ foreach ($commit in $commits) {
         ancestorOfMain      = $false
         toolingPresent      = $false
         movedPathsUnchanged = $false
+        commandAllowed      = $false
         commandExitCode     = $null
         testsExecuted       = 0
         testsPassed         = 0
@@ -131,8 +146,12 @@ foreach ($commit in $commits) {
     $result.movedPathsUnchanged = $unchanged.Passed
     $problems.AddRange([string[]] $unchanged.Problems)
 
+    $allowed = Test-RecordedCommand $entries $allowlist
+    $result.commandAllowed = $allowed.Passed
+    $problems.AddRange([string[]] $allowed.Problems)
+
     if ($problems.Count -gt 0) {
-        $problems.Add('capture not replayed: checks 1-3 failed')
+        $problems.Add('capture not replayed: a check before the run failed')
         continue
     }
 
@@ -180,13 +199,14 @@ foreach ($commit in $commits) {
 
 $failed = @($results | Where-Object { $_.verdict -ne 'pass' }).Count
 $verdict = [ordered]@{
-    schema        = 'opanet-baseline-replay/v1'
-    verdict       = if ($failed -eq 0) { 'pass' } else { 'fail' }
-    directory     = [System.IO.Path]::GetRelativePath($repoRoot, $baselineDirectory).Replace('\', '/')
-    move          = $meta.move
-    mainRef       = $MainRef
-    preMoveCommit = $PreMoveCommit
-    results       = $results
+    schema           = 'opanet-baseline-replay/v1'
+    verdict          = if ($failed -eq 0) { 'pass' } else { 'fail' }
+    directory        = [System.IO.Path]::GetRelativePath($repoRoot, $baselineDirectory).Replace('\', '/')
+    move             = $meta.move
+    mainRef          = $MainRef
+    preMoveCommit    = $PreMoveCommit
+    commandAllowlist = if ($CommandAllowlist) { $CommandAllowlist } else { 'recorded-shape' }
+    results          = $results
 }
 
 Write-Verdict $verdict ($(if ($failed -eq 0) { 0 } else { 1 }))
