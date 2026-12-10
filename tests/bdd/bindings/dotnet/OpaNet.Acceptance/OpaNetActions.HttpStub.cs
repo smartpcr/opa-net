@@ -4,11 +4,11 @@
 // </copyright>
 // -----------------------------------------------------------------------
 
-// Stubs generated from tests/bdd/schema/actions.catalog.yaml (regenerate after a catalog edit; replace a stub when you implement it)
-
 namespace OpaNet.Acceptance;
 
 using Bdd.Suite.Actions;
+using OpaNet.Acceptance.Drivers;
+using OpaNet.Acceptance.Support;
 
 /// <summary>Loopback HTTP stubs on 127.0.0.1:0 (LoopbackHttpFixture).</summary>
 public static partial class OpaNetActions
@@ -26,9 +26,8 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
     public static object? HttpStubStart(ActionRequest request) =>
-        throw new NotImplementedException("httpstub.start: not implemented in the C# binding yet (tests/bdd/README.md)");
+        Invoke(request, () => HttpStubDriver.For(request).Start(StepReader.For(request)));
 
     /// <summary>Returns the requests a loopback stub received.</summary>
     /// <remarks>
@@ -42,9 +41,8 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
     public static object? HttpStubRequests(ActionRequest request) =>
-        throw new NotImplementedException("httpstub.requests: not implemented in the C# binding yet (tests/bdd/README.md)");
+        Invoke(request, () => HttpStubDriver.For(request).Requests(StepReader.For(request)));
 
     /// <summary>Replaces the routes of a running stub, such as publishing a new bundle revision.</summary>
     /// <remarks>
@@ -58,7 +56,6 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
     public static object? HttpStubUpdate(ActionRequest request) =>
-        throw new NotImplementedException("httpstub.update: not implemented in the C# binding yet (tests/bdd/README.md)");
+        Invoke(request, () => HttpStubDriver.For(request).Update(StepReader.For(request)));
 }

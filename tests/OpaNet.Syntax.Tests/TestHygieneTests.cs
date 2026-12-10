@@ -84,6 +84,32 @@ public sealed class TestHygieneTests
     [DataRow("var u = new UdpClient(8080, AddressFamily.InterNetwork);", HygieneRules.FixedPort)]
     [DataRow("var l = TcpListener.Create(8080);", HygieneRules.FixedPort)]
     [DataRow("var l = TcpListener . Create( 5000 );", HygieneRules.FixedPort)]
+    [DataRow("var l = new TcpListener(IPAddress.Loopback, 0);", HygieneRules.SocketBind)]
+    [DataRow("var l = new TcpListener(IPAddress.Parse(\"127.0.0.1\"), 0);", HygieneRules.SocketBind)]
+    [DataRow("var u = new UdpClient(0);", HygieneRules.SocketBind)]
+    [DataRow("var u = new UdpClient(0, AddressFamily.InterNetworkV6);", HygieneRules.SocketBind)]
+    [DataRow("var l = TcpListener.Create(0);", HygieneRules.SocketBind)]
+    [DataRow("o.Listen(IPAddress.Loopback, 0, l => l.UseHttps(cert));", HygieneRules.SocketBind)]
+    [DataRow("options.ListenLocalhost(0);", HygieneRules.SocketBind)]
+    [DataRow("builder.WebHost.UseUrls(\"http://127.0.0.1:0\");", HygieneRules.SocketBind)]
+    [DataRow("socket.Bind(new IPEndPoint(IPAddress.Loopback, 0));", HygieneRules.SocketBind)]
+    [DataRow("listenSocket.Bind(address);", HygieneRules.SocketBind)]
+    [DataRow("s.Bind(endpoint);", HygieneRules.SocketBind)]
+    [DataRow("s.Bind(localEP);", HygieneRules.SocketBind)]
+    [DataRow("udp.Client.Bind(ep);", HygieneRules.SocketBind)]
+    [DataRow("kestrel.Listen(endpoint);", HygieneRules.SocketBind)]
+    [DataRow("kestrel.Listen(new IPEndPoint(IPAddress.Loopback, 0));", HygieneRules.SocketBind)]
+    [DataRow("kestrel.Listen(new IPEndPoint(IPAddress.Loopback, 5000));", HygieneRules.FixedPort)]
+    [DataRow("var l = new HttpListener();", HygieneRules.SocketBind)]
+    [DataRow("l.Prefixes.Add(prefix);", HygieneRules.SocketBind)]
+    [DataRow("app.Urls.Add(\"http://127.0.0.1:0\");", HygieneRules.SocketBind)]
+    [DataRow("app.Run(\"http://127.0.0.1:0\");", HygieneRules.SocketBind)]
+    [DataRow("await app.RunAsync(\"http://localhost:5000\");", HygieneRules.FixedPort)]
+    [DataRow("_ = Task.Run(() => new TcpListener(IPAddress.Loopback, 0));", HygieneRules.SocketBind)]
+    [DataRow("builder.WebHost.UseKestrel();", HygieneRules.SocketBind)]
+    [DataRow("var b = WebApplication.CreateBuilder(args);", HygieneRules.SocketBind)]
+    [DataRow("var b = WebApplication.CreateSlimBuilder();", HygieneRules.SocketBind)]
+    [DataRow("Host.CreateDefaultBuilder().ConfigureWebHostDefaults(w => w.Configure(_ => { }));", HygieneRules.SocketBind)]
     public void ScanSources_FlagsEachRule(string line, string rule)
     {
         var findings = HygieneScanner.ScanSources([(FixturePath, $"class C\n{{\n    void M()\n    {{\n        {line}\n    }}\n}}\n")], HygieneOptions.Strict);
@@ -101,15 +127,18 @@ public sealed class TestHygieneTests
     [DataRow("var r = new Random(seed);")]
     [DataRow("var u = new Uri(\"http://127.0.0.1:0\");")]
     [DataRow("var u = new Uri(\"http://localhost/v1\");")]
-    [DataRow("var l = new TcpListener(IPAddress.Loopback, 0);")]
-    [DataRow("var l = new TcpListener(IPAddress.Parse(\"127.0.0.1\"), 0);")]
-    [DataRow("var u = new UdpClient(0);")]
-    [DataRow("var u = new UdpClient(0, AddressFamily.InterNetworkV6);")]
     [DataRow("var u = new UdpClient(AddressFamily.InterNetwork);")]
-    [DataRow("var l = TcpListener.Create(0);")]
     [DataRow("var e = new IPEndPoint(2130706433, 0);")]
     [DataRow("var a = IPAddress.Parse(\"192.0.2.1\");")]
     [DataRow("socket.Listen(10);")]
+    [DataRow("configuration.Bind(options);")]
+    [DataRow("config.GetSection(\"s\").Bind(step);")]
+    [DataRow("using var l = Listen(meter, name, into);")]
+    [DataRow("await Task.Run(() => Work());")]
+    [DataRow("await runner.RunAsync(\"node\", args);")]
+    [DataRow("app.Run(fixture.HandleAsync);")]
+    [DataRow("var b = WebApplication.CreateBuilder(); b.WebHost.UseTestServer();")]
+    [DataRow("await client.ConnectAsync(IPAddress.Loopback, port);")]
     [DataRow("var d = resolver.IDnsResolver;")]
     [DataRow("var c = '\"'; var t = time.GetUtcNow();")]
     [DataRow("await Task.Delay(TimeSpan.FromSeconds(1), fake);")]
@@ -207,6 +236,16 @@ public sealed class TestHygieneTests
 
         AllowList().Where(entry => !findings.Any(entry.Allows)).Should().BeEmpty(
             "an allow-list entry that no longer matches a finding must be removed from {0}", HygieneScanner.AllowListPath);
+    }
+
+    [TestMethod]
+    public void SocketBinding_IsAllowListedOnlyInTheLoopbackHttpFixture()
+    {
+        AllowList().Where(entry => entry.Rule == HygieneRules.SocketBind).Select(entry => entry.Path)
+            .Should().Equal("tests/OpaNet.TestFixtures/LoopbackHttpFixture.cs");
+        HygieneScanner.Scan(RepoRoot.Value, HygieneOptions.Strict)
+            .Where(f => f.Rule == HygieneRules.SocketBind).Select(f => f.Path).Distinct()
+            .Should().Equal("tests/OpaNet.TestFixtures/LoopbackHttpFixture.cs");
     }
 
     private static IReadOnlyList<HygieneAllowEntry> AllowList() =>
