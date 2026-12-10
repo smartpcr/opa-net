@@ -44,8 +44,13 @@
     The ref every capture commit must be an ancestor of. Default origin/main.
 
 .PARAMETER PreMoveCommit
-    The parent of the move PR's first move commit. Default: the last commit that changed <Directory>/baselines.meta.json,
-    which is the move PR's capture commit, the commit right before its first move commit.
+    The parent of the move PR's first move commit. Default: the commit that added <Directory>/baselines.meta.json
+    (git log --diff-filter=A), which is the move PR's capture commit, the commit right before its first move commit;
+    later append-only entries (a .v2 baseline) modify the file and do not move this default. After a squash merge the
+    commit that added the file is the squashed commit, which already contains the move: when the resolved commit itself
+    changes any movedPath (git diff --quiet <commit>^ <commit> -- <movedPaths>) the script stops with an error instead
+    of a verdict. Pass the pre-move commit explicitly then, such as the move PR's capture commit from its branch or the
+    parent of the squash commit (main before the merge).
 
 .PARAMETER ScratchDirectory
     Where the worktrees and <out> directories are created. Default: a new directory under the OS temp directory. The
@@ -91,12 +96,24 @@ $repoRoot = (Resolve-Path -LiteralPath $repoRoot).Path
 $metaPath = Join-Path $baselineDirectory 'baselines.meta.json'
 $meta = Read-BaselineMeta $metaPath
 $allowlist = Get-CaptureAllowlist $CommandAllowlist
+$movedPaths = [string[]] @($meta.movedPaths)
 
 if (-not $PreMoveCommit) {
+    # The commit that added the meta file, not the last one to change it: later append-only entries modify it.
     $relativeMeta = [System.IO.Path]::GetRelativePath($repoRoot, $metaPath).Replace('\', '/')
-    $PreMoveCommit = (& git -C $repoRoot log -1 --format=%H -- $relativeMeta 2>$null)
+    $PreMoveCommit = (& git -C $repoRoot log -1 --diff-filter=A --format=%H -- $relativeMeta 2>$null)
     if ($LASTEXITCODE -ne 0 -or -not $PreMoveCommit) {
-        throw "No commit changed $relativeMeta; commit it or pass -PreMoveCommit."
+        throw "No commit added $relativeMeta; commit it or pass -PreMoveCommit."
+    }
+
+    # A commit that adds the meta file and changes a movedPath (a squash merge) already contains the move, so check 3
+    # against it would report a provenance failure that is only a wrong default.
+    $moveCheck = Invoke-BaselineGit $repoRoot (@('diff', '--quiet', "$PreMoveCommit^", $PreMoveCommit, '--') + $movedPaths)
+    if ($moveCheck.ExitCode -eq 1) {
+        throw "The commit that added $relativeMeta ($PreMoveCommit) also changes movedPaths, so it already contains the move (such as a squash merge of the move PR); pass -PreMoveCommit explicitly."
+    }
+    elseif ($moveCheck.ExitCode -ne 0) {
+        throw "Cannot check whether $PreMoveCommit changes movedPaths: $($moveCheck.Output); pass -PreMoveCommit explicitly."
     }
 }
 
@@ -108,7 +125,6 @@ New-Item -ItemType Directory -Force -Path $ScratchDirectory | Out-Null
 $ScratchDirectory = (Resolve-Path -LiteralPath $ScratchDirectory).Path
 
 $results = [System.Collections.Generic.List[object]]::new()
-$movedPaths = [string[]] @($meta.movedPaths)
 $commits = @($meta.entries | ForEach-Object capturedAtCommit | Sort-Object -Unique -CaseSensitive)
 foreach ($commit in $commits) {
     $entries = @($meta.entries | Where-Object capturedAtCommit -ceq $commit)

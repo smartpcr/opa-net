@@ -393,11 +393,23 @@ exit [int] $env:CAPTURE_EXIT
         function Invoke-Replay([string] $Directory, [string] $PreMoveCommit = $script:PreMove,
             [string] $Scratch = (Join-Path $TestDrive "scratch-$([guid]::NewGuid().ToString('N'))"),
             [string] $Allowlist = $script:FixtureAllowlist) {
-            $arguments = @('-Directory', $Directory, '-MainRef', 'main', '-PreMoveCommit', $PreMoveCommit, '-ScratchDirectory', $Scratch)
+            $arguments = @('-Directory', $Directory, '-MainRef', 'main', '-ScratchDirectory', $Scratch)
+            if ($PreMoveCommit) { $arguments += @('-PreMoveCommit', $PreMoveCommit) }
             if ($Allowlist) { $arguments += @('-CommandAllowlist', $Allowlist) }
-            $stdout = & $script:Shell -NoProfile -NonInteractive -File $script:ReplayScript @arguments 2>$null
+            $stderrPath = Join-Path $TestDrive "stderr-$([guid]::NewGuid().ToString('N')).txt"
+            $stdout = & $script:Shell -NoProfile -NonInteractive -File $script:ReplayScript @arguments 2>$stderrPath
             $exitCode = $LASTEXITCODE
-            return [pscustomobject]@{ ExitCode = $exitCode; Verdict = (($stdout -join "`n") | ConvertFrom-Json) }
+            $verdict = if ($stdout) { ($stdout -join "`n") | ConvertFrom-Json } else { $null }
+            return [pscustomobject]@{ ExitCode = $exitCode; Verdict = $verdict; Stderr = (Get-Content -Raw -LiteralPath $stderrPath) }
+        }
+
+        # Commits the baseline directory of a case on a new branch from the pre-move commit (optionally with the move in
+        # the same commit, as a squash merge does), and returns that commit.
+        function Add-BaselineCommit([string] $Directory, [string] $Message, [switch] $WithMove) {
+            if ($WithMove) { Write-Bytes (Join-Path $script:Repo 'src' 'moved.txt') "v2`n" }
+            Invoke-FixtureGit add -- $Directory 'src/moved.txt' | Out-Null
+            Invoke-FixtureGit commit -q -m $Message | Out-Null
+            return (Invoke-FixtureGit rev-parse HEAD)
         }
     }
 
@@ -542,5 +554,42 @@ exit [int] $env:CAPTURE_EXIT
         $run.Verdict.verdict | Should -Be 'fail'
         $run.Verdict.results[0].movedPathsUnchanged | Should -BeFalse
         $run.Verdict.results[0].problems | Should -Contain "movedPaths differ between $C and $Moved"
+    }
+
+    It 'defaults -PreMoveCommit to the commit that added the meta file, not a later append to it' {
+        $directory = New-BaselineCase 'default-after-append'
+        Invoke-FixtureGit checkout -q -b default-after-append $PreMove | Out-Null
+        try {
+            $added = Add-BaselineCommit $directory 'capture commit: add baselines'
+            Add-BaselineCommit $directory 'move' -WithMove | Out-Null
+            Add-Content -LiteralPath (Join-Path $directory 'baselines.meta.json') -Value ''
+            Add-BaselineCommit $directory 'append a .v2 entry' | Out-Null
+
+            $run = Invoke-Replay $directory -PreMoveCommit ''
+
+            $run.ExitCode | Should -Be 0
+            $run.Verdict.preMoveCommit | Should -Be $added
+            $run.Verdict.results[0].movedPathsUnchanged | Should -BeTrue
+        }
+        finally {
+            Invoke-FixtureGit checkout -q -f main | Out-Null
+        }
+    }
+
+    It 'stops with an error, not a verdict, when the commit that added the meta file also changes movedPaths' {
+        $directory = New-BaselineCase 'default-squashed'
+        Invoke-FixtureGit checkout -q -b default-squashed $PreMove | Out-Null
+        try {
+            $squashed = Add-BaselineCommit $directory 'squash merge of the move PR' -WithMove
+
+            $run = Invoke-Replay $directory -PreMoveCommit ''
+
+            $run.ExitCode | Should -Not -Be 0
+            $run.Verdict | Should -BeNullOrEmpty
+            $run.Stderr | Should -BeLike "*($squashed) also changes movedPaths*pass -PreMoveCommit explicitly*"
+        }
+        finally {
+            Invoke-FixtureGit checkout -q -f main | Out-Null
+        }
     }
 }
