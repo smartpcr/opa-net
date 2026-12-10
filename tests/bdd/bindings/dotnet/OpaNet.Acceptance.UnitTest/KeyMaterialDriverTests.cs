@@ -296,6 +296,12 @@ public sealed class KeyMaterialDriverTests
         this.Failing("fixture.certificates", "certificates: [{ name: a, usage: code }]").Message.Should().Contain("must be server or client");
         this.Failing("fixture.certificates", "certificates: [{ name: a, notBefore: 2d, notAfter: 1d }]").Message.Should().Contain("is not after notBefore");
         this.Failing("fixture.certificates", "certificates: [{ name: a, notAfter: soon }]").Message.Should().Contain("neither an RFC 3339");
+
+        // HC-8: a free-form parse would complete these from the real calendar or assume an offset.
+        foreach (var partial in new[] { "'12:00'", "'June 3'", "'1/2/2030'", "'Jan 2 2030'", "'2030-01-02T03:04:05'" })
+        {
+            this.Failing("fixture.certificates", $"certificates: [{{ name: a, notAfter: {partial} }}]").Message.Should().Contain("neither an RFC 3339", partial);
+        }
         this.Failing("fixture.certificates", "certificates: [{ name: a, sans: [1] }]").Message.Should().Contain("sans[0] must be a string");
         this.Failing("fixture.certificates", "certificates: [{ name: a, selfSigned: 'yes' }]").Message.Should().Contain("expected boolean");
         Directory.Exists(Path.Combine(this.workspace, "certs")).Should().BeFalse("entries are checked before anything is written");

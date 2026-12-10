@@ -460,8 +460,9 @@ the injected clock (HC-8).
   `secret` and writes only the `oct` JWK. `ed25519` fails the step: System.Security.Cryptography has no Ed25519.
 - `fixture.certificates` generates a root CA (`certs/ca.crt.pem`, `ca.key.pem`) and per entry an ECDSA P-256
   `certs/<name>.crt.pem`, `.key.pem` and `.chain.pem`. Beyond the catalog's keys an entry takes `ca: true` (an
-  intermediate) and `issuer` (an earlier `ca` entry); `notBefore`/`notAfter` are RFC 3339 or clock offsets (`1d`,
-  `-12h`), defaulting to the clock and one day later. An unknown entry key fails the step.
+  intermediate) and `issuer` (an earlier `ca` entry); `notBefore`/`notAfter` are exact RFC 3339 dates (`2030-01-02`, UTC
+  midnight) or date-times with `Z` or `±hh:mm`, or clock offsets (`1d`, `-12h`), defaulting to the clock and one day
+  later; a partial value such as `12:00` fails the step rather than taking today's date. An unknown entry key fails the step.
 - `fixture.jwt` signs `HS*` with `key` as the secret, `RS*`/`PS*`/`ES*` with the private key PEM at `key`; `none`
   takes no key; `EdDSA` fails. `iat` comes from the clock unless `claims` gives one (`iat: null` omits it).
 - `fixture.patchJson` applies RFC 6902 operations in order (`Support/JsonPatch.cs`) to `value` or the JSON file at

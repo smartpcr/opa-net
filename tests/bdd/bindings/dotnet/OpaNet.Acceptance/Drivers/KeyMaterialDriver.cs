@@ -222,8 +222,9 @@ public sealed partial class KeyMaterialDriver : AcceptanceDriver
     /// selfSigned, issuer, ca }</c>: <c>subject</c> defaults to <c>CN=&lt;name&gt;</c>; <c>sans</c> are IP addresses or
     /// DNS names; <c>usage</c> (<c>server</c> or <c>client</c>) sets the extended key usage; <c>ca: true</c> makes an
     /// intermediate CA that a later entry names as its <c>issuer</c> (the root by default); <c>selfSigned: true</c> signs
-    /// the entry with its own key. <c>notBefore</c> and <c>notAfter</c> are RFC 3339 dates or times, or offsets from
-    /// the injected clock such as <c>1d</c>, <c>+12h</c> or <c>-30m</c>; they default to the clock and to
+    /// the entry with its own key. <c>notBefore</c> and <c>notAfter</c> are exact RFC 3339 dates (<c>2030-01-02</c>, UTC
+    /// midnight) or date-times with <c>Z</c> or <c>±hh:mm</c>, or offsets from the injected clock such as <c>1d</c>,
+    /// <c>+12h</c> or <c>-30m</c>; they default to the clock and to
     /// <see cref="DefaultValidity"/> after <c>notBefore</c>. The root's window spans the clock and every entry's.
     /// </summary>
     /// <returns><c>caPath</c>, <c>caKeyPath</c> and <c>certs</c>: by name, <c>{ certPath, keyPath, chainPath, serial,
@@ -365,7 +366,11 @@ public sealed partial class KeyMaterialDriver : AcceptanceDriver
         return new CertificateSpec(name, subject, sans, usage, notBefore, notAfter, selfSigned, issuer, Flag("ca"));
     }
 
-    // An RFC 3339 date or time (UTC unless it has an offset), or an offset from the injected clock: 1d, +12h, -30m, 90s.
+    // Exact formats only, as for services.clock: a free-form parse would fill a partial value ("12:00", "June 3") from
+    // the real calendar, so the certificate window would depend on when the case ran (HC-8).
+    private static readonly string[] WhenFormats = [.. ServicesSpec.InstantFormats, "yyyy'-'MM'-'dd"];
+
+    // An RFC 3339 full-date (UTC midnight) or date-time with Z or ±hh:mm, or an offset from the injected clock: 1d, +12h, -30m, 90s.
     private static DateTimeOffset? When(StepReader reader, string what, object? value, DateTimeOffset now)
     {
         switch (value)
@@ -385,10 +390,10 @@ public sealed partial class KeyMaterialDriver : AcceptanceDriver
                     "h" => TimeSpan.FromHours(amount),
                     _ => TimeSpan.FromDays(amount),
                 });
-            case string text when DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var parsed):
+            case string text when DateTimeOffset.TryParseExact(text, WhenFormats, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var parsed):
                 return Seconds(parsed);
             default:
-                throw reader.Fail($"{what} '{value}' is neither an RFC 3339 date or time nor an offset from the clock such as 1d, +12h or -30m");
+                throw reader.Fail($"{what} '{value}' is neither an RFC 3339 date (2030-01-02) or date-time with Z or ±hh:mm (2030-01-02T03:04:05Z) nor an offset from the clock such as 1d, +12h or -30m");
         }
     }
 
