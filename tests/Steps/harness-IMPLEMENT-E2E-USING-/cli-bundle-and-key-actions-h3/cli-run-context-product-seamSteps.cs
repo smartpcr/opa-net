@@ -19,7 +19,8 @@ using Reqnroll;
 /// Bundle and Key Actions H3", Stage 4.1 CLI Run Context Product Seam). The built <c>OpaNet.Cli</c> runs in-process
 /// through both <see cref="CliApp"/> overloads over <see cref="InMemoryFileSystemView"/> and <see cref="StringConsole"/>;
 /// the source scan reads <c>src/OpaNet.Cli</c> of the checkout read-only; the package check runs <c>dotnet pack</c> and
-/// <c>scripts/verify-packages.ps1</c> as child processes into a <see cref="TempDirFixture"/>.
+/// <c>scripts/verify-packages.ps1</c> as child processes into a <see cref="TempDirFixture"/>, with the pack's restore and
+/// build outputs redirected under the fixture by <c>--artifacts-path</c>.
 /// </summary>
 [Binding]
 [Scope(Feature = FeatureTitle)]
@@ -300,9 +301,16 @@ public sealed class CliRunContextProductSeamSteps
         this.packagesDirectory = Path.Combine(fixture.Path, "packages");
         Directory.CreateDirectory(this.packagesDirectory);
 
+        // --artifacts-path keeps the nested restore and Release build (obj/, bin/, publish/ of OpaNet.Cli and every
+        // dependency) under the fixture, so the checkout outputs the concurrent gate and build.yml's pack step read are
+        // never touched.
+        var artifactsDirectory = Path.Combine(fixture.Path, "artifacts");
         var result = await RunAsync(
             DotnetCommand(),
-            ["pack", Path.Combine("src", "OpaNet.Cli"), "-c", "Release", "-o", this.packagesDirectory, "-nodeReuse:false"],
+            [
+                "pack", Path.Combine("src", "OpaNet.Cli"), "-c", "Release", "-o", this.packagesDirectory,
+                "--artifacts-path", artifactsDirectory, "-nodeReuse:false",
+            ],
             ScrubMsBuildEnvironment,
             PackTimeout);
         this.output.WriteLine($"dotnet pack src/OpaNet.Cli -c Release exited {result.ExitCode}");
