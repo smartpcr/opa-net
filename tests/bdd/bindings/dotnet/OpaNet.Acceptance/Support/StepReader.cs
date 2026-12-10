@@ -25,7 +25,8 @@ public sealed class StepReader
     /// <c>SuiteExpansion.ExpandSteps</c> writes on every expanded step (<c>__provenance</c>; <c>__stepId</c>,
     /// <c>__stepFile</c> and <c>__stepPointer</c> from <c>Address.Mark</c>; <c>__keyword</c> and <c>__sentence</c> from
     /// <c>ResolveKeyword</c>; <c>__row</c>, <c>__rowIndex</c> and <c>__rowCount</c> on each <c>table</c> row). They are
-    /// not parameters. Only these exact markers are accepted: any other <c>__</c>-prefixed key still fails (HC-17).
+    /// not parameters. Only these exact markers are accepted (D-20): any other <c>__</c>-prefixed key still fails (HC-17),
+    /// including the case-map keys <c>__testIndex</c> and <c>__examplesRow</c>, which BddSuite never puts on a step.
     /// </summary>
     public static readonly IReadOnlySet<string> RuntimeKeys = new[]
     {

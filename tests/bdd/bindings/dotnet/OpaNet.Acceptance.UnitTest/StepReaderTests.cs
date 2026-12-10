@@ -80,6 +80,21 @@ public sealed class StepReaderTests
     }
 
     [TestMethod]
+    [DataRow("__origin")]
+    [DataRow("__testIndex")]
+    [DataRow("__examplesRow")]
+    public void For_CaseLevelOrUnknownMarker_FailsNamingOnlyIt(string key)
+    {
+        // __testIndex and __examplesRow are case-map keys in BddSuite 0.8.1, never step keys (D-20).
+        var act = () => StepReader.For(FakeActionRequest.For(
+            "fixture.workspace",
+            $"name: ws\n__provenance: case step 1\n__stepId: s/0\n__stepFile: suite.yml\n__stepPointer: /cases/0/steps/0\n"
+                + $"__keyword: given\n__sentence: a workspace\n__row: {{ a: 1 }}\n__rowIndex: 1\n__rowCount: 2\n{key}: 0"));
+
+        act.Should().Throw<ActionException>().WithMessage($"*unknown parameter(s) '{key}';*");
+    }
+
+    [TestMethod]
     public void For_MissingRequiredParameter_Fails()
     {
         var act = () => StepReader.For(FakeActionRequest.For("engine.eval", "engine: e"));
