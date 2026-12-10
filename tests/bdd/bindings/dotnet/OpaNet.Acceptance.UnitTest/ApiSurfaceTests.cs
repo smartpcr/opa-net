@@ -101,6 +101,32 @@ public sealed class ApiSurfaceTests
             $"{Ns}+Bounded<T>: method public static System.Void Make<TU, TD, TR>() where TU : unmanaged where TD : System.IDisposable, new() where TR : allows ref struct\n");
     }
 
+    [TestMethod]
+    public void Describe_ControlCharactersInLiterals_AreEscaped_SoEachMemberStaysOnOneLine()
+    {
+        const string Ns = "OpaNet.Acceptance.UnitTest.ApiSurfaceTests+Literals";
+
+        ApiSurface.Describe([typeof(Literals)]).Should().Be(string.Concat(new[]
+        {
+            $"{Ns}: field public const System.Char Tab = '\\t'",
+            $"{Ns}: field public const System.Char Quote = '\\''",
+            $"{Ns}: field public const System.String Multi = \"a\\nb\\r\\u0001\\\"\\\\\"",
+            $"{Ns}: method public static System.Void Take(System.String text = \"x\\ry\")",
+            $"{Ns}: type public static class",
+        }.Order(StringComparer.Ordinal).Select(l => l + "\n")));
+    }
+
+    public static class Literals
+    {
+        public const string Multi = "a\nb\r\u0001\"\\";
+
+        public const char Tab = '\t';
+
+        public const char Quote = '\'';
+
+        public static void Take(string text = "x\ry") => _ = text;
+    }
+
     public interface IVariant<in TIn, out TOut>
         where TOut : class
     {

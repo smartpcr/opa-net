@@ -358,12 +358,42 @@ public static class ApiSurface
     private static string FormatValue(object? value) => value switch
     {
         null => "null",
-        string s => "\"" + s.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"",
-        char c => "'" + c + "'",
+        string s => "\"" + EscapeLiteral(s, '"') + "\"",
+        char c => "'" + EscapeLiteral(c.ToString(), '\'') + "'",
         bool b => b ? "true" : "false",
         IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
         _ => value.ToString() ?? string.Empty,
     };
+
+    // Keeps a literal on one line so the "one line per member" contract holds and the text is line-ending independent.
+    private static string EscapeLiteral(string text, char quote)
+    {
+        var builder = new StringBuilder(text.Length);
+        foreach (var ch in text)
+        {
+            var escaped = ch switch
+            {
+                '\\' => "\\\\",
+                '\r' => "\\r",
+                '\n' => "\\n",
+                '\t' => "\\t",
+                _ when ch == quote => "\\" + ch,
+                _ when char.IsControl(ch) || ch is '\u2028' or '\u2029' => "\\u" + ((int)ch).ToString("x4", CultureInfo.InvariantCulture),
+                _ => null,
+            };
+
+            if (escaped is null)
+            {
+                builder.Append(ch);
+            }
+            else
+            {
+                builder.Append(escaped);
+            }
+        }
+
+        return builder.ToString();
+    }
 
     private static string FormatNamed(Type type, Type[] arguments)
     {
