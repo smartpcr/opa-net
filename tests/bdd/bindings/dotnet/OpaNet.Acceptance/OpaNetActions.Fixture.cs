@@ -72,9 +72,8 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
     public static object? FixtureKeys(ActionRequest request) =>
-        throw new NotImplementedException("fixture.keys: not implemented in the C# binding yet (tests/bdd/README.md)");
+        Invoke(request, () => KeyMaterialDriver.For(request).Keys(StepReader.For(request)));
 
     /// <summary>Generates a test CA and certificates signed by it, written to the workspace as PEM.</summary>
     /// <remarks>
@@ -87,9 +86,8 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
     public static object? FixtureCertificates(ActionRequest request) =>
-        throw new NotImplementedException("fixture.certificates: not implemented in the C# binding yet (tests/bdd/README.md)");
+        Invoke(request, () => KeyMaterialDriver.For(request).Certificates(StepReader.For(request)));
 
     /// <summary>Generates seeded test data - a JSON document, Rego modules, a bundle or a policy set - of a given size.</summary>
     /// <remarks>
@@ -125,9 +123,8 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
     public static object? FixtureJwt(ActionRequest request) =>
-        throw new NotImplementedException("fixture.jwt: not implemented in the C# binding yet (tests/bdd/README.md)");
+        Invoke(request, () => KeyMaterialDriver.For(request).Jwt(StepReader.For(request)));
 
     /// <summary>Applies RFC 6902 JSON Patch operations to a JSON value or file, to derive a variant input from a base fixture.</summary>
     /// <remarks>
@@ -142,7 +139,6 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
     public static object? FixturePatchJson(ActionRequest request) =>
-        throw new NotImplementedException("fixture.patchJson: not implemented in the C# binding yet (tests/bdd/README.md)");
+        Invoke(request, () => KeyMaterialDriver.For(request).PatchJson(StepReader.For(request)));
 }

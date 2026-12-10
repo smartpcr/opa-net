@@ -24,8 +24,9 @@ authored and lint clean, and they run as tests:
   Product stages (`stage-pg-NN`) follow the same rule inside the product PR.
 
 H0 delivered the host, the tags, the ledger tool, the guard and the run verification, and activated no case. Apart
-from the per-case lifecycle (`case.begin`, `case.end`) and the file-system fixtures (`fixture.workspace`,
-`fixture.writeFiles`, `fixture.copy`, `fixture.generate`, `fs.read`, `fs.list`, `fs.mutate`, see below), every C#
+from the per-case lifecycle (`case.begin`, `case.end`), the file-system fixtures (`fixture.workspace`,
+`fixture.writeFiles`, `fixture.copy`, `fixture.generate`, `fs.read`, `fs.list`, `fs.mutate`) and the key-material
+fixtures (`fixture.keys`, `fixture.certificates`, `fixture.jwt`, `fixture.patchJson`; see below), every C#
 action handler is still a stub that throws
 `NotImplementedException` until its stage (H1 to H6) implements it, so every case is `pending` today. The plan is
 [docs/test-scenarios/implementation.md](../../docs/test-scenarios/implementation.md), staged in
@@ -424,6 +425,23 @@ Every suite runs `case.begin` in `beforeEach` and `case.end` in `afterEach` (the
   not the link's folder. Creating a symbolic link on Windows needs `SeCreateSymbolicLinkPrivilege` or Developer Mode;
   without it a folder target falls back to a directory junction (no privilege needed, and still a link every write
   refuses), while a file target fails the step with `op symlink needs symlink privilege on Windows`.
+
+`KeyMaterialDriver` (`Drivers/KeyMaterialDriver.cs`) backs `fixture.keys`, `fixture.certificates`, `fixture.jwt` and
+`fixture.patchJson`. Key material is generated per case and written only into the case's latest workspace, so
+`case.end` deletes it and none is committed (HC-11); a generated file is never overwritten. Every timestamp comes from
+the injected clock (HC-8).
+
+- `fixture.keys` writes `keys/<keyId>.<kind>.key.pem` (PKCS#8), `.pub.pem`, `.jwk.json` and `.pub.jwk.json` for
+  `rsa` (`bits`: a multiple of 256 from 1024 to 16384) and `ecdsa-p256|384|521`; `hmac` captures a 64-hex-character
+  `secret` and writes only the `oct` JWK. `ed25519` fails the step: System.Security.Cryptography has no Ed25519.
+- `fixture.certificates` generates a root CA (`certs/ca.crt.pem`, `ca.key.pem`) and per entry an ECDSA P-256
+  `certs/<name>.crt.pem`, `.key.pem` and `.chain.pem`. Beyond the catalog's keys an entry takes `ca: true` (an
+  intermediate) and `issuer` (an earlier `ca` entry); `notBefore`/`notAfter` are RFC 3339 or clock offsets (`1d`,
+  `-12h`), defaulting to the clock and one day later. An unknown entry key fails the step.
+- `fixture.jwt` signs `HS*` with `key` as the secret, `RS*`/`PS*`/`ES*` with the private key PEM at `key`; `none`
+  takes no key; `EdDSA` fails. `iat` comes from the clock unless `claims` gives one (`iat: null` omits it).
+- `fixture.patchJson` applies RFC 6902 operations in order (`Support/JsonPatch.cs`) to `value` or the JSON file at
+  `path`, which it does not change; a failing operation, including `test`, fails the step naming `patch[<index>]`.
 
 Smartpcr.BddSuite 0.8.1 sets `request.Ref` only when the run has a step observer (`suiterun --events`, or a
 `SuiteSession` whose `RunOptions.Observer` implements `IStepObserver`). The generated MSTest code calls
