@@ -70,8 +70,21 @@ public static class HygieneRules
     /// <summary>A fixed loopback port (<c>localhost:5000</c>, <c>127.0.0.1:8181</c>) or a bind call with a literal port other than 0.</summary>
     public const string FixedPort = "fixed-port";
 
+    /// <summary>
+    /// Any socket bind, even to loopback port 0: only <c>LoopbackHttpFixture</c> may bind. The rule recognizes
+    /// <c>new TcpListener</c>, <c>TcpListener.Create</c>, <c>new UdpClient(port)</c>, <c>new HttpListener</c>,
+    /// <c>.Prefixes.Add</c>, <c>.Urls.Add</c>, <c>UseUrls</c>, <c>UseKestrel</c>, <c>ListenLocalhost</c>/<c>ListenAnyIP</c>,
+    /// a Kestrel <c>.Listen(address or endpoint, ...)</c> (not a socket's <c>.Listen(backlog)</c> with a numeric literal),
+    /// <c>.Run</c>/<c>.RunAsync</c> with a URL literal, a <c>.Bind</c> on a <c>...Socket</c>/<c>.Client</c>/<c>.Server</c>
+    /// receiver or with an endpoint argument (<c>new ...EndPoint(...)</c>, <c>endpoint</c>, <c>ep</c>, <c>localEP</c>; so a
+    /// configuration <c>.Bind(options)</c> is not a bind), and the default-Kestrel hosts <c>WebApplication.Create*</c>,
+    /// <c>WebHost.CreateDefaultBuilder</c> and <c>ConfigureWebHostDefaults</c> unless the file calls <c>UseTestServer</c>.
+    /// A bind that already breaks <see cref="NonLoopbackBind"/> or <see cref="FixedPort"/> reports that rule only.
+    /// </summary>
+    public const string SocketBind = "socket-bind";
+
     /// <summary>Gets every rule id.</summary>
-    public static IReadOnlyList<string> All { get; } = [RealClock, TickCount, UnseededRandom, Dns, RealWait, NonLoopbackBind, FixedPort];
+    public static IReadOnlyList<string> All { get; } = [RealClock, TickCount, UnseededRandom, Dns, RealWait, NonLoopbackBind, FixedPort, SocketBind];
 }
 
 /// <summary>
@@ -107,6 +120,23 @@ public static class HygieneScanner
     private static readonly Regex BindCall = new(
         @"(?:\b(?<callee>TcpListener\s*\.\s*Create|TcpListener|UdpClient)|\bIPEndPoint|\.Listen(?=\s*\(\s*IPAddress\b))\s*\((?<args>(?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)",
         RegexOptions.CultureInvariant);
+
+    // Every API that binds a socket (see HygieneRules.SocketBind), with its argument list when it has one. Post-filters:
+    // `new UdpClient` binds only when given a port, `.Run(...)` only with a URL literal, and a default-Kestrel host
+    // (`host`) not when the file swaps in the in-memory TestServer.
+    private static readonly Regex SocketBindCall = new(
+        @"(?:\bnew\s+(?<udp>UdpClient)|\bnew\s+TcpListener|\bTcpListener\s*\.\s*Create"
+        + @"|\bnew\s+(?:System\s*\.\s*Net\s*\.\s*)?HttpListener\b|\.\s*(?:Prefixes|Urls)\s*\.\s*Add"
+        + @"|\bListen(?:Localhost|AnyIP)|\bUseUrls|\bUseKestrel\b"
+        + @"|\.Listen(?=\s*\(\s*[^\s\d)])"
+        + @"|\b\w*[Ss]ocket\s*\.\s*Bind|\.\s*(?:Client|Server)\s*\.\s*Bind"
+        + @"|\.Bind(?=\s*\(\s*(?:new\s+(?:[\w.]*\.)?\w*EndPoint\b|(?:[\w.]*\.)?(?:\w*[Ee]nd[Pp]oint\w*|ep|\w*E[Pp])\s*\)))"
+        + @"|\.Run(?:Async)?(?<url>)(?=\s*\()"
+        + @"|(?<host>\bWebApplication\s*\.\s*Create(?:Slim)?(?:Builder)?\b|\bWebHost\s*\.\s*CreateDefaultBuilder\b|\bConfigureWebHostDefaults\b))"
+        + @"(?:\s*\((?<args>(?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\))?",
+        RegexOptions.CultureInvariant);
+
+    private static readonly Regex UsesTestServer = new(@"\bUseTestServer\b", RegexOptions.CultureInvariant);
 
     private static readonly Regex TrailingPort = new(@",\s*[1-9][0-9]*\s*$", RegexOptions.CultureInvariant);
 
@@ -273,6 +303,31 @@ public static class HygieneScanner
     private static IEnumerable<(int Index, string Rule)> Matches(string text)
     {
         var (code, literals) = SourceMask.Split(text);
+        var matches = RuleMatches(code, literals).ToList();
+        var bindFindings = matches.Where(m => m.Rule is HygieneRules.NonLoopbackBind or HygieneRules.FixedPort).Select(m => m.Index).ToArray();
+        var testServer = UsesTestServer.IsMatch(code);
+        for (var match = SocketBindCall.Match(code); match.Success;)
+        {
+            var argsGroup = match.Groups["args"];
+            var args = argsGroup.Value.Trim();
+            var bindsPort = match.Groups["udp"].Success ? args.Length > 0 && !args.StartsWith("AddressFamily", StringComparison.Ordinal)
+                : match.Groups["url"].Success ? argsGroup.Success && Overlay(code, literals, argsGroup.Index, argsGroup.Length).Contains("://", StringComparison.Ordinal)
+                : !match.Groups["host"].Success || !testServer;
+            if (bindsPort && !bindFindings.Any(i => i >= match.Index && i < match.Index + match.Length))
+            {
+                matches.Add((match.Index, HygieneRules.SocketBind));
+            }
+
+            // A call that is not a bind (`Task.Run(...)`, `new UdpClient(AddressFamily...)`) may still wrap one.
+            var next = !bindsPort && argsGroup.Success ? argsGroup.Index : match.Index + match.Length;
+            match = SocketBindCall.Match(code, next);
+        }
+
+        return matches;
+    }
+
+    private static IEnumerable<(int Index, string Rule)> RuleMatches(string code, string literals)
+    {
         foreach (var (rule, pattern) in CodeRules)
         {
             foreach (Match match in pattern.Matches(code))

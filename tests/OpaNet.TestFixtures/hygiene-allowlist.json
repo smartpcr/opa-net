@@ -23,6 +23,11 @@
       "reason": "In-memory fixtures that prove the scanner's non-loopback-bind rule fires."
     },
     {
+      "path": "tests/OpaNet.TestFixtures/LoopbackHttpFixture.cs",
+      "rule": "socket-bind",
+      "reason": "The one place a test may bind a socket: Kestrel in the test process on 127.0.0.1:0, the port read back from the OS (Stage 5.1, ES-5.04)."
+    },
+    {
       "path": "tests/Steps/harness-IMPLEMENT-E2E-USING-/engine-and-fixture-actions-h1/handler-support-types-and-service-seamsSteps.cs",
       "rule": "real-clock",
       "reason": "ES-2.07 reads the wall clock only as the reference that proves the default ServiceSeams IClock and TimeProvider never return the real time; the seams under test never read it."
