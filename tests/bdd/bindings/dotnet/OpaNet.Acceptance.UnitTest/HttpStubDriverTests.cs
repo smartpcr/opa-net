@@ -32,6 +32,7 @@ public sealed class HttpStubDriverTests
         ["httpstub.start"] = OpaNetActions.HttpStubStart,
         ["httpstub.requests"] = OpaNetActions.HttpStubRequests,
         ["httpstub.update"] = OpaNetActions.HttpStubUpdate,
+        ["engine.build"] = OpaNetActions.EngineBuild,
     };
 
     private TempDirFixture root = null!;
@@ -110,6 +111,30 @@ public sealed class HttpStubDriverTests
         first.Value("matched").Should().Be(true);
         HttpStubDriver.ClientHandler(this.run.Cases.Values.Single(), "other").Should().BeNull();
         url.Port.Should().BeGreaterThan(0);
+    }
+
+    // The only path from httpstub.start into the product: engine.build resolves services.http by name in this case and
+    // hands the stub's handler to the engine's BuiltinServices. The product has no http.send yet (PG-12), so the request
+    // goes through the handler the built engine holds, the one http.send will use. builtinPackages names all four
+    // because the builder always registers them and a narrower list is refused.
+    [TestMethod]
+    public async Task EngineBuild_ServicesHttpStub_HandsTheEngineAHandlerThatReachesTheStub()
+    {
+        this.Step("case.begin");
+        this.Step("httpstub.start", "routes: [ { method: GET, path: /x, status: 202, json: { a: 1 } } ]");
+
+        this.Step("engine.build", "builtinPackages: [net, crypto, jsonschema, graphql]\nservices: { http: stub }").Value("ok").Should().Be(true);
+        var engine = ((EngineEntry)this.run.Cases.Values.Single().Items[EngineEntry.KeyOf("default")]).Engine!;
+        using (var client = new HttpClient(engine.ServicesHttp!, disposeHandler: false))
+        {
+            using var response = await client.GetAsync(new Uri("http://svc.test/x"));
+            response.StatusCode.Should().Be(HttpStatusCode.Accepted);
+            (await response.Content.ReadAsStringAsync()).Should().Be("{\"a\":1}");
+        }
+
+        var requests = ((List<object?>)this.Step("httpstub.requests").Value("requests")!).Cast<OrderedMap>().ToList();
+        requests.Should().ContainSingle().Which.Value("url").Should().Be("http://svc.test/x");
+        ((List<object?>)this.Step("case.end").Value("leaks")!).Should().BeEmpty();
     }
 
     [TestMethod]

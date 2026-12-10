@@ -44,12 +44,13 @@ internal sealed class BridgeEngine : IProductEngine
     private RegoEngine? engine;
     private int running;
 
-    public BridgeEngine(RegoEngine engine, BuiltinCallCounters counters, NodaTime.IClock servicesClock)
+    public BridgeEngine(RegoEngine engine, BuiltinCallCounters counters, NodaTime.IClock servicesClock, HttpMessageHandler? servicesHttp)
     {
         this.engine = engine;
         this.weak = new WeakReference<RegoEngine>(engine);
         this.counters = counters;
         this.ServicesClock = servicesClock;
+        this.ServicesHttp = servicesHttp;
         this.DefaultRegoVersion = engine.DefaultRegoVersion.ToString();
         this.Profile = [.. engine.Capabilities.Builtins.Select(b => b.Name).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
         this.RequiredBuiltins = [.. (engine.Policy.RequiredCapabilities?.Builtins ?? []).Order(StringComparer.Ordinal)];
@@ -67,6 +68,8 @@ internal sealed class BridgeEngine : IProductEngine
     public int RunningEvaluations => Volatile.Read(ref this.running);
 
     public NodaTime.IClock ServicesClock { get; }
+
+    public HttpMessageHandler? ServicesHttp { get; }
 
     public bool EngineAlive => this.weak.TryGetTarget(out _);
 
