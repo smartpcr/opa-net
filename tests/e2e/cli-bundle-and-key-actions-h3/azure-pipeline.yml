@@ -1,7 +1,9 @@
 # Azure Pipelines twin of .github/workflows/e2e-cli-bundle-and-key-actions-h3.yml.
 # Story harness:IMPLEMENT-E2E-USING-, Phase 4 "CLI, Bundle and Key Actions H3", Stage 4.1 CLI Run Context Product Seam
 # (CliApp.Run through both overloads in-process, the src/OpaNet.Cli source scan over the checkout, read-only, and
-# dotnet pack src/OpaNet.Cli into a TempDirFixture checked by scripts/verify-packages.ps1), and Stage 4.3 Key Material
+# dotnet pack src/OpaNet.Cli into a TempDirFixture checked by scripts/verify-packages.ps1), Stage 4.2 CLI and Bundle
+# Drivers (cli.run, bundle.write, bundle.read and bundle.sign in-process against TempDirFixture case workspaces, and
+# `suiterun ledger check` over the checkout, read-only), and Stage 4.3 Key Material
 # Drivers (fixture.keys, fixture.jwt, fixture.certificates and fixture.patchJson in-process, key material generated per
 # case into TempDirFixture workspaces and deleted by case.end).
 # Microsoft-hosted agents only: no lab pool, Key Vault, variable group or secret is needed, and no job runs docker
