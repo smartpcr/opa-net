@@ -39,6 +39,18 @@ internal static class AcceptanceBinding
         ["engine.dispose"] = "EngineDispose",
         ["compile.check"] = "CompileCheck",
         ["syntax.format"] = "SyntaxFormat",
+
+        // Stage 4.2 (H3): CliDriver and BundleDriver.
+        ["cli.run"] = "CliRun",
+        ["bundle.write"] = "BundleWrite",
+        ["bundle.read"] = "BundleRead",
+        ["bundle.sign"] = "BundleSign",
+
+        // Stage 4.3 (H3): KeyMaterialDriver.
+        ["fixture.keys"] = "FixtureKeys",
+        ["fixture.certificates"] = "FixtureCertificates",
+        ["fixture.jwt"] = "FixtureJwt",
+        ["fixture.patchJson"] = "FixturePatchJson",
     };
 
     private static readonly Lazy<string> HostPath = new(FindHostPath);
@@ -114,7 +126,7 @@ internal static class AcceptanceBinding
     /// <summary>Runs the opanet handler registered for <paramref name="action"/>, which must be implemented, not a stub.</summary>
     public static object? Handler(string action, object request)
     {
-        Handlers.Should().ContainKey(action, "the H1 scenarios drive only the handlers implemented so far");
+        Handlers.Should().ContainKey(action, "the scenarios drive only the handlers implemented so far");
         ((IEnumerable<string>)Type("OpaNet.Acceptance.OpaNetActions").GetProperty("Implemented")!.GetValue(null)!)
             .Should().Contain(action, "{0} is implemented, not a stub", action);
         return CallStatic("OpaNet.Acceptance.OpaNetActions", Handlers[action], request);

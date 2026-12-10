@@ -50,6 +50,16 @@ internal static class TestBuiltins
             return resolved;
         }
 
+        using var merged = new MemoryStream(DeclareJson(requested, resolved, specs));
+        return Capabilities.Load(merged);
+    }
+
+    /// <summary>Returns the capabilities JSON of <see cref="Declare"/>, for a consumer that loads a file (<c>opanet --capabilities</c>).</summary>
+    /// <param name="requested"><c>supported</c> (or <see langword="null"/>), <c>v1.23.0</c>, or capabilities JSON.</param>
+    /// <param name="resolved">The profile <paramref name="requested"/> resolves to.</param>
+    /// <param name="specs">The test builtins.</param>
+    public static byte[] DeclareJson(string? requested, Capabilities resolved, IReadOnlyList<TestBuiltinSpec> specs)
+    {
         JsonObject document;
         if (requested is null or "supported" or "v1.23.0" or "1.23.0")
         {
@@ -96,8 +106,7 @@ internal static class TestBuiltins
             }
         }
 
-        using var merged = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(document));
-        return Capabilities.Load(merged);
+        return JsonSerializer.SerializeToUtf8Bytes(document);
     }
 
     private sealed class TestBuiltin(TestBuiltinSpec spec, TestBuiltinProbe probe) : IBuiltinImplementation
