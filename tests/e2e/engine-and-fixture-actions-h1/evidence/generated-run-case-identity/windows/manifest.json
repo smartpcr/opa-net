@@ -10,7 +10,7 @@
   },
   "command": "OPANET_ACCEPTANCE_JOURNAL={results}/acceptance-executed.jsonl dotnet test tests/bdd/bindings/dotnet/OpaNet.Acceptance.MsTest/OpaNet.Acceptance.MsTest.csproj -c Debug --no-build --filter \"TestCategory=stage-h1&TestCategory=gate\" --logger \"trx;LogFileName=stage-h1-rehearsal.trx\" --results-directory {results}",
   "exitCode": 0,
-  "note": "Stage 2.4 closing candidate: run on the working tree of commit 0e2702d (stage-h1 active and closed by ledger apply --activate stage-h1 --closed-in pr-115) plus the D-20 StepReader tests; trees are the src and tests/bdd trees of that run, which the closing commit carries. Every stage-h1 case is active and passes; CMP-014, EVA-007 and SEC-027 moved to product stages under HC-23.",
+  "note": "Stage 2.4 closing candidate: run on the working tree of commit 0e2702d (stage-h1 active and closed by ledger apply --activate stage-h1; its closedIn was then corrected to pr-118, the closing PR, by finalize-closing-pr.ps1 -PullRequest 118 -Phase PreMerge -FixClosedIn, a closedIn-only change that activates or removes no case) plus the D-20 StepReader tests; trees are the src and tests/bdd trees of that run, which the closing commit carries except for that one closedIn line in tests/bdd/stages.yaml. Every stage-h1 case is active and passes; CMP-014, EVA-007 and SEC-027 moved to product stages under HC-23.",
   "trx": "stage-h1-rehearsal.trx.gz",
   "trxSha256": "89a4de2eecb344ea6b5fda5f05eb9493de140d73a460e0e9aa3c9d5fc0af4072",
   "redactions": [
