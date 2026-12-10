@@ -1289,7 +1289,7 @@ Starts a loopback HTTP(S) server on 127.0.0.1:0 that answers scripted routes and
 
 Bindings: `csharp`. Interruptible: true.
 
-LoopbackHttpFixture. A route is { method, path, status, headers, body, json, delayMs, sequence: [responses] }. Engines reach it through engine.build services.http, or by URL for real sockets. Disposed when the case ends.
+LoopbackHttpFixture. A route is { method, path, status, headers, body, json, delayMs, fault, abort } or { method, path, sequence: [responses] }; sequence cannot be combined with the response keys, which go in each sequence entry. fault is reset, timeout (never answers) or truncated (half the announced body, then abort); abort: true is fault: reset. Any other key, or body with json, fails the step. Engines reach it through engine.build services.http, or by URL for real sockets. Disposed when the case ends.
 
 | Parameter | Type | Required | Default | Meaning |
 | --- | --- | --- | --- | --- |

@@ -564,5 +564,5 @@ need exists:
 **Action proposals not adopted yet** (from authoring; add them with *Declare action* when a case needs them):
 `host.await` with a background `host.request`, `host.logs`, `host.inspect`, `syntax.corpus`, an in-process
 `lsp.request`, `tool.pack` / `tool.update`, `engine.evalMany` `swapEvery` and `engines`, httpstub route options
-`fault`, `abort`, `pathPrefix` and `requireClientCertificate`, `fs.read` `allocatedBytes`, `ci.*` checks for other
+`pathPrefix`, `echoPath` and `requireClientCertificate` and `tls.clientCa`, `fs.read` `allocatedBytes`, `ci.*` checks for other
 platforms.

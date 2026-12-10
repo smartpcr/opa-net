@@ -11,6 +11,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.Loader;
+using System.Text.Json;
 using System.Xml.Linq;
 using FluentAssertions;
 using OpaNet.TestFixtures;
@@ -451,14 +452,15 @@ public sealed class HandlerSupportTypesAndServiceSeamsSteps
     public void ThenNonFrameworkAssembliesComeFromTheOutput(string hostName)
     {
         hostName.Should().Be(AcceptanceBinding.HostAssemblyName);
-        var framework = Path.GetDirectoryName(typeof(object).Assembly.Location)!;
+        var frameworks = SharedFrameworkDirectories();
+        frameworks.Should().Contain(Path.GetDirectoryName(typeof(object).Assembly.Location)!, "Microsoft.NETCore.App is always a shared framework of {0}", hostName);
         var stray = this.closure
             .Select(edge => edge.Loaded)
             .OfType<Assembly>()
             .Distinct()
             .Where(assembly => !IsFromOutput(assembly) &&
                 !(AssemblyLoadContext.GetLoadContext(assembly) == AssemblyLoadContext.Default &&
-                  string.Equals(Path.GetDirectoryName(assembly.Location), framework, StringComparison.OrdinalIgnoreCase)))
+                  frameworks.Contains(Path.GetDirectoryName(assembly.Location)!)))
             .Select(assembly => $"{assembly.GetName().Name} from {AssemblyLoadContext.GetLoadContext(assembly)?.Name}: {assembly.Location}")
             .ToList();
 
@@ -547,6 +549,31 @@ public sealed class HandlerSupportTypesAndServiceSeamsSteps
 
     private static IReadOnlyList<string> SplitNames(string names) =>
         names.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    /// <summary>
+    /// The directories of the shared frameworks the host's <c>runtimeconfig.json</c> declares (Microsoft.NETCore.App and,
+    /// for the loopback HTTP fixture, Microsoft.AspNetCore.App), as this process resolved them: the folders under
+    /// <c>dotnet/shared/{name}</c> that hold its trusted platform assemblies.
+    /// </summary>
+    private static HashSet<string> SharedFrameworkDirectories()
+    {
+        var runtimeConfig = Path.Combine(AcceptanceBinding.OutputDirectory, AcceptanceBinding.HostAssemblyName + ".runtimeconfig.json");
+        using var document = JsonDocument.Parse(File.ReadAllText(runtimeConfig));
+        var options = document.RootElement.GetProperty("runtimeOptions");
+        var declared = (options.TryGetProperty("frameworks", out var many) ? many.EnumerateArray().ToList() : [options.GetProperty("framework")])
+            .Select(framework => framework.GetProperty("name").GetString()!)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var sharedRoot = Path.GetDirectoryName(Path.GetDirectoryName(Path.GetDirectoryName(typeof(object).Assembly.Location)))!;
+        return ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+            .Select(Path.GetDirectoryName)
+            .OfType<string>()
+            .Where(directory => Path.GetDirectoryName(directory) is { } named &&
+                string.Equals(Path.GetDirectoryName(named), sharedRoot, StringComparison.OrdinalIgnoreCase) &&
+                declared.Contains(Path.GetFileName(named)))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
 
     private static bool IsFromOutput(Assembly assembly) =>
         AssemblyLoadContext.GetLoadContext(assembly) == AcceptanceBinding.Context &&

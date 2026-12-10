@@ -121,7 +121,7 @@ A PR completing `PG-NN` is a single closing candidate that flips every `stage-pg
 - **Tests**: `tests/` - MSTest projects, `OpaNet.Conformance` (vendored OPA 1.23.0 corpus), `OpaNet.Benchmarks` (BenchmarkDotNet console)
 - **Test data**: `testdata/opa-1.23.0/` - Vendored corpus, capabilities, goldens, `exclusions.json`
 - **Acceptance suites**: `tests/bdd/` - YAML suites for the Suite Authoring extension (`schema/actions.catalog.yaml`, `suites/*.yml`), the stage ledger `stages.yaml`, and the C# action binding (`bindings/dotnet/OpaNet.Acceptance`, `OpaNet.Acceptance.Cli` = `suiterun` with the `ledger` verb); a handler throws `NotImplementedException` until its stage implements it and adds it to `OpaNetActions.Implemented` (`tests/bdd/README.md`). `OpaNet.Acceptance.MsTest` generates MSTest tests from the suites (gate filter `TestCategory=active&TestCategory=gate`; a build target rewrites two MSTest 4-only generated constructs for MSTest 3.6.4) and `OpaNet.Acceptance.UnitTest` holds harness unit tests, including `AcceptanceGuardTests` (`ci-only` classes are filtered off the gate)
-- **Scripts**: `scripts/` - `regen-goldens.ps1`, `vendor-opa.ps1`, `verify-packages.ps1`, `verify-acceptance-run.ps1`, `finalize-closing-pr.ps1` (D-13/D-14 closing-PR evidence and `closedIn` check, run by the PR creator and merger; `tests/bdd/README.md`) (Pester tests in `scripts/tests/`)
+- **Scripts**: `scripts/` - `regen-goldens.ps1`, `vendor-opa.ps1`, `verify-packages.ps1`, `verify-acceptance-run.ps1`, `finalize-closing-pr.ps1` (D-13/D-14 closing-PR evidence and `closedIn` check, run by the PR creator and merger; `tests/bdd/README.md`), `replay-baseline-capture.ps1` (off-gate replay of a preservation-baseline capture at its recorded commit, architecture 9.5) (Pester tests in `scripts/tests/`)
 - **Docs**: `docs/design.md`, `docs/implementation.md`, story documents under `docs/stories/`
 - **Configuration Files**:
   - `Directory.Build.props` - Centralized build properties for all projects
@@ -178,7 +178,9 @@ Test dependencies (MSTest, FluentAssertions, Moq, coverlet) are automatically ad
 
 `TestHygieneTests` (`tests/OpaNet.Syntax.Tests`) runs `HygieneScanner` (`tests/OpaNet.TestFixtures`) over every project under
 `tests/`: no `DateTime.Now`/`UtcNow`, `DateTimeOffset.Now`/`UtcNow`, `Environment.TickCount`, unseeded `new Random()`,
-`Dns.*`, `Thread.Sleep`, non-loopback binds or fixed loopback ports. Fix a finding, or add it with a reason to
+`Dns.*`, `Thread.Sleep`, non-loopback binds or fixed loopback ports, and no socket bind at all (`socket-bind`; the
+recognized bind and Kestrel-host APIs are listed on `HygieneRules.SocketBind`) outside `LoopbackHttpFixture.cs`, the
+in-process Kestrel on `127.0.0.1:0` behind `httpstub.*`. Fix a finding, or add it with a reason to
 `tests/OpaNet.TestFixtures/hygiene-allowlist.json`; an entry that no longer matches anything fails the test too.
 
 ## Common Package Dependencies

@@ -38,6 +38,9 @@ public static partial class OpaNetActions
         "fs.list",
         "fs.mutate",
         "fs.read",
+        "httpstub.requests",
+        "httpstub.start",
+        "httpstub.update",
         "syntax.format",
         "syntax.parse",
     }.ToFrozenSet(StringComparer.Ordinal);
