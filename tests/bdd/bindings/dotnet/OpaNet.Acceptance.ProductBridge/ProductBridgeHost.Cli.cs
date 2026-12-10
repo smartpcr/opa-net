@@ -90,12 +90,29 @@ public sealed partial class ProductBridgeHost
             }
         }
 
+        // As Commands.LoadCapabilities: an existing file, else a value that trims to 1.23.0; anything else is the
+        // product's usage error. Only an absent flag means the supported profile.
+        string? profile;
+        if (requested is null)
+        {
+            profile = null;
+        }
+        else if (files.FileExists(requested))
+        {
+            profile = Encoding.UTF8.GetString(files.ReadAllBytes(requested));
+        }
+        else if (requested.TrimStart('v') == "1.23.0")
+        {
+            profile = "v1.23.0";
+        }
+        else
+        {
+            return null;
+        }
+
         byte[] json;
         try
         {
-            var profile = requested is not null && files.FileExists(requested)
-                ? Encoding.UTF8.GetString(files.ReadAllBytes(requested))
-                : requested;
             json = TestBuiltins.DeclareJson(profile, ResolveCapabilities(profile), specs);
         }
         catch (Exception e) when (e is JsonException or FormatException or InvalidDataException or ArgumentException or InvalidOperationException)

@@ -175,17 +175,43 @@ public sealed class CliDriverTests
         ExpressionValue(capture).Should().Be(true);
     }
 
-    // A capabilities value the product rejects is not rewritten: the product reports it.
+    // A capabilities value the product rejects is not rewritten: the product reports it. 'supported' is the harness's
+    // name for an absent flag, not a value opanet accepts.
     [TestMethod]
-    public void Run_CustomBuiltinWithAMissingCapabilitiesFile_LeavesTheErrorToTheProduct()
+    [DataRow("nowhere.json")]
+    [DataRow("supported")]
+    public void Run_CustomBuiltinWithAMissingCapabilitiesFile_LeavesTheErrorToTheProduct(string capabilities)
     {
         var (run, _) = Begin();
 
-        var capture = Step(run, "args: [eval, --capabilities, nowhere.json, 'test.echo()']\n"
+        var capture = Step(run, $"args: [eval, --capabilities, {capabilities}, 'test.echo()']\n"
             + "customBuiltins:\n  - { name: test.echo, decl: { args: [], result: boolean }, behavior: return, returns: true }");
 
         capture.Value("exitCode").Should().NotBe(0L);
-        ((string)capture.Value("stderr")!).Should().Contain("nowhere.json");
+        ((string)capture.Value("stderr")!).Should().Contain($"capabilities file '{capabilities}' was not found");
+    }
+
+    // Declaring a test builtin must not change how opanet resolves --capabilities: a query that does not call it gets
+    // the product's own outcome, accepted or rejected, for every form the CLI resolves (Commands.LoadCapabilities).
+    [TestMethod]
+    [DataRow("--capabilities, supported")]
+    [DataRow("--capabilities, nowhere.json")]
+    [DataRow("--capabilities=caps.json")]
+    [DataRow("--capabilities, v1.23.0")]
+    [DataRow("--capabilities, vv1.23.0")]
+    [DataRow("--capabilities=1.23.0")]
+    public void Run_CustomBuiltin_KeepsTheProductsCapabilitiesOutcome(string capabilities)
+    {
+        var files = new Dictionary<string, string> { ["caps.json"] = """{"builtins":[]}""" };
+        var args = $"args: [eval, {capabilities}, --format, json, 'true']";
+        const string Builtins = "\ncustomBuiltins:\n  - { name: test.echo, decl: { args: [], result: boolean }, behavior: return, returns: true }";
+
+        var plain = RunWith(args, files);
+        var declared = RunWith(args + Builtins, files);
+
+        declared.Value("exitCode").Should().Be(plain.Value("exitCode"));
+        declared.Value("stdout").Should().Be(plain.Value("stdout"));
+        declared.Value("stderr").Should().Be(plain.Value("stderr"));
     }
 
     // case.end owns the workspace: after a passing, a failing and a writing command, nothing holds a file open.
@@ -256,6 +282,12 @@ public sealed class CliDriverTests
 
     private static OrderedMap Step(AcceptanceRun run, string yaml) =>
         (OrderedMap)OpaNetActions.CliRun(FakeActionRequest.For("cli.run", yaml, run))!;
+
+    private static OrderedMap RunWith(string yaml, Dictionary<string, string> files)
+    {
+        var (run, context) = Begin();
+        return new CliDriver(context, ServiceSeams.Default()).Run(StepReader.For(FakeActionRequest.For("cli.run", yaml, run)), files);
+    }
 
     private sealed class RecordingProduct : IProductHost
     {
