@@ -11,6 +11,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
+using System.Runtime.Loader;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -37,9 +38,11 @@ using Reqnroll;
 /// <c>store.*</c> and <c>engine.*</c> handlers run in-process through <see cref="AcceptanceBinding"/> (the binding loaded
 /// from <c>OpaNet.Acceptance.UnitTest</c>'s output); harness objects are read by reflection. The OTLP receiver is the
 /// binding's own <c>LoopbackHttpFixture</c> on <c>127.0.0.1:0</c>, fed by a real OpenTelemetry OTLP/HTTP exporter. The
-/// repo-tree scenario reads git's merge of <c>origin/main</c> and HEAD; the build scenario runs build.yml's restore and
-/// solution build, runs the test projects on those HEAD-stamped outputs as child <c>dotnet test</c> processes with the TRX
-/// logger, and reads the hosted <c>build-and-test</c> legs of HEAD through gh ("unverified", with its reason, without them).
+/// repo-tree scenario reads git's merge of <c>origin/main</c> and HEAD; the build scenario checks the merged head out into
+/// a fresh <c>--shared</c> clone, runs build.yml's restore and solution build there (never over this checkout's loaded
+/// outputs), runs the test projects on the clone's HEAD-stamped outputs as child <c>dotnet test</c> processes with the TRX
+/// logger, and takes the TRX evidence from HEAD's hosted <c>build-and-test</c> legs through gh when GitHub has a completed
+/// run of HEAD (every leg, artifact and TRX required), else from that clean-checkout leg.
 /// </summary>
 [Binding]
 [Scope(Feature = FeatureTitle)]
@@ -81,17 +84,22 @@ public sealed class TelemetryConcurrencyAndStoreDriversSteps
     private List<object> evalManyRuns = [];
 
     private string? headSha;
+    private string? mainSha;
     private ProcessRun? mergeTree;
     private string? mergedTree;
 
     private TempDirFixture? scratch;
+    private string? checkout;
+    private string? builtCommit;
+    private Dictionary<string, DateTime> outerOutputs = new(StringComparer.OrdinalIgnoreCase);
     private ProcessRun? restore;
     private ProcessRun? solutionBuild;
     private Dictionary<string, string> buildOutputs = new(StringComparer.Ordinal);
     private Dictionary<string, (ProcessRun Run, string Trx)> testRuns = new(StringComparer.Ordinal);
-    private List<string>? hostedLegs;
+    private string? hostedRun;
     private string? hostedReason;
-    private List<string> hostedFailures = [];
+    private List<string> hostedLegs = [];
+    private List<string> hostedProblems = [];
 
     public TelemetryConcurrencyAndStoreDriversSteps(IReqnrollOutputHelper output, ScenarioContext scenario)
     {
@@ -109,6 +117,15 @@ public sealed class TelemetryConcurrencyAndStoreDriversSteps
             foreach (var name in this.cases.Keys.Where(this.IsLive).ToList())
             {
                 AcceptanceBinding.Handler("case.end", AcceptanceBinding.FakeRequest("case.end", string.Empty, this.run, name));
+            }
+        }
+
+        if (this.checkout is not null && Directory.Exists(this.checkout))
+        {
+            // Objects git wrote in the clone (a merge commit) are read-only, which Directory.Delete refuses.
+            foreach (var file in Directory.EnumerateFiles(Path.Combine(this.checkout, ".git"), "*", SearchOption.AllDirectories))
+            {
+                File.SetAttributes(file, File.GetAttributes(file) & ~FileAttributes.ReadOnly);
             }
         }
 
@@ -482,7 +499,8 @@ public sealed class TelemetryConcurrencyAndStoreDriversSteps
         this.headSha = head.Stdout.Trim();
         var resolved = await Git("rev-parse", "--verify", $"{main}^{{commit}}");
         resolved.ExitCode.Should().Be(0, "{0} must be fetched (CI checks out with fetch-depth 0): {1}", main, resolved.Stderr);
-        this.output.WriteLine($"HEAD {this.headSha}, {main} {resolved.Stdout.Trim()}");
+        this.mainSha = resolved.Stdout.Trim();
+        this.output.WriteLine($"HEAD {this.headSha}, {main} {this.mainSha}");
     }
 
     [When("{string} runs and the merged files are read from its tree")]
@@ -559,19 +577,36 @@ public sealed class TelemetryConcurrencyAndStoreDriversSteps
 
     // ---------------- Scenario: the merged head builds and its tests pass ----------------
 
-    [When("this host's leg of {string} runs {string} and then {string} in its configuration")]
+    [When("this host's leg of {string} checks the merged head out into a fresh clone and runs {string} and then {string} there in its configuration")]
     public async Task WhenTheSolutionBuilds(string job, string restoreCommand, string buildCommand)
     {
-        // build.yml's "Restore dependencies" and "Build" steps, verbatim, in this test assembly's configuration: the
-        // whole solution into its usual outputs, which the test runs below then execute with --no-build.
+        // build.yml's "Restore dependencies" and "Build" steps, verbatim, in this test assembly's configuration, run on a
+        // fresh checkout as actions/checkout gives the job: a --shared clone (git's objects through alternates, so nothing
+        // is copied and Nerdbank.GitVersioning still reads the history) of the merged head. The clone's outputs are its own,
+        // so the build never writes over an assembly this run, or any other process of this checkout, has loaded.
         job.Should().Be("build-and-test");
         restoreCommand.Should().Be("dotnet restore OpaNet.sln");
         buildCommand.Should().Be("dotnet build OpaNet.sln --no-restore");
-        this.restore = await RunDotnet(["restore", "OpaNet.sln", "-nodeReuse:false"], null);
-        this.output.WriteLine($"{this.restore.Command} -> exit {this.restore.ExitCode}");
+        this.scratch ??= new TempDirFixture();
+        this.checkout = this.scratch.Combine("checkout");
+        this.outerOutputs = await OuterOutputs();
+        var clone = await Git("clone", "--shared", "--no-checkout", "--quiet", AcceptanceBinding.RepoRoot, this.checkout);
+        clone.ExitCode.Should().Be(0, clone.Stderr);
+        var detach = await GitIn(this.checkout, "checkout", "--detach", "--quiet", this.headSha!);
+        detach.ExitCode.Should().Be(0, detach.Stderr);
+        if ((await Git("merge-base", "--is-ancestor", this.mainSha!, this.headSha!)).ExitCode != 0)
+        {
+            // The pull_request checkout is HEAD merged with main; build that merge, not the bare head.
+            var merge = await GitIn(this.checkout, "-c", "user.name=forge-e2e", "-c", "user.email=forge-e2e@invalid", "merge", "--no-ff", "--no-edit", this.mainSha!);
+            merge.ExitCode.Should().Be(0, merge.Stdout + merge.Stderr);
+        }
+
+        this.builtCommit = (await GitIn(this.checkout, "rev-parse", "HEAD")).Stdout.Trim();
+        this.restore = await RunDotnet(["restore", "OpaNet.sln", "-nodeReuse:false"], null, this.checkout);
+        this.output.WriteLine($"[{this.checkout} @ {this.builtCommit}] {this.restore.Command} -> exit {this.restore.ExitCode}");
         this.restore.ExitCode.Should().Be(0, "the solution restores: {0}", Tail(this.restore.Stdout + this.restore.Stderr));
-        this.solutionBuild = await RunDotnet(["build", "OpaNet.sln", "--configuration", BuildConfiguration, "--no-restore", "-nodeReuse:false"], null);
-        this.output.WriteLine($"{this.solutionBuild.Command} -> exit {this.solutionBuild.ExitCode}");
+        this.solutionBuild = await RunDotnet(["build", "OpaNet.sln", "--configuration", BuildConfiguration, "--no-restore", "-nodeReuse:false"], null, this.checkout);
+        this.output.WriteLine($"[{this.checkout}] {this.solutionBuild.Command} -> exit {this.solutionBuild.ExitCode}");
         this.buildOutputs = BuildOutputLine.Matches(this.solutionBuild.Stdout)
             .GroupBy(m => m.Groups["project"].Value, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => Path.GetFullPath(g.Last().Groups["path"].Value.Trim()), StringComparer.Ordinal);
@@ -585,11 +620,23 @@ public sealed class TelemetryConcurrencyAndStoreDriversSteps
         this.solutionBuild.Stdout.Should().NotMatchRegex(@"(?m): error [A-Z]+\d+:", "no project of the solution logs an error");
     }
 
-    [Then("the build wrote an output for every project {string} names, each stamped with HEAD's commit")]
+    [Then("the clone's commit has the merge-tree's tree, every output is inside the clone and no output of this checkout changed")]
+    public async Task ThenTheBuildIsIsolated()
+    {
+        var tree = await GitIn(this.checkout!, "rev-parse", "HEAD^{tree}");
+        tree.Stdout.Trim().Should().Be(this.mergedTree, "the clone built exactly the tree git merge-tree wrote for origin/main and HEAD");
+        var root = Path.GetFullPath(this.checkout!) + Path.DirectorySeparatorChar;
+        this.buildOutputs.Should().NotBeEmpty().And.OnlyContain(p => p.Value.StartsWith(root, StringComparison.OrdinalIgnoreCase), "the build wrote only inside the clone");
+        this.outerOutputs.Should().NotBeEmpty("this run's own binding is built in this checkout");
+        (await OuterOutputs()).Should().Equal(this.outerOutputs, "no output of this checkout was rewritten while the clone built");
+        this.output.WriteLine($"Built {this.builtCommit} (tree {this.mergedTree}) in {this.checkout}; {this.outerOutputs.Count} outputs of this checkout untouched");
+    }
+
+    [Then("the build wrote an output for every project {string} names, each stamped with the clone's commit")]
     public async Task ThenEveryProjectIsBuiltFromHead(string listCommand)
     {
         listCommand.Should().Be("dotnet sln OpaNet.sln list");
-        var list = await RunDotnet(["sln", "OpaNet.sln", "list"], null);
+        var list = await RunDotnet(["sln", "OpaNet.sln", "list"], null, this.checkout);
         list.ExitCode.Should().Be(0, list.Stderr);
         var projects = list.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Where(l => l.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
@@ -603,49 +650,67 @@ public sealed class TelemetryConcurrencyAndStoreDriversSteps
             // Packable projects carry Nerdbank.GitVersioning's abbreviated commit, the others the SDK's full SourceRevisionId.
             var stamp = Regex.Match(FileVersionInfo.GetVersionInfo(path).ProductVersion ?? string.Empty, @"\+(?<commit>[0-9a-f]{7,40})$");
             stamp.Success.Should().BeTrue("{0}'s informational version ends with +<commit>", project);
-            this.headSha.Should().StartWith(stamp.Groups["commit"].Value, "{0} was built from HEAD", project);
+            this.builtCommit.Should().StartWith(stamp.Groups["commit"].Value, "{0} was built from the clone's commit", project);
         }
 
-        this.output.WriteLine($"OpaNet.sln: {projects.Count} projects built, each stamped with a prefix of {this.headSha}");
+        this.output.WriteLine($"OpaNet.sln: {projects.Count} projects built, each stamped with a prefix of {this.builtCommit}");
     }
 
-    [Then("{string}, {string} and {string} each implement every IProductHost member, including {string}")]
+    [Then("{string}, {string} and {string}, loaded from the clone's outputs, each implement every IProductHost member, including {string}")]
     public void ThenTheImplementersImplementEveryMember(string bridge, string throwing, string recording, string members)
     {
-        // The reflected types are those of the solution build's own OpaNet.Acceptance.UnitTest output.
-        Path.GetFullPath(AcceptanceBinding.Host.Location).Should().BeEquivalentTo(this.buildOutputs["OpaNet.Acceptance.UnitTest"]);
-        var contract = AcceptanceBinding.Type("OpaNet.Acceptance.Product.IProductHost");
-        var methods = contract.GetMethods();
-        methods.Select(m => m.Name).Should().Contain(SplitList(members));
-        var host = AcceptanceBinding.Type("OpaNet.Acceptance.Product.ProductLoadContext").GetProperty("Host")!.GetValue(null)!;
-        var implementers = new[] { host.GetType() }
-            .Concat(AcceptanceBinding.Host.GetTypes().Where(t => t.Name == throwing || t.Name == recording))
-            .ToList();
-        implementers.Select(t => t.Name).Should().BeEquivalentTo([bridge, throwing, recording]);
-        foreach (var type in implementers)
+        // Loaded from byte copies into collectible contexts split as ProductLoadContext splits them, so no clone file stays
+        // locked and the types are the ones this build compiled, not those this run's AcceptanceBinding loaded.
+        var unitTest = this.buildOutputs["OpaNet.Acceptance.UnitTest"];
+        var harness = new CopyLoadContext(unitTest, null, null);
+        CopyLoadContext? product = null;
+        try
         {
-            type.IsAbstract.Should().BeFalse();
-            contract.IsAssignableFrom(type).Should().BeTrue("{0} implements IProductHost", type.Name);
-            var map = type.GetInterfaceMap(contract);
-            map.TargetMethods.Should().HaveCount(methods.Length).And.OnlyContain(m => m != null && !m.IsAbstract, "{0} implements every member", type.Name);
+            var host = harness.LoadCopy(unitTest);
+            var acceptance = harness.LoadFromAssemblyName(new AssemblyName("OpaNet.Acceptance"));
+            var loader = acceptance.GetType("OpaNet.Acceptance.Product.ProductLoadContext", throwOnError: true)!;
+            string Constant(string name) => (string)loader.GetField(name)!.GetValue(null)!;
+            var bridgePath = Path.Combine(Path.GetDirectoryName(unitTest)!, Constant("FolderName"), Constant("BridgeAssemblyName") + ".dll");
+            File.ReadAllBytes(bridgePath).Should().Equal(File.ReadAllBytes(this.buildOutputs["OpaNet.Acceptance.ProductBridge"]), "the harness's product folder holds the bridge this build compiled");
+            var isShared = loader.GetMethod("IsShared")!;
+            product = new CopyLoadContext(bridgePath, harness, name => (bool)isShared.Invoke(null, [name])!);
+            var bridgeType = product.LoadCopy(bridgePath).GetType(Constant("BridgeTypeName"), throwOnError: true)!;
+
+            var contract = acceptance.GetType("OpaNet.Acceptance.Product.IProductHost", throwOnError: true)!;
+            var methods = contract.GetMethods();
+            methods.Select(m => m.Name).Should().Contain(SplitList(members));
+            var implementers = new[] { bridgeType }.Concat(host.GetTypes().Where(t => t.Name == throwing || t.Name == recording)).ToList();
+            implementers.Select(t => t.Name).Should().BeEquivalentTo([bridge, throwing, recording]);
+            foreach (var type in implementers)
+            {
+                type.IsAbstract.Should().BeFalse();
+                contract.IsAssignableFrom(type).Should().BeTrue("{0} implements the clone's IProductHost", type.Name);
+                var map = type.GetInterfaceMap(contract);
+                map.TargetMethods.Should().HaveCount(methods.Length).And.OnlyContain(m => m != null && !m.IsAbstract, "{0} implements every member", type.Name);
+            }
+        }
+        finally
+        {
+            product?.Unload();
+            harness.Unload();
         }
     }
 
-    [When("the gate's dotnet test runs {string} with the TRX logger into a fresh results directory")]
+    [When("the gate's dotnet test runs {string} on the clone's outputs with the TRX logger into a fresh results directory")]
     public async Task WhenTheGateTests(string projects)
     {
-        this.scratch ??= new TempDirFixture();
-        var results = this.scratch.Combine("TestResults");
+        var results = this.scratch!.Combine("TestResults");
         Directory.CreateDirectory(results);
         foreach (var project in SplitList(projects))
         {
             // --no-build, as build.yml's "Test" step: the solution build above wrote these outputs; the nested journal
             // replaces an outer gate's, so the child run never writes into it.
             var test = await RunDotnet(
-                ["test", ProjectPath(project), "--configuration", BuildConfiguration, "--no-build", "--logger", $"trx;LogFileName={project}.trx",
+                ["test", ProjectPath(this.checkout!, project), "--configuration", BuildConfiguration, "--no-build", "--logger", $"trx;LogFileName={project}.trx",
                     "--results-directory", results, "-nodeReuse:false"],
-                new Dictionary<string, string> { ["OPANET_ACCEPTANCE_JOURNAL"] = Path.Combine(results, $"{project}-executed.jsonl") });
-            this.output.WriteLine($"{test.Command} -> exit {test.ExitCode}");
+                new Dictionary<string, string> { ["OPANET_ACCEPTANCE_JOURNAL"] = Path.Combine(results, $"{project}-executed.jsonl") },
+                this.checkout);
+            this.output.WriteLine($"[{this.checkout}] {test.Command} -> exit {test.ExitCode}");
             this.testRuns[project] = (test, Path.Combine(results, $"{project}.trx"));
         }
     }
@@ -658,10 +723,10 @@ public sealed class TelemetryConcurrencyAndStoreDriversSteps
         {
             test.ExitCode.Should().Be(exitCode, "{0} passes: {1}", project, Tail(test.Stdout));
             File.Exists(trx).Should().BeTrue("the TRX logger wrote {0}", trx);
-            var counters = XDocument.Load(trx).Descendants(XName.Get("Counters", TrxNamespace)).Single();
-            int.Parse(counters.Attribute("failed")!.Value, CultureInfo.InvariantCulture).Should().Be(failed, project);
-            int.Parse(counters.Attribute("executed")!.Value, CultureInfo.InvariantCulture).Should().BeGreaterThanOrEqualTo(executed, project);
-            this.output.WriteLine($"{project}: executed {counters.Attribute("executed")!.Value}, failed {counters.Attribute("failed")!.Value}");
+            var (ran, failures) = Counters(XDocument.Load(trx));
+            failures.Should().Be(failed, project);
+            ran.Should().BeGreaterThanOrEqualTo(executed, project);
+            this.output.WriteLine($"{project}: executed {ran}, failed {failures}");
         }
     }
 
@@ -673,7 +738,7 @@ public sealed class TelemetryConcurrencyAndStoreDriversSteps
             var storages = XDocument.Load(trx).Descendants(XName.Get("UnitTest", TrxNamespace))
                 .Select(u => Path.GetFullPath(u.Attribute("storage")!.Value)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             storages.Should().ContainSingle("{0}'s TRX tested one assembly", project)
-                .Which.Should().BeEquivalentTo(this.buildOutputs[project], "{0} ran the HEAD-stamped output the solution build wrote", project);
+                .Which.Should().BeEquivalentTo(this.buildOutputs[project], "{0} ran the clone's output the solution build wrote", project);
         }
     }
 
@@ -694,29 +759,41 @@ public sealed class TelemetryConcurrencyAndStoreDriversSteps
     {
         job.Should().Be("build-and-test");
         workflow.Should().Be("build.yml");
-        (this.hostedLegs, this.hostedReason) = await this.GatherHostedAsync(this.testRuns.Keys);
+        await this.GatherHostedAsync(this.testRuns.Keys);
     }
 
-    [Then("each hosted leg's TRX of every tested project reports {int} failed, and the verdict is {string} only from that run, else {string} with its reason")]
-    public void ThenTheHostedVerdictIsExplicit(int failed, string verified, string unverified)
+    [Then("the TRX evidence of HEAD's build-and-test reports {int} failed in every tested project: from every leg of that run when GitHub has one, with no leg, artifact or TRX missing, else from this host's clean-checkout leg")]
+    public void ThenTheTrxEvidenceIsComplete(int failed)
     {
-        this.hostedFailures.Should().BeEmpty("a hosted leg of HEAD that ran the tested projects reports {0} failed in each", failed);
-        var verdict = this.hostedLegs is not null ? verified : unverified;
-        this.output.WriteLine($"HOSTED build-and-test EVIDENCE of {this.headSha}: {verdict.ToUpperInvariant()} ({this.hostedReason}).");
-        foreach (var leg in this.hostedLegs ?? [])
+        if (this.hostedRun is not null)
         {
-            this.output.WriteLine($"  {leg}");
+            // A completed run of HEAD is the evidence, all of it: a missing leg, artifact or TRX fails as a red one does.
+            this.output.WriteLine($"EVIDENCE: hosted run {this.hostedRun}");
+            this.hostedLegs.ForEach(this.output.WriteLine);
+            this.hostedProblems.Should().BeEmpty("every build-and-test leg of HEAD's hosted run uploads one TRX of each tested project reporting {0} failed", failed);
+            this.hostedLegs.Should().HaveCount(4, "build.yml runs build-and-test on two OSes in Debug and Release");
+            return;
         }
 
-        if (this.hostedLegs is null)
+        Environment.GetEnvironmentVariable("OPANET_E2E_REQUIRE_HOSTED_EVIDENCE").Should().NotBe(
+            "1", "OPANET_E2E_REQUIRE_HOSTED_EVIDENCE=1 requires the hosted build-and-test legs of HEAD: {0}", this.hostedReason);
+
+        // No completed hosted run of HEAD exists (a commit's own CI finishes only after it is pushed), so the evidence is
+        // this host's leg: the fresh checkout of the merged head built and tested above, re-read here, never assumed.
+        this.hostedReason.Should().NotBeNullOrWhiteSpace();
+        this.output.WriteLine($"EVIDENCE: this host's clean-checkout leg of {this.builtCommit} ({BuildConfiguration}); no hosted run: {this.hostedReason}");
+        this.testRuns.Keys.Should().BeEquivalentTo(["OpaNet.Acceptance.UnitTest", "OpaNet.Runtime.Tests", "OpaNet.Acceptance.MsTest"]);
+        var root = Path.GetFullPath(this.checkout!) + Path.DirectorySeparatorChar;
+        foreach (var (project, (test, trx)) in this.testRuns)
         {
-            this.hostedReason.Should().NotBeNullOrWhiteSpace();
-            Environment.GetEnvironmentVariable("OPANET_E2E_REQUIRE_HOSTED_EVIDENCE").Should().NotBe(
-                "1", "OPANET_E2E_REQUIRE_HOSTED_EVIDENCE=1 requires the hosted build-and-test legs of HEAD, and they are unverified: {0}", this.hostedReason);
-        }
-        else
-        {
-            this.hostedLegs.Should().HaveCount(4, "build.yml runs build-and-test on two OSes in Debug and Release");
+            var document = XDocument.Load(trx);
+            var (ran, failures) = Counters(document);
+            this.output.WriteLine($"  {project}: exit {test.ExitCode}, executed {ran}, failed {failures}");
+            test.ExitCode.Should().Be(0, project);
+            failures.Should().Be(failed, project);
+            ran.Should().BePositive(project);
+            document.Descendants(XName.Get("UnitTest", TrxNamespace)).Select(u => Path.GetFullPath(u.Attribute("storage")!.Value))
+                .Should().NotBeEmpty().And.OnlyContain(s => s.StartsWith(root, StringComparison.OrdinalIgnoreCase), "{0} tested the clean checkout's build", project);
         }
     }
 
@@ -758,14 +835,36 @@ public sealed class TelemetryConcurrencyAndStoreDriversSteps
         return Regex.Matches(body.Groups["body"].Value, "\"([^\"]+)\"").Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
     }
 
-    private static string ProjectPath(string project) =>
+    private static string ProjectPath(string root, string project) =>
         project.StartsWith("OpaNet.Acceptance", StringComparison.Ordinal)
-            ? Path.Combine(AcceptanceBinding.RepoRoot, "tests", "bdd", "bindings", "dotnet", project, project + ".csproj")
-            : Path.Combine(AcceptanceBinding.RepoRoot, "tests", project, project + ".csproj");
+            ? Path.Combine(root, "tests", "bdd", "bindings", "dotnet", project, project + ".csproj")
+            : Path.Combine(root, "tests", project, project + ".csproj");
 
-    private static Task<ProcessRun> Git(params string[] args)
+    private static (int Executed, int Failed) Counters(XDocument trx)
+    {
+        var counters = trx.Descendants(XName.Get("Counters", TrxNamespace)).Single();
+        return (int.Parse(counters.Attribute("executed")!.Value, CultureInfo.InvariantCulture), int.Parse(counters.Attribute("failed")!.Value, CultureInfo.InvariantCulture));
+    }
+
+    // The last-write times of this checkout's own outputs (bin/<configuration>/<tfm>/<project>.dll of every project git
+    // tracks), which the isolated build must leave as they were.
+    private static async Task<Dictionary<string, DateTime>> OuterOutputs()
+    {
+        var files = await Git("ls-files", "*.csproj");
+        files.ExitCode.Should().Be(0, files.Stderr);
+        var targetFramework = new DirectoryInfo(AppContext.BaseDirectory).Name;
+        return files.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(p => Path.Combine(AcceptanceBinding.RepoRoot, Path.GetDirectoryName(p)!, "bin", BuildConfiguration, targetFramework, Path.GetFileNameWithoutExtension(p) + ".dll"))
+            .Where(File.Exists)
+            .ToDictionary(p => p, File.GetLastWriteTimeUtc, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static Task<ProcessRun> Git(params string[] args) => GitIn(AcceptanceBinding.RepoRoot, args);
+
+    private static Task<ProcessRun> GitIn(string workingDirectory, params string[] args)
     {
         var info = NewStartInfo("git");
+        info.WorkingDirectory = workingDirectory;
         foreach (var arg in args)
         {
             info.ArgumentList.Add(arg);
@@ -774,10 +873,11 @@ public sealed class TelemetryConcurrencyAndStoreDriversSteps
         return RunAsync(info);
     }
 
-    private static Task<ProcessRun> RunDotnet(IEnumerable<string> args, Dictionary<string, string>? environment)
+    private static Task<ProcessRun> RunDotnet(IEnumerable<string> args, Dictionary<string, string>? environment, string? workingDirectory)
     {
         var host = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH");
         var info = NewStartInfo(!string.IsNullOrEmpty(host) && File.Exists(host) ? host : "dotnet");
+        info.WorkingDirectory = workingDirectory ?? AcceptanceBinding.RepoRoot;
         foreach (var arg in args)
         {
             info.ArgumentList.Add(arg);
@@ -933,10 +1033,10 @@ public sealed class TelemetryConcurrencyAndStoreDriversSteps
 
     // The build-and-test legs of the latest completed pull_request run of build.yml on HEAD, each read from its
     // test-results-<os>-<cfg> artifact (build.yml's "Upload test results"): the TRX of every tested project, found the way
-    // build.yml's "Check the acceptance TRX files" finds it. A failed count above 0 goes to hostedFailures. The legs are
-    // null, with the reason, when gh cannot run, there is no such run, or a leg has no artifact or TRX of a project (a
-    // cancelled or restore-failed leg is evidence neither way).
-    private async Task<(List<string>? Legs, string Reason)> GatherHostedAsync(IReadOnlyCollection<string> projects)
+    // build.yml's "Check the acceptance TRX files" finds it. Once such a run exists it is the evidence: a leg with no
+    // artifact, a project with no single TRX, or a failed count above 0 is a problem that fails the scenario. Only when gh
+    // cannot run or GitHub has no completed run of HEAD is hostedRun null, with the reason.
+    private async Task GatherHostedAsync(IReadOnlyCollection<string> projects)
     {
         var repo = Environment.GetEnvironmentVariable("GITHUB_REPOSITORY") is { Length: > 0 } r ? r : "smartpcr/opa-net";
         ProcessRun list;
@@ -947,30 +1047,32 @@ public sealed class TelemetryConcurrencyAndStoreDriversSteps
         }
         catch (InvalidOperationException exception)
         {
-            return (null, exception.Message);
+            this.hostedReason = exception.Message;
+            return;
         }
 
         if (list.ExitCode != 0)
         {
-            return (null, $"'{list.Command}' exited {list.ExitCode}: {FirstLine(list.Stderr)}");
+            this.hostedReason = $"'{list.Command}' exited {list.ExitCode}: {FirstLine(list.Stderr)}";
+            return;
         }
 
         var run = JsonNode.Parse(list.Stdout)!.AsArray().Where(n => (string?)n!["headSha"] == this.headSha).MaxBy(n => (long)n!["databaseId"]!);
         if (run is null)
         {
-            return (null, $"GitHub has no completed pull_request run of build.yml on {this.headSha}");
+            this.hostedReason = $"GitHub has no completed pull_request run of build.yml on {this.headSha}";
+            return;
         }
 
+        this.hostedRun = (string?)run["url"];
         var id = run["databaseId"]!.ToJsonString();
         var view = await Gh("run", "view", id, "--repo", repo, "--json", "jobs");
         if (view.ExitCode != 0)
         {
-            return (null, $"'{view.Command}' exited {view.ExitCode}: {FirstLine(view.Stderr)}");
+            this.hostedProblems.Add($"'{view.Command}' exited {view.ExitCode}: {FirstLine(view.Stderr)}");
+            return;
         }
 
-        this.scratch ??= new TempDirFixture();
-        var legs = new List<string>();
-        var gaps = new List<string>();
         foreach (var job in JsonNode.Parse(view.Stdout)!["jobs"]!.AsArray())
         {
             var name = (string?)job!["name"] ?? string.Empty;
@@ -980,16 +1082,16 @@ public sealed class TelemetryConcurrencyAndStoreDriversSteps
                 continue;
             }
 
-            var directory = this.scratch.Combine($"hosted-{id}-{parts.Groups["os"].Value}-{parts.Groups["cfg"].Value}");
+            this.hostedLegs.Add($"{name} {(string?)job["conclusion"]} {(string?)job["url"]}");
+            var directory = this.scratch!.Combine($"hosted-{id}-{parts.Groups["os"].Value}-{parts.Groups["cfg"].Value}");
             var download = await Gh("run", "download", id, "--repo", repo, "--name", $"test-results-{parts.Groups["os"].Value}-{parts.Groups["cfg"].Value}", "--dir", directory);
             if (download.ExitCode != 0)
             {
-                gaps.Add($"'{name}' ({(string?)job["conclusion"]}) has no test-results artifact");
+                this.hostedProblems.Add($"'{name}' ({(string?)job["conclusion"]}) has no test-results artifact: {FirstLine(download.Stderr)}");
                 continue;
             }
 
             var trxs = Directory.GetFiles(directory, "*.trx", SearchOption.AllDirectories).Select(XDocument.Load).ToList();
-            var counts = new List<string>();
             foreach (var project in projects)
             {
                 var mine = trxs.Where(d => d.Descendants(XName.Get("UnitTest", TrxNamespace)).Select(u => (string?)u.Attribute("storage") ?? string.Empty)
@@ -998,26 +1100,65 @@ public sealed class TelemetryConcurrencyAndStoreDriversSteps
                     .ToList();
                 if (mine.Count != 1)
                 {
-                    gaps.Add($"'{name}' has {mine.Count} TRX of {project}");
+                    this.hostedProblems.Add($"'{name}' has {mine.Count} TRX of {project}");
                     continue;
                 }
 
-                var counters = mine[0].Descendants(XName.Get("Counters", TrxNamespace)).Single();
-                var failedCount = int.Parse(counters.Attribute("failed")!.Value, CultureInfo.InvariantCulture);
-                if (failedCount != 0)
+                var (ran, failures) = Counters(mine[0]);
+                this.hostedLegs.Add($"  {project}: executed {ran}, failed {failures}");
+                if (failures != 0 || ran == 0)
                 {
-                    this.hostedFailures.Add($"'{name}': {project} reports {failedCount} failed");
+                    this.hostedProblems.Add($"'{name}': {project} executed {ran}, failed {failures}");
                 }
+            }
+        }
+    }
 
-                counts.Add($"{project} executed {counters.Attribute("executed")!.Value}, failed {failedCount}");
+    /// <summary>
+    /// A collectible context that loads each assembly from a byte copy, resolving through <paramref name="mainAssemblyPath"/>'s
+    /// deps.json, and takes the names <paramref name="shared"/> picks from <paramref name="parent"/> first.
+    /// </summary>
+    private sealed class CopyLoadContext(string mainAssemblyPath, AssemblyLoadContext? parent, Func<string?, bool>? shared)
+        : AssemblyLoadContext($"e2e-checkout:{Path.GetFileName(mainAssemblyPath)}", isCollectible: true)
+    {
+        private readonly AssemblyDependencyResolver resolver = new(mainAssemblyPath);
+        private readonly Dictionary<string, Assembly> loaded = new(StringComparer.OrdinalIgnoreCase);
+
+        public Assembly LoadCopy(string path)
+        {
+            var name = AssemblyName.GetAssemblyName(path).Name!;
+            if (!this.loaded.TryGetValue(name, out var assembly))
+            {
+                using var image = new MemoryStream(File.ReadAllBytes(path));
+                this.loaded[name] = assembly = this.LoadFromStream(image);
             }
 
-            legs.Add($"{name} {(string?)job["conclusion"]} {(string?)job["url"]}: {string.Join("; ", counts)}");
+            return assembly;
         }
 
-        return gaps.Count > 0 ? (null, $"run {(string?)run["url"]} on HEAD: {string.Join("; ", gaps)}")
-            : legs.Count == 0 ? (null, $"run {(string?)run["url"]} has no build-and-test leg")
-            : (legs, $"run {(string?)run["url"]}");
+        protected override Assembly? Load(AssemblyName assemblyName)
+        {
+            if (assemblyName.Name is { } name && this.loaded.TryGetValue(name, out var assembly))
+            {
+                return assembly;
+            }
+
+            if (parent is not null && shared!(assemblyName.Name))
+            {
+                try
+                {
+                    return parent.LoadFromAssemblyName(assemblyName);
+                }
+                catch (Exception e) when (e is FileNotFoundException or FileLoadException)
+                {
+                    // As ProductLoadContext: a shared-family assembly only the product uses loads from the product folder.
+                }
+            }
+
+            // The framework is not in the deps.json, so it resolves to null and falls back to the default context.
+            var path = this.resolver.ResolveAssemblyToPath(assemblyName);
+            return path is null ? null : this.LoadCopy(path);
+        }
     }
 
     /// <summary>Exports only the spans of traces the case started, as the case-scoped listener does.</summary>
