@@ -603,7 +603,8 @@ function Save-E2EArtifacts([object[]] $Legs, [string] $RunId, [string] $Download
 function Read-E2ELeg([object] $Leg, [string] $Download) {
     $artifact = "e2e-results-$($Leg.Os)-$($Leg.Configuration)"
     $directory = Join-Path (Join-Path $Download 'e2e') $artifact
-    $trx = if (Test-Path -LiteralPath $directory) { Find-E2ETrx $directory } else { @() }
+    $trx = @()
+    if (Test-Path -LiteralPath $directory) { $trx = Find-E2ETrx $directory }
     if ($trx.Count -ne 1) {
         return "${artifact}: expected one $E2EAssembly TRX, found $($trx.Count)"
     }

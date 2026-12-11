@@ -184,6 +184,46 @@ public sealed class WorkflowGuardTests
 
     [TestMethod]
     [DynamicData(nameof(AllWorkflowResources))]
+    public void EveryDirectE2ERun_OptsIn_OnTheCommandLine(string resourceName)
+    {
+        var (runs, findings) = DirectE2ERunFindings(EmbeddedResources.ReadText(Assembly.GetExecutingAssembly(), resourceName));
+
+        findings.Should().BeEmpty();
+        if (resourceName.StartsWith("workflows/e2e-", StringComparison.Ordinal))
+        {
+            runs.Should().BePositive("the phase workflow {0} runs {1} directly", resourceName, E2EProject);
+        }
+    }
+
+    [TestMethod]
+    public void DirectE2ERunRule_NamesAMissingOptIn_AndAnEnvironmentOptIn()
+    {
+        var text = Normalize(EmbeddedResources.ReadText(Assembly.GetExecutingAssembly(), "workflows/e2e-network-host-telemetry-and-store-actions-h4.yml"));
+        var mutated = ReplaceOnce(text, " " + E2EOptIn, string.Empty);
+
+        DirectE2ERunFindings(mutated).Findings.Should().ContainSingle().Which.Should().Contain($"lacks {E2EOptIn} (rule: direct e2e run opts in)");
+
+        const string yaml = """
+            jobs:
+              phase:
+                env:
+                  OpaNetRunE2E: true
+                steps:
+                  # dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj in a comment is not a run
+                  - name: Run
+                    run: |
+                      dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj --filter "TestCategory=x"
+            """;
+
+        var (runs, findings) = DirectE2ERunFindings(yaml);
+        runs.Should().Be(1);
+        findings.Should().HaveCount(2);
+        findings.Should().Contain(f => f.Contains("line 4: sets OpaNetRunE2E as an environment variable", StringComparison.Ordinal));
+        findings.Should().Contain(f => f.Contains($"line 9: lacks {E2EOptIn}", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    [DynamicData(nameof(AllWorkflowResources))]
     public void NoWorkflow_SetsCaptureBaselines(string resourceName)
     {
         var text = EmbeddedResources.ReadText(Assembly.GetExecutingAssembly(), resourceName);
@@ -372,6 +412,39 @@ public sealed class WorkflowGuardTests
         }
 
         return findings;
+    }
+
+    // Stage 5.7 step 7: every direct 'dotnet test' of the E2E project (the e2e-*.yml phase workflows included) passes
+    // -p:OpaNetRunE2E=true on its command line; the opt-in target would otherwise skip the run and the step pass green.
+    private static (int Runs, IReadOnlyList<string> Findings) DirectE2ERunFindings(string yaml)
+    {
+        var runs = 0;
+        var findings = new List<string>();
+        var lines = Normalize(yaml).Split('\n');
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var trimmed = lines[i].Trim();
+            if (trimmed.StartsWith('#'))
+            {
+                continue;
+            }
+
+            if (Regex.IsMatch(trimmed, "^" + E2EProperty + @"\s*:"))
+            {
+                findings.Add($"line {i + 1}: sets {E2EProperty} as an environment variable; pass {E2EOptIn} instead (rule: direct e2e run opts in)");
+            }
+
+            if (trimmed.Contains("dotnet test", StringComparison.Ordinal) && trimmed.Contains(E2EProject, StringComparison.Ordinal))
+            {
+                runs++;
+                if (!trimmed.Contains(E2EOptIn, StringComparison.Ordinal))
+                {
+                    findings.Add($"line {i + 1}: lacks {E2EOptIn} (rule: direct e2e run opts in)");
+                }
+            }
+        }
+
+        return (runs, findings);
     }
 
     private static string Normalize(string yaml) => yaml.Replace("\r\n", "\n", StringComparison.Ordinal);

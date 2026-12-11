@@ -804,17 +804,20 @@ Describe 'finalize-closing-pr.ps1 -Phase PreMerge: gate evidence (D-13)' {
     }
 
     It 'exits 1 naming an e2e-results artifact without an OpaNet.E2E.Tests TRX, or whose TRX failed, and edits nothing (Stage 5.7)' -ForEach @(
-        @{ Case = 'no E2E TRX'; NoE2ETrx = @('ubuntu-latest Release'); E2EFailed = @{}; Expected = 'e2e-results-ubuntu-latest-Release: expected one OpaNet.E2E.Tests.dll TRX, found 0' }
-        @{ Case = 'failed 2'; NoE2ETrx = @(); E2EFailed = @{ 'ubuntu-latest Release' = 2 }; Expected = 'e2e-results-ubuntu-latest-Release: runner_e2e.trx has failed 2, expected 0' }
+        @{ Case = 'no E2E TRX'; NoE2ETrx = @('ubuntu-latest Release'); E2EFailed = @{}; Missing = $false; Expected = 'e2e-results-ubuntu-latest-Release: expected one OpaNet.E2E.Tests.dll TRX, found 0' }
+        @{ Case = 'failed 2'; NoE2ETrx = @(); E2EFailed = @{ 'ubuntu-latest Release' = 2 }; Missing = $false; Expected = 'e2e-results-ubuntu-latest-Release: runner_e2e.trx has failed 2, expected 0' }
+        @{ Case = 'artifact missing, the other three downloaded'; NoE2ETrx = @(); E2EFailed = @{}; Missing = $true; Expected = 'e2e-results-ubuntu-latest-Release: expected one OpaNet.E2E.Tests.dll TRX, found 0' }
     ) {
         $state = New-GreenScenario
         Remove-Item -LiteralPath (Join-Path $state 'artifacts/e2e-results-ubuntu-latest-Release') -Recurse
         Set-Artifacts $state -NoE2ETrx $NoE2ETrx -E2EFailed $E2EFailed
+        if ($Missing) { Remove-Item -LiteralPath (Join-Path $state 'artifacts/e2e-results-ubuntu-latest-Release') -Recurse }
 
         $result = Invoke-Finalize $state @('-PullRequest', '97', '-Phase', 'PreMerge')
 
         $result.ExitCode | Should -Be 1 -Because $result.Output
         $result.Output | Should -Match ([regex]::Escape($Expected))
+        $result.Output | Should -Not -Match 'property Count cannot be found'
         (Get-CallsOf $state 'pr edit').Count | Should -Be 0
     }
 
