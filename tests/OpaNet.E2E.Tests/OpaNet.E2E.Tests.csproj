@@ -19,6 +19,8 @@
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <!-- Stage 7.2: the eval timeout scenario advances a FakeTimeProvider registered via ConfigureTestServices. -->
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+    <!-- Story harness:IMPLEMENT-E2E-USING- Stage 5.5: a real OTLP/HTTP exporter feeds the telemetry.listen otlp: http receiver. -->
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
   </ItemGroup>
 
   <ItemGroup>
