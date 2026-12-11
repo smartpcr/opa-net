@@ -611,7 +611,9 @@ public sealed class TelemetryConcurrencyAndStoreDriversSteps
                 "configuration",
                 new XElement("packageSources", new XElement("clear"), new XElement("add", new XAttribute("key", "global-packages"), new XAttribute("value", this.globalPackages))),
                 new XElement("fallbackPackageFolders", new XElement("clear")))).ToString());
-        string[] offline = [$"-p:RestoreConfigFile={this.offlineConfig}", "-p:NuGetAudit=false", "-p:BuildDesigner=false", "-nodeReuse:false", "--disable-build-servers"];
+        // DisableImplicitLibraryPacksFolder: the SDK otherwise adds $(NetCoreRoot)library-packs as a restore source where
+        // that folder exists (the windows-latest image), so the global packages folder would not be the only source.
+        string[] offline = [$"-p:RestoreConfigFile={this.offlineConfig}", "-p:NuGetAudit=false", "-p:DisableImplicitLibraryPacksFolder=true", "-p:BuildDesigner=false", "-nodeReuse:false", "--disable-build-servers"];
 
         // D-27 (d) (5): the clone merges the origin/main this checkout already fetched; nothing is fetched.
         var clone = await Git("clone", "--shared", "--no-checkout", "--quiet", AcceptanceBinding.RepoRoot, this.checkout);
