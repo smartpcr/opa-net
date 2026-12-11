@@ -18,6 +18,13 @@
     <ProjectReference Include="..\..\src\OpaNet.Syntax\OpaNet.Syntax.csproj" />
     <ProjectReference Include="..\..\src\OpaNet.LanguageServer\OpaNet.LanguageServer.csproj" />
     <ProjectReference Include="..\OpaNet.TestFixtures\OpaNet.TestFixtures.csproj" />
+    <!-- The runner, corpus and targets (moved by Stage 3.2, AD-11); this project keeps the tests. -->
+    <ProjectReference Include="..\OpaNet.Conformance.Core\OpaNet.Conformance.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Preservation baselines of the runner move, compared by HarnessBaselineTests (architecture 9.5). -->
+    <EmbeddedResource Include="..\..\testdata\harness-baselines\conformance\*" LogicalName="harness-baselines/conformance/%(Filename)%(Extension)" Visible="false" />
   </ItemGroup>
 
   <Import Project="..\..\testdata\opa-1.23.0\Embedded.props" />

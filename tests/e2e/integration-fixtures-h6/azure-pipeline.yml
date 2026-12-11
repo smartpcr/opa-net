@@ -38,7 +38,7 @@ stages:
               packageType: sdk
               useGlobalJson: true
 
-          - script: dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj --configuration $(configuration) --filter "Category=e2e&TestCategory=phase-integration-fixtures-h6" --logger trx --logger "console;verbosity=detailed" --results-directory $(Agent.TempDirectory)/TestResults
+          - script: dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj -p:OpaNetRunE2E=true --configuration $(configuration) --filter "Category=e2e&TestCategory=phase-integration-fixtures-h6" --logger trx --logger "console;verbosity=detailed" --results-directory $(Agent.TempDirectory)/TestResults
             displayName: Run e2e scenarios
 
           - task: PublishTestResults@2

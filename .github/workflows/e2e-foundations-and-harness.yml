@@ -35,7 +35,7 @@ jobs:
           dotnet-version: 10.0.x
 
       - name: Run e2e scenarios
-        run: dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj --configuration ${{ matrix.configuration }} --filter "Category=e2e&TestCategory=phase-foundations-and-harness" --logger trx --results-directory TestResults
+        run: dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj -p:OpaNetRunE2E=true --configuration ${{ matrix.configuration }} --filter "Category=e2e&TestCategory=phase-foundations-and-harness" --logger trx --results-directory TestResults
 
       - name: Upload test results
         if: always()
