@@ -16,7 +16,8 @@ using OpaNet.Acceptance.Support;
 /// <c>conformance.run</c> over <c>OpaNet.Conformance.Core</c>, reached only through
 /// <see cref="IProductHost.RunConformance"/> (architecture 2.11, D-26 (d)). The capture holds the counts the conformance
 /// gate reports (architecture S3): <c>fail</c> counts failed and inconclusive cases, <c>excluded</c> excluded and skipped
-/// ones, and <c>failures</c> lists each of the former. The driver holds no case resources.
+/// ones, and <c>failures</c> lists each of the former. <c>missingBuiltins</c> counts each unsupported case once under every
+/// builtin it is missing, not only the first one its reason names. The driver holds no case resources.
 /// </summary>
 public sealed class ConformanceDriver : AcceptanceDriver
 {
@@ -79,8 +80,9 @@ public sealed class ConformanceDriver : AcceptanceDriver
             .ToList();
         var missingBuiltins = new OrderedMap();
         foreach (var group in outcome.Results
-            .Where(r => r.Kind == "unsupported" && r.Message?.StartsWith(UnsupportedBuiltinPrefix, StringComparison.Ordinal) == true)
-            .GroupBy(r => r.Message![UnsupportedBuiltinPrefix.Length..], StringComparer.Ordinal)
+            .Where(r => r.Kind == "unsupported")
+            .SelectMany(r => r.MissingBuiltins.Distinct(StringComparer.Ordinal))
+            .GroupBy(name => name, StringComparer.Ordinal)
             .OrderBy(g => g.Key, StringComparer.Ordinal))
         {
             missingBuiltins.Set(group.Key, (long)group.Count());

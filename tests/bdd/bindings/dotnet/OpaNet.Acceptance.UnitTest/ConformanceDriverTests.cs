@@ -28,6 +28,9 @@ public sealed class ConformanceDriverTests
     // refheads: three files, two of whose cases are excluded in exclusions.json.
     private const string Category = "refheads";
 
+    // Calls yaml.marshal and yaml.unmarshal, neither of which the facade implements.
+    private const string YamlRoundTrip = "jsonbuiltins/test-jsonbuiltins-0927.yaml#jsonbuiltins/yaml round-trip";
+
     [TestMethod]
     public void Run_Category_AgreesWithTheRunnerRunDirectlyInTheProductLoadContext()
     {
@@ -121,22 +124,23 @@ public sealed class ConformanceDriverTests
             null,
             null,
             2,
-            6,
+            7,
             1,
             1,
             1,
             1,
             1,
-            1,
+            2,
             0,
             0,
             [
-                new("a/1", "passed", null),
-                new("a/2", "failed", "got 2"),
-                new("a/3", "inconclusive", "no result"),
-                new("b/1", "unsupported", ConformanceDriver.UnsupportedBuiltinPrefix + "http.send"),
-                new("b/2", "excluded", "known gap"),
-                new("b/3", "skipped", "skip"),
+                new("a/1", "passed", null, []),
+                new("a/2", "failed", "got 2", []),
+                new("a/3", "inconclusive", "no result", []),
+                new("b/1", "unsupported", ConformanceDriver.UnsupportedBuiltinPrefix + "http.send", ["http.send"]),
+                new("b/2", "excluded", "known gap", []),
+                new("b/3", "skipped", "skip", []),
+                new("b/4", "unsupported", ConformanceDriver.UnsupportedBuiltinPrefix + "http.send", ["http.send", "time.now_ns"]),
             ]));
         var run = FakeActionRequest.NewRun();
         var request = FakeActionRequest.For("conformance.run", "source: corpus\ncategories: [a]\ncases: [b/1]\nignoreExclusions: true", run);
@@ -147,14 +151,28 @@ public sealed class ConformanceDriverTests
         product.Spec.Should().BeEquivalentTo(new { Source = "corpus", Categories = new[] { "a" }, Cases = new[] { "b/1" }, All = false, IgnoreExclusions = true, Now = (DateTimeOffset?)null });
         capture.Value("fail").Should().Be(2L);
         capture.Value("excluded").Should().Be(2L);
-        capture.Value("unsupported").Should().Be(1L);
+        capture.Value("unsupported").Should().Be(2L);
         var failures = ((IList)capture.Value("failures")!).Cast<OrderedMap>().ToList();
         failures.Select(f => f.Value("id")).Should().Equal("a/2", "a/3");
         failures[1].Keys.Should().Equal("id", "kind", "message");
         failures[1].Value("kind").Should().Be("inconclusive");
         var missing = (OrderedMap)capture.Value("missingBuiltins")!;
-        missing.Keys.Should().Equal("http.send");
-        missing.Value("http.send").Should().Be(1L);
+        missing.Keys.Should().Equal("http.send", "time.now_ns");
+        missing.Value("http.send").Should().Be(2L);
+        missing.Value("time.now_ns").Should().Be(1L);
+    }
+
+    [TestMethod]
+    public void Run_CaseMissingTwoBuiltins_CountsItUnderEach()
+    {
+        // The facade lacks both yaml builtins; the case's reason names only the first, yaml.marshal.
+        var capture = Run($"cases: [{Quote(YamlRoundTrip)}]");
+
+        capture.Value("unsupported").Should().Be(1L);
+        var missing = (OrderedMap)capture.Value("missingBuiltins")!;
+        missing.Keys.Should().Equal("yaml.marshal", "yaml.unmarshal");
+        missing.Value("yaml.marshal").Should().Be(1L);
+        missing.Value("yaml.unmarshal").Should().Be(1L);
     }
 
     [TestMethod]

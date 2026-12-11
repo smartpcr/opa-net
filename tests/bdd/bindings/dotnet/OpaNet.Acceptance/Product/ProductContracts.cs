@@ -368,5 +368,9 @@ public sealed record ConformanceRunOutcome(
 /// <summary>One case's <c>ConformanceOutcome</c>.</summary>
 /// <param name="Id">The case id, <c>file#note</c>.</param>
 /// <param name="Kind">The <c>ConformanceOutcomeKind</c> in lower case: <c>passed</c>, <c>failed</c>, <c>excluded</c>, <c>unsupported</c>, <c>inconclusive</c> or <c>skipped</c>.</param>
-/// <param name="Message">The failure text or reason (<c>unsupported_builtin: &lt;name&gt;</c>), or <see langword="null"/> when passed.</param>
-public sealed record ConformanceCaseResult(string Id, string Kind, string? Message);
+/// <param name="Message">The failure text or reason (<c>unsupported_builtin: &lt;name&gt;</c>, naming only the first), or <see langword="null"/> when passed.</param>
+/// <param name="MissingBuiltins">
+/// Every builtin the case references that the facade does not support, in ordinal order, when <paramref name="Kind"/> is
+/// <c>unsupported</c>; empty otherwise.
+/// </param>
+public sealed record ConformanceCaseResult(string Id, string Kind, string? Message, IReadOnlyList<string> MissingBuiltins);

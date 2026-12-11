@@ -76,7 +76,11 @@ public sealed partial class ProductBridgeHost
 
         var summary = ConformanceSummary.FromOutcomes(selected, outcomes);
         var results = selected
-            .Select((c, i) => new ConformanceCaseResult(c.Id, outcomes[i].Kind.ToString().ToLowerInvariant(), outcomes[i].Message))
+            .Select((c, i) => new ConformanceCaseResult(
+                c.Id,
+                outcomes[i].Kind.ToString().ToLowerInvariant(),
+                outcomes[i].Message,
+                outcomes[i].Kind == ConformanceOutcomeKind.Unsupported ? MissingBuiltins(c) : []))
             .ToList();
         return new ConformanceRunOutcome(
             null,
@@ -93,6 +97,10 @@ public sealed partial class ProductBridgeHost
             summary.ErrorTextPassCount,
             results);
     }
+
+    // The outcome's reason names only the first unsupported builtin; the capture counts a case under every one.
+    private static string[] MissingBuiltins(ConformanceCase testCase) =>
+        CaseBuiltins.Referenced([testCase]).Where(name => !FacadeConformanceTarget.Supported.ContainsBuiltin(name)).ToArray();
 
     // The corpus directory a case belongs to: the first segment of its file, such as negation.
     private static string Category(ConformanceCase testCase)
