@@ -5,13 +5,13 @@ Feature: corpus_and_golden_actions_h2_missing_goldens_and_vendored_testdata
     and scheduler testdata into OpaNet.Conformance.Core, routes compile cases to a target that applies their own settings,
     adds the compile.check report capture CMP-020 compares with opa's report, replays every cli golden (a pending row must
     still differ), and hands on what it does not settle (D-29, D-31, D-32).
-    Gate provisioning: no docker and no opa binary; no network except the gh read below. The goldens, corpus, compilecases, scheduler testdata and
+    Gate provisioning: no docker, no opa binary and no network. The goldens, corpus, compilecases, scheduler testdata and
     harness baselines are embedded resources. The real CompileDriver, GoldenDriver and LedgerTests run in-process from
     OpaNet.Acceptance.UnitTest's output folder; StaleGoldenTests, OpaNet.Acceptance.UnitTest and CliGoldenTests run as
     child `dotnet test --no-build` processes; the regen-goldens Pester file runs in a child pwsh under TestDrive:. git
-    reads the checked-out history (fetch-depth: 0). The D-32 scenario reads the stage PR description itself: the stage
-    worktree's .forge/pr-description.md, or once merged the body of PR #161 through gh (the only network read); it never
-    reads a copy written by anyone else. No scenario skips.
+    reads the checked-out history (fetch-depth: 0). The D-32 scenario reads the committed post-merge reproduction
+    docs/stories/harness-IMPLEMENT-E2E-USING/evidence/stage-3.4-handover.md and cross-checks it against merge 9220ba1 and the
+    repository; it reads no PR body and needs no gh token (D-32 (e)). No scenario skips.
 
     @golden @gate
     Scenario: New goldens are fresh
@@ -128,13 +128,14 @@ Feature: corpus_and_golden_actions_h2_missing_goldens_and_vendored_testdata
         And a fixture row naming an unknown case fails the rule, naming the row's golden
         And a fixture row naming the closed stage "stage-h1" fails the rule, naming the row's golden
 
-    @service-local-fs @gate
-    Scenario: The PR hands on what it does not settle and carries the regeneration log
-        Given the Stage 3.4 PR description, from the stage worktree's .forge/pr-description.md or else the body of the PR that merged it
-        And tests/OpaNet.Cli.Tests/cli-golden-pending.json at d0953b6 and at the Stage 3.4 merge
-        When the evaluator reads them
-        Then the "Handed on" list names Stage 4.4 with the count of stage-h3 rows, the PG-20 closing PR with the count of stage-pg-20 rows, and Stage 3.5 plus PG-21 for CMP-020
-        And the two counts equal the file's, 24 and 7
-        And exactly one golden-regen-log pair encloses the opa version 1.23.0 output, the binary's SHA-256, every -Kind run with its exit code, capabilities among them, and the HC-18 correction
-        And the body has no gate-evidence block
-        And git diff shows no change under src/ from Stage 3.4
+    @service-repo-tree @gate
+    Scenario: The committed handover names what Stage 3.4 did not settle and carries the regeneration log
+        Given the committed docs/stories/harness-IMPLEMENT-E2E-USING/evidence/stage-3.4-handover.md in this checkout, and the merged Stage 3.4 tree 9220ba1
+        When the E2E step reads the file, the pending list as merged at 9220ba1 and the changes of 9220ba1
+        Then the header names #161 and 9220ba1 and calls the file a post-merge reproduction
+        And the "Handed on" list names Stage 4.4 with the count of stage-h3 rows, the PG-20 closing PR with the count of stage-pg-20 rows, and Stage 3.5 plus PG-21 for CMP-020
+        And the two counts equal those of the 9220ba1 pending list, 24 and 7
+        And exactly one golden-regen-log pair encloses the opa version 1.23.0 output, a SHA-256 per binary, every -Kind run with its exit code and comparison result, and the HC-18 correction
+        And the regenerated kinds equal the kinds whose goldens meta.json changed in 9220ba1, eval, cli, capabilities and check
+        And the log's CMP-020 error equals the capabilities golden missing-template-strings-and-future-keywords.json at 9220ba1, rego_parse_error at 5:8
+        And the file has no gate-evidence block, and the src/ diff of 9220ba1 is empty

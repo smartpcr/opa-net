@@ -44,7 +44,7 @@ public sealed partial class MissingGoldensAndVendoredTestdataSteps
 {
     private const string FeatureTitle = "corpus_and_golden_actions_h2_missing_goldens_and_vendored_testdata";
     private const string FeatureDirectory = "tests/Features/harness-IMPLEMENT-E2E-USING-/corpus-and-golden-actions-h2";
-    private const string StageBranch = "ws/harness-IMPLEMENT-E2E-USING/phase-corpus-and-golden-actions-h2-stage-missing-goldens-and-vendored-testdata";
+    private const string HandoverFile = "docs/stories/harness-IMPLEMENT-E2E-USING/evidence/stage-3.4-handover.md";
     private const string StageMergeSubject = "Missing Goldens and Vendored Testdata (#161)";
     private const string Cmp020Golden = "missing-template-strings-and-future-keywords.json";
     private const string Cmp020Message = "template strings are not supported by current capabilities";
@@ -97,7 +97,7 @@ public sealed partial class MissingGoldensAndVendoredTestdataSteps
     private (int ExitCode, string Output) git;
 
     private string evidence = string.Empty;
-    private string evidenceSource = string.Empty;
+    private string[] mergeChanges = [];
     private Dictionary<string, int> pendingCounts = new(StringComparer.Ordinal);
     private string stageMerge = string.Empty;
 
@@ -775,29 +775,41 @@ public sealed partial class MissingGoldensAndVendoredTestdataSteps
         found.Should().Equal($"closed-stage.json: stage '{stage}' is closed");
     }
 
-    // ---------------- Scenario: The PR hands on what it does not settle ----------------
+    // ---------------- Scenario: The committed handover names what Stage 3.4 did not settle ----------------
 
-    // The D-32 source is the stage workstream's own PR description: its untracked .forge/pr-description.md while the
-    // stage worktree exists, and after the merge the body of the PR Forge opened from that file. A copy written by
-    // anyone else is not evidence that the stage PR carried it, so no other file is read.
-    [Given(@"^the Stage 3\.4 PR description, from the stage worktree's \.forge/pr-description\.md or else the body of the PR that merged it$")]
-    public async Task GivenTheStagePrDescription()
+    // D-32 (e): the source is the committed post-merge reproduction. Every count, kind, error and diff it states is
+    // cross-checked against merge 9220ba1 and the repository, so the step does not just confirm the file's own text.
+    // No PR body is read and no gh token is needed.
+    [Given(@"^the committed docs/stories/harness-IMPLEMENT-E2E-USING/evidence/stage-3\.4-handover\.md in this checkout, and the merged Stage 3\.4 tree (\w+)$")]
+    public async Task GivenTheCommittedHandover(string commit)
     {
-        this.stageMerge = await this.StageMergeAsync();
-        (this.evidenceSource, this.evidence) = await StagePrDescriptionAsync();
-        this.output.WriteLine($"Stage 3.4 PR description read from {this.evidenceSource} ({this.evidence.Length} chars)");
+        var (listed, tracked) = await Git("ls-files", "--error-unmatch", HandoverFile);
+        listed.Should().Be(0, "{0} is committed (D-32 (e)): {1}", HandoverFile, tracked);
+        var (resolved, full) = await Git("rev-parse", "--verify", $"{commit}^{{commit}}");
+        resolved.Should().Be(0, full);
+        this.stageMerge = full.Trim();
+        (await this.StageMergeAsync()).Should().Be(this.stageMerge, "{0} is the Stage 3.4 merge '{1}'", commit, StageMergeSubject);
     }
 
-    [Given(@"^tests/OpaNet\.Cli\.Tests/cli-golden-pending\.json at (\w+) and at the Stage 3\.4 merge$")]
-    public async Task GivenThePendingFileAt(string commit)
+    [When(@"^the E2E step reads the file, the pending list as merged at (\w+) and the changes of (\w+)$")]
+    public async Task WhenTheStepReadsTheHandover(string pendingAt, string changesOf)
     {
-        this.pendingCounts = await PendingCountsAsync(commit);
-        (await PendingCountsAsync(this.stageMerge)).Should().BeEquivalentTo(this.pendingCounts, "the merge carried the {0} pending file", commit);
+        this.evidence = (await File.ReadAllTextAsync(RepoPath(HandoverFile))).ReplaceLineEndings("\n");
+        this.pendingCounts = await PendingCountsAsync(pendingAt);
+        var (exitCode, console) = await Git("diff", "--name-only", $"{changesOf}^1", changesOf);
+        exitCode.Should().Be(0, console);
+        this.mergeChanges = console.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        this.mergeChanges.Should().NotBeEmpty("{0} changed files", changesOf);
     }
 
-    [When(@"^the evaluator reads them$")]
-    public void WhenTheEvaluatorReadsThem() =>
-        this.evidence.Should().NotBeNullOrWhiteSpace("{0} is the Stage 3.4 PR description", this.evidenceSource);
+    [Then(@"^the header names #(\d+) and (\w+) and calls the file a post-merge reproduction$")]
+    public void ThenTheHeaderNamesTheMerge(int pr, string commit)
+    {
+        var header = this.evidence[..this.evidence.IndexOf("\n## ", StringComparison.Ordinal)];
+        header.Should().Contain($"#{pr}").And.Contain(commit).And.MatchRegex(@"(?i)post-merge reproduction");
+        StageMergeSubject.Should().EndWith($"(#{pr})", "{0}'s subject names the PR the header names", commit);
+        this.stageMerge.Should().StartWith(commit);
+    }
 
     [Then(@"^the ""Handed on"" list names Stage 4\.4 with the count of stage-h3 rows, the PG-20 closing PR with the count of stage-pg-20 rows, and Stage 3\.5 plus PG-21 for CMP-020$")]
     public void ThenTheHandedOnListNamesTheOwners()
@@ -806,46 +818,71 @@ public sealed partial class MissingGoldensAndVendoredTestdataSteps
         var h3 = this.pendingCounts["stage-h3"].ToString(CultureInfo.InvariantCulture);
         var pg20 = this.pendingCounts["stage-pg-20"].ToString(CultureInfo.InvariantCulture);
         items.Should().Contain(i => i.Contains("Stage 4.4", StringComparison.Ordinal) && i.Contains("stage-h3", StringComparison.Ordinal) && Regex.IsMatch(i, $@"\b{h3}\b"),
-            "Stage 4.4 is handed the {0} stage-h3 rows ({1})", h3, this.evidenceSource);
+            "Stage 4.4 is handed the {0} stage-h3 rows of the merged pending list", h3);
         items.Should().Contain(i => i.Contains("PG-20", StringComparison.Ordinal) && i.Contains("stage-pg-20", StringComparison.Ordinal) && Regex.IsMatch(i, $@"\b{pg20}\b"),
-            "the PG-20 closing PR is handed the {0} stage-pg-20 rows ({1})", pg20, this.evidenceSource);
+            "the PG-20 closing PR is handed the {0} stage-pg-20 rows of the merged pending list", pg20);
         items.Should().Contain(i => i.Contains("CMP-020", StringComparison.Ordinal) && i.Contains("Stage 3.5", StringComparison.Ordinal) && i.Contains("PG-21", StringComparison.Ordinal),
-            "CMP-020 is handed to Stage 3.5 and PG-21 ({0})", this.evidenceSource);
+            "CMP-020 is handed to Stage 3.5 and PG-21");
     }
 
-    [Then(@"^the two counts equal the file's, (\d+) and (\d+)$")]
-    public void ThenTheCountsMatch(int h3, int pg20) =>
-        this.pendingCounts.Should().BeEquivalentTo(new Dictionary<string, int> { ["stage-h3"] = h3, ["stage-pg-20"] = pg20 });
+    [Then(@"^the two counts equal those of the (\w+) pending list, (\d+) and (\d+)$")]
+    public void ThenTheCountsMatch(string commit, int h3, int pg20) =>
+        this.pendingCounts.Should().BeEquivalentTo(new Dictionary<string, int> { ["stage-h3"] = h3, ["stage-pg-20"] = pg20 }, "{0}'s pending list", commit);
 
-    [Then(@"^exactly one golden-regen-log pair encloses the opa version 1\.23\.0 output, the binary's SHA-256, every -Kind run with its exit code, capabilities among them, and the HC-18 correction$")]
+    [Then(@"^exactly one golden-regen-log pair encloses the opa version 1\.23\.0 output, a SHA-256 per binary, every -Kind run with its exit code and comparison result, and the HC-18 correction$")]
     public void ThenTheRegenLogIsComplete()
     {
-        const string begin = "<!-- golden-regen-log:begin -->";
-        const string end = "<!-- golden-regen-log:end -->";
-        Regex.Matches(this.evidence, Regex.Escape(begin)).Should().ContainSingle("{0} carries one regeneration log (D-32)", this.evidenceSource);
-        Regex.Matches(this.evidence, Regex.Escape(end)).Should().ContainSingle("{0} closes its regeneration log once", this.evidenceSource);
-        var from = this.evidence.IndexOf(begin, StringComparison.Ordinal) + begin.Length;
-        var to = this.evidence.IndexOf(end, StringComparison.Ordinal);
-        to.Should().BeGreaterThan(from, "the begin marker precedes the end marker");
-        var log = this.evidence[from..to];
+        var log = this.RegenLog();
+        var binaries = log.Split("$ opa version").Skip(1).ToList();
+        binaries.Should().NotBeEmpty("the log holds the opa version output");
+        foreach (var binary in binaries)
+        {
+            binary.Should().MatchRegex(@"Version:\s*1\.23\.0\b").And.MatchRegex(@"Platform:\s*\S+").And.MatchRegex(@"(?i)\bsha256\s+[0-9a-f]{64}\b",
+                "each binary's opa version output carries its SHA-256");
+        }
 
-        log.Should().MatchRegex(@"Version:\s*1\.23\.0\b", "the log holds the opa version output");
-        log.Should().MatchRegex(@"(?i)\b[0-9a-f]{64}\b", "the log holds the binary's SHA-256");
-        var runs = log.Split('\n').Where(l => Regex.IsMatch(l, @"-Kind\s+\S")).ToList();
+        var runs = RegenRuns(log);
         runs.Should().NotBeEmpty("the log records each regen-goldens.ps1 -Kind run");
-        runs.Should().OnlyContain(l => Regex.IsMatch(l, @"(?i)\bexit(?:\s*code)?\b\D{0,4}\d+"), "every -Kind run carries its exit code");
-        runs.Should().Contain(l => Regex.IsMatch(l, @"-Kind\s+(?:\S*,)?capabilities\b"), "the capabilities kind was regenerated");
+        runs.Should().OnlyContain(r => Regex.IsMatch(r.Line, @"\bexit\s+0\b"), "every -Kind run carries its exit code, and the goldens were committed from passing runs");
+        runs.Should().OnlyContain(r => Regex.IsMatch(r.Line, @"\b(?:byte-identical|differ)\b"), "every -Kind run carries its comparison result");
         log.Should().Contain("HC-18", "the log records the HC-18 correction");
     }
 
-    [Then(@"^the body has no gate-evidence block$")]
-    public void ThenNoGateEvidence() => this.evidence.Should().NotContain("gate-evidence");
-
-    [Then(@"^git diff shows no change under src/ from Stage 3\.4$")]
-    public async Task ThenNoProductChange()
+    [Then(@"^the regenerated kinds equal the kinds whose goldens meta\.json changed in (\w+), (.+)$")]
+    public void ThenTheRegeneratedKindsMatch(string commit, string kinds)
     {
-        var (exitCode, console) = await Git("diff", "--exit-code", "--stat", $"{this.stageMerge}^", this.stageMerge, "--", "src/");
-        exitCode.Should().Be(0, "Stage 3.4 changed no product code (D-32): {0}", console);
+        var expected = kinds.Replace(" and ", ", ", StringComparison.Ordinal).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var changed = this.mergeChanges
+            .Select(path => Regex.Match(path, @"^testdata/opa-1\.23\.0/goldens/([^/]+)\.meta\.json$"))
+            .Where(m => m.Success).Select(m => m.Groups[1].Value).ToList();
+        changed.Should().BeEquivalentTo(expected, "{0} changed the meta files of these kinds", commit);
+        RegenRuns(this.RegenLog()).Select(r => r.Kind).Distinct().Should().BeEquivalentTo(changed, "the log regenerated exactly the kinds {0} changed", commit);
+    }
+
+    [Then(@"^the log's CMP-020 error equals the capabilities golden ([\w.-]+) at (\w+), (\w+) at (\d+):(\d+)$")]
+    public async Task ThenTheCmp020ErrorMatches(string golden, string commit, string code, int row, int col)
+    {
+        var (exitCode, console) = await Git("show", $"{commit}:testdata/opa-1.23.0/goldens/capabilities/{golden}");
+        exitCode.Should().Be(0, console);
+        var expected = JsonNode.Parse(console)!;
+        var error = expected["errors"]!.AsArray().Should().ContainSingle().Subject!;
+        ((string?)error["code"]).Should().Be(code);
+        ((int?)error["location"]!["row"]).Should().Be(row);
+        ((int?)error["location"]!["col"]).Should().Be(col);
+
+        var reports = Regex.Matches(this.RegenLog(), @"```json\n(.*?)\n```", RegexOptions.Singleline)
+            .Select(m => JsonNode.Parse(m.Groups[1].Value)!).Where(n => n is JsonObject o && o.ContainsKey("errors")).ToList();
+        reports.Should().ContainSingle("the log quotes CMP-020's report once");
+        JsonNode.DeepEquals(reports[0], expected).Should().BeTrue("the log's CMP-020 report equals {0} at {1}: {2}", golden, commit, reports[0].ToJsonString());
+    }
+
+    [Then(@"^the file has no gate-evidence block, and the src/ diff of (\w+) is empty$")]
+    public async Task ThenNoGateEvidenceAndNoProductChange(string commit)
+    {
+        this.evidence.Should().NotContain("gate-evidence");
+        var (exitCode, console) = await Git("diff", "--quiet", $"{commit}^1", commit, "--", "src/");
+        exitCode.Should().Be(0, "Stage 3.4 changed no product code (D-32 (a)): {0}", console);
+        this.mergeChanges.Should().NotContain(path => path.StartsWith("src/", StringComparison.Ordinal));
     }
 
     // ---------------- Helpers ----------------
@@ -934,12 +971,12 @@ public sealed partial class MissingGoldensAndVendoredTestdataSteps
         return set;
     }
 
-    // The bullet items of the PR description's "Handed on" list (a heading or bold line), each on one line.
+    // The bullet items of the handover's "Handed on" list, each on one line.
     private List<string> HandedOn()
     {
-        var lines = this.evidence.ReplaceLineEndings("\n").Split('\n');
+        var lines = this.evidence.Split('\n');
         var start = Array.FindIndex(lines, l => Regex.IsMatch(l, @"^\s*(?:#+\s*|\*\*)Handed on\b", RegexOptions.IgnoreCase));
-        start.Should().BeGreaterThanOrEqualTo(0, "{0} has a \"Handed on\" list (D-32)", this.evidenceSource);
+        start.Should().BeGreaterThanOrEqualTo(0, "{0} has a \"Handed on\" list (D-32)", HandoverFile);
         var items = new List<string>();
         foreach (var line in lines.Skip(start + 1).TakeWhile(l => !Regex.IsMatch(l, @"^\s*(?:#+\s|\*\*[^*]+\*\*\s*$|<!--)")))
         {
@@ -953,9 +990,29 @@ public sealed partial class MissingGoldensAndVendoredTestdataSteps
             }
         }
 
-        items.Should().NotBeEmpty("{0}'s \"Handed on\" list has items", this.evidenceSource);
+        items.Should().NotBeEmpty("{0}'s \"Handed on\" list has items", HandoverFile);
         return items;
     }
+
+    // The text between the one golden-regen-log begin and end marker.
+    private string RegenLog()
+    {
+        const string begin = "<!-- golden-regen-log:begin -->";
+        const string end = "<!-- golden-regen-log:end -->";
+        Regex.Matches(this.evidence, Regex.Escape(begin)).Should().ContainSingle("{0} carries one regeneration log (D-32)", HandoverFile);
+        Regex.Matches(this.evidence, Regex.Escape(end)).Should().ContainSingle("{0} closes its regeneration log once", HandoverFile);
+        var from = this.evidence.IndexOf(begin, StringComparison.Ordinal) + begin.Length;
+        var to = this.evidence.IndexOf(end, StringComparison.Ordinal);
+        to.Should().BeGreaterThan(from, "the begin marker precedes the end marker");
+        return this.evidence[from..to];
+    }
+
+    private static List<(string Kind, string Line)> RegenRuns(string log) =>
+        log.Split('\n')
+            .Select(line => (Line: line, Match: Regex.Match(line, @"regen-goldens\.ps1\b.*\s-Kind\s+([a-z]+)\b")))
+            .Where(r => r.Match.Success)
+            .Select(r => (r.Match.Groups[1].Value, r.Line))
+            .ToList();
 
     private static async Task<Dictionary<string, int>> PendingCountsAsync(string commit)
     {
@@ -965,39 +1022,6 @@ public sealed partial class MissingGoldensAndVendoredTestdataSteps
         return pending.RootElement.GetProperty("pending").EnumerateArray()
             .GroupBy(r => r.GetProperty("stage").GetString()!, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
-    }
-
-    // The stage worktree's .forge/pr-description.md when a worktree still holds the stage branch; else the merged PR's
-    // body, read with gh (the PR number is the one in the Stage 3.4 merge subject). With neither, the step fails.
-    private static async Task<(string Source, string Text)> StagePrDescriptionAsync()
-    {
-        var (listed, worktrees) = await Git("worktree", "list", "--porcelain");
-        listed.Should().Be(0, worktrees);
-        var stageWorktree = worktrees.ReplaceLineEndings("\n").Split("\n\n", StringSplitOptions.RemoveEmptyEntries)
-            .Select(block => block.Split('\n'))
-            .Where(block => block.Contains($"branch refs/heads/{StageBranch}", StringComparer.Ordinal))
-            .Select(block => block.First(l => l.StartsWith("worktree ", StringComparison.Ordinal))["worktree ".Length..])
-            .FirstOrDefault();
-        var file = stageWorktree is null ? null : Path.Combine(stageWorktree, ".forge", "pr-description.md");
-        if (file is not null && File.Exists(file))
-        {
-            return (file, File.ReadAllText(file).ReplaceLineEndings("\n"));
-        }
-
-        var number = Regex.Match(StageMergeSubject, @"\(#(\d+)\)$").Groups[1].Value;
-        var gh = FindOnPath("gh") ?? throw new InvalidOperationException(
-            $"The Stage 3.4 PR description is unreadable: no worktree holds {StageBranch} with .forge/pr-description.md, and gh is not on PATH to read PR #{number}'s body (D-32).");
-        var info = NewStartInfo(gh);
-        foreach (var arg in new[] { "pr", "view", number, "--json", "body", "--jq", ".body" })
-        {
-            info.ArgumentList.Add(arg);
-        }
-
-        info.Environment["GH_PROMPT_DISABLED"] = "1";
-        info.Environment["GH_NO_UPDATE_NOTIFIER"] = "1";
-        var (exitCode, body) = await RunProcessAsync(info, GitTimeout);
-        exitCode.Should().Be(0, "gh reads PR #{0}'s body, the published Stage 3.4 PR description: {1}", number, body);
-        return ($"the body of PR #{number}", body.ReplaceLineEndings("\n"));
     }
 
     private static Exception? RunTestMethod(string typeName, string method)
