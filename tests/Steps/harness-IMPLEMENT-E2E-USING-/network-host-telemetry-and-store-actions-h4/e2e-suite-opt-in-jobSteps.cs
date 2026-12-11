@@ -551,10 +551,12 @@ public sealed class E2eSuiteOptInJobSteps
         var type = typeof(E2eSuiteOptInJobSteps).Assembly.GetType("Forge.Tests.Stories.harness_IMPLEMENT_E2E_USING_.engine_and_fixture_actions_h1.H1CaseSwitchOnSteps")!;
         var info = (ProcessStartInfo)type.GetMethod("TestStartInfo", BindingFlags.NonPublic | BindingFlags.Static)!
             .Invoke(null, [RepoPath(E2EProject), "OpaNet.E2E.Tests", Path.GetTempPath(), this.h0Filter])!;
-        info.ArgumentList.Add(optIn);
+        // The opt-in itself is appended by WhenTheH0FeaturesRun and proven by WhenTheChildCommandLineIsBuilt;
+        // here only the shared TestStartInfo output is checked, which must not carry the opt-in on its own.
+        optIn.Should().Be(OptIn);
         var args = info.ArgumentList.ToList();
         this.output.WriteLine("child: " + string.Join(' ', args));
-        args.Should().ContainInOrder("test", RepoPath(E2EProject)).And.Contain("--no-build").And.Contain(OptIn);
+        args.Should().ContainInOrder("test", RepoPath(E2EProject)).And.Contain("--no-build").And.NotContain(OptIn);
         args[args.IndexOf(filter) + 1].Should().Be(this.h0Filter);
         info.Environment.Keys.Should().NotContain(k => string.Equals(k, Property, StringComparison.OrdinalIgnoreCase));
     }
