@@ -12,8 +12,9 @@ BeforeAll {
     $script:RegenScript = Join-Path $PSScriptRoot '..' 'regen-goldens.ps1'
     . (Join-Path $PSScriptRoot '..' 'lib' 'DeterministicArchive.ps1')
 
-    # A fake opa: `version` prints $Version; any other command echoes its arguments to stderr and exits 1, the way
-    # `opa check --format json` reports to stderr.
+    # A fake opa: `version` prints $Version; any other command writes `fake-out` to stdout when it is `eval`, echoes
+    # its arguments to stderr (the way `opa check --format json` reports), lists a staged `set` directory of its cwd
+    # to stderr, and exits 1.
     function New-FakeOpa {
         param([string] $Version)
 
@@ -21,19 +22,22 @@ BeforeAll {
         New-Item -ItemType Directory -Path $dir -Force | Out-Null
         if ($IsWindows) {
             $path = Join-Path $dir 'opa.cmd'
-            $text = "@echo off`r`nif `"%1`"==`"version`" (`r`n  echo Version: $Version`r`n  exit /b 0`r`n)`r`necho fake-opa %* 1>&2`r`nexit /b 1`r`n"
+            $text = "@echo off`r`nif `"%1`"==`"version`" (`r`n  echo Version: $Version`r`n  exit /b 0`r`n)`r`n" +
+                "if `"%1`"==`"eval`" echo fake-out`r`necho fake-opa %* 1>&2`r`nif exist set\ (for %%f in (set\*) do echo staged %%~nxf 1>&2)`r`nexit /b 1`r`n"
             [System.IO.File]::WriteAllText($path, $text)
         }
         else {
             $path = Join-Path $dir 'opa'
-            [System.IO.File]::WriteAllText($path, "#!/bin/sh`nif [ `"`$1`" = version ]; then echo 'Version: $Version'; exit 0; fi`necho `"fake-opa `$*`" >&2`nexit 1`n")
+            [System.IO.File]::WriteAllText($path, "#!/bin/sh`nif [ `"`$1`" = version ]; then echo 'Version: $Version'; exit 0; fi`n" +
+                "if [ `"`$1`" = eval ]; then echo fake-out; fi`necho `"fake-opa `$*`" >&2`nif [ -d set ]; then for f in set/*; do echo `"staged `$(basename `"`$f`")`" >&2; done; fi`nexit 1`n")
             & chmod +x $path
         }
 
         return $path
     }
 
-    # A test-data tree the script accepts: a cases.tar.gz recorded in SOURCE.txt, and one capabilities command.
+    # A test-data tree the script accepts: a cases.tar.gz recorded in SOURCE.txt, one capabilities command, and one
+    # check command (cli/compile-errors) that stages its set as `set`.
     function New-TestData {
         $root = Join-Path $TestDrive "testdata-$([guid]::NewGuid().ToString('N'))"
         $fixture = Join-Path $root 'capabilities' 'fixture'
@@ -45,6 +49,16 @@ BeforeAll {
         [System.IO.File]::WriteAllText((Join-Path $root 'capabilities' 'commands.json'), (@'
 { "commands": [
   { "name": "report.json", "cwd": "fixture", "stream": "stderr", "args": ["check", "--capabilities", "caps.json"], "inputs": ["fixture/caps.json"] }
+] }
+'@))
+        $set = Join-Path $root 'cli' 'compile-errors' 'recursion'
+        New-Item -ItemType Directory -Path $set -Force | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $set 'a.rego'), "package a`n")
+        [System.IO.File]::WriteAllText((Join-Path $set 'b.rego'), "package b`n")
+        [System.IO.File]::WriteAllText((Join-Path $root 'cli' 'compile-errors' 'commands.json'), (@'
+{ "commands": [
+  { "name": "recursion.json", "stage": { "from": "recursion", "to": "set" }, "stream": "stderr", "args": ["check", "--format", "json", "set"] },
+  { "name": "recursion.all.txt", "stage": { "from": "recursion", "to": "set" }, "stream": "all", "args": ["eval", "-d", "set", "data"] }
 ] }
 '@))
         return $root
@@ -92,7 +106,8 @@ Describe 'regen-goldens.ps1' {
         Join-Path $testData 'goldens' | Should -Not -Exist
     }
 
-    It 'accepts the new kind <kind> before the version check' -ForEach @(@{ Kind = 'capabilities' }, @{ Kind = 'cli,capabilities' }) {
+    It 'accepts the new kind <kind> before the version check' -ForEach @(
+        @{ Kind = 'capabilities' }, @{ Kind = 'cli,capabilities' }, @{ Kind = 'check' }, @{ Kind = 'eval,cli,check' }) {
         $r = Invoke-Regen -Opa (New-FakeOpa -Version '1.22.0') -TestData (New-TestData) -Kind $Kind
 
         $r.ExitCode | Should -Be 1
@@ -100,21 +115,56 @@ Describe 'regen-goldens.ps1' {
         $r.Log | Should -Not -Match 'ValidateSet|does not belong to the set'
     }
 
-    It 'rejects the unknown kind <kind>' -ForEach @(@{ Kind = 'check' }, @{ Kind = 'nope' }) {
+    It 'rejects the unknown kind <kind>' -ForEach @(@{ Kind = 'compile-errors' }, @{ Kind = 'nope' }) {
         $r = Invoke-Regen -Opa (New-FakeOpa -Version '1.23.0') -TestData (New-TestData) -Kind $Kind
 
         $r.ExitCode | Should -Not -Be 0
         $r.Log | Should -Match 'does not belong to the set'
     }
 
-    It 'regenerates every kind by default, capabilities included' {
+    It 'regenerates every kind by default, capabilities and check included' {
         $parameter = (Get-Command $script:RegenScript).Parameters['Kind']
         $valid = ($parameter.Attributes | Where-Object { $_ -is [System.Management.Automation.ValidateSetAttribute] }).ValidValues
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:RegenScript, [ref] $null, [ref] $null)
         $default = $ast.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'Kind' } | ForEach-Object { $_.DefaultValue.Extent.Text }
 
-        $valid | Should -Be @('parse', 'fmt', 'eval', 'cli', 'capabilities')
-        $default | Should -Be "@('parse', 'fmt', 'eval', 'cli', 'capabilities')"
+        $valid | Should -Be @('parse', 'fmt', 'eval', 'cli', 'capabilities', 'check')
+        $default | Should -Be "@('parse', 'fmt', 'eval', 'cli', 'capabilities', 'check')"
+    }
+
+    It 'runs a "stage" command in a temporary directory holding a copy of its set, recording every staged file' {
+        $testData = New-TestData
+
+        $r = Invoke-Regen -Opa (New-FakeOpa -Version '1.23.0') -TestData $testData -Kind 'check'
+
+        $r.ExitCode | Should -Be 0 -Because $r.Log
+        $goldens = Join-Path $testData 'goldens' 'check'
+        $report = [System.IO.File]::ReadAllText((Join-Path $goldens 'recursion.json')) -split '\r?\n' | ForEach-Object { $_.Trim() } | Where-Object { $_ }
+        $report | Should -Be @('fake-opa check --format json set', 'staged a.rego', 'staged b.rego')
+        Join-Path $testData 'cli' 'compile-errors' 'set' | Should -Not -Exist
+        $sidecar = Get-Content -LiteralPath (Join-Path $testData 'goldens' 'check.meta.json') -Raw | ConvertFrom-Json
+        $sidecar.kind | Should -Be 'check'
+        $sidecar.inputRoot | Should -Be 'cli/compile-errors'
+        $sidecar.golden | Should -Be 'check/'
+        @($sidecar.inputs.PSObject.Properties.Name) | Should -Be @('commands.json', 'recursion/a.rego', 'recursion/b.rego')
+        @($sidecar.goldens.'recursion.json'.inputs) | Should -Be @('commands.json', 'recursion/a.rego', 'recursion/b.rego')
+        $sidecar.goldens.'recursion.json'.stream | Should -Be 'stderr'
+        $sidecar.goldens.'recursion.json'.exitCode | Should -Be 1
+    }
+
+    It 'stores exit code, stdout and stderr as the golden of a "stream": "all" command' {
+        $testData = New-TestData
+
+        $r = Invoke-Regen -Opa (New-FakeOpa -Version '1.23.0') -TestData $testData -Kind 'check'
+
+        $r.ExitCode | Should -Be 0 -Because $r.Log
+        $golden = [System.IO.File]::ReadAllText((Join-Path $testData 'goldens' 'check' 'recursion.all.txt'))
+        $golden | Should -Match '^exit: 1\n--- stdout\nfake-out\s*\n--- stderr\nfake-opa eval -d set data'
+        $golden | Should -Match 'staged b\.rego'
+        Join-Path $testData 'goldens' 'check' 'recursion.all.txt.stderr' | Should -Not -Exist
+        $sidecar = Get-Content -LiteralPath (Join-Path $testData 'goldens' 'check.meta.json') -Raw | ConvertFrom-Json
+        $sidecar.goldens.'recursion.all.txt'.stream | Should -Be 'all'
+        $sidecar.goldens.'recursion.all.txt'.exitCode | Should -Be 1
     }
 
     It 'stores the stderr report as the golden of a "stream": "stderr" command run in its cwd' {

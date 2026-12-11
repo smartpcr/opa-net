@@ -1,0 +1,13 @@
+{
+  "errors": [
+    {
+      "message": "function data.x.f has arity 1, got 3 arguments",
+      "code": "rego_type_error",
+      "location": {
+        "file": "set/x.rego",
+        "row": 5,
+        "col": 6
+      }
+    }
+  ]
+}

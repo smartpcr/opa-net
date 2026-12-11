@@ -29,6 +29,7 @@ public sealed class StaleGoldenTests
     [DataRow("eval")]
     [DataRow("cli")]
     [DataRow("capabilities")]
+    [DataRow("check")]
     public void CommittedGoldens_MatchTheirInputs(string kind)
     {
         var set = GoldenSet.Load(TestAssembly, kind);
@@ -196,6 +197,44 @@ public sealed class StaleGoldenTests
         entry.ExitCode.Should().Be(1);
         entry.Args.Should().Equal("check", "--capabilities", "caps.json", "--format", "json", "templates.rego");
         EmbeddedCorpus.Text(set.Goldens[name]).Should().StartWith("{\n  \"errors\": [").And.Contain("illegal capabilities");
+    }
+
+    [TestMethod]
+    [DataRow("recursion-functions", "rego_recursion_error")]
+    [DataRow("recursion-packages", "rego_recursion_error")]
+    [DataRow("recursion-import", "rego_recursion_error")]
+    [DataRow("recursion-comprehension", "rego_recursion_error")]
+    [DataRow("recursion-refheads", "rego_recursion_error")]
+    [DataRow("recursion-control", null)]
+    [DataRow("args-count-type", "rego_type_error")]
+    [DataRow("args-upper-arity", "rego_type_error")]
+    [DataRow("args-concat-type", "rego_type_error")]
+    [DataRow("args-function-arity", "rego_type_error")]
+    [DataRow("args-count-arity", "rego_type_error")]
+    [DataRow("args-control", null)]
+    public void CheckGoldens_AreTheReportOpaCheckWritesForTheStagedSet(string set, string? code)
+    {
+        var goldens = GoldenSet.Load(TestAssembly, "check");
+        var name = $"{set}.json";
+
+        var entry = goldens.Sidecar.Goldens![name];
+
+        goldens.Sidecar.InputRoot.Should().Be("cli/compile-errors");
+        entry.Args.Should().Equal("check", "--format", "json", "set");
+        entry.Stream.Should().Be("stderr");
+        entry.Stderr.Should().BeNull();
+        entry.Inputs.Should().Contain("commands.json").And.Contain(i => i.StartsWith($"{set}/", StringComparison.Ordinal));
+        if (code is null)
+        {
+            entry.ExitCode.Should().Be(0);
+            goldens.Goldens[name].Should().BeEmpty();
+        }
+        else
+        {
+            entry.ExitCode.Should().Be(1);
+            EmbeddedCorpus.Text(goldens.Goldens[name]).Should().Contain($"\"code\": \"{code}\"")
+                .And.Contain("\"file\": \"set/").And.NotContain("\\\\");
+        }
     }
 
     [TestMethod]

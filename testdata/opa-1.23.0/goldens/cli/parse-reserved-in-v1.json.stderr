@@ -1,0 +1,17 @@
+{
+  "errors": [
+    {
+      "message": "in keyword cannot be used for rule name",
+      "code": "rego_parse_error",
+      "location": {
+        "file": "p.rego",
+        "row": 3,
+        "col": 1
+      },
+      "details": {
+        "line": "in := 1",
+        "idx": 0
+      }
+    }
+  ]
+}

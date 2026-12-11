@@ -22,9 +22,13 @@ Writes, under <TestData>/goldens/:
   cli/**       + cli.meta.json    stdout of every command in cli/commands.json (cli/parse-errors/ included)
   capabilities/** + capabilities.meta.json
                                   every command in capabilities/commands.json, e.g. `opa check --capabilities`
+  check/**     + check.meta.json  every command in cli/compile-errors/commands.json (`opa check --format json`)
 
-Command goldens (cli, capabilities) hold stdout, plus `<name>.stderr` when opa wrote any; a command with
-`"stream": "stderr"` keeps the stderr report itself as its golden. `cwd` runs it in a subdirectory of the kind.
+Command goldens (cli, capabilities, check) hold stdout, plus `<name>.stderr` when opa wrote any; a command with
+`"stream": "stderr"` keeps the stderr report itself as its golden, and `"stream": "all"` keeps the exit code,
+stdout and stderr in the `.error.txt` layout below. `cwd` runs it in a subdirectory of the kind's input directory;
+`"stage": { "from": "<dir>", "to": "<name>" }` copies that subdirectory to <name> in an empty temporary directory
+and runs there, so opa reports the same paths as a case that copies the set under that name.
 
 Corpus goldens are named <corpus file without .yaml>/<case index>/<module index>.<ext>, where <ext> is
 `json` (parse) or `rego` (fmt) on success and `error.txt` (exit code, stdout, stderr) when opa fails.
@@ -43,8 +47,8 @@ param(
     [string] $Opa = 'opa',
     [string] $TestData = (Join-Path $PSScriptRoot '..' 'testdata' 'opa-1.23.0'),
     [string] $RequiredVersion = '1.23.0',
-    [ValidateSet('parse', 'fmt', 'eval', 'cli', 'capabilities')]
-    [string[]] $Kind = @('parse', 'fmt', 'eval', 'cli', 'capabilities'),
+    [ValidateSet('parse', 'fmt', 'eval', 'cli', 'capabilities', 'check')]
+    [string[]] $Kind = @('parse', 'fmt', 'eval', 'cli', 'capabilities', 'check'),
     [ValidateRange(1, 256)]
     [int] $ThrottleLimit = [Math]::Max(1, [Environment]::ProcessorCount)
 )
@@ -146,14 +150,15 @@ function Get-OrdinalSortedKeys {
     return , $keys
 }
 
-# Runs every command of <TestData>/<KindName>/commands.json and adds <KindName>.meta.json to $outputs; returns the
-# golden files keyed by name. A command runs in its `cwd` (relative to the input root, default the root). Its golden
-# is stdout, plus `<name>.stderr` when opa wrote any; with `"stream": "stderr"` the golden is the stderr report
-# itself (opa check writes its JSON report there) and stdout must be empty.
+# Runs every command of <TestData>/<InputDir>/commands.json and adds <KindName>.meta.json to $outputs; returns the
+# golden files keyed by name. A command runs in its `cwd` (relative to the input root, default the root), or with
+# `stage` in a temporary directory holding a copy of one input subdirectory. Its golden is stdout, plus
+# `<name>.stderr` when opa wrote any; with `"stream": "stderr"` the golden is the stderr report itself (opa check
+# writes its JSON report there) and stdout must be empty; with `"stream": "all"` it is the exit code, stdout and stderr.
 function Invoke-CommandKind {
-    param([string] $KindName)
+    param([string] $KindName, [string] $InputDir = $KindName)
 
-    $root = Join-Path $TestData $KindName
+    $root = Join-Path $TestData $InputDir
     $commands = Get-Content -LiteralPath (Join-Path $root 'commands.json') -Raw | ConvertFrom-Json
     $files = [ordered]@{}
     $goldens = [ordered]@{}
@@ -164,13 +169,24 @@ function Invoke-CommandKind {
     }
 
     foreach ($command in $commands.commands) {
-        $inputs = @('commands.json') + @($command.inputs)
+        $inputs = @('commands.json')
+        if ($command.PSObject.Properties['inputs']) { $inputs += @($command.inputs) }
+        $cwd = if ($command.PSObject.Properties['cwd']) { Join-Path $root $command.cwd } else { $root }
+        if ($command.PSObject.Properties['stage']) {
+            $from = $command.stage.from.TrimEnd('/')
+            $staged = @($hashes.Keys | Where-Object { $_.StartsWith("$from/", [StringComparison]::Ordinal) })
+            if ($staged.Count -eq 0) { throw "$KindName command '$($command.name)' stages '$from', which has no files." }
+            $inputs += $staged
+            $cwd = Join-Path $work "stage-$([guid]::NewGuid().ToString('N'))"
+            New-Item -ItemType Directory -Path $cwd -Force | Out-Null
+            Copy-Item -LiteralPath (Join-Path $root $from) -Destination (Join-Path $cwd $command.stage.to) -Recurse
+        }
+
         foreach ($i in $inputs) {
             if (-not $hashes.Contains($i)) { throw "$KindName command '$($command.name)' references missing file '$i'." }
         }
 
         if ($files.Contains($command.name)) { throw "$KindName command '$($command.name)' is listed twice." }
-        $cwd = if ($command.PSObject.Properties['cwd']) { Join-Path $root $command.cwd } else { $root }
         $stream = if ($command.PSObject.Properties['stream']) { $command.stream } else { 'stdout' }
         $r = Invoke-OpaCapture -Exe $opaExe -Arguments ([string[]]$command.args) -WorkingDirectory $cwd
         $stderr = [System.Text.Encoding]::UTF8.GetBytes([System.Text.Encoding]::UTF8.GetString($r.Stderr).Replace("`r`n", "`n"))
@@ -180,6 +196,10 @@ function Invoke-CommandKind {
             $files[$command.name] = $stderr
             $golden['stream'] = 'stderr'
         }
+        elseif ($stream -eq 'all') {
+            $files[$command.name] = Format-OpaFailure $r
+            $golden['stream'] = 'all'
+        }
         elseif ($stream -eq 'stdout') {
             $files[$command.name] = $r.Stdout
             if ($stderr.Length -gt 0) {
@@ -188,13 +208,13 @@ function Invoke-CommandKind {
             }
         }
         else {
-            throw "$KindName command '$($command.name)' has unknown stream '$stream' (stdout or stderr)."
+            throw "$KindName command '$($command.name)' has unknown stream '$stream' (stdout, stderr or all)."
         }
 
         $goldens[$command.name] = $golden
     }
 
-    $outputs["$KindName.meta.json"] = New-Sidecar -SidecarKind $KindName -Command 'opa <args>' -Golden "$KindName/" -InputRoot $KindName `
+    $outputs["$KindName.meta.json"] = New-Sidecar -SidecarKind $KindName -Command 'opa <args>' -Golden "$KindName/" -InputRoot $InputDir.Replace('\', '/') `
         -Layout 'explicit' -InputHashes $hashes -Goldens $goldens
     Write-Host "$KindName`: $($commands.commands.Count) commands from $($hashes.Count) inputs"
     return $files
@@ -365,11 +385,12 @@ try {
         Write-Host "eval: $($entries.Count) goldens from $($hashes.Count) inputs"
     }
 
-    # --- 5. Command goldens (A12a): <kind>/commands.json for each command kind. ---
+    # --- 5. Command goldens (A12a): commands.json of each command kind's input directory. ---
     $commandFiles = [ordered]@{}
-    foreach ($k in @('cli', 'capabilities')) {
+    $commandDirs = [ordered]@{ cli = 'cli'; capabilities = 'capabilities'; check = 'cli/compile-errors' }
+    foreach ($k in $commandDirs.Keys) {
         if ($Kind -contains $k) {
-            $commandFiles[$k] = Invoke-CommandKind -KindName $k
+            $commandFiles[$k] = Invoke-CommandKind -KindName $k -InputDir $commandDirs[$k]
         }
     }
 

@@ -1,0 +1,65 @@
+{
+  "errors": [
+    {
+      "message": "concat: invalid argument(s)",
+      "code": "rego_type_error",
+      "location": {
+        "file": "set/x.rego",
+        "row": 3,
+        "col": 6
+      },
+      "details": {
+        "have": [
+          {
+            "type": "string"
+          },
+          {
+            "static": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          null
+        ],
+        "want": {
+          "args": [
+            {
+              "description": "string to use as a delimiter",
+              "name": "delimiter",
+              "type": "string"
+            },
+            {
+              "description": "strings to join",
+              "name": "collection",
+              "of": [
+                {
+                  "dynamic": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "of": {
+                    "type": "string"
+                  },
+                  "type": "set"
+                }
+              ],
+              "type": "any"
+            },
+            {
+              "description": "the joined string",
+              "name": "output",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
