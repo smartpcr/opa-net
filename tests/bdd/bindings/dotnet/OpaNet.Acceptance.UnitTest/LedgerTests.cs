@@ -447,25 +447,37 @@ public sealed class LedgerTests
         var (suites, ledger) = LoadRepository();
         var root = AcceptanceRun.FindRepositoryRoot(AppContext.BaseDirectory);
         var pending = File.ReadAllText(Path.Combine(root, "tests", "OpaNet.Cli.Tests", "cli-golden-pending.json"));
-        var cases = suites.SelectMany(s => s.Cases).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        var cases = suites.SelectMany(s => s.Cases)
+            .GroupBy(c => c.Name, StringComparer.Ordinal)
+            .ToDictionary(
+                g => g.Key,
+                g => (IReadOnlySet<string>)g.SelectMany(c => c.Tags.Stages).ToHashSet(StringComparer.Ordinal),
+                StringComparer.Ordinal);
 
         CliGoldenPendingProblems(pending, cases, ledger).Should()
             .BeEmpty("a closing candidate cannot close a stage a cli-golden-pending.json row still names (D-31 (b))");
 
-        var fixtureCases = new HashSet<string>(["par-009-parse-reserved-keywords"], StringComparer.Ordinal);
+        var fixtureCases = new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal)
+        {
+            ["par-009-parse-reserved-keywords"] = new HashSet<string>(["stage-h2"], StringComparer.Ordinal),
+            ["par-010-closed"] = new HashSet<string>(["stage-h1"], StringComparer.Ordinal),
+            ["par-011-unknown"] = new HashSet<string>(["stage-pg-99"], StringComparer.Ordinal),
+        };
         var fixture = """
             {"pending": [
               {"golden": "open.json", "case": "par-009-parse-reserved-keywords", "stage": "stage-h2", "reason": "r"},
               {"golden": "unknown-case.json", "case": "par-999-no-such-case", "stage": "stage-h2", "reason": "r"},
-              {"golden": "closed-stage.json", "case": "par-009-parse-reserved-keywords", "stage": "stage-h1", "reason": "r"},
-              {"golden": "unknown-stage.json", "case": "par-009-parse-reserved-keywords", "stage": "stage-pg-99", "reason": "r"}
+              {"golden": "closed-stage.json", "case": "par-010-closed", "stage": "stage-h1", "reason": "r"},
+              {"golden": "unknown-stage.json", "case": "par-011-unknown", "stage": "stage-pg-99", "reason": "r"},
+              {"golden": "foreign-stage.json", "case": "par-009-parse-reserved-keywords", "stage": "stage-h4", "reason": "r"}
             ]}
             """;
 
         CliGoldenPendingProblems(fixture, fixtureCases, StageLedger.Parse(Stages)).Should().Equal(
             "unknown-case.json: case 'par-999-no-such-case' is not a case name in tests/bdd/suites",
             "closed-stage.json: stage 'stage-h1' is closed",
-            "unknown-stage.json: stage 'stage-pg-99' is not in tests/bdd/stages.yaml");
+            "unknown-stage.json: stage 'stage-pg-99' is not in tests/bdd/stages.yaml",
+            "foreign-stage.json: stage 'stage-h4' is not a stage tag of case 'par-009-parse-reserved-keywords'");
         CliGoldenPendingProblems("""{"pending": []}""", fixtureCases, StageLedger.Parse(Stages)).Should().BeEmpty("an empty list is valid (D-31 (d))");
     }
 
@@ -665,10 +677,12 @@ public sealed class LedgerTests
         LedgerRules.Derive(Case("STO-001", vote, gating, actions), ledger).StageId;
 
     /// <summary>
-    /// The rows of <c>cli-golden-pending.json</c> whose <c>case</c> is not a suite case name or whose <c>stage</c> is
-    /// missing from <paramref name="ledger"/> or closed, each problem starting with the row's golden (D-31 (b)).
+    /// The rows of <c>cli-golden-pending.json</c> whose <c>case</c> is not a suite case name, whose <c>stage</c> is
+    /// missing from <paramref name="ledger"/> or closed, or whose <c>stage</c> is not among the case's stage tags in
+    /// <paramref name="caseStages"/>, each problem starting with the row's golden (D-31 (b)).
     /// </summary>
-    private static List<string> CliGoldenPendingProblems(string pendingJson, IReadOnlySet<string> caseNames, StageLedger ledger)
+    private static List<string> CliGoldenPendingProblems(
+        string pendingJson, IReadOnlyDictionary<string, IReadOnlySet<string>> caseStages, StageLedger ledger)
     {
         var stages = ledger.Stages.ToDictionary(s => s.Id, StringComparer.Ordinal);
         var problems = new List<string>();
@@ -678,7 +692,8 @@ public sealed class LedgerTests
             var golden = row.GetProperty("golden").GetString();
             var caseName = row.GetProperty("case").GetString();
             var stage = row.GetProperty("stage").GetString();
-            if (caseName is null || !caseNames.Contains(caseName))
+            IReadOnlySet<string>? tagged = null;
+            if (caseName is null || !caseStages.TryGetValue(caseName, out tagged))
             {
                 problems.Add($"{golden}: case '{caseName}' is not a case name in tests/bdd/suites");
             }
@@ -690,6 +705,11 @@ public sealed class LedgerTests
             else if (entry.IsClosed)
             {
                 problems.Add($"{golden}: stage '{stage}' is closed");
+            }
+
+            if (tagged is not null && (stage is null || !tagged.Contains(stage)))
+            {
+                problems.Add($"{golden}: stage '{stage}' is not a stage tag of case '{caseName}'");
             }
         }
 
