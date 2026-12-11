@@ -50,6 +50,21 @@ public static class ConformanceCorpus
     /// <summary>Gets the exclusions by case id (the first entry wins; duplicates are reported by <c>ExclusionsFileTests</c>).</summary>
     public static IReadOnlyDictionary<string, Exclusion> Exclusions => LazyExclusionsById.Value;
 
+    /// <summary>Gets the cases of one embedded <paramref name="source"/>.</summary>
+    /// <param name="source">The case set to read.</param>
+    /// <returns>Every case of <paramref name="source"/>, in file then position order.</returns>
+    /// <exception cref="InvalidOperationException">The testdata of <paramref name="source"/> is not vendored yet.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="source"/> is not a defined value.</exception>
+    public static IReadOnlyList<ConformanceCase> Load(ConformanceSource source) => source switch
+    {
+        ConformanceSource.Corpus => Cases,
+        ConformanceSource.CompileCases or ConformanceSource.Scheduler or ConformanceSource.Authz =>
+            throw new InvalidOperationException(
+                $"conformance source '{source.ToString().ToLowerInvariant()}' is not vendored in {TestAssembly.GetName().Name} yet; " +
+                "only 'corpus' is embedded."),
+        _ => throw new ArgumentOutOfRangeException(nameof(source), source, "Unknown conformance source."),
+    };
+
     /// <summary>
     /// Checks the embedded <c>cases.tar.gz</c> against <c>archive_sha256</c> in <c>SOURCE.txt</c> before decoding it,
     /// so a re-encoded or stale archive fails with a clear provenance error instead of an opaque gzip error.

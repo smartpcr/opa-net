@@ -1,0 +1,50 @@
+{
+  "schema": "opanet-harness-baselines/v1",
+  "move": "H2-conformance-core",
+  "movedPaths": [
+    "tests/OpaNet.Conformance/CaseBuiltins.cs",
+    "tests/OpaNet.Conformance/ConformanceCase.cs",
+    "tests/OpaNet.Conformance/ConformanceCaseLoader.cs",
+    "tests/OpaNet.Conformance/ConformanceCorpus.cs",
+    "tests/OpaNet.Conformance/ConformanceRunner.cs",
+    "tests/OpaNet.Conformance/ConformanceSummary.cs",
+    "tests/OpaNet.Conformance/EvaluatorConformanceTarget.cs",
+    "tests/OpaNet.Conformance/ExclusionsFile.cs",
+    "tests/OpaNet.Conformance/FacadeConformanceTarget.cs",
+    "tests/OpaNet.Conformance/IConformanceTarget.cs",
+    "tests/OpaNet.Conformance/NotReadyTarget.cs",
+    "tests/OpaNet.Conformance/ResultComparer.cs"
+  ],
+  "entries": [
+    {
+      "file": "conformance-api.v1.txt",
+      "capturedAtCommit": "ce53edaa8c31c18ff2df11900d122f6c014e790b",
+      "captureTest": "OpaNet.Conformance.HarnessBaselineCapture.CaptureConformanceBaselines",
+      "command": "dotnet test tests/OpaNet.Conformance -c Release --filter \"FullyQualifiedName~HarnessBaselineCapture\" --logger \"trx;LogFileName=capture.trx\" --results-directory <out>/trx",
+      "environment": {
+        "OPANET_CAPTURE_BASELINES": "<out>/files"
+      },
+      "sha256": "fc8ef5efd1e824026a2e53a3cb642946316127a8443f1f834f3945a3f45388fe"
+    },
+    {
+      "file": "conformance-outcomes.v1.txt",
+      "capturedAtCommit": "ce53edaa8c31c18ff2df11900d122f6c014e790b",
+      "captureTest": "OpaNet.Conformance.HarnessBaselineCapture.CaptureConformanceBaselines",
+      "command": "dotnet test tests/OpaNet.Conformance -c Release --filter \"FullyQualifiedName~HarnessBaselineCapture\" --logger \"trx;LogFileName=capture.trx\" --results-directory <out>/trx",
+      "environment": {
+        "OPANET_CAPTURE_BASELINES": "<out>/files"
+      },
+      "sha256": "33f67d04d4d2f530cd72091228a122079b776d54ed859d5e98d6fecbf6ec2e08"
+    },
+    {
+      "file": "moved-test-inventory.v1.txt",
+      "capturedAtCommit": "ce53edaa8c31c18ff2df11900d122f6c014e790b",
+      "captureTest": "OpaNet.Conformance.HarnessBaselineCapture.CaptureConformanceBaselines",
+      "command": "dotnet test tests/OpaNet.Conformance -c Release --filter \"FullyQualifiedName~HarnessBaselineCapture\" --logger \"trx;LogFileName=capture.trx\" --results-directory <out>/trx",
+      "environment": {
+        "OPANET_CAPTURE_BASELINES": "<out>/files"
+      },
+      "sha256": "034b18ab38e49f962f9a1704de7f33e8ed50c20ea62e85a1bb5dce7a6c1753b7"
+    }
+  ]
+}
