@@ -8,6 +8,7 @@ namespace OpaNet.Rego.Cli.Tests;
 
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using FluentAssertions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using OpaNet.TestFixtures;
@@ -23,7 +24,16 @@ public sealed class CliGoldenTests
 {
     private static readonly GoldenSet Cli = GoldenSet.Load(typeof(CliGoldenTests).Assembly, "cli");
 
-    private static readonly Dictionary<string, PendingGolden> Pending = LoadPending();
+    private static readonly Regex CaseNamePattern = new("^[a-z]{3}-[0-9]{3}-[a-z0-9-]+$", RegexOptions.CultureInvariant);
+
+    private static readonly Regex StageIdPattern = new("^stage-(h[0-9]+|pg-[0-9]{2})$", RegexOptions.CultureInvariant);
+
+    private static readonly IReadOnlyList<PendingGolden> PendingRows =
+        ParsePending(EmbeddedResources.ReadText(typeof(CliGoldenTests).Assembly, "cli-golden-pending.json"));
+
+    // Rows repeating a golden are reported by PendingGoldens_NameRecordedGoldensWithCaseStageAndReason; the first one counts here.
+    private static readonly Dictionary<string, PendingGolden> Pending =
+        PendingRows.Where(r => r.Golden is not null).DistinctBy(r => r.Golden).ToDictionary(r => r.Golden, StringComparer.Ordinal);
 
     public static IEnumerable<object[]> Goldens => Cli.Sidecar.Goldens!.Keys.Order(StringComparer.Ordinal).Select(k => new object[] { k });
 
@@ -41,15 +51,136 @@ public sealed class CliGoldenTests
 
     [TestMethod]
     [DynamicData(nameof(Goldens))]
-    public void Command_MatchesGolden(string name)
+    public void Command_MatchesGolden(string name) => AssertReplay(name, Pending.GetValueOrDefault(name));
+
+    [TestMethod]
+    public void PendingGoldens_NameRecordedGoldensWithCaseStageAndReason() =>
+        PendingProblems(PendingRows, Cli.Sidecar.Goldens!).Should().BeEmpty("every cli-golden-pending.json row is well formed (D-31 (d))");
+
+    [TestMethod]
+    public void PendingRow_ForAGoldenTheProductMatches_FailsAskingToRemoveIt()
+    {
+        var row = new PendingGolden("parse-v1-contains.json", "par-014-parse-rego-v1-syntax", "stage-h3", "probe");
+
+        var replay = () => AssertReplay(row.Golden, row);
+
+        replay.Should().Throw<Exception>().WithMessage("*parse-v1-contains.json is listed in cli-golden-pending.json*so remove its row*");
+        AssertReplay(row.Golden, pending: null);
+    }
+
+    [TestMethod]
+    public void PendingRow_ForAGoldenTheProductDoesNotMatch_PassesOnlyWhileListed()
+    {
+        const string name = "eval-explain-full-varvalues-false-json";
+        Pending.Should().ContainKey(name);
+
+        AssertReplay(name, Pending[name]);
+        var unlisted = () => AssertReplay(name, pending: null);
+        unlisted.Should().Throw<AssertFailedException>("the full comparison runs and the product has no --explain yet");
+    }
+
+    [TestMethod]
+    public void ParsePending_AcceptsAnEmptyListAndRejectsADocumentWithoutPending()
+    {
+        var empty = ParsePending("""{"pending": []}""");
+        empty.Should().BeEmpty();
+        PendingProblems(empty, Cli.Sidecar.Goldens!).Should().BeEmpty();
+
+        var missing = () => ParsePending("""{"rows": []}""");
+        missing.Should().Throw<FormatException>().WithMessage("*'pending'*");
+    }
+
+    [TestMethod]
+    [DataRow("""{"golden": "no-such-golden.json", "case": "par-009-parse-reserved-keywords", "stage": "stage-h3", "reason": "r"}""", "no-such-golden.json", "not a golden of goldens/cli.meta.json")]
+    [DataRow("""{"golden": "parse-reserved-in-v1.json", "case": "par-009-parse-reserved-keywords", "stage": "stage-h3", "reason": " "}""", "parse-reserved-in-v1.json", "no reason")]
+    [DataRow("""{"golden": "parse-reserved-in-v1.json", "case": "par-009-parse-reserved-keywords", "stage": "stage-x", "reason": "r"}""", "parse-reserved-in-v1.json", "stage 'stage-x'")]
+    [DataRow("""{"golden": "parse-reserved-in-v1.json", "case": "PAR-009", "stage": "stage-h3", "reason": "r"}""", "parse-reserved-in-v1.json", "case 'PAR-009'")]
+    public void PendingProblems_ReportsOneProblemNamingTheGolden(string row, string golden, string problem)
+    {
+        var problems = PendingProblems(ParsePending($$"""{"pending": [{{row}}]}"""), Cli.Sidecar.Goldens!);
+
+        problems.Should().ContainSingle().Which.Should().StartWith(golden + ":").And.Contain(problem);
+    }
+
+    [TestMethod]
+    public void PendingProblems_ReportsTwoRowsForOneGolden()
+    {
+        const string row = """{"golden": "parse-reserved-in-v1.json", "case": "par-009-parse-reserved-keywords", "stage": "stage-h3", "reason": "r"}""";
+
+        var problems = PendingProblems(ParsePending($$"""{"pending": [{{row}}, {{row}}]}"""), Cli.Sidecar.Goldens!);
+
+        problems.Should().ContainSingle().Which.Should().StartWith("parse-reserved-in-v1.json:").And.Contain("listed 2 times");
+    }
+
+    /// <summary>
+    /// Parses <c>cli-golden-pending.json</c>: its <c>pending</c> rows in file order, duplicates kept for
+    /// <see cref="PendingProblems"/>. An empty list is valid (D-31 (d)).
+    /// </summary>
+    /// <exception cref="FormatException">The document has no <c>pending</c> array.</exception>
+    internal static IReadOnlyList<PendingGolden> ParsePending(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        if (document.RootElement.ValueKind != JsonValueKind.Object
+            || !document.RootElement.TryGetProperty("pending", out var pending)
+            || pending.ValueKind != JsonValueKind.Array)
+        {
+            throw new FormatException("cli-golden-pending.json: no 'pending' array");
+        }
+
+        return pending.Deserialize<List<PendingGolden>>()!;
+    }
+
+    /// <summary>
+    /// The problems of the pending rows, each starting with the row's golden: a golden missing from
+    /// <paramref name="goldens"/> or listed twice, and a malformed case name, stage id or empty reason.
+    /// </summary>
+    internal static IReadOnlyList<string> PendingProblems(IReadOnlyList<PendingGolden> pending, IReadOnlyDictionary<string, GoldenEntry> goldens)
+    {
+        var problems = new List<string>();
+        foreach (var row in pending)
+        {
+            var golden = row.Golden ?? "(no golden)";
+            if (row.Golden is null || !goldens.ContainsKey(row.Golden))
+            {
+                problems.Add($"{golden}: not a golden of goldens/cli.meta.json");
+            }
+
+            if (row.Case is null || !CaseNamePattern.IsMatch(row.Case))
+            {
+                problems.Add($"{golden}: case '{row.Case}' is not an acceptance case name");
+            }
+
+            if (row.Stage is null || !StageIdPattern.IsMatch(row.Stage))
+            {
+                problems.Add($"{golden}: stage '{row.Stage}' is not a ledger stage id (stage-hN or stage-pg-NN)");
+            }
+
+            if (string.IsNullOrWhiteSpace(row.Reason))
+            {
+                problems.Add($"{golden}: no reason says why opanet differs");
+            }
+        }
+
+        problems.AddRange(pending
+            .Where(r => r.Golden is not null)
+            .GroupBy(r => r.Golden, StringComparer.Ordinal)
+            .Where(g => g.Count() > 1)
+            .Select(g => $"{g.Key}: listed {g.Count()} times"));
+        return problems;
+    }
+
+    /// <summary>
+    /// Replays the golden <paramref name="name"/>. Unless <paramref name="pending"/> is set, it must match; when set, the
+    /// full comparison still runs and must fail, so a closed gap cannot go unnoticed.
+    /// </summary>
+    private static void AssertReplay(string name, PendingGolden? pending)
     {
         var entry = Cli.Sidecar.Goldens![name];
 
         var (exit, stdout, stderr) = Run(ProductArgs(entry.Args), Files(entry));
 
-        if (Pending.TryGetValue(name, out var pending))
+        if (pending is not null)
         {
-            // The full comparison still runs; the product must not match yet, so a closed gap cannot go unnoticed.
             var compare = () => AssertMatchesGolden(name, entry, exit, stdout, stderr);
             compare.Should().Throw<AssertFailedException>(
                 "{0} is listed in cli-golden-pending.json ({1}, {2}: {3}); it now matches opa 1.23.0, so remove its row",
@@ -61,19 +192,6 @@ public sealed class CliGoldenTests
         }
 
         AssertMatchesGolden(name, entry, exit, stdout, stderr);
-    }
-
-    [TestMethod]
-    public void PendingGoldens_NameRecordedGoldensWithCaseStageAndReason()
-    {
-        Pending.Should().NotBeEmpty();
-        foreach (var (name, row) in Pending)
-        {
-            Cli.Sidecar.Goldens.Should().ContainKey(name, "every pending row names a golden of goldens/cli.meta.json");
-            row.Case.Should().MatchRegex("^[a-z]{3}-[0-9]{3}-[a-z0-9-]+$", "{0} names the acceptance case comparing it", name);
-            row.Stage.Should().MatchRegex("^stage-(h[0-9]+|pg-[0-9]{2})$", "{0} names the ledger stage that switches the case on", name);
-            row.Reason.Should().NotBeNullOrWhiteSpace("{0} says why opanet differs", name);
-        }
     }
 
     [TestMethod]
@@ -183,21 +301,8 @@ public sealed class CliGoldenTests
 
     private static string Golden(string name) => EmbeddedCorpus.Text(Cli.Goldens[name]);
 
-    private static Dictionary<string, PendingGolden> LoadPending()
-    {
-        using var document = JsonDocument.Parse(EmbeddedResources.ReadText(typeof(CliGoldenTests).Assembly, "cli-golden-pending.json"));
-        var rows = document.RootElement.GetProperty("pending").Deserialize<List<PendingGolden>>()!;
-        var map = new Dictionary<string, PendingGolden>(StringComparer.Ordinal);
-        foreach (var row in rows)
-        {
-            map.Add(row.Golden, row);
-        }
-
-        return map;
-    }
-
     /// <summary>A row of <c>cli-golden-pending.json</c>: a golden the product does not reproduce yet, and who owns the gap.</summary>
-    private sealed record PendingGolden(
+    internal sealed record PendingGolden(
         [property: JsonPropertyName("golden")] string Golden,
         [property: JsonPropertyName("case")] string Case,
         [property: JsonPropertyName("stage")] string Stage,
