@@ -175,7 +175,7 @@ Feature: Compiler
     When it is compiled
     Then a rego_type_error with upstream's undefined-function message for crypto.sha256 is raised and no RegoConfigurationException is thrown
     And WithCapabilities(Capabilities.Opa_1_23_0) makes Build() throw opanet_missing_builtins listing crypto.sha256 but not count (E2E-P4-03)
-    And PAR-BND-07 later rejects template strings and future keywords missing from a capabilities file with OPA's error text
+    And PAR-BND-07 later rejects template strings missing from a capabilities file with OPA's error text
 
   @CMP-021 @p0 @PAR-CMP-05 @PAR-CLI-23 @process @ci-only @planned @scope-gated
   Scenario: CMP-021 - Compile policy to WebAssembly

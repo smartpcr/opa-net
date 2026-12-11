@@ -6,11 +6,14 @@
 
 namespace OpaNet.Acceptance.UnitTest;
 
+using System.Text.Json.Nodes;
 using Bdd.Suite.Actions;
 using Bdd.Suite.Model;
 using FluentAssertions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using OpaNet.Acceptance.Drivers;
 using OpaNet.Acceptance.Hosting;
+using OpaNet.Acceptance.Product;
 using OpaNet.Acceptance.Support;
 using OpaNet.TestFixtures;
 
@@ -153,6 +156,138 @@ public sealed class CompileDriverTests
         var capture = Check("modules:\n  p.rego: \"package p\\nallow := true\\n\"\nstrict: false");
 
         capture.Value("ok").Should().Be(true);
+    }
+
+    [TestMethod]
+    public void Check_CapturesTheReportFromTheSameDiagnosticsAsErrors()
+    {
+        var capture = Check("modules:\n  p.rego: \"package p\\n\\nallow if undefined_fn(1)\\n\"");
+
+        var report = (OrderedMap)capture.Value("report")!;
+        var entry = (OrderedMap)((List<object?>)report.Value("errors")!).Single()!;
+        var error = (OrderedMap)Errors(capture).Single()!;
+        entry.Keys.Should().Equal("message", "code", "location");
+        entry.Value("code").Should().Be(error.Value("code"));
+        entry.Value("message").Should().Be(error.Value("message"));
+        ((OrderedMap)entry.Value("location")!).Value("row").Should().Be(3L);
+    }
+
+    [TestMethod]
+    public void Check_ValidModule_ReportHasNoErrors()
+    {
+        var capture = Check("modules:\n  p.rego: \"package p\\nallow := true\\n\"");
+
+        JsonText.Write(capture.Value("report"), "report").Should().Be("{\"errors\":[]}");
+    }
+
+    [TestMethod]
+    public void Report_ErrorWithoutLocation_HasNoLocationAndNoDetails()
+    {
+        var report = CompileDriver.Report([new ProductError("rego_parse_error", "no location")], []);
+
+        JsonText.Write(report, "report").Should().Be("{\"errors\":[{\"message\":\"no location\",\"code\":\"rego_parse_error\"}]}");
+    }
+
+    [TestMethod]
+    public void Report_LocatedNonParseError_HasNoDetails()
+    {
+        var report = CompileDriver.Report([new ProductError("rego_compile_error", "m", "p.rego", 2, 3)], [new ModuleSource("p.rego", "package p\nx := 1\n")]);
+
+        JsonText.Write(report, "report").Should().Be(
+            "{\"errors\":[{\"message\":\"m\",\"code\":\"rego_compile_error\",\"location\":{\"file\":\"p.rego\",\"row\":2,\"col\":3}}]}");
+    }
+
+    [TestMethod]
+    public void Report_ParseErrorOnACrLfLine_DetailsTheLineWithoutItsTerminator()
+    {
+        var report = CompileDriver.Report([new ProductError("rego_parse_error", "m", "p.rego", 2, 1)], [new ModuleSource("p.rego", "package p\r\nx := \r\n")]);
+
+        var details = (OrderedMap)((OrderedMap)((List<object?>)report.Value("errors")!).Single()!).Value("details")!;
+        details.Value("line").Should().Be("x := ");
+        details.Value("idx").Should().Be(0L);
+    }
+
+    [TestMethod]
+    public void Report_FromOpasCmp020Diagnostics_EqualsTheRegeneratedCapabilitiesGolden()
+    {
+        var difference = FirstDifference(Cmp020Golden(), Cmp020Report([Cmp020Diagnostic()]), string.Empty);
+
+        difference.Should().BeNull("the report adaptation reproduces opa's check --format json report (D-29 (c))");
+    }
+
+    [TestMethod]
+    [DataRow("code", "/errors/0/code")]
+    [DataRow("details", "/errors/0/details")]
+    [DataRow("second", "/errors")]
+    public void Report_FromAMutatedCmp020Diagnostic_DiffersFromTheGoldenAtAPointer(string mutation, string pointer)
+    {
+        var opa = Cmp020Diagnostic();
+        var actual = Cmp020Report(mutation switch
+        {
+            "code" => [opa with { Code = "rego_compile_error" }],
+            "second" => [opa, opa with { Message = "a second error" }],
+            _ => [opa],
+        });
+        if (mutation == "details")
+        {
+            actual["errors"]![0]!.AsObject().Remove("details");
+        }
+
+        var difference = FirstDifference(Cmp020Golden(), actual, string.Empty);
+
+        difference.Should().NotBeNull().And.StartWith($"'{pointer}'");
+    }
+
+    private static ProductError Cmp020Diagnostic() =>
+        new("rego_parse_error", "template strings are not supported by current capabilities", "templates.rego", 5, 8);
+
+    private static JsonNode Cmp020Report(IReadOnlyList<ProductError> errors)
+    {
+        var source = "package t\n\nimport future.keywords.in\n\nmsg := $\"x\"\n";
+        return JsonNode.Parse(JsonText.Write(CompileDriver.Report(errors, [new ModuleSource("templates.rego", source)]), "report"))!;
+    }
+
+    private static JsonNode Cmp020Golden()
+    {
+        var set = GoldenSet.Load(typeof(CompileDriverTests).Assembly, "capabilities");
+        set.AssertNotStale();
+        return JsonNode.Parse(set.Goldens["missing-template-strings-and-future-keywords.json"])!;
+    }
+
+    // golden.compare's rule for a non-string actual (D-29 fact 5): parsed JSON, member order ignored, array order kept.
+    // Returns the first differing JSON pointer, quoted, with what differs; null when equal.
+    private static string? FirstDifference(JsonNode? expected, JsonNode? actual, string pointer)
+    {
+        switch (expected, actual)
+        {
+            case (JsonObject e, JsonObject a):
+                foreach (var (key, value) in e)
+                {
+                    if (!a.TryGetPropertyValue(key, out var other))
+                    {
+                        return $"'{pointer}/{key}': actual has no such member";
+                    }
+
+                    if (FirstDifference(value, other, $"{pointer}/{key}") is { } inner)
+                    {
+                        return inner;
+                    }
+                }
+
+                return a.Select(m => m.Key).FirstOrDefault(k => !e.ContainsKey(k)) is { } extra ? $"'{pointer}/{extra}': not expected" : null;
+            case (JsonArray e, JsonArray a):
+                for (var i = 0; i < Math.Min(e.Count, a.Count); i++)
+                {
+                    if (FirstDifference(e[i], a[i], $"{pointer}/{i}") is { } inner)
+                    {
+                        return inner;
+                    }
+                }
+
+                return e.Count == a.Count ? null : $"'{pointer}': expected {e.Count} element(s), actual {a.Count}";
+            default:
+                return JsonNode.DeepEquals(expected, actual) ? null : $"'{pointer}': expected {expected?.ToJsonString()}, actual {actual?.ToJsonString()}";
+        }
     }
 
     private static OrderedMap Check(string yaml)

@@ -35,7 +35,7 @@ public sealed class CompileDriver : AcceptanceDriver
 
     /// <summary>Runs <c>compile.check</c>.</summary>
     /// <param name="step">The step.</param>
-    /// <returns>The capture: <c>ok, errors, errorCount, requiredBuiltins, stages</c>.</returns>
+    /// <returns>The capture: <c>ok, errors, errorCount, requiredBuiltins, stages, report</c>.</returns>
     public OrderedMap Check(StepReader step)
     {
         ArgumentNullException.ThrowIfNull(step);
@@ -56,6 +56,61 @@ public sealed class CompileDriver : AcceptanceDriver
             .Set("errorCount", (long)outcome.Errors.Count)
             .Set("requiredBuiltins", outcome.RequiredBuiltins.Cast<object?>().ToList())
             .Set("stages", outcome.Stages.Cast<object?>().ToList())
+            .Set("report", Report(outcome.Errors, spec.Modules))
             .Build();
+    }
+
+    /// <summary>
+    /// Returns <paramref name="errors"/> as <c>opa check --format json</c> writes its report (D-29 (c)):
+    /// <c>{ "errors": [{ message, code, location: { file, row, col }, details: { line, idx } }] }</c>. <c>location</c>
+    /// is written only when the error has one; <c>details</c> only for a located <c>rego_parse_error</c> whose module is
+    /// in <paramref name="modules"/>, with that module's source line at <c>row</c> (no line terminator) and
+    /// <c>idx = col - 1</c>, as opa's <c>ParserErrorDetail</c>. No errors give <c>{ "errors": [] }</c>.
+    /// </summary>
+    /// <param name="errors">The diagnostics, as <c>errors</c> records them.</param>
+    /// <param name="modules">The compiled modules, by the file name diagnostics report.</param>
+    /// <returns>The report.</returns>
+    public static OrderedMap Report(IReadOnlyList<ProductError> errors, IReadOnlyList<ModuleSource> modules)
+    {
+        ArgumentNullException.ThrowIfNull(errors);
+        ArgumentNullException.ThrowIfNull(modules);
+        var list = new List<object?>(errors.Count);
+        foreach (var error in errors)
+        {
+            var entry = new OrderedMap();
+            entry.Set("message", error.Message);
+            entry.Set("code", error.Code);
+            if (error.File is not null || error.Row is not null || error.Col is not null)
+            {
+                var location = new OrderedMap();
+                location.Set("file", error.File);
+                location.Set("row", (long?)error.Row);
+                location.Set("col", (long?)error.Col);
+                entry.Set("location", location);
+            }
+
+            if (error.Code == "rego_parse_error" && error.Row is { } row && error.Col is { } col &&
+                modules.FirstOrDefault(m => m.Path == error.File) is { } module &&
+                SourceLine(module.Text, row) is { } line)
+            {
+                var details = new OrderedMap();
+                details.Set("line", line);
+                details.Set("idx", (long)(col - 1));
+                entry.Set("details", details);
+            }
+
+            list.Add(entry);
+        }
+
+        var report = new OrderedMap();
+        report.Set("errors", list);
+        return report;
+    }
+
+    // The 1-based line of text without its terminator (\n or \r\n), or null past the end.
+    private static string? SourceLine(string text, int row)
+    {
+        var lines = text.Split('\n');
+        return row >= 1 && row <= lines.Length ? lines[row - 1].TrimEnd('\r') : null;
     }
 }

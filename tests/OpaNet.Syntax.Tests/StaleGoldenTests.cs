@@ -196,7 +196,14 @@ public sealed class StaleGoldenTests
         entry.Stderr.Should().BeNull();
         entry.ExitCode.Should().Be(1);
         entry.Args.Should().Equal("check", "--capabilities", "caps.json", "--format", "json", "templates.rego");
-        EmbeddedCorpus.Text(set.Goldens[name]).Should().StartWith("{\n  \"errors\": [").And.Contain("illegal capabilities");
+        var text = EmbeddedCorpus.Text(set.Goldens[name]);
+        text.Should().StartWith("{\n  \"errors\": [").And.NotContain("illegal capabilities", "the rego_v1 feature is in caps.json (D-29 (c))");
+        var error = System.Text.Json.Nodes.JsonNode.Parse(text)!["errors"]!.AsArray().Should().ContainSingle().Subject!;
+        error["code"]!.GetValue<string>().Should().Be("rego_parse_error");
+        error["message"]!.GetValue<string>().Should().Be("template strings are not supported by current capabilities");
+        error["location"]!.ToJsonString().Should().Be("{\"file\":\"templates.rego\",\"row\":5,\"col\":8}");
+        error["details"]!["line"]!.GetValue<string>().Should().Be("msg := $\"x\"");
+        error["details"]!["idx"]!.GetValue<int>().Should().Be(7);
     }
 
     [TestMethod]

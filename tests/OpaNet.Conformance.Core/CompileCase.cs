@@ -52,7 +52,9 @@ public sealed record CompileCase
     /// <summary>
     /// Projects the case onto the shape <see cref="ConformanceRunner"/> runs: id <c>&lt;file&gt;#&lt;note&gt;</c>, so the
     /// category is the upstream directory (<c>imports</c>, <c>print</c>, <c>safety</c>), the modules evaluated through
-    /// <c>data</c>, and the first wanted diagnostic as <c>want_error_code</c>/<c>want_error</c>.
+    /// <c>data</c>, and the first wanted diagnostic as <c>want_error_code</c>/<c>want_error</c>. The case keeps this
+    /// compile case, so <see cref="ConformanceCorpus.Target"/> runs it through <see cref="CompileCaseTarget"/> with its
+    /// own settings and every wanted diagnostic.
     /// </summary>
     public ConformanceCase ToConformanceCase() => new()
     {
@@ -64,6 +66,7 @@ public sealed record CompileCase
         Modules = this.Modules,
         WantErrorCode = this.WantErrors[0].Code,
         WantError = this.WantErrors[0].Message,
+        Compile = this,
     };
 
     /// <inheritdoc/>

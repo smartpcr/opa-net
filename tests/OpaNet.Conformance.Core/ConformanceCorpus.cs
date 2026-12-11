@@ -35,10 +35,11 @@ public static class ConformanceCorpus
     private static readonly Lazy<IReadOnlyList<ConformanceCase>> LazyScheduler = new(() => [SchedulerCase.Load(TestAssembly)]);
 
     /// <summary>
-    /// Gets the engine under test: the public facade (Stage 4.6). <see cref="NotReadyTarget"/> stays as the M0
-    /// zero-pass baseline used by the summary tests.
+    /// Gets the engine under test: compile cases (<see cref="ConformanceSource.CompileCases"/>) run through the compiler
+    /// with their own settings, every other case through the public facade, <see cref="FacadeConformanceTarget"/>
+    /// (Stage 4.6, D-29 (d)). <see cref="NotReadyTarget"/> stays as the M0 zero-pass baseline used by the summary tests.
     /// </summary>
-    public static IConformanceTarget Target { get; } = new FacadeConformanceTarget();
+    public static IConformanceTarget Target { get; } = new RoutingConformanceTarget();
 
     /// <summary>Gets the raw corpus files (path -> bytes).</summary>
     public static IReadOnlyDictionary<string, byte[]> Files => LazyFiles.Value;

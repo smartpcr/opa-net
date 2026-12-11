@@ -83,4 +83,15 @@ public sealed record ConformanceActual
 
     /// <summary>Creates an inconclusive result for a builtin outside the supported profile.</summary>
     public static ConformanceActual UnsupportedBuiltin(string builtin) => Inconclusive($"{UnsupportedBuiltinPrefix}: {builtin}");
+
+    /// <summary>Reason prefix for a case setting the product API does not offer yet, such as a compile case's <c>strict</c>.</summary>
+    internal const string UnsupportedSettingPrefix = "unsupported_setting";
+
+    /// <summary>Gets a value indicating whether the case is inconclusive because of a setting the product does not offer.</summary>
+    internal bool IsUnsupportedSetting =>
+        this.Kind == ConformanceActualKind.Inconclusive &&
+        this.InconclusiveReason!.StartsWith(UnsupportedSettingPrefix, StringComparison.Ordinal);
+
+    /// <summary>Creates an inconclusive result for a case setting the product does not offer; <paramref name="reason"/> names its owner.</summary>
+    internal static ConformanceActual UnsupportedSetting(string reason) => Inconclusive($"{UnsupportedSettingPrefix}: {reason}");
 }
