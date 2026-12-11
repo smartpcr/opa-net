@@ -184,7 +184,7 @@ stages:
     kind: product
     status: open
     closedIn: null
-    needs: [stage-h3, stage-h5]
+    needs: [stage-h2, stage-h3, stage-h5]
     owes: 16
     cases: [BND-006, BND-009, BND-013, BND-022, BND-023, BND-024, BND-025, BND-026, BND-027, CPT-010, CPT-014, CPT-017,
       FUZ-007, FUZ-008, SEC-015, CMP-020]

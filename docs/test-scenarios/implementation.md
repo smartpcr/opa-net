@@ -309,7 +309,7 @@ a whole.
 | *PG-29 (scope-gated, split in H0)* | 0 | - | none: BND-010 moved to H3, DEP-016 to H4, BND-026 and SEC-015 to PG-21 |
 | *PG-32 (scope-gated, split in H0)* | 0 | - | none: CMP-024 moved to H3; WASM-013 had nothing in scope left and is out (ID-10) |
 
-Product stages with the most cases waiting: `opanet test` (PG-19, 21 cases), bundle signing (PG-21, 15), caches and
+Product stages with the most cases waiting: `opanet test` (PG-19, 21 cases), bundle signing (PG-21, 16), caches and
 embedding options (PG-17, 12), CLI flag parity (PG-20, 12), `http.send` (PG-12, 11), JWT (PG-10, 10).
 
 ---
