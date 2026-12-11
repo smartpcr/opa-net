@@ -44,17 +44,15 @@
   <!-- The catalog copy StepReader and CaptureBuilder read parameters, defaults and capture keys from (HC-17, ID-7). -->
   <ItemGroup>
     <EmbeddedResource Include="..\..\..\schema\actions.catalog.yaml" LogicalName="schema/actions.catalog.yaml" Link="Schema\actions.catalog.yaml" />
-    <!-- The OPA corpus fixture.copy reads for corpus:<dir> through EmbeddedCorpus, never from the checkout. -->
-    <EmbeddedResource Include="..\..\..\..\..\testdata\opa-1.23.0\cases.tar.gz" LogicalName="opa-1.23.0/cases.tar.gz" Visible="false" />
-    <!--
-      The goldens golden.compare resolves through GoldenSet.Load, and the inputs their sidecars cover for the staleness
-      check (cases.tar.gz above, differential\ and cli\), with the logical names ..\..\..\..\..\testdata\opa-1.23.0\Embedded.props gives them.
-    -->
-    <EmbeddedResource Include="..\..\..\..\..\testdata\opa-1.23.0\goldens\*.tar.gz;..\..\..\..\..\testdata\opa-1.23.0\goldens\*.meta.json" LogicalName="opa-1.23.0/goldens/%(Filename)%(Extension)" Visible="false" />
-    <EmbeddedResource Include="..\..\..\..\..\testdata\opa-1.23.0\goldens\cli\**\*" LogicalName="opa-1.23.0/goldens/cli/%(RecursiveDir)%(Filename)%(Extension)" Visible="false" />
-    <EmbeddedResource Include="..\..\..\..\..\testdata\opa-1.23.0\differential\**\*" LogicalName="opa-1.23.0/differential/%(RecursiveDir)%(Filename)%(Extension)" Visible="false" />
-    <EmbeddedResource Include="..\..\..\..\..\testdata\opa-1.23.0\cli\**\*" LogicalName="opa-1.23.0/cli/%(RecursiveDir)%(Filename)%(Extension)" Visible="false" />
   </ItemGroup>
+
+  <!--
+    The vendored OPA 1.23.0 data, from the shared item list every test project imports, so a new golden kind or input
+    root reaches this assembly too: the corpus (cases.tar.gz) fixture.copy reads for corpus:<dir> through
+    EmbeddedCorpus, never from the checkout, and the goldens golden.compare resolves through GoldenSet.Load with the
+    inputs their sidecars cover for the staleness check (cases.tar.gz, differential\ and cli\).
+  -->
+  <Import Project="..\..\..\..\..\testdata\opa-1.23.0\Embedded.props" />
 
   <ItemGroup Label="BddSuites">
     <!-- The catalog, schema and suites, linked so the IDE shows them beside the actions that implement them.
