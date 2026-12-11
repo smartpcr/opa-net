@@ -4,7 +4,10 @@
 # 127.0.0.1:0 inside the test process, and TestHygieneTests over the checkout, read-only) and Stage 5.7 E2E Suite Opt In
 # Job (no child test run: dotnet msbuild on the opt-in target, WorkflowGuardTests' rules in-process, finalize-closing-pr.ps1
 # under pwsh against gh/git shims, git ls-files over the checkout), and Stage 5.2 Designer Host Capture Tooling
-# (DesignerHostBehaviorProbe and CaptureDesignerHostFactoryBaselines in-process on TestServer, every root a TempDirFixture).
+# (DesignerHostBehaviorProbe and CaptureDesignerHostFactoryBaselines in-process on TestServer, every root a TempDirFixture),
+# and Stage 5.3 Designer Host Factory Move (HarnessBaselineTests in-process against the embedded baselines, the Stage 5.2
+# scenarios replayed, child `dotnet test --no-build` runs of OpaNet.Designer.Host.Tests and OpaNet.Acceptance.UnitTest,
+# git history of the capture commit read from the checkout, fetchDepth: 0).
 # Microsoft-hosted agents only: no lab pool, Key Vault, variable group or secret is needed, and no job runs docker
 # (docs/stories/harness-IMPLEMENT-E2E-USING/e2e-scenarios.md, Phase 5 Setup).
 trigger:
