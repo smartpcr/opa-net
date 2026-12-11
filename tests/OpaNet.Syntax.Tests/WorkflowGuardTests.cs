@@ -136,6 +136,8 @@ public sealed class WorkflowGuardTests
     [TestMethod]
     [DataRow("drop-opt-in", "lacks -p:OpaNetRunE2E=true (rule: e2e test opts in)")]
     [DataRow("continue-on-error", "the 'e2e' job sets continue-on-error (rule: e2e gates)")]
+    [DataRow("step-continue-on-error", "the 'e2e' job's step 'Test E2E suite' sets continue-on-error (rule: e2e gates)")]
+    [DataRow("step-if", "the 'e2e' job's step 'Test E2E suite' sets if (rule: e2e gates)")]
     [DataRow("delete-job", "no 'e2e' job (rule: e2e job exists)")]
     [DataRow("gate-opt-in", "the 'build-and-test' job's step 'Test' passes OpaNetRunE2E (rule: gate job runs no E2E)")]
     public void E2EJobRule_ReportsExactlyTheBrokenRule_ForEachMutationOfBuildYml(string mutation, string finding)
@@ -145,6 +147,8 @@ public sealed class WorkflowGuardTests
         {
             "drop-opt-in" => ReplaceOnce(text, " " + E2EOptIn, string.Empty),
             "continue-on-error" => ReplaceOnce(text, $"\n  {E2EJob}:\n", $"\n  {E2EJob}:\n    continue-on-error: true\n"),
+            "step-continue-on-error" => ReplaceOnce(text, "        run: dotnet test " + E2EProject, "        continue-on-error: true\n        run: dotnet test " + E2EProject),
+            "step-if" => ReplaceOnce(text, "        run: dotnet test " + E2EProject, "        if: false\n        run: dotnet test " + E2EProject),
             "delete-job" => DeleteJob(text, E2EJob),
             "gate-opt-in" => ReplaceOnce(text, "run: dotnet test ${{ env.SOLUTION_FILE }}", "run: dotnet test ${{ env.SOLUTION_FILE }} " + E2EOptIn),
             _ => throw new ArgumentOutOfRangeException(nameof(mutation), mutation, null),
@@ -408,6 +412,15 @@ public sealed class WorkflowGuardTests
             if (!tests[0].Code.Contains(required, StringComparison.Ordinal))
             {
                 findings.Add($"the '{E2EJob}' job's step '{tests[0].Name}' lacks {required} (rule: {rule})");
+            }
+        }
+
+        // A step-level continue-on-error or if: would let the job conclude success while the suite fails or never runs.
+        foreach (var key in new[] { "continue-on-error:", "if:" })
+        {
+            if (tests[0].Lines.Select(l => l.Trim()).Where(l => !l.StartsWith('#')).Any(l => l.StartsWith(key, StringComparison.Ordinal)))
+            {
+                findings.Add($"the '{E2EJob}' job's step '{tests[0].Name}' sets {key.TrimEnd(':')} (rule: e2e gates)");
             }
         }
 
