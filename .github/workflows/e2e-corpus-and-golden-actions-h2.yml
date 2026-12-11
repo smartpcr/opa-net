@@ -12,7 +12,11 @@
 # the new cli, capabilities and check goldens, the vendored compilecases and scheduler testdata and CMP-020's report
 # in-process, runs StaleGoldenTests, OpaNet.Acceptance.UnitTest and CliGoldenTests as child `dotnet test --no-build`
 # processes, runs regen-goldens.Tests.ps1's fake-opa refusal in a child pwsh under TestDrive:, and reads the full git
-# history (fetch-depth: 0) for the Stage 3.4 merge. No scenario skips.
+# history (fetch-depth: 0) for the Stage 3.4 merge. Stage 3.5 H2 Case Switch On runs the real acceptance gate as
+# child `dotnet test --no-build` runs (OpaNet.Acceptance.MsTest's default filter and AcceptanceGuardTests, with
+# OPANET_ACCEPTANCE_JOURNAL set only on those children, pointing into a TempDirFixture) and verify-acceptance-run.ps1 over
+# their TRX and journal, runs `suiterun ledger check` and LedgerTests over the checkout, and reads origin/main and
+# fa7a754^ from the git history (fetch-depth: 0). No scenario skips.
 # GitHub-hosted runners only, nothing here publishes packages.
 # The only secret is the job's own GITHUB_TOKEN (permissions: packages: read), passed to NuGet as the credentials of
 # the GitHub Packages source in NuGet.config, which answers 401 to anonymous restores.
