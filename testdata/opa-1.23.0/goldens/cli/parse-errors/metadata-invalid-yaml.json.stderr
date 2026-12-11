@@ -1,0 +1,17 @@
+{
+  "errors": [
+    {
+      "message": "yaml: line 1: did not find expected ',' or ']'",
+      "code": "rego_parse_error",
+      "location": {
+        "file": "parse-errors/metadata-invalid-yaml.rego",
+        "row": 4,
+        "col": 1
+      },
+      "details": {
+        "line": "# title: [unclosed",
+        "idx": 0
+      }
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "errors": [
+    {
+      "message": "rule data.p.a.b[x] is recursive: data.p.a.b[x] -\u003e data.p.a.c[x] -\u003e data.p.a.b[x]",
+      "code": "rego_recursion_error",
+      "location": {
+        "file": "set/p.rego",
+        "row": 3,
+        "col": 1
+      }
+    },
+    {
+      "message": "rule data.p.a.c[x] is recursive: data.p.a.c[x] -\u003e data.p.a.b[x] -\u003e data.p.a.c[x]",
+      "code": "rego_recursion_error",
+      "location": {
+        "file": "set/p.rego",
+        "row": 5,
+        "col": 1
+      }
+    }
+  ]
+}

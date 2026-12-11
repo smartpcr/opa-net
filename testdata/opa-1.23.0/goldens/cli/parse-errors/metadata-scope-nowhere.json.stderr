@@ -1,0 +1,13 @@
+{
+  "errors": [
+    {
+      "message": "invalid annotation scope 'nowhere'. Use one of 'rule', 'document', 'package', or 'subpackages'",
+      "code": "rego_parse_error",
+      "location": {
+        "file": "parse-errors/metadata-scope-nowhere.rego",
+        "row": 3,
+        "col": 1
+      }
+    }
+  ]
+}

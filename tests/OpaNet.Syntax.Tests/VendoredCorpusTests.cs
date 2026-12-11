@@ -75,12 +75,37 @@ public sealed class VendoredCorpusTests
             .Where(k => k.EndsWith("_sha256", StringComparison.Ordinal) && k != "archive_sha256")
             .ToList();
 
-        fileKeys.Should().BeEquivalentTo(["capabilities.json_sha256", "builtin_metadata.json_sha256", "LICENSE_sha256"]);
+        fileKeys.Should().BeEquivalentTo(
+        [
+            "capabilities.json_sha256", "builtin_metadata.json_sha256", "LICENSE_sha256",
+            "compilecases/imports/test-imports-rego-v2.yaml_sha256",
+            "compilecases/print/test-print-undeclared-var.yaml_sha256",
+            "compilecases/safety/test-safety-unsafe-var-cascade.yaml_sha256",
+            "compilecases/safety/test-safety-unsafe-var-shared-lines.yaml_sha256",
+            "compilecases/safety/test-safety-unsafe-var.yaml_sha256",
+            "scheduler/scheduler_test.go_sha256",
+            "scheduler/testdata/data_10nodes_30pods.json_sha256",
+        ]);
+
+        // LoadDirectory normalizes the '\' that %(RecursiveDir) puts into logical names on Windows.
+        var embedded = EmbeddedCorpus.LoadDirectory(TestAssembly, EmbeddedCorpus.ResourcePrefix);
         foreach (var key in fileKeys)
         {
-            var resource = EmbeddedCorpus.ResourcePrefix + key[..^"_sha256".Length];
-            EmbeddedCorpus.Sha256Hex(EmbeddedCorpus.ReadBytes(TestAssembly, resource)).Should().Be(source[key], key);
+            embedded.Should().ContainKey(key[..^"_sha256".Length], key);
+            EmbeddedCorpus.Sha256Hex(embedded[key[..^"_sha256".Length]]).Should().Be(source[key], key);
         }
+    }
+
+    [TestMethod]
+    public void SourceTxt_RecordsTheVendoredCompileCasesAndScheduler()
+    {
+        var source = EmbeddedCorpus.ReadSource(TestAssembly);
+        var compileCases = EmbeddedCorpus.LoadDirectory(TestAssembly, EmbeddedCorpus.ResourcePrefix + "compilecases/");
+
+        source["compilecases_path"].Should().Be("v1/test/compilecases/testdata/v1");
+        source["scheduler_path"].Should().Be("v1/test/scheduler");
+        compileCases.Should().HaveCount(int.Parse(source["compilecases_entries"], System.Globalization.CultureInfo.InvariantCulture));
+        compileCases.Keys.Should().OnlyContain(k => k.EndsWith(".yaml", StringComparison.Ordinal));
     }
 
     [TestMethod]

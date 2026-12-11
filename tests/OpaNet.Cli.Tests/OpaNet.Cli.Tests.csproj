@@ -13,6 +13,10 @@
     <ProjectReference Include="..\OpaNet.TestFixtures\OpaNet.TestFixtures.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="cli-golden-pending.json" LogicalName="cli-golden-pending.json" />
+  </ItemGroup>
+
   <Import Project="..\..\testdata\opa-1.23.0\Embedded.props" />
 
 </Project>

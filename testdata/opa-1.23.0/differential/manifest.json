@@ -5,6 +5,7 @@
     { "name": "v2-unsafe-wildcard", "modules": ["v2_unsafe.rego"], "input": "logic.input.json", "query": "data.diff.v2unsafe" },
     { "name": "v1-not", "modules": ["v1_not.rego"], "input": "logic.input.json", "query": "data.diff.v1not" },
     { "name": "numbers", "modules": ["numbers.rego"], "query": "data.diff.numbers" },
-    { "name": "strings", "modules": ["strings.rego"], "query": "data.diff.strings" }
+    { "name": "strings", "modules": ["strings.rego"], "query": "data.diff.strings" },
+    { "name": "lang-scope", "modules": ["lang_scope.rego"], "query": "data.diff.scope" }
   ]
 }

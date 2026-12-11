@@ -67,6 +67,12 @@ public sealed record ConformanceCase
     /// <summary>YAML <c>skip</c>: upstream marks the case as not to be run.</summary>
     public bool Skip { get; init; }
 
+    /// <summary>
+    /// Gets the compile case this case was projected from (<see cref="CompileCase.ToConformanceCase"/>), whose settings
+    /// and full <c>want_errors</c> <see cref="CompileCaseTarget"/> applies; <see langword="null"/> for a corpus case.
+    /// </summary>
+    internal CompileCase? Compile { get; init; }
+
     /// <inheritdoc/>
     public override string ToString() => this.Id;
 }

@@ -22,9 +22,14 @@ public sealed class ConformanceGateTests
     [TestMethod]
     public void FullCorpus_ThroughTheFacade_HasNoUnclassifiedFailure()
     {
-        ConformanceCorpus.Target.Should().BeOfType<FacadeConformanceTarget>();
         var cases = ConformanceCorpus.Cases;
         var outcomes = cases.Select(c => (c.Id, Outcome: ConformanceRunner.Run(c, ConformanceCorpus.Target, ConformanceCorpus.Exclusions))).ToList();
+
+        // D-29 (d): the corpus target routes only compile cases elsewhere; every corpus case runs through the facade.
+        var facade = new FacadeConformanceTarget();
+        var sampled = cases.Select((c, i) => (Case: c, Index: i)).Where(x => x.Index % 25 == 0).ToList();
+        sampled.Select(x => ConformanceRunner.Run(x.Case, facade, ConformanceCorpus.Exclusions))
+            .Should().Equal(sampled.Select(x => outcomes[x.Index].Outcome), "a corpus case must run through FacadeConformanceTarget");
         var summary = ConformanceSummary.FromOutcomes(cases, outcomes.Select(o => o.Outcome).ToList());
         summary.WriteTo(this.TestContext);
 

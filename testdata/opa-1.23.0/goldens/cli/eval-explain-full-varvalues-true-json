@@ -1,0 +1,709 @@
+{
+  "result": [
+    {
+      "expressions": [
+        {
+          "value": {
+            "allow": true
+          },
+          "text": "data.explain",
+          "location": {
+            "row": 1,
+            "col": 1
+          }
+        }
+      ]
+    }
+  ],
+  "explanation": [
+    {
+      "Op": "Enter",
+      "Node": [
+        {
+          "index": 0,
+          "terms": [
+            {
+              "type": "ref",
+              "value": [
+                {
+                  "type": "var",
+                  "value": "eq"
+                }
+              ]
+            },
+            {
+              "type": "ref",
+              "value": [
+                {
+                  "type": "var",
+                  "value": "data"
+                },
+                {
+                  "type": "string",
+                  "value": "explain"
+                }
+              ]
+            },
+            {
+              "type": "var",
+              "value": "$term1"
+            }
+          ]
+        }
+      ],
+      "Location": {
+        "file": "",
+        "row": 1,
+        "col": 1
+      },
+      "QueryID": 0,
+      "ParentID": 0,
+      "Locals": [],
+      "LocalMetadata": {},
+      "Message": "",
+      "Ref": null
+    },
+    {
+      "Op": "Eval",
+      "Node": {
+        "index": 0,
+        "terms": [
+          {
+            "type": "ref",
+            "value": [
+              {
+                "type": "var",
+                "value": "eq"
+              }
+            ]
+          },
+          {
+            "type": "ref",
+            "value": [
+              {
+                "type": "var",
+                "value": "data"
+              },
+              {
+                "type": "string",
+                "value": "explain"
+              }
+            ]
+          },
+          {
+            "type": "var",
+            "value": "$term1"
+          }
+        ]
+      },
+      "Location": {
+        "file": "",
+        "row": 1,
+        "col": 1
+      },
+      "QueryID": 0,
+      "ParentID": 0,
+      "Locals": [],
+      "LocalMetadata": {},
+      "Message": "",
+      "Ref": null
+    },
+    {
+      "Op": "Index",
+      "Node": {
+        "index": 0,
+        "terms": [
+          {
+            "type": "ref",
+            "value": [
+              {
+                "type": "var",
+                "value": "eq"
+              }
+            ]
+          },
+          {
+            "type": "ref",
+            "value": [
+              {
+                "type": "var",
+                "value": "data"
+              },
+              {
+                "type": "string",
+                "value": "explain"
+              }
+            ]
+          },
+          {
+            "type": "var",
+            "value": "$term1"
+          }
+        ]
+      },
+      "Location": {
+        "file": "",
+        "row": 1,
+        "col": 1
+      },
+      "QueryID": 0,
+      "ParentID": 0,
+      "Locals": [],
+      "LocalMetadata": {},
+      "Message": "(matched 1 rule, early exit)",
+      "Ref": [
+        {
+          "type": "var",
+          "value": "data"
+        },
+        {
+          "type": "string",
+          "value": "explain"
+        },
+        {
+          "type": "string",
+          "value": "allow"
+        }
+      ]
+    },
+    {
+      "Op": "Enter",
+      "Node": {
+        "head": {
+          "name": "allow",
+          "ref": [
+            {
+              "type": "var",
+              "value": "allow"
+            }
+          ],
+          "value": {
+            "type": "boolean",
+            "value": true
+          }
+        },
+        "body": [
+          {
+            "index": 0,
+            "terms": [
+              {
+                "type": "ref",
+                "value": [
+                  {
+                    "type": "var",
+                    "value": "eq"
+                  }
+                ]
+              },
+              {
+                "type": "ref",
+                "value": [
+                  {
+                    "type": "var",
+                    "value": "input"
+                  },
+                  {
+                    "type": "string",
+                    "value": "user"
+                  }
+                ]
+              },
+              {
+                "type": "string",
+                "value": "alice"
+              }
+            ]
+          }
+        ]
+      },
+      "Location": {
+        "file": "explain.rego",
+        "row": 3,
+        "col": 1
+      },
+      "QueryID": 1,
+      "ParentID": 0,
+      "Locals": [],
+      "LocalMetadata": {},
+      "Message": "",
+      "Ref": null
+    },
+    {
+      "Op": "Eval",
+      "Node": {
+        "index": 0,
+        "terms": [
+          {
+            "type": "ref",
+            "value": [
+              {
+                "type": "var",
+                "value": "eq"
+              }
+            ]
+          },
+          {
+            "type": "ref",
+            "value": [
+              {
+                "type": "var",
+                "value": "input"
+              },
+              {
+                "type": "string",
+                "value": "user"
+              }
+            ]
+          },
+          {
+            "type": "string",
+            "value": "alice"
+          }
+        ]
+      },
+      "Location": {
+        "file": "explain.rego",
+        "row": 3,
+        "col": 10
+      },
+      "QueryID": 1,
+      "ParentID": 0,
+      "Locals": [],
+      "LocalMetadata": {},
+      "Message": "",
+      "Ref": null
+    },
+    {
+      "Op": "Exit",
+      "Node": {
+        "head": {
+          "name": "allow",
+          "ref": [
+            {
+              "type": "var",
+              "value": "allow"
+            }
+          ],
+          "value": {
+            "type": "boolean",
+            "value": true
+          }
+        },
+        "body": [
+          {
+            "index": 0,
+            "terms": [
+              {
+                "type": "ref",
+                "value": [
+                  {
+                    "type": "var",
+                    "value": "eq"
+                  }
+                ]
+              },
+              {
+                "type": "ref",
+                "value": [
+                  {
+                    "type": "var",
+                    "value": "input"
+                  },
+                  {
+                    "type": "string",
+                    "value": "user"
+                  }
+                ]
+              },
+              {
+                "type": "string",
+                "value": "alice"
+              }
+            ]
+          }
+        ]
+      },
+      "Location": {
+        "file": "explain.rego",
+        "row": 3,
+        "col": 1
+      },
+      "QueryID": 1,
+      "ParentID": 0,
+      "Locals": [],
+      "LocalMetadata": {},
+      "Message": "early",
+      "Ref": null
+    },
+    {
+      "Op": "Redo",
+      "Node": {
+        "head": {
+          "name": "allow",
+          "ref": [
+            {
+              "type": "var",
+              "value": "allow"
+            }
+          ],
+          "value": {
+            "type": "boolean",
+            "value": true
+          }
+        },
+        "body": [
+          {
+            "index": 0,
+            "terms": [
+              {
+                "type": "ref",
+                "value": [
+                  {
+                    "type": "var",
+                    "value": "eq"
+                  }
+                ]
+              },
+              {
+                "type": "ref",
+                "value": [
+                  {
+                    "type": "var",
+                    "value": "input"
+                  },
+                  {
+                    "type": "string",
+                    "value": "user"
+                  }
+                ]
+              },
+              {
+                "type": "string",
+                "value": "alice"
+              }
+            ]
+          }
+        ]
+      },
+      "Location": {
+        "file": "explain.rego",
+        "row": 3,
+        "col": 1
+      },
+      "QueryID": 1,
+      "ParentID": 0,
+      "Locals": [],
+      "LocalMetadata": {},
+      "Message": "",
+      "Ref": null
+    },
+    {
+      "Op": "Redo",
+      "Node": {
+        "index": 0,
+        "terms": [
+          {
+            "type": "ref",
+            "value": [
+              {
+                "type": "var",
+                "value": "eq"
+              }
+            ]
+          },
+          {
+            "type": "ref",
+            "value": [
+              {
+                "type": "var",
+                "value": "input"
+              },
+              {
+                "type": "string",
+                "value": "user"
+              }
+            ]
+          },
+          {
+            "type": "string",
+            "value": "alice"
+          }
+        ]
+      },
+      "Location": {
+        "file": "explain.rego",
+        "row": 3,
+        "col": 10
+      },
+      "QueryID": 1,
+      "ParentID": 0,
+      "Locals": [],
+      "LocalMetadata": {},
+      "Message": "",
+      "Ref": null
+    },
+    {
+      "Op": "Index",
+      "Node": {
+        "index": 0,
+        "terms": [
+          {
+            "type": "ref",
+            "value": [
+              {
+                "type": "var",
+                "value": "eq"
+              }
+            ]
+          },
+          {
+            "type": "ref",
+            "value": [
+              {
+                "type": "var",
+                "value": "data"
+              },
+              {
+                "type": "string",
+                "value": "explain"
+              }
+            ]
+          },
+          {
+            "type": "var",
+            "value": "$term1"
+          }
+        ]
+      },
+      "Location": {
+        "file": "",
+        "row": 1,
+        "col": 1
+      },
+      "QueryID": 0,
+      "ParentID": 0,
+      "Locals": [],
+      "LocalMetadata": {},
+      "Message": "(matched 0 rules, early exit)",
+      "Ref": [
+        {
+          "type": "var",
+          "value": "data"
+        },
+        {
+          "type": "string",
+          "value": "explain"
+        },
+        {
+          "type": "string",
+          "value": "deny"
+        }
+      ]
+    },
+    {
+      "Op": "Exit",
+      "Node": [
+        {
+          "index": 0,
+          "terms": [
+            {
+              "type": "ref",
+              "value": [
+                {
+                  "type": "var",
+                  "value": "eq"
+                }
+              ]
+            },
+            {
+              "type": "ref",
+              "value": [
+                {
+                  "type": "var",
+                  "value": "data"
+                },
+                {
+                  "type": "string",
+                  "value": "explain"
+                }
+              ]
+            },
+            {
+              "type": "var",
+              "value": "$term1"
+            }
+          ]
+        }
+      ],
+      "Location": {
+        "file": "",
+        "row": 1,
+        "col": 1
+      },
+      "QueryID": 0,
+      "ParentID": 0,
+      "Locals": [
+        {
+          "name": "_",
+          "type": "object",
+          "value": [
+            [
+              {
+                "type": "string",
+                "value": "allow"
+              },
+              {
+                "type": "boolean",
+                "value": true
+              }
+            ]
+          ]
+        }
+      ],
+      "LocalMetadata": {
+        "$term1": {
+          "name": "$term1",
+          "location": null
+        }
+      },
+      "Message": "",
+      "Ref": null
+    },
+    {
+      "Op": "Redo",
+      "Node": [
+        {
+          "index": 0,
+          "terms": [
+            {
+              "type": "ref",
+              "value": [
+                {
+                  "type": "var",
+                  "value": "eq"
+                }
+              ]
+            },
+            {
+              "type": "ref",
+              "value": [
+                {
+                  "type": "var",
+                  "value": "data"
+                },
+                {
+                  "type": "string",
+                  "value": "explain"
+                }
+              ]
+            },
+            {
+              "type": "var",
+              "value": "$term1"
+            }
+          ]
+        }
+      ],
+      "Location": {
+        "file": "",
+        "row": 1,
+        "col": 1
+      },
+      "QueryID": 0,
+      "ParentID": 0,
+      "Locals": [
+        {
+          "name": "_",
+          "type": "object",
+          "value": [
+            [
+              {
+                "type": "string",
+                "value": "allow"
+              },
+              {
+                "type": "boolean",
+                "value": true
+              }
+            ]
+          ]
+        }
+      ],
+      "LocalMetadata": {
+        "$term1": {
+          "name": "$term1",
+          "location": null
+        }
+      },
+      "Message": "",
+      "Ref": null
+    },
+    {
+      "Op": "Redo",
+      "Node": {
+        "index": 0,
+        "terms": [
+          {
+            "type": "ref",
+            "value": [
+              {
+                "type": "var",
+                "value": "eq"
+              }
+            ]
+          },
+          {
+            "type": "ref",
+            "value": [
+              {
+                "type": "var",
+                "value": "data"
+              },
+              {
+                "type": "string",
+                "value": "explain"
+              }
+            ]
+          },
+          {
+            "type": "var",
+            "value": "$term1"
+          }
+        ]
+      },
+      "Location": {
+        "file": "",
+        "row": 1,
+        "col": 1
+      },
+      "QueryID": 0,
+      "ParentID": 0,
+      "Locals": [
+        {
+          "name": "_",
+          "type": "object",
+          "value": [
+            [
+              {
+                "type": "string",
+                "value": "allow"
+              },
+              {
+                "type": "boolean",
+                "value": true
+              }
+            ]
+          ]
+        }
+      ],
+      "LocalMetadata": {
+        "$term1": {
+          "name": "$term1",
+          "location": null
+        }
+      },
+      "Message": "",
+      "Ref": null
+    }
+  ]
+}

@@ -8,6 +8,9 @@ https://github.com/open-policy-agent/opa, tag v1.23.0 (commit 7c0ba9de299900febb
   capabilities.json      capabilities.json
   builtin_metadata.json  builtin_metadata.json
   LICENSE                LICENSE
+  compilecases/**        v1/test/compilecases/testdata/v1/**
+  scheduler/**           v1/test/scheduler/scheduler_test.go
+                         v1/test/scheduler/testdata/data_10nodes_30pods.json
 
 Copyright The OPA Authors. Licensed under the Apache License, Version 2.0
 (see LICENSE in this directory). The files are redistributed unmodified,

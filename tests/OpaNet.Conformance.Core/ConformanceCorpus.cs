@@ -29,11 +29,17 @@ public static class ConformanceCorpus
     private static readonly Lazy<IReadOnlyDictionary<string, Exclusion>> LazyExclusionsById = new(() =>
         ExclusionList.Where(e => e.Case is not null).DistinctBy(e => e.Case).ToDictionary(e => e.Case!, StringComparer.Ordinal));
 
+    private static readonly Lazy<IReadOnlyList<ConformanceCase>> LazyCompileCases = new(() =>
+        CompileCaseLoader.LoadAll(TestAssembly).Select(c => c.ToConformanceCase()).ToList());
+
+    private static readonly Lazy<IReadOnlyList<ConformanceCase>> LazyScheduler = new(() => [SchedulerCase.Load(TestAssembly)]);
+
     /// <summary>
-    /// Gets the engine under test: the public facade (Stage 4.6). <see cref="NotReadyTarget"/> stays as the M0
-    /// zero-pass baseline used by the summary tests.
+    /// Gets the engine under test: compile cases (<see cref="ConformanceSource.CompileCases"/>) run through the compiler
+    /// with their own settings, every other case through the public facade, <see cref="FacadeConformanceTarget"/>
+    /// (Stage 4.6, D-29 (d)). <see cref="NotReadyTarget"/> stays as the M0 zero-pass baseline used by the summary tests.
     /// </summary>
-    public static IConformanceTarget Target { get; } = new FacadeConformanceTarget();
+    public static IConformanceTarget Target { get; } = new RoutingConformanceTarget();
 
     /// <summary>Gets the raw corpus files (path -> bytes).</summary>
     public static IReadOnlyDictionary<string, byte[]> Files => LazyFiles.Value;
@@ -58,10 +64,12 @@ public static class ConformanceCorpus
     public static IReadOnlyList<ConformanceCase> Load(ConformanceSource source) => source switch
     {
         ConformanceSource.Corpus => Cases,
-        ConformanceSource.CompileCases or ConformanceSource.Scheduler or ConformanceSource.Authz =>
+        ConformanceSource.CompileCases => LazyCompileCases.Value,
+        ConformanceSource.Scheduler => LazyScheduler.Value,
+        ConformanceSource.Authz =>
             throw new InvalidOperationException(
                 $"conformance source '{source.ToString().ToLowerInvariant()}' is not vendored in {TestAssembly.GetName().Name} yet; " +
-                "only 'corpus' is embedded."),
+                "only 'corpus', 'compilecases' and 'scheduler' are embedded."),
         _ => throw new ArgumentOutOfRangeException(nameof(source), source, "Unknown conformance source."),
     };
 

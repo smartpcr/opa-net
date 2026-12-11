@@ -1,0 +1,27 @@
+{
+  "errors": [
+    {
+      "message": "upper: arity mismatch",
+      "code": "rego_type_error",
+      "location": {
+        "file": "set/x.rego",
+        "row": 3,
+        "col": 6
+      },
+      "details": {
+        "have": [
+          null
+        ],
+        "want": {
+          "args": [
+            {
+              "description": "string that is converted to upper-case",
+              "name": "x",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

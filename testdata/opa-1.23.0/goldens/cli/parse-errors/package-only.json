@@ -1,0 +1,14 @@
+{
+  "package": {
+    "path": [
+      {
+        "type": "var",
+        "value": "data"
+      },
+      {
+        "type": "string",
+        "value": "p"
+      }
+    ]
+  }
+}

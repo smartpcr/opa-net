@@ -1,0 +1,63 @@
+{
+  "errors": [
+    {
+      "message": "count: invalid argument(s)",
+      "code": "rego_type_error",
+      "location": {
+        "file": "set/x.rego",
+        "row": 3,
+        "col": 6
+      },
+      "details": {
+        "have": [
+          {
+            "type": "number"
+          },
+          null
+        ],
+        "want": {
+          "args": [
+            {
+              "description": "the set/array/object/string to be counted",
+              "name": "collection",
+              "of": [
+                {
+                  "type": "string"
+                },
+                {
+                  "dynamic": {
+                    "type": "any"
+                  },
+                  "type": "array"
+                },
+                {
+                  "dynamic": {
+                    "key": {
+                      "type": "any"
+                    },
+                    "value": {
+                      "type": "any"
+                    }
+                  },
+                  "type": "object"
+                },
+                {
+                  "of": {
+                    "type": "any"
+                  },
+                  "type": "set"
+                }
+              ],
+              "type": "any"
+            },
+            {
+              "description": "the count of elements, key/val pairs, or characters, respectively.",
+              "name": "n",
+              "type": "number"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

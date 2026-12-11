@@ -1,0 +1,22 @@
+{
+  "errors": [
+    {
+      "message": "rule data.x.f is recursive: data.x.f -\u003e data.x.g -\u003e data.x.f",
+      "code": "rego_recursion_error",
+      "location": {
+        "file": "set/x.rego",
+        "row": 3,
+        "col": 1
+      }
+    },
+    {
+      "message": "rule data.x.g is recursive: data.x.g -\u003e data.x.f -\u003e data.x.g",
+      "code": "rego_recursion_error",
+      "location": {
+        "file": "set/x.rego",
+        "row": 5,
+        "col": 1
+      }
+    }
+  ]
+}

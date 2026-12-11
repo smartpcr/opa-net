@@ -1336,7 +1336,7 @@ tests:
                     type: boolean
                 infix: '='
             future_keywords: []
-            features: []
+            features: [rego_v1]
           templates.rego: 'package t
 
 
@@ -1412,7 +1412,7 @@ tests:
             contains: crypto.sha256
           - var: pinned.errors.0.message
             notContains: count
-      - and: PAR-BND-07 later rejects template strings and future keywords missing from a capabilities file
+      - and: PAR-BND-07 later rejects template strings missing from a capabilities file
         action: compile.check
         capabilities: caps.json
         modulePaths: [templates.rego]
@@ -1424,7 +1424,7 @@ tests:
         action: golden.compare
         kind: capabilities
         name: missing-template-strings-and-future-keywords.json
-        actual: ${capture.capchk.errors}
+        actual: ${capture.capchk.report}
         normalize: [paths]
         captureAs: gold
         asserts:

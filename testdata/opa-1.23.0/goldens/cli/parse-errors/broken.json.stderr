@@ -1,0 +1,17 @@
+{
+  "errors": [
+    {
+      "message": "unexpected } token",
+      "code": "rego_parse_error",
+      "location": {
+        "file": "parse-errors/broken.rego",
+        "row": 5,
+        "col": 1
+      },
+      "details": {
+        "line": "}",
+        "idx": 0
+      }
+    }
+  ]
+}

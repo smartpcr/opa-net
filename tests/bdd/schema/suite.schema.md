@@ -735,16 +735,16 @@ Captures:
 <captureAs>.results -> array
 <captureAs>.results.<index> -> any
 <captureAs>.resultCount -> integer
-<captureAs>.error -> object (open: any other path is accepted unchecked)
-<captureAs>.trace -> array
-<captureAs>.trace.<index> -> object (open: any other path is accepted unchecked)
-<captureAs>.metrics -> object (open: any other path is accepted unchecked)
+<captureAs>.error -> object null
+<captureAs>.trace -> array null
+<captureAs>.metrics -> object null
 <captureAs>.printOutput -> array
 <captureAs>.printOutput.<index> -> string
 <captureAs>.durationMs -> number
 <captureAs>.traceCounts -> object (open: any other path is accepted unchecked)
 <captureAs>.builtinCalls -> object (open: any other path is accepted unchecked)
 <captureAs>.ndCacheEntries -> integer
+<captureAs>.query -> string null
 ```
 
 ### `engine.evalMany`
@@ -850,6 +850,7 @@ Captures:
 <captureAs>.requiredBuiltins.<index> -> string
 <captureAs>.stages -> array
 <captureAs>.stages.<index> -> string
+<captureAs>.report -> object (open: any other path is accepted unchecked)
 ```
 
 ### `syntax.parse`

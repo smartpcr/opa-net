@@ -1,0 +1,68 @@
+{
+  "package": {
+    "path": [
+      {
+        "type": "var",
+        "value": "data"
+      },
+      {
+        "type": "string",
+        "value": "p"
+      }
+    ]
+  },
+  "rules": [
+    {
+      "head": {
+        "name": "p",
+        "ref": [
+          {
+            "type": "var",
+            "value": "p"
+          }
+        ],
+        "value": {
+          "type": "boolean",
+          "value": true
+        }
+      },
+      "body": [
+        {
+          "index": 0,
+          "terms": [
+            {
+              "type": "ref",
+              "value": [
+                {
+                  "type": "var",
+                  "value": "equal"
+                }
+              ]
+            },
+            {
+              "type": "ref",
+              "value": [
+                {
+                  "type": "var",
+                  "value": "data"
+                },
+                {
+                  "type": "string",
+                  "value": "foo"
+                },
+                {
+                  "type": "string",
+                  "value": "every"
+                }
+              ]
+            },
+            {
+              "type": "number",
+              "value": 1
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

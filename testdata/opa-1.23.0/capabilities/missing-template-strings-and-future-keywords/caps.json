@@ -1,0 +1,18 @@
+{
+  "builtins": [
+    {
+      "name": "eq",
+      "decl": {
+        "type": "function",
+        "args": [
+          { "type": "any" },
+          { "type": "any" }
+        ],
+        "result": { "type": "boolean" }
+      },
+      "infix": "="
+    }
+  ],
+  "future_keywords": [],
+  "features": ["rego_v1"]
+}

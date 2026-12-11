@@ -10,6 +10,7 @@ using FluentAssertions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using OpaNet.Acceptance.Hosting;
 using OpaNet.Acceptance.Ledger;
+using OpaNet.TestFixtures;
 
 /// <summary>
 /// The ledger verb of Stage 1.3 (AD-6): tag parsing by vocabulary, the node-span rewrite that leaves every other byte
@@ -402,6 +403,129 @@ public sealed class LedgerTests
     }
 
     [TestMethod]
+    public void StageH2GoldenCompareNames_ResolveInTheEmbeddedGoldenSet()
+    {
+        var root = AcceptanceRun.FindRepositoryRoot(AppContext.BaseDirectory);
+        var refs = Directory.GetFiles(Path.Combine(root, "tests", "bdd", "suites"), "*.yml")
+            .Order(StringComparer.Ordinal)
+            .Select(path => GuardSuite.Parse(Path.GetFileNameWithoutExtension(path), File.ReadAllText(path)))
+            .SelectMany(suite => GuardRules.GoldenCompareRefs(suite, c => c.Tags.Stages.Contains("stage-h2", StringComparer.Ordinal)))
+            .ToArray();
+        var assembly = typeof(LedgerTests).Assembly;
+        var sidecars = assembly.GetManifestResourceNames().ToHashSet(StringComparer.Ordinal);
+        var sets = new Dictionary<string, GoldenSet>(StringComparer.Ordinal);
+        var missing = new List<string>();
+
+        foreach (var golden in refs)
+        {
+            var where = $"{golden.Case.Suite}: {golden.Case.Name}: {golden.Step}: golden.compare kind '{golden.Kind}' name '{golden.Name}'";
+            if (!sidecars.Contains($"{EmbeddedCorpus.GoldensPrefix}{golden.Kind}.meta.json"))
+            {
+                missing.Add($"{where}: no embedded {golden.Kind}.meta.json");
+                continue;
+            }
+
+            if (!sets.TryGetValue(golden.Kind, out var set))
+            {
+                set = sets[golden.Kind] = GoldenSet.Load(assembly, golden.Kind);
+                set.AssertNotStale();
+            }
+
+            if (!set.Goldens.ContainsKey(golden.Name) || set.Sidecar.InputsOf(golden.Name) is null)
+            {
+                missing.Add($"{where}: not in the embedded {golden.Kind} goldens");
+            }
+        }
+
+        refs.Select(r => r.Kind).Distinct().Should().BeEquivalentTo(["parse", "fmt", "capabilities"], "the stage-h2 cases compare these kinds");
+        missing.Should().BeEmpty("every golden a stage-h2 case compares is committed (Stage 3.4)");
+    }
+
+    [TestMethod]
+    public void CliGoldenPending_RowsNameASuiteCaseOfAnOpenStage()
+    {
+        var (suites, ledger) = LoadRepository();
+        var root = AcceptanceRun.FindRepositoryRoot(AppContext.BaseDirectory);
+        var pending = File.ReadAllText(Path.Combine(root, "tests", "OpaNet.Cli.Tests", "cli-golden-pending.json"));
+        var cases = suites.SelectMany(s => s.Cases)
+            .GroupBy(c => c.Name, StringComparer.Ordinal)
+            .ToDictionary(
+                g => g.Key,
+                g => (IReadOnlySet<string>)g.SelectMany(c => c.Tags.Stages).ToHashSet(StringComparer.Ordinal),
+                StringComparer.Ordinal);
+
+        CliGoldenPendingProblems(pending, cases, ledger).Should()
+            .BeEmpty("a closing candidate cannot close a stage a cli-golden-pending.json row still names (D-31 (b))");
+
+        var fixtureCases = new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal)
+        {
+            ["par-009-parse-reserved-keywords"] = new HashSet<string>(["stage-h2"], StringComparer.Ordinal),
+            ["par-010-closed"] = new HashSet<string>(["stage-h1"], StringComparer.Ordinal),
+            ["par-011-unknown"] = new HashSet<string>(["stage-pg-99"], StringComparer.Ordinal),
+        };
+        var fixture = """
+            {"pending": [
+              {"golden": "open.json", "case": "par-009-parse-reserved-keywords", "stage": "stage-h2", "reason": "r"},
+              {"golden": "unknown-case.json", "case": "par-999-no-such-case", "stage": "stage-h2", "reason": "r"},
+              {"golden": "closed-stage.json", "case": "par-010-closed", "stage": "stage-h1", "reason": "r"},
+              {"golden": "unknown-stage.json", "case": "par-011-unknown", "stage": "stage-pg-99", "reason": "r"},
+              {"golden": "foreign-stage.json", "case": "par-009-parse-reserved-keywords", "stage": "stage-h4", "reason": "r"}
+            ]}
+            """;
+
+        CliGoldenPendingProblems(fixture, fixtureCases, StageLedger.Parse(Stages)).Should().Equal(
+            "unknown-case.json: case 'par-999-no-such-case' is not a case name in tests/bdd/suites",
+            "closed-stage.json: stage 'stage-h1' is closed",
+            "unknown-stage.json: stage 'stage-pg-99' is not in tests/bdd/stages.yaml",
+            "foreign-stage.json: stage 'stage-h4' is not a stage tag of case 'par-009-parse-reserved-keywords'");
+        CliGoldenPendingProblems("""{"pending": []}""", fixtureCases, StageLedger.Parse(Stages)).Should().BeEmpty("an empty list is valid (D-31 (d))");
+    }
+
+    [TestMethod]
+    public void GoldenCompareRefs_ExpandRowsAndMetaSteps()
+    {
+        const string text = """
+            suite: s
+            metaSteps:
+              - name: compare-fmt
+                params:
+                  - name: golden
+                steps:
+                  - action: golden.compare
+                    kind: fmt
+                    name: ${param.golden}
+            tests:
+              - name: sto-001-x
+                tags: [STO-001, p0, in-process, gate, existing, cover, pending, stage-h2]
+                examples:
+                  - golden: a.json
+                  - golden: b.json
+                steps:
+                  - action: golden.compare
+                    kind: parse
+                    name: ${row.golden}
+                  - meta: compare-fmt
+                    with:
+                      golden: c.rego
+              - name: sto-002-x
+                tags: [STO-002, p0, in-process, gate, existing, cover, pending, stage-h3]
+                steps:
+                  - action: golden.compare
+                    kind: cli
+                    name: d.json
+            """;
+        var suite = GuardSuite.Parse("s", text);
+
+        var refs = GuardRules.GoldenCompareRefs(suite, c => c.Tags.Stages.Contains("stage-h2", StringComparer.Ordinal));
+
+        refs.Select(r => (r.Step, r.Kind, r.Name)).Should().Equal(
+            ("steps[0]", "parse", "a.json"),
+            ("steps[1] > meta compare-fmt steps[0]", "fmt", "c.rego"),
+            ("steps[0]", "parse", "b.json"));
+        refs.Should().OnlyContain(r => r.Case.Name == "sto-001-x");
+    }
+
+    [TestMethod]
     public void SplitRemainders_UseNoOutOfScopeActionAndOweTheirStage()
     {
         var (suites, ledger) = LoadRepository();
@@ -551,6 +675,46 @@ public sealed class LedgerTests
 
     private static string? Derive(StageLedger ledger, string vote, string gating, params string[] actions) =>
         LedgerRules.Derive(Case("STO-001", vote, gating, actions), ledger).StageId;
+
+    /// <summary>
+    /// The rows of <c>cli-golden-pending.json</c> whose <c>case</c> is not a suite case name, whose <c>stage</c> is
+    /// missing from <paramref name="ledger"/> or closed, or whose <c>stage</c> is not among the case's stage tags in
+    /// <paramref name="caseStages"/>, each problem starting with the row's golden (D-31 (b)).
+    /// </summary>
+    private static List<string> CliGoldenPendingProblems(
+        string pendingJson, IReadOnlyDictionary<string, IReadOnlySet<string>> caseStages, StageLedger ledger)
+    {
+        var stages = ledger.Stages.ToDictionary(s => s.Id, StringComparer.Ordinal);
+        var problems = new List<string>();
+        using var document = System.Text.Json.JsonDocument.Parse(pendingJson);
+        foreach (var row in document.RootElement.GetProperty("pending").EnumerateArray())
+        {
+            var golden = row.GetProperty("golden").GetString();
+            var caseName = row.GetProperty("case").GetString();
+            var stage = row.GetProperty("stage").GetString();
+            IReadOnlySet<string>? tagged = null;
+            if (caseName is null || !caseStages.TryGetValue(caseName, out tagged))
+            {
+                problems.Add($"{golden}: case '{caseName}' is not a case name in tests/bdd/suites");
+            }
+
+            if (stage is null || !stages.TryGetValue(stage, out var entry))
+            {
+                problems.Add($"{golden}: stage '{stage}' is not in tests/bdd/stages.yaml");
+            }
+            else if (entry.IsClosed)
+            {
+                problems.Add($"{golden}: stage '{stage}' is closed");
+            }
+
+            if (tagged is not null && (stage is null || !tagged.Contains(stage)))
+            {
+                problems.Add($"{golden}: stage '{stage}' is not a stage tag of case '{caseName}'");
+            }
+        }
+
+        return problems;
+    }
 
     /// <summary>Returns <paramref name="stages"/> with the <c>status</c> of <paramref name="stageId"/> replaced.</summary>
     private static string WithStatus(string stages, string stageId, string status)

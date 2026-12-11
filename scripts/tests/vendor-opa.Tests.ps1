@@ -21,6 +21,14 @@ BeforeAll {
             [System.IO.File]::WriteAllText((Join-Path $repo $name), "upstream $name`n")
         }
 
+        $compileCases = Join-Path $repo 'v1' 'test' 'compilecases' 'testdata' 'v1'
+        New-Item -ItemType Directory -Path (Join-Path $compileCases 'safety') -Force | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $compileCases 'safety' 'test-safety.yaml'), "cases: []`n")
+        $scheduler = Join-Path $repo 'v1' 'test' 'scheduler'
+        New-Item -ItemType Directory -Path (Join-Path $scheduler 'testdata') -Force | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $scheduler 'scheduler_test.go'), "package scheduler`n")
+        [System.IO.File]::WriteAllText((Join-Path $scheduler 'testdata' 'data_10nodes_30pods.json'), "{}`n")
+
         & git -c init.defaultBranch=main init --quiet $repo
         & git -C $repo -c core.autocrlf=false add --all
         & git -C $repo -c user.name=t -c user.email=t@example.com commit --quiet -m upstream
@@ -53,6 +61,30 @@ Describe 'vendor-opa.ps1' {
         @($entries.Keys) | Should -Be @('logic/test-and.yaml', 'test-root.yaml')
         [System.Text.Encoding]::UTF8.GetString($entries['test-root.yaml']) | Should -Be "cases:`r`n- note: crlf kept`r`n"
         Get-Content -Raw (Join-Path $r.Destination 'SOURCE.txt') | Should -Match "commit: $($script:fixture.Commit)"
+    }
+
+    It 'copies the compile cases and scheduler sources verbatim and records their hashes' {
+        $r = Invoke-Vendor $script:fixture
+
+        $r.ExitCode | Should -Be 0 -Because $r.Log
+        Get-Content -Raw (Join-Path $r.Destination 'compilecases' 'safety' 'test-safety.yaml') | Should -Be "cases: []`n"
+        Get-Content -Raw (Join-Path $r.Destination 'scheduler' 'scheduler_test.go') | Should -Be "package scheduler`n"
+        Test-Path -LiteralPath (Join-Path $r.Destination 'scheduler' 'testdata' 'data_10nodes_30pods.json') | Should -BeTrue
+        $source = Get-Content -Raw (Join-Path $r.Destination 'SOURCE.txt')
+        $source | Should -Match '(?m)^compilecases_entries: 1$'
+        $source | Should -Match '(?m)^compilecases/safety/test-safety\.yaml_sha256: [0-9a-f]{64}$'
+        $source | Should -Match '(?m)^scheduler/testdata/data_10nodes_30pods\.json_sha256: [0-9a-f]{64}$'
+        Get-Content -Raw (Join-Path $r.Destination 'NOTICE') | Should -Match 'Apache License, Version 2\.0'
+    }
+
+    It 'refuses a modified scheduler source' {
+        Add-Content -LiteralPath (Join-Path $script:fixture.Repo 'v1' 'test' 'scheduler' 'scheduler_test.go') -Value '// local edit'
+
+        $r = Invoke-Vendor $script:fixture
+
+        $r.ExitCode | Should -Not -Be 0
+        $r.Log | Should -Match 'scheduler_test\.go'
+        Test-Path -LiteralPath $r.Destination | Should -BeFalse
     }
 
     It 'refuses a modified tracked corpus file and writes nothing' {

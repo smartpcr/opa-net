@@ -1,0 +1,13 @@
+{
+  "errors": [
+    {
+      "message": "annotation scope 'rule' must be applied to rule (have package)",
+      "code": "rego_parse_error",
+      "location": {
+        "file": "parse-errors/metadata-rule-above-package.rego",
+        "row": 1,
+        "col": 1
+      }
+    }
+  ]
+}

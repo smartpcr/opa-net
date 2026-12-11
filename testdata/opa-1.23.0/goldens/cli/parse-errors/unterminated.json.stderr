@@ -1,0 +1,43 @@
+{
+  "errors": [
+    {
+      "message": "non-terminated string",
+      "code": "rego_parse_error",
+      "location": {
+        "file": "parse-errors/unterminated.rego",
+        "row": 3,
+        "col": 8
+      },
+      "details": {
+        "line": "msg := \"unterminated",
+        "idx": 7
+      }
+    },
+    {
+      "message": "illegal token",
+      "code": "rego_parse_error",
+      "location": {
+        "file": "parse-errors/unterminated.rego",
+        "row": 3,
+        "col": 8
+      },
+      "details": {
+        "line": "msg := \"unterminated",
+        "idx": 7
+      }
+    },
+    {
+      "message": "illegal token",
+      "code": "rego_parse_error",
+      "location": {
+        "file": "parse-errors/unterminated.rego",
+        "row": 3,
+        "col": 8
+      },
+      "details": {
+        "line": "msg := \"unterminated",
+        "idx": 7
+      }
+    }
+  ]
+}
