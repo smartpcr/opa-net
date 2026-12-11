@@ -384,7 +384,21 @@ public static partial class GuardRules
     /// <param name="suite">The suite.</param>
     /// <param name="selects">Which cases to walk.</param>
     /// <returns>The sources.</returns>
-    public static IReadOnlyList<FixtureCopySource> FixtureCopySources(GuardSuite suite, Func<LedgerCase, bool> selects)
+    public static IReadOnlyList<FixtureCopySource> FixtureCopySources(GuardSuite suite, Func<LedgerCase, bool> selects) =>
+        [.. WalkCases(suite, selects).SelectMany(w => w.Walker.Sources.Distinct().Select(s => new FixtureCopySource(w.Case, s.Step, s.From, s.Path)))];
+
+    /// <summary>
+    /// Collects the <c>golden.compare</c> steps of the cases of <paramref name="suite"/> that <paramref name="selects"/>,
+    /// walked as <see cref="FixtureCopySources"/> walks them, with <c>${row.&lt;column&gt;}</c> and
+    /// <c>${param.&lt;name&gt;}</c> in <c>kind</c> and <c>name</c> expanded once per row; one entry per case, step and golden.
+    /// </summary>
+    /// <param name="suite">The suite.</param>
+    /// <param name="selects">Which cases to walk.</param>
+    /// <returns>The golden references.</returns>
+    public static IReadOnlyList<GoldenCompareRef> GoldenCompareRefs(GuardSuite suite, Func<LedgerCase, bool> selects) =>
+        [.. WalkCases(suite, selects).SelectMany(w => w.Walker.Goldens.Distinct().Select(g => new GoldenCompareRef(w.Case, g.Step, g.Kind, g.Name)))];
+
+    private static IEnumerable<(LedgerCase Case, CopyWalker Walker)> WalkCases(GuardSuite suite, Func<LedgerCase, bool> selects)
     {
         ArgumentNullException.ThrowIfNull(suite);
         ArgumentNullException.ThrowIfNull(selects);
@@ -394,7 +408,6 @@ public static partial class GuardRules
             .GroupBy(m => m.Text("name")!, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
         var suiteParams = Params(suite.Root.List("params"), null);
-        var sources = new List<FixtureCopySource>();
 
         foreach (var testCase in suite.Ledger.Cases.Where(selects))
         {
@@ -412,10 +425,8 @@ public static partial class GuardRules
                 walker.Walk(suite.Root.List("afterEach"), scope, "afterEach");
             }
 
-            sources.AddRange(walker.Sources.Distinct().Select(s => new FixtureCopySource(testCase, s.Step, s.From, s.Path)));
+            yield return (testCase, walker);
         }
-
-        return sources;
     }
 
     /// <summary>Every <c>*IntegrationTests</c> class and <c>CiOnlyFilterCanaryTests</c> carries <c>[TestCategory("ci-only")]</c>.</summary>
@@ -557,6 +568,8 @@ public static partial class GuardRules
 
         public List<(string Step, string From, string Path)> Sources { get; } = [];
 
+        public List<(string Step, string Kind, string Name)> Goldens { get; } = [];
+
         public void WalkCase(OrderedMap? testCase, CopyScope scope)
         {
             foreach (var list in CaseStepLists)
@@ -618,6 +631,11 @@ public static partial class GuardRules
                 this.Sources.Add((at, from, StaticPrefix(Substitute(from, scope))));
             }
 
+            if (map.Text("action") == "golden.compare")
+            {
+                this.Goldens.Add((at, Substitute(map.Text("kind") ?? string.Empty, scope), Substitute(map.Text("name") ?? string.Empty, scope)));
+            }
+
             if (map.Value("forStep") is OrderedMap polled)
             {
                 this.Visit(polled, scope, $"{at}.forStep");
@@ -632,3 +650,10 @@ public static partial class GuardRules
 /// <param name="From">The <c>from</c> parameter as written.</param>
 /// <param name="Path">The repository-relative path <c>from</c> resolves to for one row.</param>
 public sealed record FixtureCopySource(LedgerCase Case, string Step, string From, string Path);
+
+/// <summary>One <c>golden.compare</c> step a case runs (<see cref="GuardRules.GoldenCompareRefs"/>).</summary>
+/// <param name="Case">The case.</param>
+/// <param name="Step">The step: its list and index, through any meta step, such as <c>steps[3]</c>.</param>
+/// <param name="Kind">The golden kind for one row.</param>
+/// <param name="Name">The golden name for one row.</param>
+public sealed record GoldenCompareRef(LedgerCase Case, string Step, string Kind, string Name);

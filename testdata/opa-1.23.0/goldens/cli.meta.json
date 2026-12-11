@@ -9,8 +9,29 @@
   "layout": "explicit",
   "inputs": {
     "broken.rego": "33dce67efeafca2eb3dc57e5aa19179f65a8d934c86ed1c62201ff82609af60f",
-    "commands.json": "6f9bd429c98956b5285945f6d340df02a127b3b749440527815e83214f785f25",
+    "commands.json": "e89769bae7415d0901c1f08f358b125bdbfda1782318a54299d2d4f0c444b2f7",
+    "eval-bad-input/bad.json": "4d404291c654ea5f9d0dba77b9b33f443abe636f6461b473e26cde7e1ee3ad57",
+    "eval-bad-input/policy.rego": "c440d6f396dd295e4f3d1ed161a47f36ccb0d102e64d8399935119c6890e2ddd",
+    "eval-explain/explain.rego": "0958d64a2af457a28c5aa80745a6dc67f52f8bede31c798f27e21230439299e4",
+    "eval-explain/input.json": "a5cd97f8496e61268797de605913bd8a29ac3af68ec6af1bea67fdb50c2c0ebf",
+    "eval-missing-input/x.rego": "ba5058510a79451cc408b85c350cb8ed54cdf195eb54005ad08c5a2f5ce5d53b",
     "input.json": "a41b87a345b4259737f631ecf976f8d210789a812f5eb376219b3b68b101ebb1",
+    "parse-errors/broken.rego": "1d9ec0a3168991fce8ce31d50daa967d3086bb9e949e7202c1a2dcca39a2e0f1",
+    "parse-errors/comments.rego": "1fc5b4d62c322fff59104cfe6797744130d89e2f6b6583ba7e5d7dcaa22e3baa",
+    "parse-errors/empty.rego": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "parse-errors/metadata-invalid-yaml.rego": "2a9f87e377c9a6536582eab3aca5ef35227b59dd69cbb11fb37d79ca84148fde",
+    "parse-errors/metadata-rule-above-package.rego": "2081d090d7b5967f8e9ba8ed9a95691ebabcec9eaaaf0ba44461dfe628e261ea",
+    "parse-errors/metadata-scope-nowhere.rego": "103cbcfda61fcbe87988ef7b1ce5d914f6fa286b684101a83c09cbb4ba70c3b6",
+    "parse-errors/package-only.rego": "0ad6261536f6380b14ade1a508ac911b8c48230731746e0c76abd26bf3e3a15d",
+    "parse-errors/unterminated.rego": "20bc615974430dad338888fe58777190a96c138d103788a7a7018627b1c2de97",
+    "parse-reserved/every/p.rego": "e6c15cebe2bdb57af2cb25c5b12dd535da8ccf9cb79529e1e5195e1d562af6c4",
+    "parse-reserved/in/p.rego": "39930d8e2e36efb2932f6a6c9c4fa428ff96412eef87006f818f379291650282",
+    "parse-reserved/or/p.rego": "afaaddd85afdf7d0039e3c6c3830b82defbe64cc763b1bbc1e7b2e1e54093e71",
+    "parse-reserved/ref/p.rego": "4bb8f51242366199f7430ea7c97ebfe2cae99a53e312ffab45c1e50dde079426",
+    "parse-v1/bare-body/p.rego": "faf439e4dee8f77a29f7c001a514ee5b439ef84b586e5caa0093fe935ea9ee25",
+    "parse-v1/contains/p.rego": "12ad83be0e712dc4ade52ff33b2af694245b646abd29fe08a6827b087c0532e7",
+    "parse-v1/partial-object/p.rego": "28d4decc490f5e8917384c6ce033d5603c272062cad867298a8e7d26f2025abb",
+    "parse-v1/partial-set/p.rego": "c2eea53d3af015eaf50163aea0a459e0c95d5ed275c9ddb897808d0cf92f86b4",
     "policy/authz.rego": "c01f4fb98c7ed2fb398e96ded0e939602877b1a1e1a6599a463e976cbb87511a"
   },
   "goldens": {
@@ -96,6 +117,644 @@
         "broken.rego"
       ],
       "stderr": "check-broken.txt.stderr"
+    },
+    "parse-errors/empty.json": {
+      "inputs": [
+        "commands.json",
+        "parse-errors/empty.rego"
+      ],
+      "exitCode": 1,
+      "args": [
+        "parse",
+        "--format",
+        "json",
+        "parse-errors/empty.rego"
+      ],
+      "stderr": "parse-errors/empty.json.stderr"
+    },
+    "parse-errors/comments.json": {
+      "inputs": [
+        "commands.json",
+        "parse-errors/comments.rego"
+      ],
+      "exitCode": 1,
+      "args": [
+        "parse",
+        "--format",
+        "json",
+        "parse-errors/comments.rego"
+      ],
+      "stderr": "parse-errors/comments.json.stderr"
+    },
+    "parse-errors/package-only.json": {
+      "inputs": [
+        "commands.json",
+        "parse-errors/package-only.rego"
+      ],
+      "exitCode": 0,
+      "args": [
+        "parse",
+        "--format",
+        "json",
+        "parse-errors/package-only.rego"
+      ]
+    },
+    "parse-errors/broken.json": {
+      "inputs": [
+        "commands.json",
+        "parse-errors/broken.rego"
+      ],
+      "exitCode": 1,
+      "args": [
+        "parse",
+        "--format",
+        "json",
+        "parse-errors/broken.rego"
+      ],
+      "stderr": "parse-errors/broken.json.stderr"
+    },
+    "parse-errors/unterminated.json": {
+      "inputs": [
+        "commands.json",
+        "parse-errors/unterminated.rego"
+      ],
+      "exitCode": 1,
+      "args": [
+        "parse",
+        "--format",
+        "json",
+        "parse-errors/unterminated.rego"
+      ],
+      "stderr": "parse-errors/unterminated.json.stderr"
+    },
+    "parse-errors/metadata-invalid-yaml.json": {
+      "inputs": [
+        "commands.json",
+        "parse-errors/metadata-invalid-yaml.rego"
+      ],
+      "exitCode": 1,
+      "args": [
+        "parse",
+        "--format",
+        "json",
+        "parse-errors/metadata-invalid-yaml.rego"
+      ],
+      "stderr": "parse-errors/metadata-invalid-yaml.json.stderr"
+    },
+    "parse-errors/metadata-scope-nowhere.json": {
+      "inputs": [
+        "commands.json",
+        "parse-errors/metadata-scope-nowhere.rego"
+      ],
+      "exitCode": 1,
+      "args": [
+        "parse",
+        "--format",
+        "json",
+        "parse-errors/metadata-scope-nowhere.rego"
+      ],
+      "stderr": "parse-errors/metadata-scope-nowhere.json.stderr"
+    },
+    "parse-errors/metadata-rule-above-package.json": {
+      "inputs": [
+        "commands.json",
+        "parse-errors/metadata-rule-above-package.rego"
+      ],
+      "exitCode": 1,
+      "args": [
+        "parse",
+        "--format",
+        "json",
+        "parse-errors/metadata-rule-above-package.rego"
+      ],
+      "stderr": "parse-errors/metadata-rule-above-package.json.stderr"
+    },
+    "eval-missing-input.json": {
+      "inputs": [
+        "commands.json",
+        "eval-missing-input/x.rego"
+      ],
+      "exitCode": 0,
+      "args": [
+        "eval",
+        "-d",
+        "x.rego",
+        "data.x"
+      ],
+      "cwd": "eval-missing-input"
+    },
+    "eval-bad-input.error.txt": {
+      "inputs": [
+        "commands.json",
+        "eval-bad-input/bad.json",
+        "eval-bad-input/policy.rego"
+      ],
+      "exitCode": 2,
+      "args": [
+        "eval",
+        "-d",
+        "policy.rego",
+        "-i",
+        "bad.json",
+        "data.x.allow"
+      ],
+      "cwd": "eval-bad-input",
+      "stream": "all"
+    },
+    "eval-explain-full-varvalues-false-pretty": {
+      "inputs": [
+        "commands.json",
+        "eval-explain/explain.rego",
+        "eval-explain/input.json"
+      ],
+      "exitCode": 0,
+      "args": [
+        "eval",
+        "-d",
+        "explain.rego",
+        "-i",
+        "input.json",
+        "--explain",
+        "full",
+        "--var-values=false",
+        "--format",
+        "pretty",
+        "data.explain"
+      ],
+      "cwd": "eval-explain"
+    },
+    "eval-explain-full-varvalues-false-json": {
+      "inputs": [
+        "commands.json",
+        "eval-explain/explain.rego",
+        "eval-explain/input.json"
+      ],
+      "exitCode": 0,
+      "args": [
+        "eval",
+        "-d",
+        "explain.rego",
+        "-i",
+        "input.json",
+        "--explain",
+        "full",
+        "--var-values=false",
+        "--format",
+        "json",
+        "data.explain"
+      ],
+      "cwd": "eval-explain"
+    },
+    "eval-explain-full-varvalues-true-pretty": {
+      "inputs": [
+        "commands.json",
+        "eval-explain/explain.rego",
+        "eval-explain/input.json"
+      ],
+      "exitCode": 0,
+      "args": [
+        "eval",
+        "-d",
+        "explain.rego",
+        "-i",
+        "input.json",
+        "--explain",
+        "full",
+        "--var-values=true",
+        "--format",
+        "pretty",
+        "data.explain"
+      ],
+      "cwd": "eval-explain"
+    },
+    "eval-explain-full-varvalues-true-json": {
+      "inputs": [
+        "commands.json",
+        "eval-explain/explain.rego",
+        "eval-explain/input.json"
+      ],
+      "exitCode": 0,
+      "args": [
+        "eval",
+        "-d",
+        "explain.rego",
+        "-i",
+        "input.json",
+        "--explain",
+        "full",
+        "--var-values=true",
+        "--format",
+        "json",
+        "data.explain"
+      ],
+      "cwd": "eval-explain"
+    },
+    "eval-explain-notes-varvalues-false-pretty": {
+      "inputs": [
+        "commands.json",
+        "eval-explain/explain.rego",
+        "eval-explain/input.json"
+      ],
+      "exitCode": 0,
+      "args": [
+        "eval",
+        "-d",
+        "explain.rego",
+        "-i",
+        "input.json",
+        "--explain",
+        "notes",
+        "--var-values=false",
+        "--format",
+        "pretty",
+        "data.explain"
+      ],
+      "cwd": "eval-explain"
+    },
+    "eval-explain-notes-varvalues-false-json": {
+      "inputs": [
+        "commands.json",
+        "eval-explain/explain.rego",
+        "eval-explain/input.json"
+      ],
+      "exitCode": 0,
+      "args": [
+        "eval",
+        "-d",
+        "explain.rego",
+        "-i",
+        "input.json",
+        "--explain",
+        "notes",
+        "--var-values=false",
+        "--format",
+        "json",
+        "data.explain"
+      ],
+      "cwd": "eval-explain"
+    },
+    "eval-explain-notes-varvalues-true-pretty": {
+      "inputs": [
+        "commands.json",
+        "eval-explain/explain.rego",
+        "eval-explain/input.json"
+      ],
+      "exitCode": 0,
+      "args": [
+        "eval",
+        "-d",
+        "explain.rego",
+        "-i",
+        "input.json",
+        "--explain",
+        "notes",
+        "--var-values=true",
+        "--format",
+        "pretty",
+        "data.explain"
+      ],
+      "cwd": "eval-explain"
+    },
+    "eval-explain-notes-varvalues-true-json": {
+      "inputs": [
+        "commands.json",
+        "eval-explain/explain.rego",
+        "eval-explain/input.json"
+      ],
+      "exitCode": 0,
+      "args": [
+        "eval",
+        "-d",
+        "explain.rego",
+        "-i",
+        "input.json",
+        "--explain",
+        "notes",
+        "--var-values=true",
+        "--format",
+        "json",
+        "data.explain"
+      ],
+      "cwd": "eval-explain"
+    },
+    "eval-explain-fails-varvalues-false-pretty": {
+      "inputs": [
+        "commands.json",
+        "eval-explain/explain.rego",
+        "eval-explain/input.json"
+      ],
+      "exitCode": 0,
+      "args": [
+        "eval",
+        "-d",
+        "explain.rego",
+        "-i",
+        "input.json",
+        "--explain",
+        "fails",
+        "--var-values=false",
+        "--format",
+        "pretty",
+        "data.explain"
+      ],
+      "cwd": "eval-explain"
+    },
+    "eval-explain-fails-varvalues-false-json": {
+      "inputs": [
+        "commands.json",
+        "eval-explain/explain.rego",
+        "eval-explain/input.json"
+      ],
+      "exitCode": 0,
+      "args": [
+        "eval",
+        "-d",
+        "explain.rego",
+        "-i",
+        "input.json",
+        "--explain",
+        "fails",
+        "--var-values=false",
+        "--format",
+        "json",
+        "data.explain"
+      ],
+      "cwd": "eval-explain"
+    },
+    "eval-explain-fails-varvalues-true-pretty": {
+      "inputs": [
+        "commands.json",
+        "eval-explain/explain.rego",
+        "eval-explain/input.json"
+      ],
+      "exitCode": 0,
+      "args": [
+        "eval",
+        "-d",
+        "explain.rego",
+        "-i",
+        "input.json",
+        "--explain",
+        "fails",
+        "--var-values=true",
+        "--format",
+        "pretty",
+        "data.explain"
+      ],
+      "cwd": "eval-explain"
+    },
+    "eval-explain-fails-varvalues-true-json": {
+      "inputs": [
+        "commands.json",
+        "eval-explain/explain.rego",
+        "eval-explain/input.json"
+      ],
+      "exitCode": 0,
+      "args": [
+        "eval",
+        "-d",
+        "explain.rego",
+        "-i",
+        "input.json",
+        "--explain",
+        "fails",
+        "--var-values=true",
+        "--format",
+        "json",
+        "data.explain"
+      ],
+      "cwd": "eval-explain"
+    },
+    "eval-explain-debug-varvalues-false-pretty": {
+      "inputs": [
+        "commands.json",
+        "eval-explain/explain.rego",
+        "eval-explain/input.json"
+      ],
+      "exitCode": 0,
+      "args": [
+        "eval",
+        "-d",
+        "explain.rego",
+        "-i",
+        "input.json",
+        "--explain",
+        "debug",
+        "--var-values=false",
+        "--format",
+        "pretty",
+        "data.explain"
+      ],
+      "cwd": "eval-explain"
+    },
+    "eval-explain-debug-varvalues-false-json": {
+      "inputs": [
+        "commands.json",
+        "eval-explain/explain.rego",
+        "eval-explain/input.json"
+      ],
+      "exitCode": 0,
+      "args": [
+        "eval",
+        "-d",
+        "explain.rego",
+        "-i",
+        "input.json",
+        "--explain",
+        "debug",
+        "--var-values=false",
+        "--format",
+        "json",
+        "data.explain"
+      ],
+      "cwd": "eval-explain"
+    },
+    "eval-explain-debug-varvalues-true-pretty": {
+      "inputs": [
+        "commands.json",
+        "eval-explain/explain.rego",
+        "eval-explain/input.json"
+      ],
+      "exitCode": 0,
+      "args": [
+        "eval",
+        "-d",
+        "explain.rego",
+        "-i",
+        "input.json",
+        "--explain",
+        "debug",
+        "--var-values=true",
+        "--format",
+        "pretty",
+        "data.explain"
+      ],
+      "cwd": "eval-explain"
+    },
+    "eval-explain-debug-varvalues-true-json": {
+      "inputs": [
+        "commands.json",
+        "eval-explain/explain.rego",
+        "eval-explain/input.json"
+      ],
+      "exitCode": 0,
+      "args": [
+        "eval",
+        "-d",
+        "explain.rego",
+        "-i",
+        "input.json",
+        "--explain",
+        "debug",
+        "--var-values=true",
+        "--format",
+        "json",
+        "data.explain"
+      ],
+      "cwd": "eval-explain"
+    },
+    "parse-reserved-every-v1.json": {
+      "inputs": [
+        "commands.json",
+        "parse-reserved/every/p.rego"
+      ],
+      "exitCode": 1,
+      "args": [
+        "parse",
+        "--format",
+        "json",
+        "--compatible",
+        "v1",
+        "p.rego"
+      ],
+      "cwd": "parse-reserved/every",
+      "stderr": "parse-reserved-every-v1.json.stderr"
+    },
+    "parse-reserved-every-v2.json": {
+      "inputs": [
+        "commands.json",
+        "parse-reserved/every/p.rego"
+      ],
+      "exitCode": 1,
+      "args": [
+        "parse",
+        "--format",
+        "json",
+        "--compatible",
+        "v2",
+        "p.rego"
+      ],
+      "cwd": "parse-reserved/every",
+      "stderr": "parse-reserved-every-v2.json.stderr"
+    },
+    "parse-reserved-in-v1.json": {
+      "inputs": [
+        "commands.json",
+        "parse-reserved/in/p.rego"
+      ],
+      "exitCode": 1,
+      "args": [
+        "parse",
+        "--format",
+        "json",
+        "--compatible",
+        "v1",
+        "p.rego"
+      ],
+      "cwd": "parse-reserved/in",
+      "stderr": "parse-reserved-in-v1.json.stderr"
+    },
+    "parse-reserved-or-v2.json": {
+      "inputs": [
+        "commands.json",
+        "parse-reserved/or/p.rego"
+      ],
+      "exitCode": 1,
+      "args": [
+        "parse",
+        "--format",
+        "json",
+        "--compatible",
+        "v2",
+        "p.rego"
+      ],
+      "cwd": "parse-reserved/or",
+      "stderr": "parse-reserved-or-v2.json.stderr"
+    },
+    "parse-reserved-ref-v1.json": {
+      "inputs": [
+        "commands.json",
+        "parse-reserved/ref/p.rego"
+      ],
+      "exitCode": 0,
+      "args": [
+        "parse",
+        "--format",
+        "json",
+        "--compatible",
+        "v1",
+        "p.rego"
+      ],
+      "cwd": "parse-reserved/ref"
+    },
+    "parse-v1-bare-body.json": {
+      "inputs": [
+        "commands.json",
+        "parse-v1/bare-body/p.rego"
+      ],
+      "exitCode": 1,
+      "args": [
+        "parse",
+        "--format",
+        "json",
+        "p.rego"
+      ],
+      "cwd": "parse-v1/bare-body",
+      "stderr": "parse-v1-bare-body.json.stderr"
+    },
+    "parse-v1-partial-set.json": {
+      "inputs": [
+        "commands.json",
+        "parse-v1/partial-set/p.rego"
+      ],
+      "exitCode": 1,
+      "args": [
+        "parse",
+        "--format",
+        "json",
+        "p.rego"
+      ],
+      "cwd": "parse-v1/partial-set",
+      "stderr": "parse-v1-partial-set.json.stderr"
+    },
+    "parse-v1-partial-object.json": {
+      "inputs": [
+        "commands.json",
+        "parse-v1/partial-object/p.rego"
+      ],
+      "exitCode": 1,
+      "args": [
+        "parse",
+        "--format",
+        "json",
+        "p.rego"
+      ],
+      "cwd": "parse-v1/partial-object",
+      "stderr": "parse-v1-partial-object.json.stderr"
+    },
+    "parse-v1-contains.json": {
+      "inputs": [
+        "commands.json",
+        "parse-v1/contains/p.rego"
+      ],
+      "exitCode": 0,
+      "args": [
+        "parse",
+        "--format",
+        "json",
+        "p.rego"
+      ],
+      "cwd": "parse-v1/contains"
     }
   }
 }

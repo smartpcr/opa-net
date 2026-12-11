@@ -1,0 +1,17 @@
+{
+  "description": "Compile-error goldens (kind check). scripts/regen-goldens.ps1 copies each module set to set/ in an empty directory, runs `opa check --format json set` there and stores the JSON report opa writes to stderr as goldens/check/<name>; the exit code is recorded in goldens/check.meta.json. Cases copy the same set to set/ and run `opanet check --format json set`.",
+  "commands": [
+    { "name": "recursion-functions.json", "stage": { "from": "recursion-functions", "to": "set" }, "stream": "stderr", "args": ["check", "--format", "json", "set"] },
+    { "name": "recursion-packages.json", "stage": { "from": "recursion-packages", "to": "set" }, "stream": "stderr", "args": ["check", "--format", "json", "set"] },
+    { "name": "recursion-import.json", "stage": { "from": "recursion-import", "to": "set" }, "stream": "stderr", "args": ["check", "--format", "json", "set"] },
+    { "name": "recursion-comprehension.json", "stage": { "from": "recursion-comprehension", "to": "set" }, "stream": "stderr", "args": ["check", "--format", "json", "set"] },
+    { "name": "recursion-refheads.json", "stage": { "from": "recursion-refheads", "to": "set" }, "stream": "stderr", "args": ["check", "--format", "json", "set"] },
+    { "name": "recursion-control.json", "stage": { "from": "recursion-control", "to": "set" }, "stream": "stderr", "args": ["check", "--format", "json", "set"] },
+    { "name": "args-count-type.json", "stage": { "from": "args-count-type", "to": "set" }, "stream": "stderr", "args": ["check", "--format", "json", "set"] },
+    { "name": "args-upper-arity.json", "stage": { "from": "args-upper-arity", "to": "set" }, "stream": "stderr", "args": ["check", "--format", "json", "set"] },
+    { "name": "args-concat-type.json", "stage": { "from": "args-concat-type", "to": "set" }, "stream": "stderr", "args": ["check", "--format", "json", "set"] },
+    { "name": "args-function-arity.json", "stage": { "from": "args-function-arity", "to": "set" }, "stream": "stderr", "args": ["check", "--format", "json", "set"] },
+    { "name": "args-count-arity.json", "stage": { "from": "args-count-arity", "to": "set" }, "stream": "stderr", "args": ["check", "--format", "json", "set"] },
+    { "name": "args-control.json", "stage": { "from": "args-control", "to": "set" }, "stream": "stderr", "args": ["check", "--format", "json", "set"] }
+  ]
+}

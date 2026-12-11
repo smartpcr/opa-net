@@ -1,0 +1,71 @@
+{
+  "package": {
+    "path": [
+      {
+        "type": "var",
+        "value": "data"
+      },
+      {
+        "type": "string",
+        "value": "p"
+      }
+    ]
+  },
+  "rules": [
+    {
+      "head": {
+        "name": "p",
+        "ref": [
+          {
+            "type": "var",
+            "value": "p"
+          }
+        ],
+        "key": {
+          "type": "var",
+          "value": "x"
+        }
+      },
+      "body": [
+        {
+          "index": 0,
+          "terms": {
+            "symbols": [
+              {
+                "type": "call",
+                "value": [
+                  {
+                    "type": "ref",
+                    "value": [
+                      {
+                        "type": "var",
+                        "value": "internal"
+                      },
+                      {
+                        "type": "string",
+                        "value": "member_2"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "var",
+                    "value": "x"
+                  },
+                  {
+                    "type": "array",
+                    "value": [
+                      {
+                        "type": "number",
+                        "value": 1
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

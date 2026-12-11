@@ -412,6 +412,13 @@ actions:
         errorCount: { type: integer }
         requiredBuiltins: { type: array, items: { type: string } }
         stages: { type: array, items: { type: string } }
+        report:
+          type: object
+          additionalProperties: true
+          description: >-
+            The errors as opa check --format json reports them, {errors: [{message, code, location{file, row, col},
+            details{line, idx}}]}: location only when known, details only for a located rego_parse_error (the source
+            line at row, idx = col - 1). Built from the same diagnostics as errors, to compare with an opa golden.
 
   - name: syntax.parse
     summary: Parses Rego source with the lossless parser and lowers it to the AST, recording errors, AST JSON and the round trip.

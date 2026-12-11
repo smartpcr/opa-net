@@ -169,15 +169,16 @@ jobs:
       # finalize-closing-pr.ps1 D-13/D-14 tool (gh/git shims, no network) and the replay-baseline-capture.ps1
       # verdict checks (replay-baseline-capture.Tests.ps1: sample TRX files and a TestDrive: git repository, no
       # network; the replay run itself stays off-gate) and the e2e-opt-in.Tests.ps1 canary of E2EOptIn.targets
-      # (a TestDrive: MSTest project restored from the global packages folder; Stage 5.7, D-28 (8) (d)), so a broken
-      # check cannot pass silently
+      # (a TestDrive: MSTest project restored from the global packages folder; Stage 5.7, D-28 (8) (d)) and the
+      # regen-goldens.Tests.ps1 exact-1.23.0 refusal and -Kind parsing (fake opa scripts under TestDrive:; Stage 3.4,
+      # D-22 (a)), so a broken check cannot pass silently
       # (Pester 5 ships on ubuntu-latest; -CI fails the step on any test failure).
       - name: Test verify-packages script
         if: matrix.configuration == 'Release' && matrix.os == 'ubuntu-latest'
         shell: pwsh
         run: |
           Import-Module Pester -MinimumVersion 5.0
-          Invoke-Pester scripts/tests/verify-packages.Tests.ps1, scripts/tests/verify-acceptance-run.Tests.ps1, scripts/tests/finalize-closing-pr.Tests.ps1, scripts/tests/replay-baseline-capture.Tests.ps1, scripts/tests/e2e-opt-in.Tests.ps1 -CI
+          Invoke-Pester scripts/tests/verify-packages.Tests.ps1, scripts/tests/verify-acceptance-run.Tests.ps1, scripts/tests/finalize-closing-pr.Tests.ps1, scripts/tests/replay-baseline-capture.Tests.ps1, scripts/tests/e2e-opt-in.Tests.ps1, scripts/tests/regen-goldens.Tests.ps1 -CI
 
       # E2E-P9-09: exactly one .nupkg per packable project, each carrying its assembly (tool: DotnetToolSettings.xml).
       - name: Verify packages

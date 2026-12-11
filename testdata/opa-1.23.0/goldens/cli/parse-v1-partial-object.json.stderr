@@ -1,0 +1,13 @@
+{
+  "errors": [
+    {
+      "message": "`if` keyword is required before rule body",
+      "code": "rego_parse_error",
+      "location": {
+        "file": "p.rego",
+        "row": 3,
+        "col": 1
+      }
+    }
+  ]
+}

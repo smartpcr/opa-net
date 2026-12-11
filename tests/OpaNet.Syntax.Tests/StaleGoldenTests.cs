@@ -28,6 +28,8 @@ public sealed class StaleGoldenTests
     [DataRow("fmt")]
     [DataRow("eval")]
     [DataRow("cli")]
+    [DataRow("capabilities")]
+    [DataRow("check")]
     public void CommittedGoldens_MatchTheirInputs(string kind)
     {
         var set = GoldenSet.Load(TestAssembly, kind);
@@ -137,6 +139,22 @@ public sealed class StaleGoldenTests
     }
 
     [TestMethod]
+    public void CheckFixture_IsAnInputOfTheCheckKindOnly()
+    {
+        var cli = GoldenSet.Load(TestAssembly, "cli");
+        var check = GoldenSet.Load(TestAssembly, "check");
+        const string fixture = "args-control/x.rego";
+
+        cli.Inputs.Keys.Should().NotContain(k => k.StartsWith("compile-errors/", StringComparison.Ordinal));
+        cli.Sidecar.Inputs.Keys.Should().NotContain(k => k.StartsWith("compile-errors/", StringComparison.Ordinal));
+        var inputs = check.Inputs.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
+        inputs[fixture] = [.. inputs[fixture], (byte)'\n'];
+
+        check.Sidecar.FindProblems(inputs, check.Goldens.Keys).Should().ContainSingle().Which.Should().StartWith($"{fixture}: input SHA-256 is");
+        cli.AssertNotStale();
+    }
+
+    [TestMethod]
     public void CliGoldens_RecordExitCodesAndStderr()
     {
         var set = GoldenSet.Load(TestAssembly, "cli");
@@ -148,6 +166,98 @@ public sealed class StaleGoldenTests
         set.Sidecar.Goldens["eval-authz.json"].Args.Should()
             .Equal("eval", "-d", "policy/", "-i", "input.json", "data.authz.allow", "--format", "json");
         set.Sidecar.Goldens["eval-authz.json"].ExitCode.Should().Be(0);
+    }
+
+    [TestMethod]
+    [DataRow("empty", 1)]
+    [DataRow("comments", 1)]
+    [DataRow("package-only", 0)]
+    [DataRow("broken", 1)]
+    [DataRow("unterminated", 1)]
+    [DataRow("metadata-invalid-yaml", 1)]
+    [DataRow("metadata-scope-nowhere", 1)]
+    [DataRow("metadata-rule-above-package", 1)]
+    public void ParseErrorGoldens_RecordOpaParseOfTheirFixture(string file, int exitCode)
+    {
+        var set = GoldenSet.Load(TestAssembly, "cli");
+        var name = $"parse-errors/{file}.json";
+
+        var entry = set.Sidecar.Goldens![name];
+
+        entry.Args.Should().Equal("parse", "--format", "json", $"parse-errors/{file}.rego");
+        entry.Inputs.Should().Equal("commands.json", $"parse-errors/{file}.rego");
+        entry.ExitCode.Should().Be(exitCode);
+        if (exitCode == 0)
+        {
+            entry.Stderr.Should().BeNull();
+            set.Goldens[name].Should().NotBeEmpty();
+        }
+        else
+        {
+            set.Goldens[name].Should().BeEmpty("opa parse writes its errors to stderr");
+            EmbeddedCorpus.Text(set.Goldens[entry.Stderr!]).Should().Contain("\"code\": \"rego_parse_error\"")
+                .And.Contain($"\"file\": \"parse-errors/{file}.rego\"");
+        }
+    }
+
+    [TestMethod]
+    public void CapabilitiesGolden_IsTheCheckReportOpaWritesToStderr()
+    {
+        var set = GoldenSet.Load(TestAssembly, "capabilities");
+        const string name = "missing-template-strings-and-future-keywords.json";
+
+        var entry = set.Sidecar.Goldens![name];
+
+        entry.Stream.Should().Be("stderr");
+        entry.Stderr.Should().BeNull();
+        entry.ExitCode.Should().Be(1);
+        entry.Args.Should().Equal("check", "--capabilities", "caps.json", "--format", "json", "templates.rego");
+        var text = EmbeddedCorpus.Text(set.Goldens[name]);
+        text.Should().StartWith("{\n  \"errors\": [").And.NotContain("illegal capabilities", "the rego_v1 feature is in caps.json (D-29 (c))");
+        var error = System.Text.Json.Nodes.JsonNode.Parse(text)!["errors"]!.AsArray().Should().ContainSingle().Subject!;
+        error["code"]!.GetValue<string>().Should().Be("rego_parse_error");
+        error["message"]!.GetValue<string>().Should().Be("template strings are not supported by current capabilities");
+        error["location"]!.ToJsonString().Should().Be("{\"file\":\"templates.rego\",\"row\":5,\"col\":8}");
+        error["details"]!["line"]!.GetValue<string>().Should().Be("msg := $\"x\"");
+        error["details"]!["idx"]!.GetValue<int>().Should().Be(7);
+    }
+
+    [TestMethod]
+    [DataRow("recursion-functions", "rego_recursion_error")]
+    [DataRow("recursion-packages", "rego_recursion_error")]
+    [DataRow("recursion-import", "rego_recursion_error")]
+    [DataRow("recursion-comprehension", "rego_recursion_error")]
+    [DataRow("recursion-refheads", "rego_recursion_error")]
+    [DataRow("recursion-control", null)]
+    [DataRow("args-count-type", "rego_type_error")]
+    [DataRow("args-upper-arity", "rego_type_error")]
+    [DataRow("args-concat-type", "rego_type_error")]
+    [DataRow("args-function-arity", "rego_type_error")]
+    [DataRow("args-count-arity", "rego_type_error")]
+    [DataRow("args-control", null)]
+    public void CheckGoldens_AreTheReportOpaCheckWritesForTheStagedSet(string set, string? code)
+    {
+        var goldens = GoldenSet.Load(TestAssembly, "check");
+        var name = $"{set}.json";
+
+        var entry = goldens.Sidecar.Goldens![name];
+
+        goldens.Sidecar.InputRoot.Should().Be("cli/compile-errors");
+        entry.Args.Should().Equal("check", "--format", "json", "set");
+        entry.Stream.Should().Be("stderr");
+        entry.Stderr.Should().BeNull();
+        entry.Inputs.Should().Contain("commands.json").And.Contain(i => i.StartsWith($"{set}/", StringComparison.Ordinal));
+        if (code is null)
+        {
+            entry.ExitCode.Should().Be(0);
+            goldens.Goldens[name].Should().BeEmpty();
+        }
+        else
+        {
+            entry.ExitCode.Should().Be(1);
+            EmbeddedCorpus.Text(goldens.Goldens[name]).Should().Contain($"\"code\": \"{code}\"")
+                .And.Contain("\"file\": \"set/").And.NotContain("\\\\");
+        }
     }
 
     [TestMethod]

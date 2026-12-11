@@ -60,7 +60,9 @@ public static class ConformanceRunner
         var actual = target.Run(testCase) ?? throw new InvalidOperationException($"{target.GetType().Name} returned null for {testCase.Id}.");
         if (actual.Kind == ConformanceActualKind.Inconclusive)
         {
-            var kind = actual.IsUnsupportedBuiltin ? ConformanceOutcomeKind.Unsupported : ConformanceOutcomeKind.Inconclusive;
+            var kind = actual.IsUnsupportedBuiltin || actual.IsUnsupportedSetting
+                ? ConformanceOutcomeKind.Unsupported
+                : ConformanceOutcomeKind.Inconclusive;
             return new(kind, actual.InconclusiveReason, null);
         }
 

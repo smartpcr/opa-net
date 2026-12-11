@@ -1,0 +1,5 @@
+exit: 2
+--- stdout
+
+--- stderr
+unable to parse input: yaml: line 1: did not find expected node content

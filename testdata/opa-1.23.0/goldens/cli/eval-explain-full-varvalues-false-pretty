@@ -1,0 +1,15 @@
+query:1            Enter data.explain = _
+query:1            | Eval data.explain = _
+query:1            | Index data.explain.allow (matched 1 rule, early exit)
+explain.rego:3     | Enter data.explain.allow
+explain.rego:3     | | Eval input.user = "alice"
+explain.rego:3     | | Exit data.explain.allow early
+explain.rego:3     | Redo data.explain.allow
+explain.rego:3     | | Redo input.user = "alice"
+query:1            | Index data.explain.deny (matched 0 rules, early exit)
+query:1            | Exit data.explain = _
+query:1            Redo data.explain = _
+query:1            | Redo data.explain = _
+{
+  "allow": true
+}

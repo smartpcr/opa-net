@@ -155,7 +155,7 @@ public sealed class GoldenDriverTests
     }
 
     [TestMethod]
-    [DataRow("kind: check\nname: x.json\nactual: x", "no opa 1.23.0 goldens of kind 'check'")]
+    [DataRow("kind: differential\nname: x.json\nactual: x", "no opa 1.23.0 goldens of kind 'differential'")]
     [DataRow("kind: cli\nname: missing.json\nactual: x", "kind 'cli' has no golden 'missing.json'")]
     [DataRow("kind: cli\nname: fmt-authz.rego\nactual: { a: 1 }", "golden 'fmt-authz.rego' is not JSON")]
     [DataRow("kind: cli\nname: eval-authz.json", "missing required parameter(s) 'actual'")]

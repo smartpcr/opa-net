@@ -1,0 +1,17 @@
+{
+  "errors": [
+    {
+      "message": "template strings are not supported by current capabilities",
+      "code": "rego_parse_error",
+      "location": {
+        "file": "templates.rego",
+        "row": 5,
+        "col": 8
+      },
+      "details": {
+        "line": "msg := $\"x\"",
+        "idx": 7
+      }
+    }
+  ]
+}

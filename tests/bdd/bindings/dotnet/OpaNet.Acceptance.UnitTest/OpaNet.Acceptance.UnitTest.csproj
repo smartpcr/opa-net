@@ -46,4 +46,7 @@
     <EmbeddedResource Include="..\..\..\schema\actions.catalog.yaml" LogicalName="schema/actions.catalog.yaml" Link="Schema\actions.catalog.yaml" />
   </ItemGroup>
 
+  <!-- The OPA 1.23.0 goldens, for the LedgerTests rule that every stage-h2 golden.compare name resolves (Stage 3.4). -->
+  <Import Project="..\..\..\..\..\testdata\opa-1.23.0\Embedded.props" />
+
 </Project>

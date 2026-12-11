@@ -1,0 +1,22 @@
+{
+  "errors": [
+    {
+      "message": "rule data.a.p is recursive: data.a.p -\u003e data.b.q -\u003e data.a.p",
+      "code": "rego_recursion_error",
+      "location": {
+        "file": "set/a.rego",
+        "row": 3,
+        "col": 1
+      }
+    },
+    {
+      "message": "rule data.b.q is recursive: data.b.q -\u003e data.a.p -\u003e data.b.q",
+      "code": "rego_recursion_error",
+      "location": {
+        "file": "set/b.rego",
+        "row": 3,
+        "col": 1
+      }
+    }
+  ]
+}

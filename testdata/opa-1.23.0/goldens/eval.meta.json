@@ -8,8 +8,9 @@
   "inputRoot": "differential",
   "layout": "explicit",
   "inputs": {
+    "lang_scope.rego": "9b6f46e4a46666a029256a2dc9ac250f802f0d342423222ecb9653f8f06dfb76",
     "logic.input.json": "e5a03509f74652380ec559a24e96b89501f4c9fca6386b2cfa29374ab47901bf",
-    "manifest.json": "736547c3c9a95d364e20f17b4f7f49cae6680c896d9ac845cdd41fc2fc1acf1e",
+    "manifest.json": "19552b305a6bd213d90a29b34cdd33f7f11d85cf2513857fb16f230f7d7629b9",
     "numbers.rego": "b2cfb5159e45b7fc3bae76831ad8e5c7b50e9c400b0248753d79e14ff4a526b1",
     "strings.rego": "0af0bbb498fdd6afd7a1460c810b49310779c7615345ba31656f02082aef3bc3",
     "v1_not.rego": "f8a519b60ed3a5f3d86c1ba88b823b5461e3748e4b01536f035b8557b2b1ed07",
@@ -99,6 +100,21 @@
         "-d",
         "strings.rego",
         "data.diff.strings"
+      ]
+    },
+    "lang-scope.json": {
+      "inputs": [
+        "lang_scope.rego",
+        "manifest.json"
+      ],
+      "exitCode": 0,
+      "args": [
+        "eval",
+        "--format",
+        "json",
+        "-d",
+        "lang_scope.rego",
+        "data.diff.scope"
       ]
     }
   }

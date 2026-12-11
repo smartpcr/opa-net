@@ -1,0 +1,249 @@
+{
+  "schema": 1,
+  "kind": "check",
+  "opa": "1.23.0",
+  "generator": "scripts/regen-goldens.ps1",
+  "command": "opa <args>",
+  "golden": "check/",
+  "inputRoot": "cli/compile-errors",
+  "layout": "explicit",
+  "inputs": {
+    "args-concat-type/x.rego": "7c0e695c823d3515d64ecfa4bbbcfdf8b0d3c95e764ec00e41b555d03d4abf50",
+    "args-control/x.rego": "e2fcd3ce0449ec1318cb02caed9bc18ef5f0990842cdfabbeafb6bbd9a9002e2",
+    "args-count-arity/x.rego": "398fccd9f24343b8a8264e9dc74308ff2846fe69f93bd99e61842e55f970b2eb",
+    "args-count-type/x.rego": "122187ab45c78737189721b61f93eb024ee3b1e3526efe9e3b6764a823466dfd",
+    "args-function-arity/x.rego": "0c00afcc9638213c0783985aabce39befb774c632977aa7ba2cbc185d52c32cd",
+    "args-upper-arity/x.rego": "e5db6cba08bb9fee19e352ac7e6cd74aa9179d949138a239a94c9247f5a466b6",
+    "commands.json": "19aac529f7b11f479e610257fde0073143f7a7aba825a048b1d91dae0067d7d6",
+    "recursion-comprehension/x.rego": "06275e97a762157512b5ab2577208dab6b36df9cb34a899952c469c19abb370e",
+    "recursion-control/a.rego": "f05bb54a1e4baaa397621960829b8fa767696760173bc9ef8f483f0554c608e0",
+    "recursion-control/b.rego": "c050bb06b47898129e602f368c203baeca068e95a73cd6345d969de8bee96d3e",
+    "recursion-functions/x.rego": "5b1a1d37ef7c9699273c3a73f16dd21b29df9000d80ff030da3fed08850596dd",
+    "recursion-import/a.rego": "199077eafa43c35ab2fb8050b33032672632df9a22fc0909e05d995efcfbefbd",
+    "recursion-import/b.rego": "86000ed6c918c2962e0968c63d9efafb1c853bd190616ec8f4cbfa33a9d61c85",
+    "recursion-packages/a.rego": "f05bb54a1e4baaa397621960829b8fa767696760173bc9ef8f483f0554c608e0",
+    "recursion-packages/b.rego": "86000ed6c918c2962e0968c63d9efafb1c853bd190616ec8f4cbfa33a9d61c85",
+    "recursion-refheads/p.rego": "1feb70c397203625e069adec23886634972f7eb5d85f2589a4ed84f7dd6b1293"
+  },
+  "goldens": {
+    "recursion-functions.json": {
+      "inputs": [
+        "commands.json",
+        "recursion-functions/x.rego"
+      ],
+      "exitCode": 1,
+      "args": [
+        "check",
+        "--format",
+        "json",
+        "set"
+      ],
+      "stage": {
+        "from": "recursion-functions",
+        "to": "set"
+      },
+      "stream": "stderr"
+    },
+    "recursion-packages.json": {
+      "inputs": [
+        "commands.json",
+        "recursion-packages/a.rego",
+        "recursion-packages/b.rego"
+      ],
+      "exitCode": 1,
+      "args": [
+        "check",
+        "--format",
+        "json",
+        "set"
+      ],
+      "stage": {
+        "from": "recursion-packages",
+        "to": "set"
+      },
+      "stream": "stderr"
+    },
+    "recursion-import.json": {
+      "inputs": [
+        "commands.json",
+        "recursion-import/a.rego",
+        "recursion-import/b.rego"
+      ],
+      "exitCode": 1,
+      "args": [
+        "check",
+        "--format",
+        "json",
+        "set"
+      ],
+      "stage": {
+        "from": "recursion-import",
+        "to": "set"
+      },
+      "stream": "stderr"
+    },
+    "recursion-comprehension.json": {
+      "inputs": [
+        "commands.json",
+        "recursion-comprehension/x.rego"
+      ],
+      "exitCode": 1,
+      "args": [
+        "check",
+        "--format",
+        "json",
+        "set"
+      ],
+      "stage": {
+        "from": "recursion-comprehension",
+        "to": "set"
+      },
+      "stream": "stderr"
+    },
+    "recursion-refheads.json": {
+      "inputs": [
+        "commands.json",
+        "recursion-refheads/p.rego"
+      ],
+      "exitCode": 1,
+      "args": [
+        "check",
+        "--format",
+        "json",
+        "set"
+      ],
+      "stage": {
+        "from": "recursion-refheads",
+        "to": "set"
+      },
+      "stream": "stderr"
+    },
+    "recursion-control.json": {
+      "inputs": [
+        "commands.json",
+        "recursion-control/a.rego",
+        "recursion-control/b.rego"
+      ],
+      "exitCode": 0,
+      "args": [
+        "check",
+        "--format",
+        "json",
+        "set"
+      ],
+      "stage": {
+        "from": "recursion-control",
+        "to": "set"
+      },
+      "stream": "stderr"
+    },
+    "args-count-type.json": {
+      "inputs": [
+        "args-count-type/x.rego",
+        "commands.json"
+      ],
+      "exitCode": 1,
+      "args": [
+        "check",
+        "--format",
+        "json",
+        "set"
+      ],
+      "stage": {
+        "from": "args-count-type",
+        "to": "set"
+      },
+      "stream": "stderr"
+    },
+    "args-upper-arity.json": {
+      "inputs": [
+        "args-upper-arity/x.rego",
+        "commands.json"
+      ],
+      "exitCode": 1,
+      "args": [
+        "check",
+        "--format",
+        "json",
+        "set"
+      ],
+      "stage": {
+        "from": "args-upper-arity",
+        "to": "set"
+      },
+      "stream": "stderr"
+    },
+    "args-concat-type.json": {
+      "inputs": [
+        "args-concat-type/x.rego",
+        "commands.json"
+      ],
+      "exitCode": 1,
+      "args": [
+        "check",
+        "--format",
+        "json",
+        "set"
+      ],
+      "stage": {
+        "from": "args-concat-type",
+        "to": "set"
+      },
+      "stream": "stderr"
+    },
+    "args-function-arity.json": {
+      "inputs": [
+        "args-function-arity/x.rego",
+        "commands.json"
+      ],
+      "exitCode": 1,
+      "args": [
+        "check",
+        "--format",
+        "json",
+        "set"
+      ],
+      "stage": {
+        "from": "args-function-arity",
+        "to": "set"
+      },
+      "stream": "stderr"
+    },
+    "args-count-arity.json": {
+      "inputs": [
+        "args-count-arity/x.rego",
+        "commands.json"
+      ],
+      "exitCode": 1,
+      "args": [
+        "check",
+        "--format",
+        "json",
+        "set"
+      ],
+      "stage": {
+        "from": "args-count-arity",
+        "to": "set"
+      },
+      "stream": "stderr"
+    },
+    "args-control.json": {
+      "inputs": [
+        "args-control/x.rego",
+        "commands.json"
+      ],
+      "exitCode": 0,
+      "args": [
+        "check",
+        "--format",
+        "json",
+        "set"
+      ],
+      "stage": {
+        "from": "args-control",
+        "to": "set"
+      },
+      "stream": "stderr"
+    }
+  }
+}

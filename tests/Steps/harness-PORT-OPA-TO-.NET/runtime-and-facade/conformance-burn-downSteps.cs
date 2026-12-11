@@ -60,8 +60,17 @@ public sealed class ConformanceBurnDownSteps
     [Given(@"^the burn-down conformance target is the public facade$")]
     public void GivenTheTargetIsTheFacade()
     {
-        ConformanceCorpus.Target.Should().BeOfType<FacadeConformanceTarget>();
+        // ConformanceCorpus.Target routes compile cases to the compiler (D-29 (d)); every corpus case runs through
+        // FacadeConformanceTarget, so its outcome equals the facade's.
         this.target = ConformanceCorpus.Target;
+        var sample = this.cases ?? ConformanceCorpus.Cases;
+        var facade = new FacadeConformanceTarget();
+        var exclusions = this.exclusions ?? ConformanceCorpus.Exclusions;
+        foreach (var testCase in sample.Where((_, i) => i % 50 == 0))
+        {
+            ConformanceRunner.Run(testCase, this.target, exclusions).Should().Be(
+                ConformanceRunner.Run(testCase, facade, exclusions), $"{testCase.Id} must run through the facade");
+        }
     }
 
     [When(@"^every corpus case runs through the facade conformance target$")]
