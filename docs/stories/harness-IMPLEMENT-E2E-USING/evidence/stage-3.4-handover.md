@@ -30,7 +30,7 @@ Rego Version: v1
 WebAssembly: available
 sha256 ceac79fc9f9ee73a27429e8f291f8841d6638768db2e93be2bab277f5fdfaf1c  opa_windows_amd64.exe
 
-$ opa version            (linux/amd64 binary, WSL Ubuntu 24.04)
+$ opa version            (linux/amd64 static binary opa_linux_amd64_static, WSL Ubuntu 24.04)
 Version: 1.23.0
 Build Commit: 7c0ba9de299900febb624e46c8255fdf97847b12
 Build Timestamp: 2026-11-26T17:33:33Z
@@ -39,7 +39,7 @@ Go Version: go1.27.4
 Platform: linux/amd64
 Rego Version: v1
 WebAssembly: available
-sha256 5a3fe2aee94c370a5cdf59acca2101e2a48ae17d2cf911d45f0af6cdd3fe4e6a  opa (linux/amd64)
+sha256 5a3fe2aee94c370a5cdf59acca2101e2a48ae17d2cf911d45f0af6cdd3fe4e6a  opa_linux_amd64_static
 ```
 
 Stage 3.4 regenerated the `eval`, `cli`, `capabilities` and `check` kinds; `parse` and `fmt` did not change. Each run
