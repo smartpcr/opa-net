@@ -57,4 +57,4 @@ Feature: cli_bundle_and_key_actions_h3_cli_and_bundle_drivers
         Then the ledger check exits 0 with no errors
         And BLT-038 carries a cli.run step with env OPANET_PROBE = "ctx" and one cli.run step without env
         And BLT-038 is still "pending" under "stage-pg-13"
-        And "stage-pg-13" owes 3, which still equals the number of cases carrying its tag
+        And "stage-pg-13" owes 4, which still equals the number of cases carrying its tag

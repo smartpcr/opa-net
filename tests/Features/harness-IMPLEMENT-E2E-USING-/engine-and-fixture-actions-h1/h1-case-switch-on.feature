@@ -67,7 +67,7 @@ Feature: engine_and_fixture_actions_h1_h1_case_switch_on
         And the built "suiterun ledger apply tests/bdd/suites/05-policy-evaluation-engine.yml --dry-run" runs over the checkout
         Then every suiterun run exited 0 and "ledger check" printed "0 error(s)"
         And "stage-pg-06" lists "CMP-014" in its cases and owes 4
-        And "stage-pg-14" lists "EVA-007" in its cases and owes 6
+        And "stage-pg-14" lists "EVA-007" in its cases and owes 7
         And "CMP-014" in "03-compiler.yml" carries "stage-pg-06" and "pending" and not "stage-h1"
         And "EVA-007" in "05-policy-evaluation-engine.yml" carries "stage-pg-14" and "pending" and not "stage-h1"
         And each dry run printed "ledger apply: 0 suite(s) changed of 1"
@@ -91,7 +91,7 @@ Feature: engine_and_fixture_actions_h1_h1_case_switch_on
         And the cases tagged "active" are exactly the cases of "stage-h0" and "stage-h1", 30 cases
         And the cases tagged both "active" and "gate" are the same 30 cases
         And the gate's "OpaNet.Acceptance.MsTest.dll" TRX executed 34 tests and the verifier counts 34 TRX results and "ledgerCases" 30
-        And the harness stages "stage-h1, stage-h2, stage-h3, stage-h4, stage-h5, stage-h6" owe "30, 58, 43, 47, 14, 10"
+        And the harness stages "stage-h1, stage-h2, stage-h3, stage-h4, stage-h5, stage-h6" owe "30, 53, 43, 47, 14, 10"
 
     @service:repo-tree @gate
     Scenario: SEC-027 move is re-derived, not hand-edited

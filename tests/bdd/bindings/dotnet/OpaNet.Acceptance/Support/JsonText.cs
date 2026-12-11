@@ -32,7 +32,8 @@ public static class JsonText
 
     /// <summary>
     /// Returns <paramref name="json"/> as a suite value: objects as <see cref="OrderedMap"/> in document order, arrays
-    /// as lists, integers as <see cref="long"/> (other numbers as <see cref="double"/>).
+    /// as lists, integers as <see cref="long"/>, integers beyond it as <see cref="decimal"/> while that holds them
+    /// exactly (other numbers as <see cref="double"/>).
     /// </summary>
     /// <param name="json">The JSON text.</param>
     public static object? Read(string json)
@@ -65,6 +66,13 @@ public static class JsonText
                     return integer;
                 }
 
+                // An integer beyond long (json.unmarshal("12345678901234567890") + 1) stays exact as a decimal, which is
+                // IConvertible like the other number captures; a double would round it to 17 significant digits.
+                if (IsIntegerLiteral(element.GetRawText()) && element.TryGetDecimal(out var big))
+                {
+                    return big;
+                }
+
                 return element.GetDouble();
             case JsonValueKind.True:
                 return true;
@@ -74,6 +82,8 @@ public static class JsonText
                 return null;
         }
     }
+
+    private static bool IsIntegerLiteral(string raw) => raw.AsSpan().IndexOfAny('.', 'e', 'E') < 0;
 
     private static void WriteValue(Utf8JsonWriter writer, object? value, string what)
     {

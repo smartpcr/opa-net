@@ -1077,7 +1077,7 @@ tests:
     description: >-
       REGO-023 Multiple rule definitions. OpaNet scenario(s): E2E-P4-16, E2E-P3-14, PAR-ENG-01. The candidate count is read
       from the Index trace event; engine.inspect ruleIndex takes no input yet (proposal).
-    tags: [REGO-023, p0, E2E-P4-16, E2E-P3-14, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-h2]
+    tags: [REGO-023, p0, E2E-P4-16, E2E-P3-14, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-pg-14]
     setup:
       - action: fixture.workspace
       - action: fixture.generate
@@ -1200,7 +1200,7 @@ tests:
             equals: 0
   - name: rego-026-function-arguments-and-return-values
     description: 'REGO-026 Function arguments and return values. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01.'
-    tags: [REGO-026, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-h2]
+    tags: [REGO-026, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-pg-07]
     steps:
       - given: corpus case "functions/basic call" calling data.test.foo("how do you do?", y) in output-argument form
         action: engine.build
@@ -1707,7 +1707,7 @@ tests:
   - name: rego-039-data-and-function-replacement-using-with
     description: >-
       REGO-039 Data and function replacement using with. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01.
-    tags: [REGO-039, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-h2]
+    tags: [REGO-039, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-pg-13]
     steps:
       - given: corpus directory "withkeyword" (45 files)
         action: engine.build
@@ -1731,11 +1731,11 @@ tests:
             equals: 0
           - var: arity.pass
             equals: 1
-      - and: the 4 cases calling a missing builtin are classified unsupported_builtin, not failed
+      - and: no case calls a missing builtin (opa 1.23.0 runs all of them; the product leaves 21 cases in 4 files unsupported_builtin)
         action: core.noop
         asserts:
           - var: run.unsupported
-            equals: 4
+            equals: 0
   - name: rego-040-rule-metadata-and-annotations
     description: >-
       REGO-040 Rule metadata and annotations. OpaNet scenario(s): PAR-LANG-03, PAR-LANG-04, E2E-P3-11.

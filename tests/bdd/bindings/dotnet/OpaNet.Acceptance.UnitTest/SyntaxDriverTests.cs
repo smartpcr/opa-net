@@ -161,6 +161,14 @@ public sealed class SyntaxDriverTests
     }
 
     [TestMethod]
+    public void Read_IntegerBeyondLong_KeepsEveryDigit()
+    {
+        JsonText.Read("12345678901234567891").Should().BeOfType<decimal>().Which.Should().Be(12345678901234567891m);
+        JsonText.Write(JsonText.Read("[12345678901234567891]"), "big").Should().Be("[12345678901234567891]");
+        JsonText.Read("1e20").Should().BeOfType<double>();
+    }
+
+    [TestMethod]
     [DataRow("range: { startLine: 3, endLine: 2 }", "before its start line")]
     [DataRow("range: { endLine: 2 }", "'range.startLine' is required")]
     [DataRow("range: { startLine: 1, columns: 2 }", "unknown key 'columns'")]

@@ -240,12 +240,12 @@ tests:
         action: engine.eval
         query: startswith("abc", "b")
         captureAs: second
-      - then: the first is true and the second is undefined
+      - then: the first is true and the second is false (opa 1.23.0 eval returns a defined false)
         action: core.noop
         asserts:
           - var: first.value
             isTrue: true
-          - var: second.defined
+          - var: second.value
             isFalse: true
           - var: second.error
             isNull: true
@@ -275,8 +275,13 @@ tests:
         asserts:
           - var: eval.value
             matches: ^ABC$
-          - var: eval.value
-            notEquals: abc
+      - and: it is "ABC" case for case, not "abc" (the suite's string asserts ignore case)
+        action: engine.eval
+        query: upper("abc") == "ABC"
+        captureAs: exact
+        asserts:
+          - var: exact.value
+            isTrue: true
       - and: corpus case strings/test-strings-0902 passes
         action: conformance.run
         cases: [strings/test-strings-0902.yaml#strings/upper]
@@ -406,12 +411,12 @@ tests:
         action: engine.eval
         query: is_number("2")
         captureAs: text
-      - then: the first is true and the second is undefined
+      - then: the first is true and the second is false (opa 1.23.0 eval returns a defined false)
         action: core.noop
         asserts:
           - var: number.value
             isTrue: true
-          - var: text.defined
+          - var: text.value
             isFalse: true
           - var: text.error
             isNull: true
@@ -538,7 +543,7 @@ tests:
             isTrue: true
   - name: blt-016-base64-encoding
     description: 'BLT-016 Base64 encoding. OpaNet scenario(s): E2E-P4-16.'
-    tags: [BLT-016, p0, E2E-P4-16, in-process, gate, existing, cover, pending, stage-h2]
+    tags: [BLT-016, p0, E2E-P4-16, in-process, gate, existing, cover, pending, stage-pg-04]
     steps:
       - given: a default RegoEngineBuilder
         action: engine.build

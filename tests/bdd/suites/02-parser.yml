@@ -200,6 +200,8 @@ tests:
       on a tab-indented module with a line comment and blank lines, and a space-indented module (proposal syntax.corpus sweeps
       all).
     tags: [PAR-004, p1, E2E-P2-01, E2E-P2-10, E2E-P2-11, PAR-CLI-07, golden, gate, existing, cover, pending, stage-h2]
+    setup:
+      - action: fixture.workspace
     steps:
       - given: every corpus module, including line comments, blank lines and tab and space indentation
         action: core.set
@@ -207,9 +209,13 @@ tests:
           tabs: "package test\n\nf := 1 # a rule\n\np := y if {\n\ty = count([1, 2, 3]) with count as f\n}\n"
           spaces: "package foo\nimport data.foo.as as my_if\n\np if {\n  my_if.bar == 42\n  data.foo.as.bar == 42\n}\n"
         captureAs: src
+      - and: the tab-indented module is written at the corpus path opa parsed it from, which its comment locations name
+        action: fixture.writeFiles
+        files:
+          withkeyword/test-with-function-mocks-issue-5299/3/0.rego: ${capture.src.tabs}
       - when: it is parsed, printed back, written as AST JSON
         action: syntax.parse
-        source: ${capture.src.tabs}
+        path: withkeyword/test-with-function-mocks-issue-5299/3/0.rego
         regoVersion: 1
         jsonInclude: [comments]
         captureAs: tabs
@@ -256,6 +262,8 @@ tests:
       PAR-005 Parse multiline expressions. OpaNet scenario(s): PAR-005, E2E-P2-01, E2E-P2-10. The committed parse goldens
       carry no term locations, so the location clause needs goldens regenerated with --json-include locations (proposal).
     tags: [PAR-005, p0, E2E-P2-01, E2E-P2-10, golden, gate, existing, cover, pending, stage-h2]
+    setup:
+      - action: fixture.workspace
     steps:
       - given: corpus modules with array, object and comprehension literals spanning several lines
         action: core.set
@@ -300,9 +308,14 @@ tests:
         regoVersion: 1
         jsonInclude: [comments]
         captureAs: lit
+      - and: the multi-line template string module is written at the corpus path opa parsed it from, which its comment
+          locations name
+        action: fixture.writeFiles
+        files:
+          stringinterpolation/test-string_interpolation_multi-line/4/0.rego: ${capture.src.template}
       - and: the multi-line template string module is parsed and lowered
         action: syntax.parse
-        source: ${capture.src.template}
+        path: stringinterpolation/test-string_interpolation_multi-line/4/0.rego
         regoVersion: 1
         jsonInclude: [comments]
         captureAs: tpl
