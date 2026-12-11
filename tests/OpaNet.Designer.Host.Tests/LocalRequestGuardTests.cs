@@ -12,6 +12,7 @@ using FluentAssertions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using OpaNet.Rego.Designer;
 using OpaNet.TestFixtures;
+using OpaNet.TestFixtures.Designer;
 
 /// <summary>DNS-rebinding and cross-site protection of the unauthenticated host (<see cref="LocalRequestGuard"/>).</summary>
 [TestClass]

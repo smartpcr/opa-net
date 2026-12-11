@@ -13,6 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using OpaNet.Rego.Designer;
 using OpaNet.TestFixtures;
+using OpaNet.TestFixtures.Designer;
 
 /// <summary>
 /// Stage 1.1: the gate runner's ambient <c>OTEL_EXPORTER_OTLP_*</c> variables reach an in-process designer host unless

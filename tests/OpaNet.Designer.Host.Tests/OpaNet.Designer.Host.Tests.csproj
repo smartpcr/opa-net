@@ -22,6 +22,14 @@
     <ProjectReference Include="..\..\src\OpaNet.Designer.Host\OpaNet.Designer.Host.csproj" />
     <ProjectReference Include="..\..\src\OpaNet.LanguageServer\OpaNet.LanguageServer.csproj" />
     <ProjectReference Include="..\OpaNet.TestFixtures\OpaNet.TestFixtures.csproj" />
+    <!-- DesignerHostFactory (moved there by Stage 5.3, D-33 (a)). -->
+    <ProjectReference Include="..\OpaNet.TestFixtures.Designer\OpaNet.TestFixtures.Designer.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Preservation baselines of the DesignerHostFactory move, compared by HarnessBaselineTests (architecture 9.5).
+         WithCulture=false: AssignCulture would otherwise read designer-host-factory.premove.cs.txt as Czech ("cs") and move it into a satellite assembly. -->
+    <EmbeddedResource Include="..\..\testdata\harness-baselines\designer-host\*" LogicalName="harness-baselines/designer-host/%(Filename)%(Extension)" WithCulture="false" Visible="false" />
   </ItemGroup>
 
 </Project>

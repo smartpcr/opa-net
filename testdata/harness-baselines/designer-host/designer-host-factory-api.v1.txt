@@ -1,0 +1,4 @@
+<ns>.DesignerHostFactory: constructor public DesignerHostFactory(System.String webRootPath = null, System.Action<Microsoft.Extensions.DependencyInjection.IServiceCollection> configureTestServices = null, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> settings = null)
+<ns>.DesignerHostFactory: method protected override System.Void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder builder)
+<ns>.DesignerHostFactory: method public System.Threading.Tasks.Task<System.Net.WebSockets.WebSocket> ConnectLspAsync(System.Threading.CancellationToken cancellationToken = null)
+<ns>.DesignerHostFactory: type public sealed class : Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<OpaNet.Rego.Designer.Program>, System.IAsyncDisposable, System.IDisposable

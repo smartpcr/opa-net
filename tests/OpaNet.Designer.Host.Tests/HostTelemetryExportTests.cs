@@ -16,6 +16,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using OpaNet.Rego;
 using OpaNet.Rego.Designer.Lsp;
 using OpaNet.Rego.LanguageServer;
+using OpaNet.TestFixtures.Designer;
 using OpenTelemetry;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;

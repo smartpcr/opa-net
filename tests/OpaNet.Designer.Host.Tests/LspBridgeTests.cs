@@ -22,6 +22,7 @@ using OpaNet.Rego.Designer.Lsp;
 using OpaNet.Rego.LanguageServer;
 using OpaNet.Rego.LanguageServer.Analysis;
 using OpaNet.Rego.LanguageServer.Protocol;
+using OpaNet.TestFixtures.Designer;
 using StreamJsonRpc;
 
 /// <summary>
