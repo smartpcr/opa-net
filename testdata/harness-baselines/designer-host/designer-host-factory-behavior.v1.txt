@@ -1,0 +1,9 @@
+default.settings.Harness:Sentinel	<null>
+default.webRootIsProjectWwwroot	true
+lsp.connect	Open Closed /lsp
+services.sentinel	same-instance
+settings.Harness:Sentinel	s-1
+settings.Workspace:Root	<root>/ws
+static.probe	200 99d34b913add2aa30fd9eeebf9c6e1e7258f682ecc3def69647b452c70f48f03
+staticWebAssets	<root>/web/no.staticwebassets.runtime.json
+webRoot	<root>/web

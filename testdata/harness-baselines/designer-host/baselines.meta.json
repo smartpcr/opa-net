@@ -1,0 +1,49 @@
+{
+  "schema": "opanet-harness-baselines/v1",
+  "move": "H4-designer-host-factory",
+  "movedPaths": [
+    "tests/OpaNet.Designer.Host.Tests/DesignerHostFactory.cs"
+  ],
+  "entries": [
+    {
+      "file": "designer-host-factory-api.v1.txt",
+      "capturedAtCommit": "8d316415e380381e2c3afb680371aecfac842ec0",
+      "captureTest": "OpaNet.Designer.Host.Tests.HarnessBaselineCapture.CaptureDesignerHostFactoryBaselines",
+      "command": "dotnet test tests/OpaNet.Designer.Host.Tests -c Release --filter \"FullyQualifiedName~HarnessBaselineCapture\" --logger \"trx;LogFileName=capture.trx\" --results-directory <out>/trx",
+      "environment": {
+        "OPANET_CAPTURE_BASELINES": "<out>/files"
+      },
+      "sha256": "510b2edb65196270a80a1d1ca0ae3a34e2117186e237add31590660d89b7b9cf"
+    },
+    {
+      "file": "designer-host-factory-behavior.v1.txt",
+      "capturedAtCommit": "8d316415e380381e2c3afb680371aecfac842ec0",
+      "captureTest": "OpaNet.Designer.Host.Tests.HarnessBaselineCapture.CaptureDesignerHostFactoryBaselines",
+      "command": "dotnet test tests/OpaNet.Designer.Host.Tests -c Release --filter \"FullyQualifiedName~HarnessBaselineCapture\" --logger \"trx;LogFileName=capture.trx\" --results-directory <out>/trx",
+      "environment": {
+        "OPANET_CAPTURE_BASELINES": "<out>/files"
+      },
+      "sha256": "18a3a366ff6a454c298a5c6b84ec66e07db2176f0eadc14c5b777b4b29147a99"
+    },
+    {
+      "file": "designer-host-factory.premove.cs.txt",
+      "capturedAtCommit": "8d316415e380381e2c3afb680371aecfac842ec0",
+      "captureTest": "OpaNet.Designer.Host.Tests.HarnessBaselineCapture.CaptureDesignerHostFactoryBaselines",
+      "command": "dotnet test tests/OpaNet.Designer.Host.Tests -c Release --filter \"FullyQualifiedName~HarnessBaselineCapture\" --logger \"trx;LogFileName=capture.trx\" --results-directory <out>/trx",
+      "environment": {
+        "OPANET_CAPTURE_BASELINES": "<out>/files"
+      },
+      "sha256": "c62e6e507935d789b639c9ab9f6c9e4a80d7c4619724a83219a4c58668a9f116"
+    },
+    {
+      "file": "moved-test-inventory.v1.txt",
+      "capturedAtCommit": "8d316415e380381e2c3afb680371aecfac842ec0",
+      "captureTest": "OpaNet.Designer.Host.Tests.HarnessBaselineCapture.CaptureDesignerHostFactoryBaselines",
+      "command": "dotnet test tests/OpaNet.Designer.Host.Tests -c Release --filter \"FullyQualifiedName~HarnessBaselineCapture\" --logger \"trx;LogFileName=capture.trx\" --results-directory <out>/trx",
+      "environment": {
+        "OPANET_CAPTURE_BASELINES": "<out>/files"
+      },
+      "sha256": "6a5cabffd47cc52918596f0a80eccb3a72ce81d97daa9283dce7d328cd3489db"
+    }
+  ]
+}
