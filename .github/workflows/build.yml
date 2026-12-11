@@ -44,7 +44,11 @@ jobs:
         shell: bash
         run: npm ci && npm test && npm run typecheck:e2e && npm run build
 
+      # The GitHub Packages NuGet feed (NuGet.config source `GitHub`) answers 401 to anonymous requests, even for the
+      # public Smartpcr.BddSuite packages; NuGet reads this step-scoped variable as that source's credentials.
       - name: Restore dependencies
+        env:
+          NuGetPackageSourceCredentials_GitHub: Username=${{ github.actor }};Password=${{ secrets.GITHUB_TOKEN }}
         run: dotnet restore ${{ env.SOLUTION_FILE }}
 
       - name: Build
@@ -77,8 +81,11 @@ jobs:
         shell: pwsh
         run: pwsh scripts/verify-acceptance-run.ps1 -ResultsDirectory TestResults
 
-      # Story harness:IMPLEMENT-E2E-USING- ES-1.02/ES-1.03 (service:vstest-trx): the OpaNet.Acceptance.MsTest TRX reports
-      # total 0 and notExecuted 0, and the OpaNet.Acceptance.UnitTest TRX has no CiOnlyFilterCanaryTests result and 0 failed.
+      # Story harness:IMPLEMENT-E2E-USING- ES-1.02/ES-1.03 (service:vstest-trx): the OpaNet.Acceptance.MsTest TRX runs
+      # exactly the active cases of the closed stages (total = executed = the expectedTrxTests count of
+      # acceptance-expected.json, 0 at H0 and 34 since Stage 2.4) with notExecuted 0 and failed 0, and the
+      # OpaNet.Acceptance.UnitTest TRX has no CiOnlyFilterCanaryTests result and 0 failed. TRX names such as
+      # `<host>_<time>_net10.0[1].trx` hold wildcard brackets, so every read is -LiteralPath.
       - name: Check the acceptance TRX files
         if: always() && steps.detect-tests.outputs.has-tests == 'true'
         shell: pwsh
@@ -87,22 +94,23 @@ jobs:
           $ns = @{ t = 'http://microsoft.com/schemas/VisualStudio/TeamTest/2010' }
           function Get-Trx([string] $Dll) {
             $found = Get-ChildItem TestResults -Filter *.trx | Where-Object {
-              $xml = [xml](Get-Content $_.FullName -Raw)
+              $xml = [xml](Get-Content -LiteralPath $_.FullName -Raw)
               $mentions = @(Select-Xml -Xml $xml -XPath '//t:UnitTest/@storage' -Namespace $ns | ForEach-Object { $_.Node.Value }) +
                 @(Select-Xml -Xml $xml -XPath '//t:RunInfo/t:Text' -Namespace $ns | ForEach-Object { $_.Node.InnerText })
               @($mentions | Where-Object { $_ -match [regex]::Escape($Dll) }).Count -gt 0
             }
             if (@($found).Count -ne 1) { throw "Expected exactly one TRX for $Dll, found $(@($found).Count)." }
-            [xml](Get-Content @($found)[0].FullName -Raw)
+            [xml](Get-Content -LiteralPath @($found)[0].FullName -Raw)
           }
           function Get-Counter([xml] $Trx, [string] $Name) {
             [int](Select-Xml -Xml $Trx -XPath '//t:ResultSummary/t:Counters' -Namespace $ns).Node.GetAttribute($Name)
           }
 
+          $expected = @((Get-Content -LiteralPath TestResults/acceptance-expected.json -Raw | ConvertFrom-Json).expectedTrxTests).Count
           $suites = Get-Trx 'OpaNet.Acceptance.MsTest.dll'
-          foreach ($name in 'total', 'notExecuted', 'executed', 'failed') {
-            $value = Get-Counter $suites $name
-            if ($value -ne 0) { throw "OpaNet.Acceptance.MsTest.dll TRX: $name = $value, expected 0 (no case carries 'active')." }
+          foreach ($pair in @(@('total', $expected), @('executed', $expected), @('notExecuted', 0), @('failed', 0))) {
+            $value = Get-Counter $suites $pair[0]
+            if ($value -ne $pair[1]) { throw "OpaNet.Acceptance.MsTest.dll TRX: $($pair[0]) = $value, expected $($pair[1]) (the active cases of the closed stages)." }
           }
 
           $unit = Get-Trx 'OpaNet.Acceptance.UnitTest.dll'
@@ -286,6 +294,8 @@ jobs:
         run: npm ci && npm test && npm run typecheck:e2e && npm run build
 
       - name: Restore dependencies
+        env:
+          NuGetPackageSourceCredentials_GitHub: Username=${{ github.actor }};Password=${{ secrets.GITHUB_TOKEN }}
         run: dotnet restore ${{ env.SOLUTION_FILE }}
 
       - name: Build

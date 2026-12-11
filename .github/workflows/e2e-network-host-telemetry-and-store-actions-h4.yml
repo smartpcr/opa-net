@@ -1,11 +1,15 @@
 # E2E for story harness:IMPLEMENT-E2E-USING-, Phase 5 "Network Host Telemetry and Store Actions H4", Stage 5.1 Loopback
-# HTTP Fixture and Stub Driver.
+# HTTP Fixture and Stub Driver and Stage 5.7 E2E Suite Opt In Job.
 # Setup (docs/stories/harness-IMPLEMENT-E2E-USING/e2e-scenarios.md, Phase 5): Type compose, but no CI job runs docker or
 # the compose file (tests/e2e/h4-network-host-store/docker-compose.yml is an optional local Linux reproduction only).
 # Stage 5.1 runs the real case.* and httpstub.* handlers in-process: each stub is a LoopbackHttpFixture, Kestrel inside
 # the test process on 127.0.0.1:0 (the OS assigns the port), reached by an HttpClient over loopback only. The hygiene
 # scenario runs TestHygieneTests from the built OpaNet.Syntax.Tests over the checkout, read-only. No scenario skips.
-# GitHub-hosted runners only, no secrets, nothing here publishes packages.
+# Stage 5.7 starts no child test run (D-28 (8) (d)): dotnet msbuild on the opt-in target only, WorkflowGuardTests' rules
+# in-process, finalize-closing-pr.ps1 under pwsh against gh/git shims, and git ls-files over the checkout.
+# GitHub-hosted runners only, nothing here publishes packages.
+# The only secret is the job's own GITHUB_TOKEN (permissions: packages: read), passed to NuGet as the credentials of
+# the GitHub Packages source in NuGet.config, which answers 401 to anonymous restores.
 #   - e2e: the Reqnroll scenarios of tests/Features/harness-IMPLEMENT-E2E-USING-/network-host-telemetry-and-store-actions-h4
 #          on both OSes, Debug and Release.
 # The plain solution gate (HttpStubDriverTests and LoopbackHttpFixtureTests included) runs once, in the build-and-test
@@ -20,6 +24,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 jobs:
   e2e:
@@ -42,6 +47,8 @@ jobs:
           global-json-file: global.json
 
       - name: Run e2e scenarios
+        env:
+          NuGetPackageSourceCredentials_GitHub: Username=${{ github.actor }};Password=${{ secrets.GITHUB_TOKEN }}
         run: dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj -p:OpaNetRunE2E=true --configuration ${{ matrix.configuration }} --filter "Category=e2e&TestCategory=phase-network-host-telemetry-and-store-actions-h4" --logger trx --logger "console;verbosity=detailed" --results-directory TestResults
 
       - name: Upload test results

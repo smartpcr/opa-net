@@ -25,6 +25,7 @@ services:
     build:
       context: ../../..
       dockerfile: tests/e2e/designer-host/Dockerfile.host
+      secrets: [nuget_github]
     user: "1000:1000"
     volumes:
       - workspaces:/workspaces
@@ -61,3 +62,9 @@ services:
 volumes:
   workspaces:
   hosturl:
+
+# The GitHub Packages source in NuGet.config answers 401 to anonymous restores; Dockerfile.host's publish reads this
+# BuildKit secret (empty when the variable is unset, so NuGet restores anonymously) and never bakes it into a layer.
+secrets:
+  nuget_github:
+    environment: NuGetPackageSourceCredentials_GitHub
