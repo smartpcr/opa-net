@@ -9,8 +9,10 @@ Feature: network_host_telemetry_and_store_actions_h4_designer_host_capture_tooli
     two runs byte-equal; with OPANET_CAPTURE_BASELINES set it writes them into that directory instead of a temp one.
     Gate provisioning: no docker, no socket and no service. The factory, the probe and the capture run in-process from
     the built OpaNet.Designer.Host.Tests (until Stage 5.3 moves the factory and updates these steps, D-26 (c)); the host
-    runs on ASP.NET Core TestServer (in memory). Every probe root and output directory is a TempDirFixture (under
-    OPANET_E2E_FS_ROOT when set, else the OS temp directory). Nothing skips.
+    runs on ASP.NET Core TestServer (in memory). The probe roots and OPANET_CAPTURE_BASELINES directories the steps create
+    are TempDirFixtures under OPANET_E2E_FS_ROOT when set, else the OS temp directory. The capture's own scratch output
+    directory (the gate run's and each rerun's) and the probe roots inside each capture are TempDirFixtures it creates
+    itself, always under the OS temp directory. Nothing skips.
 
     @service-designer-host @gate
     Scenario: Probe exercises every factory branch
