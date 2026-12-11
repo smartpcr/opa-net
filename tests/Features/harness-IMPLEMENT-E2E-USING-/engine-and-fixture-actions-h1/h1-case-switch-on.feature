@@ -33,13 +33,14 @@ Feature: engine_and_fixture_actions_h1_h1_case_switch_on
         And no workspace remains under that root afterwards
 
     @service:vstest-trx @gate
+    # Since the H2 closing candidate (Stage 3.5) the active set is the cases of every closed harness stage (D-19).
     Scenario: Gate executed exactly the H1 set
         Given the checked-out "tests/bdd/stages.yaml" has "stage-h1" closed with a closedIn matching "^pr-[0-9]+$" and owes 30
-        And every case tagged "active" carries "stage-h1"
+        And every case tagged "active" carries one of "stage-h1, stage-h2"
         When the gate runs the acceptance projects on this leg
         And "scripts/verify-acceptance-run.ps1" verifies the gate's results directory
         Then the verifier exits 0 with no violation
-        And the verifier's "ledgerCases" equals the number of "gate"-tagged "stage-h1" cases, which is the "stage-h1" owes
+        And the verifier's "ledgerCases" equals the number of "gate"-tagged "stage-h1, stage-h2" cases, which is the "stage-h1, stage-h2" owes
         And the verifier's "missing", "unexpected", "duplicates" and "failed" lists are all empty
 
     @service:repo-tree @gate
@@ -67,7 +68,7 @@ Feature: engine_and_fixture_actions_h1_h1_case_switch_on
         And the built "suiterun ledger apply tests/bdd/suites/05-policy-evaluation-engine.yml --dry-run" runs over the checkout
         Then every suiterun run exited 0 and "ledger check" printed "0 error(s)"
         And "stage-pg-06" lists "CMP-014" in its cases and owes 4
-        And "stage-pg-14" lists "EVA-007" in its cases and owes 6
+        And "stage-pg-14" lists "EVA-007" in its cases and owes 7
         And "CMP-014" in "03-compiler.yml" carries "stage-pg-06" and "pending" and not "stage-h1"
         And "EVA-007" in "05-policy-evaluation-engine.yml" carries "stage-pg-14" and "pending" and not "stage-h1"
         And each dry run printed "ledger apply: 0 suite(s) changed of 1"
@@ -88,10 +89,10 @@ Feature: engine_and_fixture_actions_h1_h1_case_switch_on
         And the gate runs the acceptance projects on this leg
         And "scripts/verify-acceptance-run.ps1" verifies the gate's results directory
         Then that run exits 0 and every scenario of each of the five features is "Passed"
-        And the cases tagged "active" are exactly the cases of "stage-h0" and "stage-h1", 30 cases
-        And the cases tagged both "active" and "gate" are the same 30 cases
-        And the gate's "OpaNet.Acceptance.MsTest.dll" TRX executed 34 tests and the verifier counts 34 TRX results and "ledgerCases" 30
-        And the harness stages "stage-h1, stage-h2, stage-h3, stage-h4, stage-h5, stage-h6" owe "30, 58, 43, 47, 14, 10"
+        And the cases tagged "active" are exactly the cases of "stage-h0" and "stage-h1, stage-h2", 84 cases
+        And the cases tagged both "active" and "gate" are the same 84 cases
+        And the gate's "OpaNet.Acceptance.MsTest.dll" TRX executed 88 tests and the verifier counts 88 TRX results and "ledgerCases" 84
+        And the harness stages "stage-h1, stage-h2, stage-h3, stage-h4, stage-h5, stage-h6" owe "30, 54, 43, 47, 14, 10"
 
     @service:repo-tree @gate
     Scenario: SEC-027 move is re-derived, not hand-edited
@@ -106,7 +107,8 @@ Feature: engine_and_fixture_actions_h1_h1_case_switch_on
     Scenario: Generated H1 tests start their cases
         Given the generated OpaNet.Acceptance.MsTest project built in this configuration
         When the gate runs the acceptance projects on this leg
-        Then every test in the "OpaNet.Acceptance.MsTest.dll" TRX belongs to an "active" "stage-h1" case
+        # Since Stage 3.5 the gate runs the cumulative active set of the closed stages (D-19).
+        Then every test in the "OpaNet.Acceptance.MsTest.dll" TRX belongs to an "active" case of "stage-h1, stage-h2"
         And the TRX holds no test that failed at "case.begin"
         And the journal holds one distinct CaseKey per expanded test of that TRX
 

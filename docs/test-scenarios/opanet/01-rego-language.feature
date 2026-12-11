@@ -269,7 +269,7 @@ Feature: Rego language
     Given corpus directory "withkeyword" (45 files)
     When the conformance gate runs it
     Then every runnable case passes, including "withkeyword/builtin: direct call, arity 1" and the function-mock cases
-    And the 4 cases calling a missing builtin are classified unsupported_builtin, not failed
+    And the 21 cases (in 4 files) calling a missing builtin are classified unsupported_builtin, not failed
 
   @REGO-040 @p1 @PAR-LANG-03 @PAR-LANG-04 @E2E-P3-11 @in-process @gate @planned
   Scenario: REGO-040 - Rule metadata and annotations

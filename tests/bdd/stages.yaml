@@ -31,10 +31,10 @@ stages:
       engine.build, engine.eval, engine.inspect, engine.dispose, compile.check, syntax.parse, syntax.format]
   - id: stage-h2
     kind: harness
-    status: open
-    closedIn: null
+    status: closed
+    closedIn: pr-167
     needs: [stage-h1]
-    owes: 58
+    owes: 54
     provides: [conformance.run, golden.compare]
   - id: stage-h3
     kind: harness
@@ -79,8 +79,8 @@ stages:
     status: open
     closedIn: null
     needs: [stage-h1, stage-h2]
-    owes: 2
-    cases: [BLT-015, BLT-017]
+    owes: 3
+    cases: [BLT-015, BLT-016, BLT-017]
   - id: stage-pg-05
     kind: product
     status: open
@@ -100,8 +100,8 @@ stages:
     status: open
     closedIn: null
     needs: [stage-h2]
-    owes: 3
-    cases: [BLT-031, BLT-032, BLT-033]
+    owes: 4
+    cases: [BLT-031, BLT-032, BLT-033, REGO-026]
   - id: stage-pg-08
     kind: product
     status: open
@@ -149,8 +149,8 @@ stages:
     status: open
     closedIn: null
     needs: [stage-h2, stage-h3, stage-h4]
-    owes: 6
-    cases: [CMP-005, CMP-015, EVA-007, EVA-015, REGO-012, REGO-028]
+    owes: 7
+    cases: [CMP-005, CMP-015, EVA-007, EVA-015, REGO-012, REGO-023, REGO-028]
   - id: stage-pg-17
     kind: product
     status: open
@@ -184,10 +184,10 @@ stages:
     kind: product
     status: open
     closedIn: null
-    needs: [stage-h3, stage-h5]
-    owes: 15
+    needs: [stage-h2, stage-h3, stage-h5]
+    owes: 16
     cases: [BND-006, BND-009, BND-013, BND-022, BND-023, BND-024, BND-025, BND-026, BND-027, CPT-010, CPT-014, CPT-017,
-      FUZ-007, FUZ-008, SEC-015]
+      FUZ-007, FUZ-008, SEC-015, CMP-020]
   - id: stage-pg-22
     kind: product
     status: open

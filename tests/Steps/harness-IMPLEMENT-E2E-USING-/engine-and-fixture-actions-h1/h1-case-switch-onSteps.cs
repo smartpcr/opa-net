@@ -201,11 +201,12 @@ public sealed class H1CaseSwitchOnSteps
     }
 
     [Then("the verifier's {string} equals the number of {string}-tagged {string} cases, which is the {string} owes")]
-    public void ThenLedgerCasesEqualsOwes(string field, string tag, string stage, string owesStage)
+    public void ThenLedgerCasesEqualsOwes(string field, string tag, string stages, string owesStages)
     {
-        var cases = AllCases().Count(c => c.Tags.Contains(tag) && c.Tags.Contains(stage));
-        ((int)this.run!.Verification![field]!).Should().Be(cases, "the gate executed exactly the {0}-tagged {1} cases (D-19)", tag, stage);
-        cases.Should().Be(Stage(owesStage).Owes);
+        var ids = SplitList(stages);
+        var cases = AllCases().Count(c => c.Tags.Contains(tag) && ids.Any(c.Tags.Contains));
+        ((int)this.run!.Verification![field]!).Should().Be(cases, "the gate executed exactly the {0}-tagged {1} cases (D-19)", tag, stages);
+        cases.Should().Be(SplitList(owesStages).Sum(id => Stage(id).Owes));
     }
 
     [Then("the verifier's {string}, {string}, {string} and {string} lists are all empty")]
@@ -252,13 +253,15 @@ public sealed class H1CaseSwitchOnSteps
         Stage(second).IsClosed.Should().BeTrue();
     }
 
-    [Then("every test in the {string} TRX belongs to an {string} {string} case")]
-    public void ThenEveryTestBelongsToTheStage(string dll, string tag, string stage)
+    [Then("every test in the {string} TRX belongs to an {string} case of {string}")]
+    public void ThenEveryTestBelongsToTheStages(string dll, string tag, string stages)
     {
         dll.Should().Be($"{MsTestProject}.dll");
-        var cases = ActiveStageCases(stage, tag);
+        var ids = SplitList(stages);
+        ids.Should().OnlyContain(id => Stage(id).IsClosed, "the gate's active set is the cases of the closed stages (D-19)");
+        var cases = ids.SelectMany(id => ActiveStageCases(id, tag)).ToList();
         Results(this.run!.MsTestTrx).Where(r => !cases.Any(c => BelongsTo(r.Name, c.Name))).Select(r => r.Name)
-            .Should().BeEmpty("the gate runs only the active {0} cases", stage);
+            .Should().BeEmpty("the gate runs only the active {0} cases", stages);
     }
 
     [Then("the TRX holds no test that failed at {string}")]
@@ -291,9 +294,13 @@ public sealed class H1CaseSwitchOnSteps
         entry.Owes.Should().Be(owes);
     }
 
-    [Given("every case tagged {string} carries {string}")]
-    public void GivenEveryActiveCaseCarries(string tag, string stage) =>
-        AllCases().Where(c => c.Tags.Contains(tag) && !c.Tags.Contains(stage)).Select(c => c.Name).Should().BeEmpty();
+    [Given("every case tagged {string} carries one of {string}")]
+    public void GivenEveryActiveCaseCarries(string tag, string stages)
+    {
+        var ids = SplitList(stages);
+        AllCases().Where(c => c.Tags.Contains(tag) && !ids.Any(c.Tags.Contains)).Select(c => c.Name).Should().BeEmpty();
+        ids.Should().OnlyContain(id => Stage(id).IsClosed, "the active set is the cases of the closed stages (D-19)");
+    }
 
     [Given("the checked-out {string} and suites")]
     public void GivenTheCheckout(string stages)
@@ -458,7 +465,8 @@ public sealed class H1CaseSwitchOnSteps
     {
         var all = AllCases();
         var tagged = all.Where(c => c.Tags.Contains(tag)).Select(c => c.Key).ToList();
-        var ofStages = all.Where(c => c.Tags.Contains(first) || c.Tags.Contains(second)).Select(c => c.Key).ToList();
+        var stages = SplitList(first).Concat(SplitList(second)).ToList();
+        var ofStages = all.Where(c => stages.Any(c.Tags.Contains)).Select(c => c.Key).ToList();
         tagged.Should().BeEquivalentTo(ofStages).And.HaveCount(count);
     }
 

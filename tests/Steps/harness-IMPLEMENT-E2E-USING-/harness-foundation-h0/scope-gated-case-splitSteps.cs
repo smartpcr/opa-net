@@ -329,15 +329,23 @@ public sealed class ScopeGatedCaseSplitSteps
     }
 
     [Then("the harness owes {string} are the pre-split owes {string} plus the remainder stages of the split ids, less the HC-23 moves {string} out of {string}")]
-    public void ThenTheHarnessOwesReconcile(string owes, string preSplitOwes, string moves, string movedFrom)
+    public void ThenTheHarnessOwesReconcile(string owes, string preSplitOwes, string moves, string movedFrom) =>
+        this.ReconcileHarnessOwes(owes, preSplitOwes, [(moves, movedFrom)]);
+
+    [Then("the harness owes {string} are the pre-split owes {string} plus the remainder stages of the split ids, less the HC-23 moves {string} out of {string} and {string} out of {string}")]
+    public void ThenTheHarnessOwesReconcileTwoStages(string owes, string preSplitOwes, string moves, string movedFrom, string moreMoves, string moreMovedFrom) =>
+        this.ReconcileHarnessOwes(owes, preSplitOwes, [(moves, movedFrom), (moreMoves, moreMovedFrom)]);
+
+    private void ReconcileHarnessOwes(string owes, string preSplitOwes, (string Moves, string From)[] groups)
     {
         var actual = this.HarnessOwes();
         actual.Should().Equal(ParseTotals(owes));
         this.preSplit = ParseTotals(preSplitOwes);
         var plan = File.ReadAllText(RepoPath(ProductPlan));
         plan.Should().Contain($"pre-split harness totals ({preSplitOwes})");
-        this.hc23Moves = SplitList(moves).ToList();
-        foreach (var id in this.hc23Moves)
+        var movedOutOf = groups.SelectMany(g => SplitList(g.Moves).Select(id => (Id: id, g.From))).ToList();
+        this.hc23Moves = movedOutOf.Select(m => m.Id).ToList();
+        foreach (var (id, movedFrom) in movedOutOf)
         {
             plan.Should().Contain($"| {id} (", "table 7.1 lists the HC-23 move of {0}", id);
             var owed = this.cases.Where(c => CatalogId(c) == id && Stages(c).Count > 0).Should().ContainSingle(id).Subject;
@@ -349,7 +357,7 @@ public sealed class ScopeGatedCaseSplitSteps
         for (var h = 1; h <= 6; h++)
         {
             var moved = this.splitIds.Count(s => s.Remainder == $"stage-h{h}");
-            var movedOut = movedFrom == $"stage-h{h}" ? this.hc23Moves.Count : 0;
+            var movedOut = movedOutOf.Count(m => m.From == $"stage-h{h}");
             actual[h - 1].Should().Be(this.preSplit[h - 1] + moved - movedOut, "stage-h{0} gained {1} split remainder(s) and lost {2} HC-23 move(s)", h, moved, movedOut);
         }
     }

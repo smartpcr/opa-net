@@ -191,10 +191,10 @@ whose coverage is *existing* (the behavior is proven today) need no product stag
 
 | Suite | H1 | H2 | H3 | H4 | H5 | H6 | Product stages | Defer | Out | Total |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| [01-rego-language](../../tests/bdd/suites/01-rego-language.yml) | 1 | 32 | 3 | 0 | 1 | 0 | 3 | 0 | 0 | 40 |
+| [01-rego-language](../../tests/bdd/suites/01-rego-language.yml) | 1 | 30 | 3 | 0 | 1 | 0 | 5 | 0 | 0 | 40 |
 | [02-parser](../../tests/bdd/suites/02-parser.yml) | 2 | 4 | 3 | 1 | 0 | 0 | 3 | 1 | 0 | 14 |
-| [03-compiler](../../tests/bdd/suites/03-compiler.yml) | 3 | 3 | 6 | 0 | 0 | 0 | 5 | 0 | 8 | 25 |
-| [04-built-in-functions](../../tests/bdd/suites/04-built-in-functions.yml) | 2 | 13 | 0 | 0 | 0 | 0 | 28 | 0 | 0 | 43 |
+| [03-compiler](../../tests/bdd/suites/03-compiler.yml) | 3 | 2 | 6 | 0 | 0 | 0 | 6 | 0 | 8 | 25 |
+| [04-built-in-functions](../../tests/bdd/suites/04-built-in-functions.yml) | 2 | 12 | 0 | 0 | 0 | 0 | 29 | 0 | 0 | 43 |
 | [05-policy-evaluation-engine](../../tests/bdd/suites/05-policy-evaluation-engine.yml) | 5 | 5 | 4 | 6 | 0 | 0 | 9 | 0 | 1 | 30 |
 | [06-policy-management](../../tests/bdd/suites/06-policy-management.yml) | 5 | 1 | 0 | 6 | 0 | 0 | 0 | 0 | 12 | 24 |
 | [07-data-management](../../tests/bdd/suites/07-data-management.yml) | 0 | 0 | 1 | 0 | 1 | 0 | 0 | 0 | 17 | 19 |
@@ -221,16 +221,28 @@ whose coverage is *existing* (the behavior is proven today) need no product stag
 | [28-application-and-authorization-integration](../../tests/bdd/suites/28-application-and-authorization-integration.yml) | 0 | 0 | 0 | 0 | 0 | 8 | 4 | 18 | 3 | 33 |
 | [29-extensibility-and-plugins](../../tests/bdd/suites/29-extensibility-and-plugins.yml) | 0 | 0 | 0 | 1 | 0 | 0 | 1 | 1 | 15 | 18 |
 | [30-fuzz-and-regression-testing](../../tests/bdd/suites/30-fuzz-and-regression-testing.yml) | 0 | 0 | 1 | 0 | 8 | 0 | 7 | 2 | 2 | 20 |
-| **Total** | **30** | **58** | **43** | **47** | **14** | **10** | **129** | **72** | **305** | **708** |
+| **Total** | **30** | **54** | **43** | **47** | **14** | **10** | **133** | **72** | **305** | **708** |
 
-202 cases close with the harness stages alone (H1 to H6); 129 wait for a product stage; 72 wait for the vote; 305
-are out of scope. Stage 2.4 moved three H1 cases to product stages under HC-23 (H1 33 to 30, product 126 to 129):
+198 cases close with the harness stages alone (H1 to H6); 133 wait for a product stage; 72 wait for the vote; 305
+are out of scope. Stage 2.4 moved three H1 cases and Stage 3.5 four H2 cases to product stages under HC-23 (H1 33 to 30,
+H2 58 to 54, product 126 to 133):
 
 | Case | Was | Now | Cause |
 | --- | --- | --- | --- |
 | SEC-027 (18) | H1 | PG-17 | `engine.build` `services.timeProvider`/`autoAdvanceMs`: no `TimeProvider` seam on the facade (D-17 (d)). |
 | CMP-014 (03) | H1 | PG-06 | The policy calls `glob.match`, which the product does not implement yet. |
 | EVA-007 (05) | H1 | PG-14 | The conflict error lacks upstream's value listing (`1 at x.rego:3`, `opa` 1.23.0 `topdown/conflicts.go`). |
+| BLT-016 (04) | H2 | PG-04 | Corpus `base64builtins/test-base64builtins-0935` calls `base64.is_valid`, which the product does not implement yet. |
+| REGO-026 (01) | H2 | PG-07 | Corpus `functionerrors` `undefined builtin result` calls `units.parse_bytes`, which the product does not implement yet. |
+| REGO-023 (01) | H2 | PG-14 | The evaluator does not consult the rule index: 100 `input.method == <M_i>` rules trace `matched 100 rules`, `opa` 1.23.0 `matched 1 rule`. Tracked as 4.6-FU-6 in PG-14's scope; TD-indexing (equality, or) is Partial until it closes. |
+| CMP-020 (03) | H2 | PG-21 | Template strings are rejected at compile time with OpaNet's text, not by the parser against the capabilities (D-29 (c)). |
+
+REGO-039 (01) stays in H2: it proves that `withkeyword` cases calling a builtin the product lacks are classified
+`unsupported_builtin`, not failed, which H2 can prove. Its expected unsupported count was corrected from 4, a count of
+files, to 21, the observed count of cases (98 cases in 45 files: 77 pass, 0 fail and 21 unsupported, in 4 files calling
+`time.now_ns`, `http.send`, `object.union_n`, `array.reverse`, `opa.runtime` or `io.jwt.decode_verify`; D-17 (e)).
+Those builtins belong to PG-05, PG-08, PG-10, PG-12 and PG-13 (`docs/parity/feature-parity.md` Appendix A), so no
+single product stage could make all 21 run.
 
 The H0 `ledger apply` derived four stages that differ from the first version of this table (29/60/37/40/15/9),
 giving the pre-split harness totals (29/58/39/40/14/10):
@@ -247,7 +259,7 @@ keep their id and in-scope steps as a remainder, and each gated part became a ne
 results needs a Wasm result (PAR-CMP-05, PG-32), and the native corpus run alone is PAR-ENG-01, which other cases
 already prove. With nothing in scope left, it went back to the vote and is one `out` case with no stage tag (Cover/Merge
 332 to 331). The remainders take the stage their remaining actions derive, which gave the harness totals
-33/58/43/47/14/10 (30/58/43/47/14/10 after the Stage 2.4 moves above, as `tests/bdd/stages.yaml` mirrors):
+33/58/43/47/14/10 (30/54/43/47/14/10 after the Stage 2.4 and 3.5 moves above, as `tests/bdd/stages.yaml` mirrors):
 
 | Remainder (suite) | Gated part moved to the out case | Was | Now |
 | --- | --- | --- | --- |
@@ -273,22 +285,22 @@ a whole.
 
 | Product deliverable | Cases | Harness stages also needed | Case ids |
 | --- | ---: | --- | --- |
-| PG-04 | 2 | H1, H2 | BLT-015, BLT-017 |
+| PG-04 | 3 | H1, H2 | BLT-015, BLT-016, BLT-017 |
 | PG-05 | 4 | H1, H2, H5 | BLT-034, BLT-035, BLT-036, FUZ-012 |
 | PG-06 | 4 | H1, H2, H5 | BLT-010, BLT-011, CMP-014, FUZ-009 |
-| PG-07 | 3 | H2 | BLT-031, BLT-032, BLT-033 |
+| PG-07 | 4 | H2 | BLT-031, BLT-032, BLT-033, REGO-026 |
 | PG-08 | 4 | H1, H2, H6 | AUTH-017, BLT-024, BLT-025, BLT-026 |
 | PG-09 | 3 | H2, H3 | BLT-018, BLT-019, BLT-020 |
 | PG-10 | 10 | H2, H3, H5, H6 | AUTH-021, BLT-021, BLT-022, BLT-023, FUZ-010, FUZ-011, REL-022, SEC-016, SEC-017, SEC-018 |
 | PG-11 | 4 | H1, H2, H6 | AUTH-019, BLT-027, BLT-028, BLT-029 |
 | PG-12 | 11 | H1, H4, H6 | AUTH-028, BLT-030, BLT-037, REL-008, REL-009, REL-010, REL-011, REL-021, REL-023, SEC-014, SEC-020 |
 | PG-13 | 3 | H1, H2, H5 | BLT-038, BLT-040, FUZ-013 |
-| PG-14 | 6 | H1, H2, H3, H4 | CMP-005, CMP-015, EVA-007, EVA-015, REGO-012, REGO-028 |
+| PG-14 | 7 | H1, H2, H3, H4 | CMP-005, CMP-015, EVA-007, EVA-015, REGO-012, REGO-023, REGO-028 |
 | PG-17 | 13 | H1, H2, H3, H4 | BLT-042, BLT-043, CON-009, EVA-016, EVA-017, EVA-023, EVA-024, EVA-025, PLG-015, REL-012, REL-013, SDK-011, SEC-027 |
 | PG-18 | 7 | H1, H3 | CLI-017, CLI-019, CLI-020, CMP-013, EVA-018, EVA-028, OBS-020 |
 | PG-19 | 21 | H3 | CLI-004, TST-001 to TST-019, TST-022 |
 | PG-20 | 12 | H2, H3, H4 | BND-035, CLI-009, CLI-011, CLI-012, CLI-013, CLI-015, CLI-016, CMP-011, PAR-003, PAR-011, PAR-012, REGO-040 |
-| PG-21 | 15 | H3, H5 | BND-006, BND-009, BND-013, BND-022, BND-023, BND-024, BND-025, BND-026, BND-027, CPT-010, CPT-014, CPT-017, FUZ-007, FUZ-008, SEC-015 |
+| PG-21 | 16 | H2, H3, H5 | BND-006, BND-009, BND-013, BND-022, BND-023, BND-024, BND-025, BND-026, BND-027, CMP-020, CPT-010, CPT-014, CPT-017, FUZ-007, FUZ-008, SEC-015 |
 | PG-22 | 1 | H3 | CPT-016 |
 | PG-37 | 3 | H4 | API-031, OBS-004, STS-011 |
 | PG-40 | 3 | H5 | CPT-012, DEP-001, SEC-029 |
@@ -297,7 +309,7 @@ a whole.
 | *PG-29 (scope-gated, split in H0)* | 0 | - | none: BND-010 moved to H3, DEP-016 to H4, BND-026 and SEC-015 to PG-21 |
 | *PG-32 (scope-gated, split in H0)* | 0 | - | none: CMP-024 moved to H3; WASM-013 had nothing in scope left and is out (ID-10) |
 
-Product stages with the most cases waiting: `opanet test` (PG-19, 21 cases), bundle signing (PG-21, 15), caches and
+Product stages with the most cases waiting: `opanet test` (PG-19, 21 cases), bundle signing (PG-21, 16), caches and
 embedding options (PG-17, 12), CLI flag parity (PG-20, 12), `http.send` (PG-12, 11), JWT (PG-10, 10).
 
 ---

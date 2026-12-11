@@ -97,6 +97,10 @@ public sealed class LedgerTests
         (["SEC-027"], "stage-pg-17"), // HC-23 (Stage 2.4, D-17 (d)): no facade TimeProvider seam
         (["CMP-014"], "stage-pg-06"), // HC-23 (Stage 2.4): no glob.match builtin
         (["EVA-007"], "stage-pg-14"), // HC-23 (Stage 2.4): conflict error lacks upstream's value listing
+        (["BLT-016"], "stage-pg-04"), // HC-23 (Stage 3.5): no base64.is_valid builtin
+        (["REGO-026"], "stage-pg-07"), // HC-23 (Stage 3.5): no units.parse_bytes builtin
+        (["REGO-023"], "stage-pg-14"), // HC-23 (Stage 3.5): the evaluator does not narrow candidates by the rule index
+        (["CMP-020"], "stage-pg-21"), // HC-23 (Stage 3.5, D-29 (c)): template strings rejected with OpaNet's text
     ];
 
     private static readonly IReadOnlySet<string> AllImplemented =
@@ -437,7 +441,7 @@ public sealed class LedgerTests
             }
         }
 
-        refs.Select(r => r.Kind).Distinct().Should().BeEquivalentTo(["parse", "fmt", "capabilities"], "the stage-h2 cases compare these kinds");
+        refs.Select(r => r.Kind).Distinct().Should().BeEquivalentTo(["parse", "fmt"], "the stage-h2 cases compare these kinds (CMP-020's capabilities compare moved to stage-pg-21)");
         missing.Should().BeEmpty("every golden a stage-h2 case compares is committed (Stage 3.4)");
     }
 
@@ -577,9 +581,9 @@ public sealed class LedgerTests
         var votes = suites.SelectMany(s => s.Cases).GroupBy(c => c.Tags.Vote).ToDictionary(g => g.Key!, g => g.Count());
 
         var harness = ledger.Stages.Where(s => s.IsHarness).ToArray();
-        harness.Sum(s => s.Owes).Should().Be(202, "205 after the split (tech-spec 3.3), less the three Stage 2.4 HC-23 moves");
-        harness.Sum(s => counts.GetValueOrDefault(s.Id)).Should().Be(202, "202 cases carry a harness stage tag");
-        ledger.Stages.Where(s => !s.IsHarness).Sum(s => s.Owes).Should().Be(129, "the product stages owe 126 cases plus the three HC-23 moves");
+        harness.Sum(s => s.Owes).Should().Be(198, "205 after the split (tech-spec 3.3), less the three Stage 2.4 and four Stage 3.5 HC-23 moves");
+        harness.Sum(s => counts.GetValueOrDefault(s.Id)).Should().Be(198, "198 cases carry a harness stage tag");
+        ledger.Stages.Where(s => !s.IsHarness).Sum(s => s.Owes).Should().Be(133, "the product stages owe 126 cases plus the seven HC-23 moves");
         ledger.Stages.Should().OnlyContain(s => s.Owes == counts.GetValueOrDefault(s.Id), "every stage owes its tag count");
         votes.GetValueOrDefault(LedgerReport.Defer).Should().Be(72);
         votes.GetValueOrDefault(LedgerReport.Out).Should().Be(305, "287 Out cases, the 17 split-off parts and WASM-013");
