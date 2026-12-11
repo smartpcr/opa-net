@@ -287,11 +287,13 @@ public sealed partial class ConformanceAndGoldenDriversSteps
 
     // ---------------- Scenario: Missing source fails loudly ----------------
 
+    // A vendored source is the directory opa-1.23.0/<source>/ (Embedded.props); cli goldens such as eval-authz.json are not.
     [Given(@"^no ""([^""]+)"" testdata is embedded in OpaNet\.Conformance\.Core$")]
     public void GivenTheSourceIsNotVendored(string source) =>
         ProductCore().GetManifestResourceNames().Should().NotContain(
-            r => r.Contains(source, StringComparison.OrdinalIgnoreCase),
-            "this scenario holds until Stage 3.4 vendors the {0} testdata", source);
+            r => r.StartsWith($"opa-1.23.0/{source}/", StringComparison.OrdinalIgnoreCase),
+            "the {0} testdata is not vendored (Stage 3.4 vendored only compilecases and scheduler)", source)
+            .And.Contain(r => r.StartsWith("opa-1.23.0/scheduler/", StringComparison.Ordinal), "vendored sources are embedded under opa-1.23.0/<source>/");
 
     [When(@"^conformance\.run runs with source ""([^""]+)"" and all true$")]
     public void WhenConformanceRunRunsTheSource(string source)
