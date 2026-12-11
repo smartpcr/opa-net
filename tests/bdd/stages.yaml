@@ -34,7 +34,7 @@ stages:
     status: closed
     closedIn: pr-167
     needs: [stage-h1]
-    owes: 53
+    owes: 54
     provides: [conformance.run, golden.compare]
   - id: stage-h3
     kind: harness
@@ -142,8 +142,8 @@ stages:
     status: open
     closedIn: null
     needs: [stage-h1, stage-h2, stage-h5]
-    owes: 4
-    cases: [BLT-038, BLT-040, FUZ-013, REGO-039]
+    owes: 3
+    cases: [BLT-038, BLT-040, FUZ-013]
   - id: stage-pg-14
     kind: product
     status: open

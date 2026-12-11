@@ -136,7 +136,7 @@ New scenarios added: **222** (144 in scope or deferred, 78 scope-gated), in trac
 | REGO-036 | P0 | Dynamic references | existing | E2E-P4-16, PAR-ENG-01 | in-process / gate | Corpus nestedreferences (data.a[data.h[0][0]]), varreferences, indirectreferences, topdowndynamicdispatch. |
 | REGO-037 | P0 | Undefined values | existing | E2E-P4-01, E2E-P4-16, PAR-ENG-01 | in-process / gate | E2E-P4-01 asserts ResultSet.IsUndefined; corpus completedoc/undefined, eqexpr and comparisonexpr undefined cases expect []. |
 | REGO-038 | P0 | Variable scoping and shadowing | new | E2E-P3-08, E2E-P3-09, E2E-P4-16, PAR-LANG-09 | golden / gate | Corpus covers comprehension closures and E2E-P3-08/09 cover and/or scoping; no case asserts that a comprehension-local declaration leaves an outer binding of the same name unchanged. |
-| REGO-039 | P0 | Data and function replacement using with | existing | E2E-P4-16, PAR-ENG-01 | in-process / gate | Corpus withkeyword (45 files; 4 call missing builtins and are classified unsupported): input, data, builtin and function mocks. |
+| REGO-039 | P0 | Data and function replacement using with | existing | E2E-P4-16, PAR-ENG-01 | in-process / gate | Corpus withkeyword (45 files, 98 cases; the 21 cases in 4 files that call missing builtins are classified unsupported): input, data, builtin and function mocks. |
 | REGO-040 | P1 | Rule metadata and annotations | planned | E2E-P3-11, PAR-LANG-03, PAR-LANG-04 | in-process / gate | rego.metadata.rule/chain are unregistered today (PG-16); PAR-LANG-03 runs corpus regometadatarule/chain and PAR-LANG-04 exposes labels. E2E-P3-11 proves only schemas annotations. |
 
 ### TS-02 Parser

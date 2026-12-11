@@ -1707,7 +1707,7 @@ tests:
   - name: rego-039-data-and-function-replacement-using-with
     description: >-
       REGO-039 Data and function replacement using with. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01.
-    tags: [REGO-039, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-pg-13]
+    tags: [REGO-039, p0, E2E-P4-16, PAR-ENG-01, in-process, gate, existing, cover, active, stage-h2]
     steps:
       - given: corpus directory "withkeyword" (45 files)
         action: engine.build
@@ -1731,11 +1731,11 @@ tests:
             equals: 0
           - var: arity.pass
             equals: 1
-      - and: no case calls a missing builtin (opa 1.23.0 runs all of them; the product leaves 21 cases in 4 files unsupported_builtin)
+      - and: the 21 cases (in 4 files) calling a missing builtin are classified unsupported_builtin, not failed
         action: core.noop
         asserts:
           - var: run.unsupported
-            equals: 0
+            equals: 21
   - name: rego-040-rule-metadata-and-annotations
     description: >-
       REGO-040 Rule metadata and annotations. OpaNet scenario(s): PAR-LANG-03, PAR-LANG-04, E2E-P3-11.

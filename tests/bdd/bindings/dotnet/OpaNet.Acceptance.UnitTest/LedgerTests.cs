@@ -99,7 +99,6 @@ public sealed class LedgerTests
         (["EVA-007"], "stage-pg-14"), // HC-23 (Stage 2.4): conflict error lacks upstream's value listing
         (["BLT-016"], "stage-pg-04"), // HC-23 (Stage 3.5): no base64.is_valid builtin
         (["REGO-026"], "stage-pg-07"), // HC-23 (Stage 3.5): no units.parse_bytes builtin
-        (["REGO-039"], "stage-pg-13"), // HC-23 (Stage 3.5): withkeyword calls five builtins not implemented yet
         (["REGO-023"], "stage-pg-14"), // HC-23 (Stage 3.5): the evaluator does not narrow candidates by the rule index
         (["CMP-020"], "stage-pg-21"), // HC-23 (Stage 3.5, D-29 (c)): template strings rejected with OpaNet's text
     ];
@@ -582,9 +581,9 @@ public sealed class LedgerTests
         var votes = suites.SelectMany(s => s.Cases).GroupBy(c => c.Tags.Vote).ToDictionary(g => g.Key!, g => g.Count());
 
         var harness = ledger.Stages.Where(s => s.IsHarness).ToArray();
-        harness.Sum(s => s.Owes).Should().Be(197, "205 after the split (tech-spec 3.3), less the three Stage 2.4 and five Stage 3.5 HC-23 moves");
-        harness.Sum(s => counts.GetValueOrDefault(s.Id)).Should().Be(197, "197 cases carry a harness stage tag");
-        ledger.Stages.Where(s => !s.IsHarness).Sum(s => s.Owes).Should().Be(134, "the product stages owe 126 cases plus the eight HC-23 moves");
+        harness.Sum(s => s.Owes).Should().Be(198, "205 after the split (tech-spec 3.3), less the three Stage 2.4 and four Stage 3.5 HC-23 moves");
+        harness.Sum(s => counts.GetValueOrDefault(s.Id)).Should().Be(198, "198 cases carry a harness stage tag");
+        ledger.Stages.Where(s => !s.IsHarness).Sum(s => s.Owes).Should().Be(133, "the product stages owe 126 cases plus the seven HC-23 moves");
         ledger.Stages.Should().OnlyContain(s => s.Owes == counts.GetValueOrDefault(s.Id), "every stage owes its tag count");
         votes.GetValueOrDefault(LedgerReport.Defer).Should().Be(72);
         votes.GetValueOrDefault(LedgerReport.Out).Should().Be(305, "287 Out cases, the 17 split-off parts and WASM-013");

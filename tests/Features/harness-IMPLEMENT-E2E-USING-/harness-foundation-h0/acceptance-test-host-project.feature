@@ -3,7 +3,7 @@ Feature: harness_foundation_h0_acceptance_test_host_project
     Acceptance Test Host Project, Stage 1.1 of Phase "Harness Foundation H0" (story harness:IMPLEMENT-E2E-USING-).
     The YAML suites under tests/bdd/suites are generated into MSTest 3.6.4 tests by OpaNet.Acceptance.MsTest, every
     effective tag becomes a [TestCategory], and a plain gate run selects only switched-on gate cases (the cases of the
-    closed stages: none at H0, the 30 stage-h1 cases, 34 generated tests, since Stage 2.4; with the 53 stage-h2 cases, 83 cases and 87 generated tests, since Stage 3.5) in that
+    closed stages: none at H0, the 30 stage-h1 cases, 34 generated tests, since Stage 2.4; with the 54 stage-h2 cases, 84 cases and 88 generated tests, since Stage 3.5) in that
     project and never the ci-only classes of OpaNet.Acceptance.UnitTest.
     Gate provisioning: no docker and no service. The generated assembly is loaded by reference; the TRX scenarios run
     the real `dotnet test --no-build` of each acceptance project (exactly as the solution gate runs it: no command-line
@@ -29,10 +29,10 @@ Feature: harness_foundation_h0_acceptance_test_host_project
 
     @service:vstest-trx @gate @ES-1.02
     Scenario: Plain gate run executes exactly the switched-on acceptance tests and skips none
-        Given the generated acceptance test methods carrying the "active" category are exactly the 87 methods of the cases of the closed stages in "tests/bdd/stages.yaml"
+        Given the generated acceptance test methods carrying the "active" category are exactly the 88 methods of the cases of the closed stages in "tests/bdd/stages.yaml"
         When "OpaNet.Acceptance.MsTest" runs under dotnet test with the TRX logger and no command-line filter
-        Then the TRX for "OpaNet.Acceptance.MsTest.dll" reports total 87 and notExecuted 0
-        And the TRX for "OpaNet.Acceptance.MsTest.dll" reports 87 executed, 0 failed and 0 inconclusive
+        Then the TRX for "OpaNet.Acceptance.MsTest.dll" reports total 88 and notExecuted 0
+        And the TRX for "OpaNet.Acceptance.MsTest.dll" reports 88 executed, 0 failed and 0 inconclusive
         And that dotnet test run exited 0
         When "OpaNet.Acceptance.UnitTest" runs under dotnet test with the TRX logger and no command-line filter
         Then the TRX for "OpaNet.Acceptance.UnitTest.dll" reports 0 failed out of at least 1 executed
