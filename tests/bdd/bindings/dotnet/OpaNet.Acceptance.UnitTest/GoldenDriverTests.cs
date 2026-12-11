@@ -7,6 +7,7 @@
 namespace OpaNet.Acceptance.UnitTest;
 
 using System.Text;
+using System.Text.Json.Nodes;
 using Bdd.Suite.Actions;
 using Bdd.Suite.Model;
 using FluentAssertions;
@@ -99,6 +100,61 @@ public sealed class GoldenDriverTests
     }
 
     [TestMethod]
+    [DataRow("1e-29", false)]
+    [DataRow("0.0", true)]
+    [DataRow("1", false)]
+    public void Compare_StructuredActualNumber_IsEqualOnlyToTheSameDecimalValue(string index, bool match)
+    {
+        var golden = JsonNode.Parse(GoldenText("parse-authz.json"))!.ToJsonString();
+        var first = golden.IndexOf("\"index\":0", StringComparison.Ordinal);
+        var actual = golden[..first] + "\"index\":" + index + golden[(first + "\"index\":0".Length)..];
+
+        var capture = Compare($"kind: cli\nname: parse-authz.json\nactual: {actual}");
+
+        capture.Value("match").Should().Be(match);
+        if (!match)
+        {
+            ((string)capture.Value("diff")!).Should().Contain("/index'").And.Contain("expected 0, actual 1", "the step delivers a number, not a string");
+        }
+    }
+
+    [TestMethod]
+    [DataRow("{\"a\":0}", "{\"a\":1e-29}", "", false)]
+    [DataRow("{\"a\":1}", "{\"a\":1.00000000000000000000000000001}", "", false)]
+    [DataRow("{\"a\":123456789012345678901234567890}", "{\"a\":123456789012345678901234567891}", "", false)]
+    [DataRow("{\"a\":1}", "{\"a\":1.0}", "", true)]
+    [DataRow("{\"a\":1}", "{\"a\":10e-1}", "", true)]
+    [DataRow("{\"a\":-0}", "{\"a\":0}", "", true)]
+    [DataRow("{\"a\":-1}", "{\"a\":1}", "", false)]
+    [DataRow("{\"timer_rego_query_eval_ns\":1234}", "{\"timer_rego_query_eval_ns\":99}", "timings", true)]
+    [DataRow("{\"timer_rego_query_eval_ns\":1234}", "{\"timer_rego_query_eval_ns\":99}", "", false)]
+    [DataRow("{\"m\":{\"timer_x\":1.5}}", "{\"m\":{\"timer_x\":2.5}}", "timings", true)]
+    [DataRow("{\"m\":{\"timer_x\":1.5}}", "{\"m\":{\"timer_x\":2.25}}", "timings", false)]
+    [DataRow("{\"count\":1234}", "{\"count\":99}", "timings", false)]
+    [DataRow("{\"timer_x\":\"12\"}", "{\"timer_x\":\"99\"}", "timings", false)]
+    [DataRow("{\"took\":\"12ms\"}", "{\"took\":\"1m2.5s\"}", "timings", true)]
+    public void CompareJson_ComparesExactValuesAfterTheListedNormalizations(string expected, string actual, string normalize, bool match)
+    {
+        var json = Drivers.GoldenDriver.CompareJson(Encoding.UTF8.GetBytes(expected), actual, Steps(normalize));
+
+        json.Match.Should().Be(match, json.Diff);
+        (json.Diff.Length == 0).Should().Be(match, "a mismatch always explains itself");
+    }
+
+    // The timings rule GoldenComparerTests pins on text holds for a structured actual too, and only for timer_* members.
+    [TestMethod]
+    [DataRow("{\"timer_rego_query_eval_ns\":1234}", "{\"timer_rego_query_eval_ns\":99}")]
+    [DataRow("{\"m\":{\"timer_x\":1.5}}", "{\"m\":{\"timer_x\":2.25}}")]
+    [DataRow("{\"count\":1234}", "{\"count\":99}")]
+    [DataRow("{\"timer_x\":\"12\"}", "{\"timer_x\":\"99\"}")]
+    public void CompareJson_Timings_AgreesWithTheTextComparer(string expected, string actual)
+    {
+        var text = GoldenComparer.Compare(Encoding.UTF8.GetBytes(expected), Encoding.UTF8.GetBytes(actual), Steps("timings"));
+
+        Drivers.GoldenDriver.CompareJson(Encoding.UTF8.GetBytes(expected), actual, Steps("timings")).Match.Should().Be(text.Match);
+    }
+
+    [TestMethod]
     [DataRow("kind: check\nname: x.json\nactual: x", "no opa 1.23.0 goldens of kind 'check'")]
     [DataRow("kind: cli\nname: missing.json\nactual: x", "kind 'cli' has no golden 'missing.json'")]
     [DataRow("kind: cli\nname: fmt-authz.rego\nactual: { a: 1 }", "golden 'fmt-authz.rego' is not JSON")]
@@ -142,4 +198,7 @@ public sealed class GoldenDriverTests
     }
 
     private static string Quote(string text) => JsonText.Write(text, "text");
+
+    private static GoldenNormalization[] Steps(string normalize) =>
+        normalize.Length == 0 ? [] : [Enum.Parse<GoldenNormalization>(normalize, ignoreCase: true)];
 }

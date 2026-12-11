@@ -568,8 +568,10 @@ and `GoldenComparer`; `OpaNet.Acceptance` embeds the goldens under the logical n
 - A kind with no embedded `<kind>.meta.json`, a stale kind (the `GoldenSidecar` check, cached per kind) or an unknown
   `name` fails the step.
 - A string `actual` is compared byte for byte as UTF-8, after the listed `normalize` only. Any other `actual` is
-  compared as JSON with the parsed golden: member order never matters, array order unless `order` is listed, and the
-  diff names the first differing JSON pointer.
+  compared as JSON with the parsed golden: member order never matters, array order unless `order` is listed, numbers
+  are equal only when their decimal values are exactly equal (`1` and `1.0` are, `0` and `1e-29` are not), the other
+  normalizations apply to string values and `timings` also to a `"timer_*"` member's integer, as on text; the diff
+  names the first differing JSON pointer.
 - A mismatch is `match: false` with a non-empty `diff`, never an exception.
 
 Smartpcr.BddSuite 0.8.1 sets `request.Ref` only when the run has a step observer (`suiterun --events`, or a
