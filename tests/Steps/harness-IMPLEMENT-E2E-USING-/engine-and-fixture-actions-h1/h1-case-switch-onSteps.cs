@@ -446,6 +446,11 @@ public sealed class H1CaseSwitchOnSteps
             mine.Where(r => r.Outcome != outcome).Select(r => $"{r.Name}: {r.Outcome}: {r.Message}").Should().BeEmpty(feature);
             this.output.WriteLine($"{feature}: {mine.Count} scenario(s) {outcome}");
         }
+
+        // Stage 5.7 (D-28 (8) (a)): the filtered child must not start any other part of the suite.
+        var classes = results.Select(r => r.Class).Distinct().ToList();
+        classes.Should().BeSubsetOf(this.h0Features.Select(f => $"{H0FeatureNamespace}.{f.Class}"), "the child's --filter keeps it to the five H0 features");
+        this.output.WriteLine($"child TRX: {results.Count} result(s) in {classes.Count} class(es), all {outcome}");
     }
 
     [Then("the cases tagged {string} are exactly the cases of {string} and {string}, {int} cases")]

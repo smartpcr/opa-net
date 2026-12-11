@@ -6,6 +6,7 @@
 
 namespace OpaNet.TestFixtures;
 
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -330,12 +331,30 @@ public sealed record GoldenSet(
     }
 
     /// <summary>
+    /// Gets every reason this set is stale (R-16), empty when it is current; see <see cref="GoldenSidecar.FindProblems"/>.
+    /// </summary>
+    public IReadOnlyList<string> FindProblems() => this.Sidecar.FindProblems(this.Inputs, this.Goldens.Keys);
+
+    /// <summary>
+    /// Resolves the golden <paramref name="name"/> (an archive entry, or a path under the golden directory, with
+    /// <c>/</c> separators) to its committed bytes.
+    /// </summary>
+    /// <param name="name">The golden's name within its kind, such as <c>eval-authz.json</c>.</param>
+    /// <param name="golden">The golden's bytes, or <see langword="null"/> when there is no such golden.</param>
+    /// <returns>Whether the golden exists.</returns>
+    public bool TryResolve(string name, [NotNullWhen(true)] out byte[]? golden)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        return this.Goldens.TryGetValue(name, out golden);
+    }
+
+    /// <summary>
     /// Fails with every stale input or golden path when this set is stale (R-16); see <see cref="GoldenSidecar.FindProblems"/>.
     /// </summary>
     /// <exception cref="AssertFailedException">At least one problem was found.</exception>
     public void AssertNotStale()
     {
-        var problems = this.Sidecar.FindProblems(this.Inputs, this.Goldens.Keys);
+        var problems = this.FindProblems();
         if (problems.Count > 0)
         {
             throw new AssertFailedException(

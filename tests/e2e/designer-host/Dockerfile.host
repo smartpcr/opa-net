@@ -16,7 +16,10 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0 AS publish
 WORKDIR /repo
 # The full checkout, .git included, so Nerdbank.GitVersioning can compute the version /healthz reports.
 COPY . .
-RUN dotnet publish src/OpaNet.Designer.Host/OpaNet.Designer.Host.csproj -c Release -o /app \
+# The compose file's nuget_github secret (NuGet.config source `GitHub` answers 401 anonymously); absent or empty, NuGet
+# restores anonymously. A secret mount is never written to a layer.
+RUN --mount=type=secret,id=nuget_github,env=NuGetPackageSourceCredentials_GitHub \
+    dotnet publish src/OpaNet.Designer.Host/OpaNet.Designer.Host.csproj -c Release -o /app \
  && mkdir -p /app/wwwroot
 COPY --from=web /repo/src/OpaNet.Designer.Host/wwwroot/ /app/wwwroot/
 

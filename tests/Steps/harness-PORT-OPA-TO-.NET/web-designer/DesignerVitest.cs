@@ -8,7 +8,9 @@ namespace Forge.Tests.Stories.harness_PORT_OPA_TO_NET.web_designer;
 
 using System.Diagnostics;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using FluentAssertions;
 using Reqnroll;
 
@@ -24,7 +26,20 @@ internal static class DesignerVitest
 {
     private const string E2eFolderName = "__forge_e2e__";
 
+    private const int MaxVitestAttempts = 3;
+
     private static readonly TimeSpan VitestTimeout = TimeSpan.FromMinutes(5);
+
+    // Vitest's own pool errors when its worker never answers within the hard-coded 60 s START_TIMEOUT (seen on a
+    // loaded host). The JSON reporter drops them, so the default reporter runs beside it to print them as unhandled
+    // errors. Only these errors on a run that collected no test earn a rerun, never a failed or skipped test.
+    private static readonly string[] WorkerStartFailures =
+    [
+        "[vitest-pool]: Failed to start ",
+        "[vitest-pool]: Timeout starting ",
+    ];
+
+    private static readonly Regex AnsiEscape = new(@"\x1B\[[0-9;]*[A-Za-z]", RegexOptions.Compiled);
 
     /// <summary>
     /// Gets the gate every <c>npm ci</c>, staging and Vitest run in <c>web/designer</c> takes: <c>npm ci</c> replaces
@@ -89,18 +104,30 @@ internal static class DesignerVitest
 
                 var vitest = Path.Combine(DesignerDir, "node_modules", "vitest", "vitest.mjs");
                 File.Exists(vitest).Should().BeTrue("node_modules must be restored before a spec runs");
-                result = await RunAsync(
-                    "node",
-                    [vitest, "run", specRelative, "--reporter=json", $"--outputFile={reportFile}"],
-                    DesignerDir,
-                    env =>
+                for (var attempt = 1; ; attempt++)
+                {
+                    File.Delete(reportFile);
+                    File.Delete(observationFile);
+                    result = await RunAsync(
+                        "node",
+                        [vitest, "run", specRelative, "--reporter=default", "--reporter=json", $"--outputFile.json={reportFile}"],
+                        DesignerDir,
+                        env =>
+                        {
+                            env["FORGE_E2E_SPEC"] = specRelative;
+                            env["FORGE_E2E_INPUT"] = inputFile;
+                            env["FORGE_E2E_OBSERVATIONS"] = observationFile;
+                            env["CI"] = "true";
+                        },
+                        VitestTimeout);
+                    var reportJson = File.Exists(reportFile) ? await File.ReadAllTextAsync(reportFile) : null;
+                    if (attempt == MaxVitestAttempts || !WorkerFailedToStart(result.ExitCode, reportJson, result.Tail))
                     {
-                        env["FORGE_E2E_SPEC"] = specRelative;
-                        env["FORGE_E2E_INPUT"] = inputFile;
-                        env["FORGE_E2E_OBSERVATIONS"] = observationFile;
-                        env["CI"] = "true";
-                    },
-                    VitestTimeout);
+                        break;
+                    }
+
+                    output.WriteLine($"vitest {spec}: the pool worker did not start (attempt {attempt} of {MaxVitestAttempts}); rerunning:\n{result.Tail}");
+                }
             }
             finally
             {
@@ -185,6 +212,38 @@ internal static class DesignerVitest
 
         process.WaitForExit();
         return new ProcessResult(process.ExitCode, Tail(log));
+    }
+
+    /// <summary>
+    /// Returns whether a failed Vitest run never started its pool worker: the run exited non-zero, its JSON report
+    /// exists and collected no test (so no assertion ran), and the output carries one of Vitest's worker-start errors.
+    /// </summary>
+    internal static bool WorkerFailedToStart(int exitCode, string? reportJson, string output)
+    {
+        if (exitCode == 0 || reportJson is null)
+        {
+            return false;
+        }
+
+        JsonNode? report;
+        try
+        {
+            report = JsonNode.Parse(reportJson);
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+
+        if (report is not JsonObject run
+            || run["numTotalTests"]?.GetValue<int>() is not 0
+            || (run["testResults"] as JsonArray ?? []).Any(f => f?["assertionResults"] is JsonArray { Count: > 0 }))
+        {
+            return false;
+        }
+
+        var plain = AnsiEscape.Replace(output, string.Empty);
+        return WorkerStartFailures.Any(m => plain.Contains(m, StringComparison.Ordinal));
     }
 
     // Removes stages a killed or timed-out run left behind; a stage that cannot be removed fails the run loudly

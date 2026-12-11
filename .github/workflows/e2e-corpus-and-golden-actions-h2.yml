@@ -1,13 +1,17 @@
 # E2E for story harness:IMPLEMENT-E2E-USING-, Phase 3 "Corpus and Golden Actions H2", Stage 3.1 Conformance Capture
-# Tooling.
+# Tooling, Stage 3.2 Conformance Runner Move and Stage 3.3 Conformance and Golden Drivers.
 # Setup (docs/stories/harness-IMPLEMENT-E2E-USING/e2e-scenarios.md, Phase 3): Type compose, but no CI job runs docker or
 # the compose file (tests/e2e/h2-corpus-golden/docker-compose.yml is an optional local Linux reproduction only).
 # Stage 3.1 runs HarnessBaselineCapture.CaptureConformanceBaselines, TestInventory and GoldenComparer in-process over the
 # embedded corpus (no opa binary, no network; OPANET_CAPTURE_BASELINES is never set, so the capture writes into a
 # TempDirFixture), and runs Pester 5 in a child pwsh: the replay's TRX check under TestDrive:, and the build.yml
 # "Test verify-packages script" step from a TempDirFixture, including its TestDrive: git fixture repository. pwsh,
-# Pester 5 and git are preinstalled on both images. No scenario skips.
-# GitHub-hosted runners only, no secrets, nothing here publishes packages.
+# Pester 5 and git are preinstalled on both images. Stage 3.3 runs the real conformance.run, golden.compare and
+# syntax.format handlers in-process (loaded from OpaNet.Acceptance.UnitTest's output folder) against the embedded corpus
+# and the embedded opa 1.23.0 goldens, so no opa binary is needed. No scenario skips.
+# GitHub-hosted runners only, nothing here publishes packages.
+# The only secret is the job's own GITHUB_TOKEN (permissions: packages: read), passed to NuGet as the credentials of
+# the GitHub Packages source in NuGet.config, which answers 401 to anonymous restores.
 #   - e2e: the Reqnroll scenarios of tests/Features/harness-IMPLEMENT-E2E-USING-/corpus-and-golden-actions-h2 on both
 #          OSes, Debug and Release.
 # The plain solution gate runs once, in the build-and-test job of build.yml (Setup "CI runner"); this workflow does not
@@ -26,6 +30,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 jobs:
   e2e:
@@ -48,6 +53,8 @@ jobs:
           global-json-file: global.json
 
       - name: Run e2e scenarios
+        env:
+          NuGetPackageSourceCredentials_GitHub: Username=${{ github.actor }};Password=${{ secrets.GITHUB_TOKEN }}
         run: dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj -p:OpaNetRunE2E=true --configuration ${{ matrix.configuration }} --filter "Category=e2e&TestCategory=phase-corpus-and-golden-actions-h2" --logger trx --logger "console;verbosity=detailed" --results-directory TestResults
 
       - name: Upload test results

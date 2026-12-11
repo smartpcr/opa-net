@@ -665,7 +665,9 @@ conformance.run categories=[jwtdecodeverify] source=corpus captureAs=conf
        unsupported <- UnsupportedCount
        errorTextCases <- ErrorTextCaseCount   errorTextPass <- ErrorTextPassCount
        failures[]      <- { id, kind: failed|inconclusive, message } per non-passing, non-excluded case
-       missingBuiltins <- { builtin: cases blocked } from "unsupported_builtin: <name>" outcomes
+       missingBuiltins <- { builtin: cases blocked }: each unsupported case counted once under every builtin in its
+                          ConformanceCaseResult.MissingBuiltins (CaseBuiltins.Referenced minus the supported profile),
+                          not only the first one its "unsupported_builtin: <name>" reason names
    -> conf = { fileCount, caseCount, pass, fail, excluded, unsupported, errorTextCases, errorTextPass,
                failures, missingBuiltins }                       (exactly the catalog keys, ID-7)
 cli.run args=[fmt, policy.rego] captureAs=fmt
@@ -1013,7 +1015,7 @@ each move in its own directory with its own provenance file.
 | --- | --- | --- |
 | `designer-host-factory-behavior.v1.txt` | `key\tvalue` lines, ordinal-sorted, paths made relative to the probe's temp root (`<root>`), see the probe below | `DesignerHostBehaviorProbe` run against the pre-move factory |
 | `designer-host-factory.premove.cs.txt` | The exact bytes of the pre-move `tests/OpaNet.Designer.Host.Tests/DesignerHostFactory.cs` | Copied by the capture tool |
-| `designer-host-factory-api.v1.txt` | `ApiSurface.Describe(...)` of `DesignerHostFactory` and the public types its members expose | Reflection over the pre-move `OpaNet.Designer.Host.Tests` assembly |
+| `designer-host-factory-api.v1.txt` | `HarnessBaselineCapture.DescribeApi(...)`: `ApiSurface.Describe(...)` of `DesignerHostFactory` and the public types its members expose, with every moved type written as `<ns>.Name` instead of its namespace (types that do not move keep theirs), so the file still compares as raw bytes after the move changes the `namespace` line; `HarnessBaselineTests` calls the same method | Reflection over the pre-move `OpaNet.Designer.Host.Tests` assembly |
 | `moved-test-inventory.v1.txt` | `TestInventory.Describe(assembly)`: fully qualified name of every `[TestMethod]` in `OpaNet.Designer.Host.Tests`, excluding `[BaselineInfrastructure]` classes | Reflection over the test assembly at `capturedAtCommit` |
 | `baselines.meta.json` | Provenance for this directory only | Capture tool |
 

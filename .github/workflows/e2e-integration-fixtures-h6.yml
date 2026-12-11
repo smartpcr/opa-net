@@ -8,7 +8,9 @@
 # GuardRules and the case.*, fixture.*, engine.build and engine.eval handlers in-process; scratch copies, scratch git
 # repositories and case workspaces are TempDirFixtures under the OS temp directory (OPANET_E2E_FS_ROOT unset). Stage 7.3
 # runs `git check-attr` against the checkout, so the checkout keeps its git metadata. Nothing skips.
-# GitHub-hosted runners only, no secrets, nothing here publishes packages.
+# GitHub-hosted runners only, nothing here publishes packages.
+# The only secret is the job's own GITHUB_TOKEN (permissions: packages: read), passed to NuGet as the credentials of
+# the GitHub Packages source in NuGet.config, which answers 401 to anonymous restores.
 #   - e2e: the Reqnroll scenarios of tests/Features/harness-IMPLEMENT-E2E-USING-/integration-fixtures-h6 on both OSes,
 #          Debug and Release.
 # The plain solution gate (IntegrationFixtureTests and the stage-h6 rehearsal) runs once, in the build-and-test job of
@@ -23,6 +25,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 jobs:
   e2e:
@@ -45,6 +48,8 @@ jobs:
           global-json-file: global.json
 
       - name: Run e2e scenarios
+        env:
+          NuGetPackageSourceCredentials_GitHub: Username=${{ github.actor }};Password=${{ secrets.GITHUB_TOKEN }}
         run: dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj -p:OpaNetRunE2E=true --configuration ${{ matrix.configuration }} --filter "Category=e2e&TestCategory=phase-integration-fixtures-h6" --logger trx --logger "console;verbosity=detailed" --results-directory TestResults
 
       - name: Upload test results
