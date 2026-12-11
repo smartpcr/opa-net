@@ -5,7 +5,10 @@
 #              (WebApplicationFactory + TestServer, no socket, no docker).
 #   - compose: tests/e2e/designer-host/docker-compose.yml publishes the host on 127.0.0.1:0 and runs the
 #              @HostContract scenarios against it over a real socket.
-# No secrets are needed (no authentication by design, D11); nothing here publishes packages.
+# The host needs no secrets (no authentication by design, D11); nothing here publishes packages.
+# The only secret is the job's own GITHUB_TOKEN (permissions: packages: read), passed to NuGet as the credentials of
+# the GitHub Packages source in NuGet.config, which answers 401 to anonymous restores; the compose path passes it to the
+# containers that restore.
 name: E2E - Designer Host
 
 on:
@@ -16,6 +19,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 jobs:
   e2e-gate:
@@ -38,6 +42,8 @@ jobs:
           dotnet-version: 10.0.x
 
       - name: Run e2e scenarios
+        env:
+          NuGetPackageSourceCredentials_GitHub: Username=${{ github.actor }};Password=${{ secrets.GITHUB_TOKEN }}
         run: dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj -p:OpaNetRunE2E=true --configuration ${{ matrix.configuration }} --filter "Category=e2e&TestCategory=phase-designer-host" --logger trx --results-directory TestResults
 
       - name: Upload test results
@@ -58,4 +64,6 @@ jobs:
 
       - name: Run compose path
         shell: pwsh
+        env:
+          NuGetPackageSourceCredentials_GitHub: Username=${{ github.actor }};Password=${{ secrets.GITHUB_TOKEN }}
         run: ./tests/e2e/run-compose.ps1 -Phase designer-host

@@ -20,6 +20,7 @@ services:
     build:
       context: ../../..
       dockerfile: tests/e2e/designer-host/Dockerfile.host
+      secrets: [nuget_github]
     user: "1000:1000"
     volumes:
       - workspaces:/workspaces
@@ -38,6 +39,9 @@ services:
       NUGET_PACKAGES: /work/nuget
       DOTNET_NOLOGO: "1"
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      # Passed through from run-compose.ps1's environment (the e2e-compose job sets it): the GitHub Packages source
+      # in NuGet.config answers 401 to anonymous restores. Left unset locally, NuGet restores anonymously.
+      NuGetPackageSourceCredentials_GitHub:
       OPANET_E2E_FS_ROOT: /workspaces
     volumes:
       - type: bind
@@ -52,3 +56,9 @@ services:
 volumes:
   workspaces:
   hosturl:
+
+# The GitHub Packages source in NuGet.config answers 401 to anonymous restores; Dockerfile.host's publish reads this
+# BuildKit secret (empty when the variable is unset, so NuGet restores anonymously) and never bakes it into a layer.
+secrets:
+  nuget_github:
+    environment: NuGetPackageSourceCredentials_GitHub

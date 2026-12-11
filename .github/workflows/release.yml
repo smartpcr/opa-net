@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: write
+  packages: read
 
 jobs:
   release:
@@ -59,7 +60,11 @@ jobs:
           echo "PACKAGE_VERSION=${INPUT}" >> "$GITHUB_ENV"
           echo "TAG_NAME=v${INPUT}" >> "$GITHUB_ENV"
 
+      # The GitHub Packages NuGet feed (NuGet.config source `GitHub`) answers 401 to anonymous requests, even for the
+      # public Smartpcr.BddSuite packages; NuGet reads this step-scoped variable as that source's credentials.
       - name: Restore dependencies
+        env:
+          NuGetPackageSourceCredentials_GitHub: Username=${{ github.actor }};Password=${{ secrets.GITHUB_TOKEN }}
         run: dotnet restore OpaNet.sln
 
       - name: Build (Release)
