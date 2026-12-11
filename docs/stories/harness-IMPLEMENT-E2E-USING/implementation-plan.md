@@ -876,7 +876,7 @@ also makes every change an open closing PR needs: the `closedIn` correction and 
 - [ ] Scenario: conformance.run agrees with the runner -- Given `conformance.run` for one corpus category, When the driver runs it through `IProductHost`, Then its pass/fail counts equal those of `ConformanceRunner` run directly in the product load context with the same exclusions [proof: in-process; deps: none -- embedded corpus in `OpaNet.Conformance.Core`]
 - [ ] Scenario: golden.compare mismatch is data, not an exception -- Given `golden.compare` of an existing golden name against deliberately different bytes, When it runs, Then the capture is `match: false` with a non-empty `diff` and the step itself succeeds [proof: in-process; deps: none]
 - [ ] Scenario: golden.compare matches OPA output -- Given an existing `opa-1.23.0/goldens/fmt` golden and OpaNet's `syntax.format` output for its input, When `golden.compare` runs, Then `match: true` [proof: golden; deps: embedded goldens generated off-gate by `opa` 1.23.0 via `scripts/regen-goldens.ps1`]
-- [ ] Scenario: Missing source fails loudly -- Given `conformance.run` with `source: scheduler` before the scheduler testdata is vendored, When it runs, Then `ActionException.Failed` names `scheduler` [proof: in-process; deps: none]
+- [ ] Scenario: Missing source fails loudly -- Given `conformance.run` with `source: scheduler` before the scheduler testdata is vendored, and `golden.compare` naming the `fmt` golden `no/such/0/0.rego` that does not exist, When each runs, Then `ActionException.Failed` names `scheduler` and `no/such/0/0.rego` respectively, and neither produces a capture (ES-3.08) [proof: in-process; deps: none]
 
 ## Stage 3.4: Missing Goldens and Vendored Testdata
 
