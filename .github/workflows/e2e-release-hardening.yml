@@ -52,7 +52,7 @@ jobs:
         run: npm ci && npx playwright install --with-deps chromium
 
       - name: Run e2e scenarios
-        run: dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj --configuration Release --filter "Category=e2e&TestCategory=phase-release-hardening" --logger trx --results-directory TestResults
+        run: dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj -p:OpaNetRunE2E=true --configuration Release --filter "Category=e2e&TestCategory=phase-release-hardening" --logger trx --results-directory TestResults
 
       - name: Upload test results
         if: always()

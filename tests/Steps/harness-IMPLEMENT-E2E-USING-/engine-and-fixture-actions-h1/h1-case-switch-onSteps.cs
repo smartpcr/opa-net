@@ -424,6 +424,9 @@ public sealed class H1CaseSwitchOnSteps
         this.h0Results = fixture.Path;
         var filter = string.Join('|', this.h0Features.Select(f => $"FullyQualifiedName~{H0FeatureNamespace}.{f.Class}."));
         var info = TestStartInfo(RepoPath("tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj"), "OpaNet.E2E.Tests", this.h0Results, filter);
+
+        // Stage 5.7 (D-28 (8) (b)): OpaNet.E2E.Tests runs only when opted in; the filter keeps this child to the five H0 features.
+        info.ArgumentList.Add("-p:OpaNetRunE2E=true");
         info.Environment.Remove(JournalVariable);
         info.Environment.Remove(AcceptanceBinding.FsRootVariable);
         this.h0Run = await RunAsync(info, NestedE2ETimeout);
@@ -739,9 +742,10 @@ public sealed class H1CaseSwitchOnSteps
             info.ArgumentList.Add(filter);
         }
 
+        // OpaNetRunE2E as an environment variable would become an MSBuild property of every child (D-28 (8) (c)).
         foreach (var name in info.Environment.Keys.Where(key =>
                      key.StartsWith("MSBuild", StringComparison.OrdinalIgnoreCase) || key.StartsWith("VSTEST", StringComparison.OrdinalIgnoreCase) ||
-                     key.Equals("OPANET_ACCEPTANCE_PROCESS", StringComparison.OrdinalIgnoreCase)).ToList())
+                     key.Equals("OPANET_ACCEPTANCE_PROCESS", StringComparison.OrdinalIgnoreCase) || key.Equals("OpaNetRunE2E", StringComparison.OrdinalIgnoreCase)).ToList())
         {
             info.Environment.Remove(name);
         }

@@ -31,6 +31,12 @@ public sealed class WorkflowGuardTests
     // Baselines are captured on a workstation only (architecture 9.5); no workflow may switch capture on.
     private const string CaptureBaselinesVariable = "OPANET_CAPTURE_BASELINES";
 
+    // Story harness:IMPLEMENT-E2E-USING- Stage 5.7 (D-28 (3)): OpaNet.E2E.Tests runs, opted in, only in the e2e job.
+    private const string E2EJob = "e2e";
+    private const string E2EProject = "tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj";
+    private const string E2EOptIn = "-p:OpaNetRunE2E=true";
+    private const string E2EProperty = "OpaNetRunE2E";
+
     // architecture.md 1.2: every packable library plus the OpaNet.Cli tool package (command opanet).
     private static readonly string[] PackageIds =
     [
@@ -116,6 +122,108 @@ public sealed class WorkflowGuardTests
         findings.Should().Contain(f => f.Contains("OPANET_ACCEPTANCE_JOURNAL", StringComparison.Ordinal));
         findings.Should().Contain(f => f.Contains("the step after 'Test' is 'Upload'", StringComparison.Ordinal));
         findings.Should().Contain(f => f.Contains("continue-on-error", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    public void E2EJob_RunsTheOptedInSuite_AndTheGateJobRunsNoE2E()
+    {
+        var text = EmbeddedResources.ReadText(Assembly.GetExecutingAssembly(), "workflows/build.yml");
+
+        E2EJobFindings(text).Should().BeEmpty();
+        GateIdentityFindings(text).Should().BeEmpty();
+    }
+
+    [TestMethod]
+    [DataRow("drop-opt-in", "lacks -p:OpaNetRunE2E=true (rule: e2e test opts in)")]
+    [DataRow("continue-on-error", "the 'e2e' job sets continue-on-error (rule: e2e gates)")]
+    [DataRow("step-continue-on-error", "the 'e2e' job's step 'Test E2E suite' sets continue-on-error (rule: e2e gates)")]
+    [DataRow("step-if", "the 'e2e' job's step 'Test E2E suite' sets if (rule: e2e gates)")]
+    [DataRow("delete-job", "no 'e2e' job (rule: e2e job exists)")]
+    [DataRow("gate-opt-in", "the 'build-and-test' job's step 'Test' passes OpaNetRunE2E (rule: gate job runs no E2E)")]
+    public void E2EJobRule_ReportsExactlyTheBrokenRule_ForEachMutationOfBuildYml(string mutation, string finding)
+    {
+        var text = Normalize(EmbeddedResources.ReadText(Assembly.GetExecutingAssembly(), "workflows/build.yml"));
+        var mutated = mutation switch
+        {
+            "drop-opt-in" => ReplaceOnce(text, " " + E2EOptIn, string.Empty),
+            "continue-on-error" => ReplaceOnce(text, $"\n  {E2EJob}:\n", $"\n  {E2EJob}:\n    continue-on-error: true\n"),
+            "step-continue-on-error" => ReplaceOnce(text, "        run: dotnet test " + E2EProject, "        continue-on-error: true\n        run: dotnet test " + E2EProject),
+            "step-if" => ReplaceOnce(text, "        run: dotnet test " + E2EProject, "        if: false\n        run: dotnet test " + E2EProject),
+            "delete-job" => DeleteJob(text, E2EJob),
+            "gate-opt-in" => ReplaceOnce(text, "run: dotnet test ${{ env.SOLUTION_FILE }}", "run: dotnet test ${{ env.SOLUTION_FILE }} " + E2EOptIn),
+            _ => throw new ArgumentOutOfRangeException(nameof(mutation), mutation, null),
+        };
+
+        mutated.Should().NotBe(text);
+        E2EJobFindings(mutated).Concat(GateIdentityFindings(mutated)).Should().ContainSingle().Which.Should().Contain(finding);
+    }
+
+    [TestMethod]
+    public void E2EJobRule_NamesASecondTestStep_AndAMissingProjectAndTrxLogger()
+    {
+        const string yaml = """
+            jobs:
+              e2e:
+                runs-on: ubuntu-latest
+                steps:
+                  # dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj in a comment is not a step
+                  - name: Test
+                    run: dotnet test tests/Other/Other.csproj -p:OpaNetRunE2E=true
+              build-and-test:
+                steps:
+                  - name: Test
+                    run: dotnet test OpaNet.sln
+            """;
+
+        var findings = E2EJobFindings(yaml);
+        findings.Should().HaveCount(2);
+        findings.Should().Contain(f => f.Contains($"lacks {E2EProject}", StringComparison.Ordinal));
+        findings.Should().Contain(f => f.Contains("lacks --logger trx", StringComparison.Ordinal));
+
+        E2EJobFindings(yaml.Replace("run: dotnet test OpaNet.sln", "run: dotnet test OpaNet.sln -p:OpaNetRunE2E=true", StringComparison.Ordinal))
+            .Should().HaveCount(3);
+        E2EJobFindings(yaml.Replace("        run: dotnet test tests/Other", "        run: dotnet test tests/Other\n      - name: Second\n        run: dotnet test y.csproj", StringComparison.Ordinal))
+            .Should().ContainSingle().Which.Should().Contain("exactly one 'dotnet test' step, found 2");
+    }
+
+    [TestMethod]
+    [DynamicData(nameof(AllWorkflowResources))]
+    public void EveryDirectE2ERun_OptsIn_OnTheCommandLine(string resourceName)
+    {
+        var (runs, findings) = DirectE2ERunFindings(EmbeddedResources.ReadText(Assembly.GetExecutingAssembly(), resourceName));
+
+        findings.Should().BeEmpty();
+        if (resourceName.StartsWith("workflows/e2e-", StringComparison.Ordinal))
+        {
+            runs.Should().BePositive("the phase workflow {0} runs {1} directly", resourceName, E2EProject);
+        }
+    }
+
+    [TestMethod]
+    public void DirectE2ERunRule_NamesAMissingOptIn_AndAnEnvironmentOptIn()
+    {
+        var text = Normalize(EmbeddedResources.ReadText(Assembly.GetExecutingAssembly(), "workflows/e2e-network-host-telemetry-and-store-actions-h4.yml"));
+        var mutated = ReplaceOnce(text, " " + E2EOptIn, string.Empty);
+
+        DirectE2ERunFindings(mutated).Findings.Should().ContainSingle().Which.Should().Contain($"lacks {E2EOptIn} (rule: direct e2e run opts in)");
+
+        const string yaml = """
+            jobs:
+              phase:
+                env:
+                  OpaNetRunE2E: true
+                steps:
+                  # dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj in a comment is not a run
+                  - name: Run
+                    run: |
+                      dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj --filter "TestCategory=x"
+            """;
+
+        var (runs, findings) = DirectE2ERunFindings(yaml);
+        runs.Should().Be(1);
+        findings.Should().HaveCount(2);
+        findings.Should().Contain(f => f.Contains("line 4: sets OpaNetRunE2E as an environment variable", StringComparison.Ordinal));
+        findings.Should().Contain(f => f.Contains($"line 9: lacks {E2EOptIn}", StringComparison.Ordinal));
     }
 
     [TestMethod]
@@ -266,6 +374,109 @@ public sealed class WorkflowGuardTests
             .Where(l => Regex.IsMatch(l.Line, CaptureBaselinesVariable + @"\s*[:=]"))
             .Select(l => $"line {l.Number}: {l.Line.Trim()}")
             .ToList();
+
+    // Stage 5.7 (D-28 (3)): the e2e job gates and runs the opted-in E2E suite in one test step; the gate job never opts in.
+    private static IReadOnlyList<string> E2EJobFindings(string yaml)
+    {
+        var findings = new List<string>();
+        var gate = JobBlock(yaml, GateJob);
+        if (gate is not null)
+        {
+            findings.AddRange(SplitSteps(string.Join('\n', gate))
+                .Where(s => s.Code.Contains(E2EProperty, StringComparison.Ordinal))
+                .Select(s => $"the '{GateJob}' job's step '{s.Name}' passes {E2EProperty} (rule: gate job runs no E2E)"));
+        }
+
+        var job = JobBlock(yaml, E2EJob);
+        if (job is null)
+        {
+            findings.Insert(0, $"no '{E2EJob}' job (rule: e2e job exists)");
+            return findings;
+        }
+
+        var header = job.TakeWhile(l => l.Trim() != "steps:").Select(l => l.Trim());
+        if (header.Any(l => l.StartsWith("continue-on-error:", StringComparison.Ordinal)))
+        {
+            findings.Add($"the '{E2EJob}' job sets continue-on-error (rule: e2e gates)");
+        }
+
+        var tests = SplitSteps(string.Join('\n', job)).Where(s => s.Code.Contains("dotnet test", StringComparison.Ordinal)).ToList();
+        if (tests.Count != 1)
+        {
+            findings.Add($"the '{E2EJob}' job must run exactly one 'dotnet test' step, found {tests.Count} (rule: e2e test step)");
+            return findings;
+        }
+
+        foreach (var (required, rule) in new[] { (E2EProject, "e2e test step"), (E2EOptIn, "e2e test opts in"), ("--logger trx", "e2e test step") })
+        {
+            if (!tests[0].Code.Contains(required, StringComparison.Ordinal))
+            {
+                findings.Add($"the '{E2EJob}' job's step '{tests[0].Name}' lacks {required} (rule: {rule})");
+            }
+        }
+
+        // A step-level continue-on-error or if: would let the job conclude success while the suite fails or never runs.
+        foreach (var key in new[] { "continue-on-error:", "if:" })
+        {
+            if (tests[0].Lines.Select(l => l.Trim()).Where(l => !l.StartsWith('#')).Any(l => l.StartsWith(key, StringComparison.Ordinal)))
+            {
+                findings.Add($"the '{E2EJob}' job's step '{tests[0].Name}' sets {key.TrimEnd(':')} (rule: e2e gates)");
+            }
+        }
+
+        return findings;
+    }
+
+    // Stage 5.7 step 7: every direct 'dotnet test' of the E2E project (the e2e-*.yml phase workflows included) passes
+    // -p:OpaNetRunE2E=true on its command line; the opt-in target would otherwise skip the run and the step pass green.
+    private static (int Runs, IReadOnlyList<string> Findings) DirectE2ERunFindings(string yaml)
+    {
+        var runs = 0;
+        var findings = new List<string>();
+        var lines = Normalize(yaml).Split('\n');
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var trimmed = lines[i].Trim();
+            if (trimmed.StartsWith('#'))
+            {
+                continue;
+            }
+
+            if (Regex.IsMatch(trimmed, "^" + E2EProperty + @"\s*:"))
+            {
+                findings.Add($"line {i + 1}: sets {E2EProperty} as an environment variable; pass {E2EOptIn} instead (rule: direct e2e run opts in)");
+            }
+
+            if (trimmed.Contains("dotnet test", StringComparison.Ordinal) && trimmed.Contains(E2EProject, StringComparison.Ordinal))
+            {
+                runs++;
+                if (!trimmed.Contains(E2EOptIn, StringComparison.Ordinal))
+                {
+                    findings.Add($"line {i + 1}: lacks {E2EOptIn} (rule: direct e2e run opts in)");
+                }
+            }
+        }
+
+        return (runs, findings);
+    }
+
+    private static string Normalize(string yaml) => yaml.Replace("\r\n", "\n", StringComparison.Ordinal);
+
+    private static string ReplaceOnce(string text, string oldValue, string newValue)
+    {
+        var at = text.IndexOf(oldValue, StringComparison.Ordinal);
+        at.Should().BeGreaterThanOrEqualTo(0, $"the mutation needs '{oldValue}'");
+        text.IndexOf(oldValue, at + oldValue.Length, StringComparison.Ordinal).Should().Be(-1, $"the mutation needs exactly one '{oldValue}'");
+        return string.Concat(text.AsSpan(0, at), newValue, text.AsSpan(at + oldValue.Length));
+    }
+
+    private static string DeleteJob(string yaml, string name)
+    {
+        var block = JobBlock(yaml, name);
+        block.Should().NotBeNull();
+        var key = $"\n  {name}:\n";
+        return ReplaceOnce(yaml, key + string.Join('\n', block!) + "\n", "\n");
+    }
 
     // The lines of job <paramref name="name"/>: its key line up to the next line indented no deeper than that key.
     private static List<string>? JobBlock(string yaml, string name)

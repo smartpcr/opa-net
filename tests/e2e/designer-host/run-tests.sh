@@ -31,5 +31,5 @@ OPANET_DESIGNER_HOST_URL=$(cat "$url_file")
 export OPANET_DESIGNER_HOST_URL
 echo "OPANET_DESIGNER_HOST_URL=$OPANET_DESIGNER_HOST_URL"
 
-dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj -c Release --no-restore \
+dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj -p:OpaNetRunE2E=true -c Release --no-restore \
   --filter "Category=e2e&TestCategory=phase-designer-host&TestCategory=HostContract"

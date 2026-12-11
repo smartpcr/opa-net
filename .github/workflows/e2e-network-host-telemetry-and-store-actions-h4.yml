@@ -42,7 +42,7 @@ jobs:
           global-json-file: global.json
 
       - name: Run e2e scenarios
-        run: dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj --configuration ${{ matrix.configuration }} --filter "Category=e2e&TestCategory=phase-network-host-telemetry-and-store-actions-h4" --logger trx --logger "console;verbosity=detailed" --results-directory TestResults
+        run: dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj -p:OpaNetRunE2E=true --configuration ${{ matrix.configuration }} --filter "Category=e2e&TestCategory=phase-network-host-telemetry-and-store-actions-h4" --logger trx --logger "console;verbosity=detailed" --results-directory TestResults
 
       - name: Upload test results
         if: always()

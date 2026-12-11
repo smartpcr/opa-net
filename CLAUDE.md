@@ -34,7 +34,12 @@ dotnet test OpaNet.sln --configuration Debug --verbosity normal
 
 # Run tests without rebuilding
 dotnet test OpaNet.sln --no-build --verbosity normal
+
+# OpaNet.E2E.Tests is opt-in (tests/OpaNet.E2E.Tests/E2EOptIn.targets): `dotnet test OpaNet.sln` builds it but skips
+# it with "OpaNet.E2E.Tests skipped: pass -p:OpaNetRunE2E=true to run it". Run it on its own, opted in:
+dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj -p:OpaNetRunE2E=true
 ```
+Pass `-p:OpaNetRunE2E=true` on the command line only, never as an environment variable.
 
 ### Pack NuGet packages
 ```bash
@@ -121,7 +126,7 @@ A PR completing `PG-NN` is a single closing candidate that flips every `stage-pg
 - **Tests**: `tests/` - MSTest projects, `OpaNet.Conformance` (vendored OPA 1.23.0 corpus tests), `OpaNet.Conformance.Core` (non-test library holding the conformance runner, targets and embedded corpus; namespace `OpaNet.Conformance`, reached by the acceptance harness only through `OpaNet.Acceptance.ProductBridge`), `OpaNet.Benchmarks` (BenchmarkDotNet console)
 - **Test data**: `testdata/opa-1.23.0/` - Vendored corpus, capabilities, goldens, `exclusions.json`
 - **Acceptance suites**: `tests/bdd/` - YAML suites for the Suite Authoring extension (`schema/actions.catalog.yaml`, `suites/*.yml`), the stage ledger `stages.yaml`, and the C# action binding (`bindings/dotnet/OpaNet.Acceptance`, `OpaNet.Acceptance.Cli` = `suiterun` with the `ledger` verb); a handler throws `NotImplementedException` until its stage implements it and adds it to `OpaNetActions.Implemented` (`tests/bdd/README.md`). `OpaNet.Acceptance.MsTest` generates MSTest tests from the suites (gate filter `TestCategory=active&TestCategory=gate`; a build target rewrites two MSTest 4-only generated constructs for MSTest 3.6.4) and `OpaNet.Acceptance.UnitTest` holds harness unit tests, including `AcceptanceGuardTests` (`ci-only` classes are filtered off the gate)
-- **Scripts**: `scripts/` - `regen-goldens.ps1`, `vendor-opa.ps1`, `verify-packages.ps1`, `verify-acceptance-run.ps1`, `finalize-closing-pr.ps1` (D-13/D-14 closing-PR evidence and `closedIn` check, run by the PR creator and merger; `tests/bdd/README.md`), `replay-baseline-capture.ps1` (off-gate replay of a preservation-baseline capture at its recorded commit, architecture 9.5) (Pester tests in `scripts/tests/`)
+- **Scripts**: `scripts/` - `regen-goldens.ps1`, `vendor-opa.ps1`, `verify-packages.ps1`, `verify-acceptance-run.ps1`, `finalize-closing-pr.ps1` (D-13/D-14 closing-PR evidence and `closedIn` check, run by the PR creator and merger; it also requires the four green `e2e` legs of the PR's `build.yml` run and their `OpaNet.E2E.Tests` TRX, recorded as `e2eRuns[]`; `tests/bdd/README.md`), `replay-baseline-capture.ps1` (off-gate replay of a preservation-baseline capture at its recorded commit, architecture 9.5) (Pester tests in `scripts/tests/`)
 - **Docs**: `docs/design.md`, `docs/implementation.md`, story documents under `docs/stories/`
 - **Configuration Files**:
   - `Directory.Build.props` - Centralized build properties for all projects
@@ -161,7 +166,7 @@ A PR completing `PG-NN` is a single closing candidate that flips every `stage-pg
   - File headers required (Microsoft copyright template)
 
 ### GitHub Actions
-- **build.yml**: Runs on push to main and PRs. Builds on both Ubuntu and Windows in Debug and Release configurations. Auto-detects test projects and runs tests. The Release/Ubuntu leg packs every packable project, runs `scripts/verify-packages.ps1`, installs the `opanet` tool offline, and uploads the packages as an artifact; pushing them is gated on `vars.OPANET_PUBLISH_ENABLED == 'true'`. Separate non-gating `playwright` and `benchmarks` jobs use `continue-on-error`.
+- **build.yml**: Runs on push to main and PRs. Builds on both Ubuntu and Windows in Debug and Release configurations. Auto-detects test projects and runs tests. The Release/Ubuntu leg packs every packable project, runs `scripts/verify-packages.ps1`, installs the `opanet` tool offline, and uploads the packages as an artifact; pushing them is gated on `vars.OPANET_PUBLISH_ENABLED == 'true'`. A gating `e2e` job (same four legs, no `continue-on-error`) runs `dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj -p:OpaNetRunE2E=true` and uploads `e2e-results-<os>-<configuration>`; `WorkflowGuardTests` keeps it gating, keeps `OpaNetRunE2E` out of `build-and-test`, and requires `-p:OpaNetRunE2E=true` on every direct `dotnet test` of the E2E project in any workflow (the `e2e-*.yml` phase workflows included). Separate non-gating `playwright` and `benchmarks` jobs use `continue-on-error`.
 - **release.yml**: Manual workflow for creating releases. Supports custom version input or uses nbgv-generated version. Packs and verifies the same package set, creates GitHub releases and (when `vars.OPANET_PUBLISH_ENABLED == 'true'`) publishes to GitHub Packages.
 
 
