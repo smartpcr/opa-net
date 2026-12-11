@@ -27,10 +27,15 @@
       2. Gate evidence (D-13, D-12): the latest pull_request run of build.yml on headRefOid must be completed (or is
          watched with -Wait), its four build-and-test jobs and every acceptance-process job must have concluded
          success, and each leg's test-results artifact must hold acceptance-expected.json with headSha = headRefOid
-         and one OpaNet.Acceptance.MsTest TRX, whose TestRun/Times start to finish is the leg duration.
+         and one OpaNet.Acceptance.MsTest TRX, whose TestRun/Times start to finish is the leg duration. Each of the
+         four e2e (<os>, <configuration>) jobs must appear once and have concluded success, and its
+         e2e-results-<os>-<configuration> artifact must hold exactly one TRX whose UnitTest@storage names
+         OpaNet.E2E.Tests.dll, with ResultSummary/Counters failed 0 and executed above 0 (Stage 5.7, D-28 (4)).
       3. The text between <!-- gate-evidence:begin --> and <!-- gate-evidence:end --> in the PR body is replaced
-         with headSha, gateRuns[], gateDurations[], acceptanceProcessRun (when the run has one) and, when a leg ran
-         over 600 seconds (HC-25), one budgetOverrun line: `required (<legs>)`, or `see reviewed note (<legs>)` when
+         with headSha, gateRuns[], gateDurations[], acceptanceProcessRun (when the run has one), e2eRuns[] (one entry
+         per e2e leg, OS then configuration, with the job url and the TRX total, passed and failed counters) and,
+         when a build-and-test leg ran over 600 seconds (HC-25; the e2e legs never count, D-28 (7)), one
+         budgetOverrun line: `required (<legs>)`, or `see reviewed note (<legs>)` when
          the body holds a reviewed note between <!-- budget-overrun-note:begin --> and
          <!-- budget-overrun-note:end --> outside the generated block. The script never reads the generated block
          as input and never edits the note, so a rerun on the same head and note state writes a byte-identical body.
@@ -87,6 +92,8 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $Workflow = 'build.yml'
 $StagesPath = 'tests/bdd/stages.yaml'
 $AcceptanceAssembly = 'OpaNet.Acceptance.MsTest.dll'
+# Stage 5.7 (D-28 (4)): the opted-in E2E suite runs in build.yml's e2e job, one leg per gate leg.
+$E2EAssembly = 'OpaNet.E2E.Tests.dll'
 $BudgetSeconds = 600
 $TrxNamespace = @{ t = 'http://microsoft.com/schemas/VisualStudio/TeamTest/2010' }
 $GateBegin = '<!-- gate-evidence:begin -->'
@@ -502,6 +509,12 @@ function New-GateBlock([object] $Evidence, [bool] $HasNote, [string] $NewLine) {
         foreach ($job in $Evidence.AcceptanceProcess) { $lines.Add("  - { job: `"$($job.Name)`", url: $($job.Url) }") }
     }
 
+    $lines.Add('e2eRuns[]:')
+    foreach ($leg in $Evidence.E2ELegs) {
+        $lines.Add("  - { os: $($leg.Os), configuration: $($leg.Configuration), url: $($leg.Url), total: $($leg.Total), passed: $($leg.Passed), failed: $($leg.Failed) }")
+    }
+
+    # Only the build-and-test legs carry the HC-25 budget; the e2e legs never produce a budgetOverrun line (D-28 (7)).
     $overrun = @($Evidence.Legs | Where-Object { Test-Overrun $_ } | ForEach-Object { "$($_.Os) $($_.Configuration)" })
     if ($overrun.Count -gt 0) {
         $state = if ($HasNote) { 'see reviewed note' } else { 'required' }
@@ -556,6 +569,57 @@ function Find-AcceptanceTrx([string] $Directory) {
         })
 }
 
+# The OpaNet.E2E.Tests TRX of one downloaded e2e leg (by UnitTest@storage only: a leg whose opt-in did not take
+# effect ran no test and wrote no such TRX).
+function Find-E2ETrx([string] $Directory) {
+    return , @(Get-ChildItem -LiteralPath $Directory -Filter '*.trx' -File -Recurse | Where-Object {
+            $xml = [xml] (Get-Content -LiteralPath $_.FullName -Raw)
+            $storages = @(Select-Xml -Xml $xml -XPath '//t:UnitTest/@storage' -Namespace $TrxNamespace | ForEach-Object { $_.Node.Value })
+            @($storages | Where-Object { (($_ -split '[\\/]')[-1]) -ieq $E2EAssembly }).Count -gt 0
+        })
+}
+
+# D-28 (4): the leg's e2e-results artifact holds exactly one OpaNet.E2E.Tests TRX with failed 0 and executed above 0;
+# records its counters on $Leg, or returns the violation.
+function Read-E2ELeg([object] $Leg, [string] $RunId, [string] $Download) {
+    $artifact = "e2e-results-$($Leg.Os)-$($Leg.Configuration)"
+    $directory = Join-Path $Download $artifact
+    [void] (New-Item -ItemType Directory -Path $directory -Force)
+    $result = Invoke-Tool 'gh' @('run', 'download', $RunId, '--repo', $Repo, '--name', $artifact, '--dir', $directory)
+    if ($result.ExitCode -ne 0) {
+        return "${artifact}: 'gh run download' exited $($result.ExitCode)"
+    }
+
+    $trx = Find-E2ETrx $directory
+    if ($trx.Count -ne 1) {
+        return "${artifact}: expected one $E2EAssembly TRX, found $($trx.Count)"
+    }
+
+    $counters = Select-Xml -Xml ([xml] (Get-Content -LiteralPath $trx[0].FullName -Raw)) -XPath '/t:TestRun/t:ResultSummary/t:Counters' -Namespace $TrxNamespace | Select-Object -First 1
+    $values = @{}
+    foreach ($name in 'total', 'executed', 'passed', 'failed') {
+        $value = 0
+        if ($null -eq $counters -or -not [int]::TryParse($counters.Node.GetAttribute($name), [System.Globalization.NumberStyles]::None, [System.Globalization.CultureInfo]::InvariantCulture, [ref] $value)) {
+            return "${artifact}: $($trx[0].Name) has no ResultSummary/Counters $name"
+        }
+
+        $values[$name] = $value
+    }
+
+    if ($values.failed -ne 0) {
+        return "${artifact}: $($trx[0].Name) has failed $($values.failed), expected 0"
+    }
+
+    if ($values.executed -le 0) {
+        return "${artifact}: $($trx[0].Name) has executed $($values.executed), expected above 0"
+    }
+
+    $Leg.Total = $values.total
+    $Leg.Passed = $values.passed
+    $Leg.Failed = $values.failed
+    return $null
+}
+
 function ConvertTo-Instant([string] $Text) {
     $value = [DateTimeOffset]::MinValue
     if (-not [DateTimeOffset]::TryParse($Text, [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::AssumeUniversal, [ref] $value)) {
@@ -589,6 +653,23 @@ function Get-GateEvidence([string] $HeadSha) {
         }
 
         $legs.Add([pscustomobject]@{ Os = $leg.Os; Configuration = $leg.Configuration; Url = $job[0].url; Ticks = [long] 0 })
+    }
+
+    $e2eLegs = [System.Collections.Generic.List[object]]::new()
+    foreach ($leg in $GateLegs) {
+        $name = "e2e ($($leg.Os), $($leg.Configuration))"
+        $job = @($jobs | Where-Object { $_.name -ceq $name })
+        if ($job.Count -ne 1) {
+            $violations.Add("job '$name' appears $($job.Count) time(s) in run $($run.url), expected once (D-28 (4))")
+            continue
+        }
+
+        if ($job[0].conclusion -cne 'success') {
+            $violations.Add("job '$name' concluded '$($job[0].conclusion)' ($($job[0].url)), expected 'success' (D-28 (4))")
+            continue
+        }
+
+        $e2eLegs.Add([pscustomobject]@{ Os = $leg.Os; Configuration = $leg.Configuration; Url = $job[0].url; Total = 0; Passed = 0; Failed = 0 })
     }
 
     $acceptanceProcess = [System.Collections.Generic.List[object]]::new()
@@ -641,13 +722,18 @@ function Get-GateEvidence([string] $HeadSha) {
 
             $leg.Ticks = ($finish - $start).Ticks
         }
+
+        foreach ($leg in $e2eLegs) {
+            $violation = Read-E2ELeg $leg "$($run.databaseId)" $download
+            if ($null -ne $violation) { $violations.Add($violation) }
+        }
     }
     finally {
         Remove-Item -LiteralPath $download -Recurse -Force -ErrorAction SilentlyContinue
     }
 
     if ($violations.Count -gt 0) { Stop-Finalize $ExitViolation $violations }
-    return [pscustomobject]@{ HeadSha = $HeadSha; Legs = $legs; AcceptanceProcess = $acceptanceProcess }
+    return [pscustomobject]@{ HeadSha = $HeadSha; Legs = $legs; AcceptanceProcess = $acceptanceProcess; E2ELegs = $e2eLegs }
 }
 
 # --- phases ---
