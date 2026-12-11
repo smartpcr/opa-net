@@ -9,8 +9,16 @@
   "layout": "explicit",
   "inputs": {
     "broken.rego": "33dce67efeafca2eb3dc57e5aa19179f65a8d934c86ed1c62201ff82609af60f",
-    "commands.json": "6f9bd429c98956b5285945f6d340df02a127b3b749440527815e83214f785f25",
+    "commands.json": "a1dfb856fef39d8469dc72ab437b2ebf399939932a9b2b753df011e2796fa4b6",
     "input.json": "a41b87a345b4259737f631ecf976f8d210789a812f5eb376219b3b68b101ebb1",
+    "parse-errors/broken.rego": "1d9ec0a3168991fce8ce31d50daa967d3086bb9e949e7202c1a2dcca39a2e0f1",
+    "parse-errors/comments.rego": "1fc5b4d62c322fff59104cfe6797744130d89e2f6b6583ba7e5d7dcaa22e3baa",
+    "parse-errors/empty.rego": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "parse-errors/metadata-invalid-yaml.rego": "2a9f87e377c9a6536582eab3aca5ef35227b59dd69cbb11fb37d79ca84148fde",
+    "parse-errors/metadata-rule-above-package.rego": "2081d090d7b5967f8e9ba8ed9a95691ebabcec9eaaaf0ba44461dfe628e261ea",
+    "parse-errors/metadata-scope-nowhere.rego": "103cbcfda61fcbe87988ef7b1ce5d914f6fa286b684101a83c09cbb4ba70c3b6",
+    "parse-errors/package-only.rego": "0ad6261536f6380b14ade1a508ac911b8c48230731746e0c76abd26bf3e3a15d",
+    "parse-errors/unterminated.rego": "20bc615974430dad338888fe58777190a96c138d103788a7a7018627b1c2de97",
     "policy/authz.rego": "c01f4fb98c7ed2fb398e96ded0e939602877b1a1e1a6599a463e976cbb87511a"
   },
   "goldens": {
@@ -96,6 +104,117 @@
         "broken.rego"
       ],
       "stderr": "check-broken.txt.stderr"
+    },
+    "parse-errors/empty.json": {
+      "inputs": [
+        "commands.json",
+        "parse-errors/empty.rego"
+      ],
+      "exitCode": 1,
+      "args": [
+        "parse",
+        "--format",
+        "json",
+        "parse-errors/empty.rego"
+      ],
+      "stderr": "parse-errors/empty.json.stderr"
+    },
+    "parse-errors/comments.json": {
+      "inputs": [
+        "commands.json",
+        "parse-errors/comments.rego"
+      ],
+      "exitCode": 1,
+      "args": [
+        "parse",
+        "--format",
+        "json",
+        "parse-errors/comments.rego"
+      ],
+      "stderr": "parse-errors/comments.json.stderr"
+    },
+    "parse-errors/package-only.json": {
+      "inputs": [
+        "commands.json",
+        "parse-errors/package-only.rego"
+      ],
+      "exitCode": 0,
+      "args": [
+        "parse",
+        "--format",
+        "json",
+        "parse-errors/package-only.rego"
+      ]
+    },
+    "parse-errors/broken.json": {
+      "inputs": [
+        "commands.json",
+        "parse-errors/broken.rego"
+      ],
+      "exitCode": 1,
+      "args": [
+        "parse",
+        "--format",
+        "json",
+        "parse-errors/broken.rego"
+      ],
+      "stderr": "parse-errors/broken.json.stderr"
+    },
+    "parse-errors/unterminated.json": {
+      "inputs": [
+        "commands.json",
+        "parse-errors/unterminated.rego"
+      ],
+      "exitCode": 1,
+      "args": [
+        "parse",
+        "--format",
+        "json",
+        "parse-errors/unterminated.rego"
+      ],
+      "stderr": "parse-errors/unterminated.json.stderr"
+    },
+    "parse-errors/metadata-invalid-yaml.json": {
+      "inputs": [
+        "commands.json",
+        "parse-errors/metadata-invalid-yaml.rego"
+      ],
+      "exitCode": 1,
+      "args": [
+        "parse",
+        "--format",
+        "json",
+        "parse-errors/metadata-invalid-yaml.rego"
+      ],
+      "stderr": "parse-errors/metadata-invalid-yaml.json.stderr"
+    },
+    "parse-errors/metadata-scope-nowhere.json": {
+      "inputs": [
+        "commands.json",
+        "parse-errors/metadata-scope-nowhere.rego"
+      ],
+      "exitCode": 1,
+      "args": [
+        "parse",
+        "--format",
+        "json",
+        "parse-errors/metadata-scope-nowhere.rego"
+      ],
+      "stderr": "parse-errors/metadata-scope-nowhere.json.stderr"
+    },
+    "parse-errors/metadata-rule-above-package.json": {
+      "inputs": [
+        "commands.json",
+        "parse-errors/metadata-rule-above-package.rego"
+      ],
+      "exitCode": 1,
+      "args": [
+        "parse",
+        "--format",
+        "json",
+        "parse-errors/metadata-rule-above-package.rego"
+      ],
+      "stderr": "parse-errors/metadata-rule-above-package.json.stderr"
     }
   }
 }

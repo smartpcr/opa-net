@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "kind": "capabilities",
+  "opa": "1.23.0",
+  "generator": "scripts/regen-goldens.ps1",
+  "command": "opa <args>",
+  "golden": "capabilities/",
+  "inputRoot": "capabilities",
+  "layout": "explicit",
+  "inputs": {
+    "commands.json": "fa55c6a021c1ab472ae276839ba88e5243835357638e7cc6e0861f190f6e8123",
+    "missing-template-strings-and-future-keywords/caps.json": "10952214e9b25cc2cb6f379c1bbe26b3e815f2284509e2f9458d44a283d53f61",
+    "missing-template-strings-and-future-keywords/templates.rego": "13b1e09239fe00661b820f10347554a6ec1256ceac3d984cd6c34c6ce7ef2259"
+  },
+  "goldens": {
+    "missing-template-strings-and-future-keywords.json": {
+      "inputs": [
+        "commands.json",
+        "missing-template-strings-and-future-keywords/caps.json",
+        "missing-template-strings-and-future-keywords/templates.rego"
+      ],
+      "exitCode": 1,
+      "args": [
+        "check",
+        "--capabilities",
+        "caps.json",
+        "--format",
+        "json",
+        "templates.rego"
+      ],
+      "stream": "stderr"
+    }
+  }
+}

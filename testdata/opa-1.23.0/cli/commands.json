@@ -6,6 +6,14 @@
     { "name": "fmt-authz.rego", "args": ["fmt", "policy/authz.rego"], "inputs": ["policy/authz.rego"] },
     { "name": "parse-authz.json", "args": ["parse", "--format", "json", "policy/authz.rego"], "inputs": ["policy/authz.rego"] },
     { "name": "check-authz.txt", "args": ["check", "policy/"], "inputs": ["policy/authz.rego"] },
-    { "name": "check-broken.txt", "args": ["check", "broken.rego"], "inputs": ["broken.rego"] }
+    { "name": "check-broken.txt", "args": ["check", "broken.rego"], "inputs": ["broken.rego"] },
+    { "name": "parse-errors/empty.json", "args": ["parse", "--format", "json", "parse-errors/empty.rego"], "inputs": ["parse-errors/empty.rego"] },
+    { "name": "parse-errors/comments.json", "args": ["parse", "--format", "json", "parse-errors/comments.rego"], "inputs": ["parse-errors/comments.rego"] },
+    { "name": "parse-errors/package-only.json", "args": ["parse", "--format", "json", "parse-errors/package-only.rego"], "inputs": ["parse-errors/package-only.rego"] },
+    { "name": "parse-errors/broken.json", "args": ["parse", "--format", "json", "parse-errors/broken.rego"], "inputs": ["parse-errors/broken.rego"] },
+    { "name": "parse-errors/unterminated.json", "args": ["parse", "--format", "json", "parse-errors/unterminated.rego"], "inputs": ["parse-errors/unterminated.rego"] },
+    { "name": "parse-errors/metadata-invalid-yaml.json", "args": ["parse", "--format", "json", "parse-errors/metadata-invalid-yaml.rego"], "inputs": ["parse-errors/metadata-invalid-yaml.rego"] },
+    { "name": "parse-errors/metadata-scope-nowhere.json", "args": ["parse", "--format", "json", "parse-errors/metadata-scope-nowhere.rego"], "inputs": ["parse-errors/metadata-scope-nowhere.rego"] },
+    { "name": "parse-errors/metadata-rule-above-package.json", "args": ["parse", "--format", "json", "parse-errors/metadata-rule-above-package.rego"], "inputs": ["parse-errors/metadata-rule-above-package.rego"] }
   ]
 }

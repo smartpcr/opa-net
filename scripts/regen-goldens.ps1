@@ -19,7 +19,12 @@ Writes, under <TestData>/goldens/:
   parse.tar.gz + parse.meta.json  `opa parse --format json` for every module of every corpus case
   fmt.tar.gz   + fmt.meta.json    `opa fmt` for every module of every corpus case
   eval.tar.gz  + eval.meta.json   `opa eval --format json` for every case in differential/manifest.json
-  cli/**       + cli.meta.json    stdout of every command in cli/commands.json
+  cli/**       + cli.meta.json    stdout of every command in cli/commands.json (cli/parse-errors/ included)
+  capabilities/** + capabilities.meta.json
+                                  every command in capabilities/commands.json, e.g. `opa check --capabilities`
+
+Command goldens (cli, capabilities) hold stdout, plus `<name>.stderr` when opa wrote any; a command with
+`"stream": "stderr"` keeps the stderr report itself as its golden. `cwd` runs it in a subdirectory of the kind.
 
 Corpus goldens are named <corpus file without .yaml>/<case index>/<module index>.<ext>, where <ext> is
 `json` (parse) or `rego` (fmt) on success and `error.txt` (exit code, stdout, stderr) when opa fails.
@@ -38,8 +43,8 @@ param(
     [string] $Opa = 'opa',
     [string] $TestData = (Join-Path $PSScriptRoot '..' 'testdata' 'opa-1.23.0'),
     [string] $RequiredVersion = '1.23.0',
-    [ValidateSet('parse', 'fmt', 'eval', 'cli')]
-    [string[]] $Kind = @('parse', 'fmt', 'eval', 'cli'),
+    [ValidateSet('parse', 'fmt', 'eval', 'cli', 'capabilities')]
+    [string[]] $Kind = @('parse', 'fmt', 'eval', 'cli', 'capabilities'),
     [ValidateRange(1, 256)]
     [int] $ThrottleLimit = [Math]::Max(1, [Environment]::ProcessorCount)
 )
@@ -139,6 +144,60 @@ function Get-OrdinalSortedKeys {
     foreach ($k in $Map.Keys) { $keys.Add([string]$k) }
     $keys.Sort([StringComparer]::Ordinal)
     return , $keys
+}
+
+# Runs every command of <TestData>/<KindName>/commands.json and adds <KindName>.meta.json to $outputs; returns the
+# golden files keyed by name. A command runs in its `cwd` (relative to the input root, default the root). Its golden
+# is stdout, plus `<name>.stderr` when opa wrote any; with `"stream": "stderr"` the golden is the stderr report
+# itself (opa check writes its JSON report there) and stdout must be empty.
+function Invoke-CommandKind {
+    param([string] $KindName)
+
+    $root = Join-Path $TestData $KindName
+    $commands = Get-Content -LiteralPath (Join-Path $root 'commands.json') -Raw | ConvertFrom-Json
+    $files = [ordered]@{}
+    $goldens = [ordered]@{}
+    $hashes = [ordered]@{}
+    foreach ($file in Get-ChildItem -LiteralPath $root -Recurse -File) {
+        $rel = [System.IO.Path]::GetRelativePath($root, $file.FullName).Replace('\', '/')
+        $hashes[$rel] = Get-Sha256Hex -Bytes ([System.IO.File]::ReadAllBytes($file.FullName))
+    }
+
+    foreach ($command in $commands.commands) {
+        $inputs = @('commands.json') + @($command.inputs)
+        foreach ($i in $inputs) {
+            if (-not $hashes.Contains($i)) { throw "$KindName command '$($command.name)' references missing file '$i'." }
+        }
+
+        if ($files.Contains($command.name)) { throw "$KindName command '$($command.name)' is listed twice." }
+        $cwd = if ($command.PSObject.Properties['cwd']) { Join-Path $root $command.cwd } else { $root }
+        $stream = if ($command.PSObject.Properties['stream']) { $command.stream } else { 'stdout' }
+        $r = Invoke-OpaCapture -Exe $opaExe -Arguments ([string[]]$command.args) -WorkingDirectory $cwd
+        $stderr = [System.Text.Encoding]::UTF8.GetBytes([System.Text.Encoding]::UTF8.GetString($r.Stderr).Replace("`r`n", "`n"))
+        $golden = [ordered]@{ inputs = @($inputs | Sort-Object -Unique -CaseSensitive); exitCode = $r.ExitCode; args = @($command.args) }
+        if ($stream -eq 'stderr') {
+            if ($r.Stdout.Length -gt 0) { throw "$KindName command '$($command.name)' takes its golden from stderr but opa wrote stdout." }
+            $files[$command.name] = $stderr
+            $golden['stream'] = 'stderr'
+        }
+        elseif ($stream -eq 'stdout') {
+            $files[$command.name] = $r.Stdout
+            if ($stderr.Length -gt 0) {
+                $files["$($command.name).stderr"] = $stderr
+                $golden['stderr'] = "$($command.name).stderr"
+            }
+        }
+        else {
+            throw "$KindName command '$($command.name)' has unknown stream '$stream' (stdout or stderr)."
+        }
+
+        $goldens[$command.name] = $golden
+    }
+
+    $outputs["$KindName.meta.json"] = New-Sidecar -SidecarKind $KindName -Command 'opa <args>' -Golden "$KindName/" -InputRoot $KindName `
+        -Layout 'explicit' -InputHashes $hashes -Goldens $goldens
+    Write-Host "$KindName`: $($commands.commands.Count) commands from $($hashes.Count) inputs"
+    return $files
 }
 
 # --- 1. Refuse to run against the wrong opa (E2E-P1-07). Nothing is written before this passes. ---
@@ -306,38 +365,12 @@ try {
         Write-Host "eval: $($entries.Count) goldens from $($hashes.Count) inputs"
     }
 
-    # --- 5. CLI command goldens (A12a). ---
-    $cliFiles = [ordered]@{}
-    if ($Kind -contains 'cli') {
-        $cliDir = Join-Path $TestData 'cli'
-        $commands = Get-Content -LiteralPath (Join-Path $cliDir 'commands.json') -Raw | ConvertFrom-Json
-        $goldens = [ordered]@{}
-        $hashes = [ordered]@{}
-        foreach ($file in Get-ChildItem -LiteralPath $cliDir -Recurse -File) {
-            $rel = [System.IO.Path]::GetRelativePath($cliDir, $file.FullName).Replace('\', '/')
-            $hashes[$rel] = Get-Sha256Hex -Bytes ([System.IO.File]::ReadAllBytes($file.FullName))
+    # --- 5. Command goldens (A12a): <kind>/commands.json for each command kind. ---
+    $commandFiles = [ordered]@{}
+    foreach ($k in @('cli', 'capabilities')) {
+        if ($Kind -contains $k) {
+            $commandFiles[$k] = Invoke-CommandKind -KindName $k
         }
-
-        foreach ($command in $commands.commands) {
-            $inputs = @('commands.json') + @($command.inputs)
-            foreach ($i in $inputs) {
-                if (-not $hashes.Contains($i)) { throw "cli command '$($command.name)' references missing file '$i'." }
-            }
-
-            $r = Invoke-OpaCapture -Exe $opaExe -Arguments ([string[]]$command.args) -WorkingDirectory $cliDir
-            $cliFiles[$command.name] = $r.Stdout
-            $golden = [ordered]@{ inputs = @($inputs | Sort-Object -Unique -CaseSensitive); exitCode = $r.ExitCode; args = @($command.args) }
-            if ($r.Stderr.Length -gt 0) {
-                $cliFiles["$($command.name).stderr"] = [System.Text.Encoding]::UTF8.GetBytes([System.Text.Encoding]::UTF8.GetString($r.Stderr).Replace("`r`n", "`n"))
-                $golden['stderr'] = "$($command.name).stderr"
-            }
-
-            $goldens[$command.name] = $golden
-        }
-
-        $outputs['cli.meta.json'] = New-Sidecar -SidecarKind 'cli' -Command 'opa <args>' -Golden 'cli/' -InputRoot 'cli' `
-            -Layout 'explicit' -InputHashes $hashes -Goldens $goldens
-        Write-Host "cli: $($commands.commands.Count) commands from $($hashes.Count) inputs"
     }
 
     # --- 6. Everything succeeded: replace the committed goldens. ---
@@ -348,12 +381,15 @@ try {
         else { [System.IO.File]::WriteAllBytes($path, [byte[]]$outputs[$name]) }
     }
 
-    if ($Kind -contains 'cli') {
-        $cliOut = Join-Path $goldensDir 'cli'
-        if (Test-Path -LiteralPath $cliOut) { Remove-Item -LiteralPath $cliOut -Recurse -Force }
-        New-Item -ItemType Directory -Path $cliOut -Force | Out-Null
-        foreach ($name in (Get-OrdinalSortedKeys $cliFiles)) {
-            [System.IO.File]::WriteAllBytes((Join-Path $cliOut $name), [byte[]]$cliFiles[$name])
+    foreach ($k in $commandFiles.Keys) {
+        $kindOut = Join-Path $goldensDir $k
+        if (Test-Path -LiteralPath $kindOut) { Remove-Item -LiteralPath $kindOut -Recurse -Force }
+        New-Item -ItemType Directory -Path $kindOut -Force | Out-Null
+        $files = $commandFiles[$k]
+        foreach ($name in (Get-OrdinalSortedKeys $files)) {
+            $path = Join-Path $kindOut $name
+            New-Item -ItemType Directory -Path (Split-Path -Parent $path) -Force | Out-Null
+            [System.IO.File]::WriteAllBytes($path, [byte[]]$files[$name])
         }
     }
 

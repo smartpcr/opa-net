@@ -10,6 +10,7 @@ using FluentAssertions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using OpaNet.Acceptance.Hosting;
 using OpaNet.Acceptance.Ledger;
+using OpaNet.TestFixtures;
 
 /// <summary>
 /// The ledger verb of Stage 1.3 (AD-6): tag parsing by vocabulary, the node-span rewrite that leaves every other byte
@@ -399,6 +400,89 @@ public sealed class LedgerTests
         }
 
         LedgerReport.Check(suites, ledger).Should().BeEmpty("ledger check passes on the committed tree");
+    }
+
+    [TestMethod]
+    public void StageH2GoldenCompareNames_ResolveInTheEmbeddedGoldenSet()
+    {
+        var root = AcceptanceRun.FindRepositoryRoot(AppContext.BaseDirectory);
+        var refs = Directory.GetFiles(Path.Combine(root, "tests", "bdd", "suites"), "*.yml")
+            .Order(StringComparer.Ordinal)
+            .Select(path => GuardSuite.Parse(Path.GetFileNameWithoutExtension(path), File.ReadAllText(path)))
+            .SelectMany(suite => GuardRules.GoldenCompareRefs(suite, c => c.Tags.Stages.Contains("stage-h2", StringComparer.Ordinal)))
+            .ToArray();
+        var assembly = typeof(LedgerTests).Assembly;
+        var sidecars = assembly.GetManifestResourceNames().ToHashSet(StringComparer.Ordinal);
+        var sets = new Dictionary<string, GoldenSet>(StringComparer.Ordinal);
+        var missing = new List<string>();
+
+        foreach (var golden in refs)
+        {
+            var where = $"{golden.Case.Suite}: {golden.Case.Name}: {golden.Step}: golden.compare kind '{golden.Kind}' name '{golden.Name}'";
+            if (!sidecars.Contains($"{EmbeddedCorpus.GoldensPrefix}{golden.Kind}.meta.json"))
+            {
+                missing.Add($"{where}: no embedded {golden.Kind}.meta.json");
+                continue;
+            }
+
+            if (!sets.TryGetValue(golden.Kind, out var set))
+            {
+                set = sets[golden.Kind] = GoldenSet.Load(assembly, golden.Kind);
+                set.AssertNotStale();
+            }
+
+            if (!set.Goldens.ContainsKey(golden.Name) || set.Sidecar.InputsOf(golden.Name) is null)
+            {
+                missing.Add($"{where}: not in the embedded {golden.Kind} goldens");
+            }
+        }
+
+        refs.Select(r => r.Kind).Distinct().Should().BeEquivalentTo(["parse", "fmt", "capabilities"], "the stage-h2 cases compare these kinds");
+        missing.Should().BeEmpty("every golden a stage-h2 case compares is committed (Stage 3.4)");
+    }
+
+    [TestMethod]
+    public void GoldenCompareRefs_ExpandRowsAndMetaSteps()
+    {
+        const string text = """
+            suite: s
+            metaSteps:
+              - name: compare-fmt
+                params:
+                  - name: golden
+                steps:
+                  - action: golden.compare
+                    kind: fmt
+                    name: ${param.golden}
+            tests:
+              - name: sto-001-x
+                tags: [STO-001, p0, in-process, gate, existing, cover, pending, stage-h2]
+                examples:
+                  - golden: a.json
+                  - golden: b.json
+                steps:
+                  - action: golden.compare
+                    kind: parse
+                    name: ${row.golden}
+                  - meta: compare-fmt
+                    with:
+                      golden: c.rego
+              - name: sto-002-x
+                tags: [STO-002, p0, in-process, gate, existing, cover, pending, stage-h3]
+                steps:
+                  - action: golden.compare
+                    kind: cli
+                    name: d.json
+            """;
+        var suite = GuardSuite.Parse("s", text);
+
+        var refs = GuardRules.GoldenCompareRefs(suite, c => c.Tags.Stages.Contains("stage-h2", StringComparer.Ordinal));
+
+        refs.Select(r => (r.Step, r.Kind, r.Name)).Should().Equal(
+            ("steps[0]", "parse", "a.json"),
+            ("steps[1] > meta compare-fmt steps[0]", "fmt", "c.rego"),
+            ("steps[0]", "parse", "b.json"));
+        refs.Should().OnlyContain(r => r.Case.Name == "sto-001-x");
     }
 
     [TestMethod]

@@ -28,6 +28,7 @@ public sealed class StaleGoldenTests
     [DataRow("fmt")]
     [DataRow("eval")]
     [DataRow("cli")]
+    [DataRow("capabilities")]
     public void CommittedGoldens_MatchTheirInputs(string kind)
     {
         var set = GoldenSet.Load(TestAssembly, kind);
@@ -148,6 +149,53 @@ public sealed class StaleGoldenTests
         set.Sidecar.Goldens["eval-authz.json"].Args.Should()
             .Equal("eval", "-d", "policy/", "-i", "input.json", "data.authz.allow", "--format", "json");
         set.Sidecar.Goldens["eval-authz.json"].ExitCode.Should().Be(0);
+    }
+
+    [TestMethod]
+    [DataRow("empty", 1)]
+    [DataRow("comments", 1)]
+    [DataRow("package-only", 0)]
+    [DataRow("broken", 1)]
+    [DataRow("unterminated", 1)]
+    [DataRow("metadata-invalid-yaml", 1)]
+    [DataRow("metadata-scope-nowhere", 1)]
+    [DataRow("metadata-rule-above-package", 1)]
+    public void ParseErrorGoldens_RecordOpaParseOfTheirFixture(string file, int exitCode)
+    {
+        var set = GoldenSet.Load(TestAssembly, "cli");
+        var name = $"parse-errors/{file}.json";
+
+        var entry = set.Sidecar.Goldens![name];
+
+        entry.Args.Should().Equal("parse", "--format", "json", $"parse-errors/{file}.rego");
+        entry.Inputs.Should().Equal("commands.json", $"parse-errors/{file}.rego");
+        entry.ExitCode.Should().Be(exitCode);
+        if (exitCode == 0)
+        {
+            entry.Stderr.Should().BeNull();
+            set.Goldens[name].Should().NotBeEmpty();
+        }
+        else
+        {
+            set.Goldens[name].Should().BeEmpty("opa parse writes its errors to stderr");
+            EmbeddedCorpus.Text(set.Goldens[entry.Stderr!]).Should().Contain("\"code\": \"rego_parse_error\"")
+                .And.Contain($"\"file\": \"parse-errors/{file}.rego\"");
+        }
+    }
+
+    [TestMethod]
+    public void CapabilitiesGolden_IsTheCheckReportOpaWritesToStderr()
+    {
+        var set = GoldenSet.Load(TestAssembly, "capabilities");
+        const string name = "missing-template-strings-and-future-keywords.json";
+
+        var entry = set.Sidecar.Goldens![name];
+
+        entry.Stream.Should().Be("stderr");
+        entry.Stderr.Should().BeNull();
+        entry.ExitCode.Should().Be(1);
+        entry.Args.Should().Equal("check", "--capabilities", "caps.json", "--format", "json", "templates.rego");
+        EmbeddedCorpus.Text(set.Goldens[name]).Should().StartWith("{\n  \"errors\": [").And.Contain("illegal capabilities");
     }
 
     [TestMethod]

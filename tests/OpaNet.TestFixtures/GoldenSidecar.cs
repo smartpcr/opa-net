@@ -31,6 +31,13 @@ public sealed record GoldenEntry
     /// <summary>Name of the companion golden holding stderr, when <c>opa</c> wrote any.</summary>
     [JsonPropertyName("stderr")]
     public string? Stderr { get; init; }
+
+    /// <summary>
+    /// <c>stderr</c> when the golden itself is <c>opa</c>'s stderr (the JSON report of <c>opa check</c>); otherwise
+    /// <see langword="null"/>, and the golden is stdout.
+    /// </summary>
+    [JsonPropertyName("stream")]
+    public string? Stream { get; init; }
 }
 
 /// <summary>

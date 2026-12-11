@@ -1,0 +1,6 @@
+{
+  "description": "Capabilities golden commands (cmp-020). scripts/regen-goldens.ps1 runs `opa <args>` from each command's `cwd` under this directory; with `stream: stderr` the JSON report opa writes to stderr is stored as goldens/capabilities/<name>.",
+  "commands": [
+    { "name": "missing-template-strings-and-future-keywords.json", "cwd": "missing-template-strings-and-future-keywords", "stream": "stderr", "args": ["check", "--capabilities", "caps.json", "--format", "json", "templates.rego"], "inputs": ["missing-template-strings-and-future-keywords/caps.json", "missing-template-strings-and-future-keywords/templates.rego"] }
+  ]
+}
