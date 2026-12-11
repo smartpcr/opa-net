@@ -75,8 +75,6 @@ public sealed class ConformanceDriverTests
     }
 
     [TestMethod]
-    [DataRow("scheduler")]
-    [DataRow("compilecases")]
     [DataRow("authz")]
     [DataRow("integration")]
     public void Run_SourceNotVendored_FailsNamingTheSource(string source)

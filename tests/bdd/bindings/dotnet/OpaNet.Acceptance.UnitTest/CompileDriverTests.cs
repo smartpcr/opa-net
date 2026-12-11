@@ -24,6 +24,9 @@ using OpaNet.TestFixtures;
 [TestClass]
 public sealed class CompileDriverTests
 {
+    // CMP-020's golden.compare step lists normalize: [paths].
+    private static readonly GoldenNormalization[] Cmp020Normalize = [GoldenNormalization.Paths];
+
     [TestMethod]
     public void Check_UndefinedFunction_IsOneTypeErrorCapturedAsData()
     {
@@ -210,9 +213,9 @@ public sealed class CompileDriverTests
     [TestMethod]
     public void Report_FromOpasCmp020Diagnostics_EqualsTheRegeneratedCapabilitiesGolden()
     {
-        var difference = FirstDifference(Cmp020Golden(), Cmp020Report([Cmp020Diagnostic()]), string.Empty);
+        var comparison = GoldenDriver.CompareJson(Cmp020Golden(), Cmp020Report([Cmp020Diagnostic()]).ToJsonString(), Cmp020Normalize);
 
-        difference.Should().BeNull("the report adaptation reproduces opa's check --format json report (D-29 (c))");
+        comparison.Match.Should().BeTrue("the report adaptation reproduces opa's check --format json report (D-29 (c)): {0}", comparison.Diff);
     }
 
     [TestMethod]
@@ -233,9 +236,10 @@ public sealed class CompileDriverTests
             actual["errors"]![0]!.AsObject().Remove("details");
         }
 
-        var difference = FirstDifference(Cmp020Golden(), actual, string.Empty);
+        var comparison = GoldenDriver.CompareJson(Cmp020Golden(), actual.ToJsonString(), Cmp020Normalize);
 
-        difference.Should().NotBeNull().And.StartWith($"'{pointer}'");
+        comparison.Match.Should().BeFalse();
+        comparison.Diff.Should().StartWith($"first difference at JSON pointer '{pointer}':");
     }
 
     private static ProductError Cmp020Diagnostic() =>
@@ -247,47 +251,12 @@ public sealed class CompileDriverTests
         return JsonNode.Parse(JsonText.Write(CompileDriver.Report(errors, [new ModuleSource("templates.rego", source)]), "report"))!;
     }
 
-    private static JsonNode Cmp020Golden()
+    private static byte[] Cmp020Golden()
     {
         var set = GoldenSet.Load(typeof(CompileDriverTests).Assembly, "capabilities");
         set.AssertNotStale();
-        return JsonNode.Parse(set.Goldens["missing-template-strings-and-future-keywords.json"])!;
-    }
-
-    // golden.compare's rule for a non-string actual (D-29 fact 5): parsed JSON, member order ignored, array order kept.
-    // Returns the first differing JSON pointer, quoted, with what differs; null when equal.
-    private static string? FirstDifference(JsonNode? expected, JsonNode? actual, string pointer)
-    {
-        switch (expected, actual)
-        {
-            case (JsonObject e, JsonObject a):
-                foreach (var (key, value) in e)
-                {
-                    if (!a.TryGetPropertyValue(key, out var other))
-                    {
-                        return $"'{pointer}/{key}': actual has no such member";
-                    }
-
-                    if (FirstDifference(value, other, $"{pointer}/{key}") is { } inner)
-                    {
-                        return inner;
-                    }
-                }
-
-                return a.Select(m => m.Key).FirstOrDefault(k => !e.ContainsKey(k)) is { } extra ? $"'{pointer}/{extra}': not expected" : null;
-            case (JsonArray e, JsonArray a):
-                for (var i = 0; i < Math.Min(e.Count, a.Count); i++)
-                {
-                    if (FirstDifference(e[i], a[i], $"{pointer}/{i}") is { } inner)
-                    {
-                        return inner;
-                    }
-                }
-
-                return e.Count == a.Count ? null : $"'{pointer}': expected {e.Count} element(s), actual {a.Count}";
-            default:
-                return JsonNode.DeepEquals(expected, actual) ? null : $"'{pointer}': expected {expected?.ToJsonString()}, actual {actual?.ToJsonString()}";
-        }
+        set.TryResolve("missing-template-strings-and-future-keywords.json", out var golden).Should().BeTrue();
+        return golden!;
     }
 
     private static OrderedMap Check(string yaml)
