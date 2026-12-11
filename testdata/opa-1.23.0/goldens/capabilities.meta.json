@@ -28,6 +28,7 @@
         "json",
         "templates.rego"
       ],
+      "cwd": "missing-template-strings-and-future-keywords",
       "stream": "stderr"
     }
   }

@@ -28,7 +28,8 @@ Command goldens (cli, capabilities, check) hold stdout, plus `<name>.stderr` whe
 `"stream": "stderr"` keeps the stderr report itself as its golden, and `"stream": "all"` keeps the exit code,
 stdout and stderr in the `.error.txt` layout below. `cwd` runs it in a subdirectory of the kind's input directory;
 `"stage": { "from": "<dir>", "to": "<name>" }` copies that subdirectory to <name> in an empty temporary directory
-and runs there, so opa reports the same paths as a case that copies the set under that name.
+and runs there, so opa reports the same paths as a case that copies the set under that name. The sidecar entry records
+the command's `cwd` and `stage`, so a replay (CliGoldenTests) runs it in the same directory layout.
 
 Corpus goldens are named <corpus file without .yaml>/<case index>/<module index>.<ext>, where <ext> is
 `json` (parse) or `rego` (fmt) on success and `error.txt` (exit code, stdout, stderr) when opa fails.
@@ -60,8 +61,19 @@ Set-StrictMode -Version Latest
 function Invoke-OpaCapture {
     param([string] $Exe, [string[]] $Arguments, [string] $WorkingDirectory)
 
-    $psi = [System.Diagnostics.ProcessStartInfo]::new($Exe)
-    foreach ($a in $Arguments) { $psi.ArgumentList.Add($a) }
+    if ($IsWindows -and [System.IO.Path]::GetExtension($Exe) -in @('.cmd', '.bat')) {
+        # CreateProcess runs a batch file only through the command interpreter, so start it explicitly.
+        $line = (@($Exe) + $Arguments | ForEach-Object {
+                if ($_ -eq '' -or $_ -match '[\s"&|<>^%(),;=!]') { '"' + $_.Replace('"', '""') + '"' } else { $_ }
+            }) -join ' '
+        $psi = [System.Diagnostics.ProcessStartInfo]::new($env:ComSpec)
+        $psi.Arguments = "/d /s /c `"$line`""
+    }
+    else {
+        $psi = [System.Diagnostics.ProcessStartInfo]::new($Exe)
+        foreach ($a in $Arguments) { $psi.ArgumentList.Add($a) }
+    }
+
     $psi.WorkingDirectory = $WorkingDirectory
     $psi.UseShellExecute = $false
     $psi.RedirectStandardOutput = $true
@@ -191,6 +203,9 @@ function Invoke-CommandKind {
         $r = Invoke-OpaCapture -Exe $opaExe -Arguments ([string[]]$command.args) -WorkingDirectory $cwd
         $stderr = [System.Text.Encoding]::UTF8.GetBytes([System.Text.Encoding]::UTF8.GetString($r.Stderr).Replace("`r`n", "`n"))
         $golden = [ordered]@{ inputs = @($inputs | Sort-Object -Unique -CaseSensitive); exitCode = $r.ExitCode; args = @($command.args) }
+        # The execution context, so a replay resolves the arguments' paths as opa did.
+        if ($command.PSObject.Properties['cwd']) { $golden['cwd'] = [string]$command.cwd }
+        if ($command.PSObject.Properties['stage']) { $golden['stage'] = [ordered]@{ from = $from; to = [string]$command.stage.to } }
         if ($stream -eq 'stderr') {
             if ($r.Stdout.Length -gt 0) { throw "$KindName command '$($command.name)' takes its golden from stderr but opa wrote stdout." }
             $files[$command.name] = $stderr

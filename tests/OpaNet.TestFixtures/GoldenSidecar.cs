@@ -34,11 +34,49 @@ public sealed record GoldenEntry
     public string? Stderr { get; init; }
 
     /// <summary>
-    /// <c>stderr</c> when the golden itself is <c>opa</c>'s stderr (the JSON report of <c>opa check</c>); otherwise
+    /// <c>stderr</c> when the golden itself is <c>opa</c>'s stderr (the JSON report of <c>opa check</c>); <c>all</c> when it
+    /// is the exit code, stdout and stderr in the <c>.error.txt</c> layout (<see cref="FormatAll"/>); otherwise
     /// <see langword="null"/>, and the golden is stdout.
     /// </summary>
     [JsonPropertyName("stream")]
     public string? Stream { get; init; }
+
+    /// <summary>
+    /// Directory, relative to the sidecar's <see cref="GoldenSidecar.InputRoot"/>, <c>opa</c> ran in; <see langword="null"/>
+    /// for the input root. The arguments' relative paths (and the file names <c>opa</c> reports) resolve against it.
+    /// </summary>
+    [JsonPropertyName("cwd")]
+    public string? Cwd { get; init; }
+
+    /// <summary>
+    /// When set, <c>opa</c> ran in an otherwise empty directory holding a copy of the input subdirectory
+    /// <see cref="GoldenStage.From"/> named <see cref="GoldenStage.To"/>.
+    /// </summary>
+    [JsonPropertyName("stage")]
+    public GoldenStage? Stage { get; init; }
+
+    /// <summary>
+    /// The <c>"stream": "all"</c> golden layout <c>scripts/regen-goldens.ps1</c> writes (<c>Format-OpaFailure</c>):
+    /// <c>exit: N</c>, <c>--- stdout</c>, stdout, <c>--- stderr</c>, stderr, with CRLF written as LF.
+    /// </summary>
+    /// <param name="exitCode">The exit code.</param>
+    /// <param name="stdout">The text written to stdout.</param>
+    /// <param name="stderr">The text written to stderr.</param>
+    /// <returns>The outcome in the golden's layout.</returns>
+    public static string FormatAll(int exitCode, string stdout, string stderr) =>
+        $"exit: {exitCode.ToString(System.Globalization.CultureInfo.InvariantCulture)}\n--- stdout\n{stdout}\n--- stderr\n{stderr}".Replace("\r\n", "\n", StringComparison.Ordinal);
+}
+
+/// <summary>The <c>stage</c> of a <see cref="GoldenEntry"/>: an input subdirectory copied under another name.</summary>
+public sealed record GoldenStage
+{
+    /// <summary>Input subdirectory, relative to the sidecar's <see cref="GoldenSidecar.InputRoot"/>.</summary>
+    [JsonPropertyName("from")]
+    public required string From { get; init; }
+
+    /// <summary>Name of the copy in the directory <c>opa</c> ran in.</summary>
+    [JsonPropertyName("to")]
+    public required string To { get; init; }
 }
 
 /// <summary>

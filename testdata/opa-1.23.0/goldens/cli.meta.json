@@ -256,7 +256,8 @@
         "-d",
         "x.rego",
         "data.x"
-      ]
+      ],
+      "cwd": "eval-missing-input"
     },
     "eval-bad-input.error.txt": {
       "inputs": [
@@ -273,6 +274,7 @@
         "bad.json",
         "data.x.allow"
       ],
+      "cwd": "eval-bad-input",
       "stream": "all"
     },
     "eval-explain-full-varvalues-false-pretty": {
@@ -294,7 +296,8 @@
         "--format",
         "pretty",
         "data.explain"
-      ]
+      ],
+      "cwd": "eval-explain"
     },
     "eval-explain-full-varvalues-false-json": {
       "inputs": [
@@ -315,7 +318,8 @@
         "--format",
         "json",
         "data.explain"
-      ]
+      ],
+      "cwd": "eval-explain"
     },
     "eval-explain-full-varvalues-true-pretty": {
       "inputs": [
@@ -336,7 +340,8 @@
         "--format",
         "pretty",
         "data.explain"
-      ]
+      ],
+      "cwd": "eval-explain"
     },
     "eval-explain-full-varvalues-true-json": {
       "inputs": [
@@ -357,7 +362,8 @@
         "--format",
         "json",
         "data.explain"
-      ]
+      ],
+      "cwd": "eval-explain"
     },
     "eval-explain-notes-varvalues-false-pretty": {
       "inputs": [
@@ -378,7 +384,8 @@
         "--format",
         "pretty",
         "data.explain"
-      ]
+      ],
+      "cwd": "eval-explain"
     },
     "eval-explain-notes-varvalues-false-json": {
       "inputs": [
@@ -399,7 +406,8 @@
         "--format",
         "json",
         "data.explain"
-      ]
+      ],
+      "cwd": "eval-explain"
     },
     "eval-explain-notes-varvalues-true-pretty": {
       "inputs": [
@@ -420,7 +428,8 @@
         "--format",
         "pretty",
         "data.explain"
-      ]
+      ],
+      "cwd": "eval-explain"
     },
     "eval-explain-notes-varvalues-true-json": {
       "inputs": [
@@ -441,7 +450,8 @@
         "--format",
         "json",
         "data.explain"
-      ]
+      ],
+      "cwd": "eval-explain"
     },
     "eval-explain-fails-varvalues-false-pretty": {
       "inputs": [
@@ -462,7 +472,8 @@
         "--format",
         "pretty",
         "data.explain"
-      ]
+      ],
+      "cwd": "eval-explain"
     },
     "eval-explain-fails-varvalues-false-json": {
       "inputs": [
@@ -483,7 +494,8 @@
         "--format",
         "json",
         "data.explain"
-      ]
+      ],
+      "cwd": "eval-explain"
     },
     "eval-explain-fails-varvalues-true-pretty": {
       "inputs": [
@@ -504,7 +516,8 @@
         "--format",
         "pretty",
         "data.explain"
-      ]
+      ],
+      "cwd": "eval-explain"
     },
     "eval-explain-fails-varvalues-true-json": {
       "inputs": [
@@ -525,7 +538,8 @@
         "--format",
         "json",
         "data.explain"
-      ]
+      ],
+      "cwd": "eval-explain"
     },
     "eval-explain-debug-varvalues-false-pretty": {
       "inputs": [
@@ -546,7 +560,8 @@
         "--format",
         "pretty",
         "data.explain"
-      ]
+      ],
+      "cwd": "eval-explain"
     },
     "eval-explain-debug-varvalues-false-json": {
       "inputs": [
@@ -567,7 +582,8 @@
         "--format",
         "json",
         "data.explain"
-      ]
+      ],
+      "cwd": "eval-explain"
     },
     "eval-explain-debug-varvalues-true-pretty": {
       "inputs": [
@@ -588,7 +604,8 @@
         "--format",
         "pretty",
         "data.explain"
-      ]
+      ],
+      "cwd": "eval-explain"
     },
     "eval-explain-debug-varvalues-true-json": {
       "inputs": [
@@ -609,7 +626,8 @@
         "--format",
         "json",
         "data.explain"
-      ]
+      ],
+      "cwd": "eval-explain"
     },
     "parse-reserved-every-v1.json": {
       "inputs": [
@@ -625,6 +643,7 @@
         "v1",
         "p.rego"
       ],
+      "cwd": "parse-reserved/every",
       "stderr": "parse-reserved-every-v1.json.stderr"
     },
     "parse-reserved-every-v2.json": {
@@ -641,6 +660,7 @@
         "v2",
         "p.rego"
       ],
+      "cwd": "parse-reserved/every",
       "stderr": "parse-reserved-every-v2.json.stderr"
     },
     "parse-reserved-in-v1.json": {
@@ -657,6 +677,7 @@
         "v1",
         "p.rego"
       ],
+      "cwd": "parse-reserved/in",
       "stderr": "parse-reserved-in-v1.json.stderr"
     },
     "parse-reserved-or-v2.json": {
@@ -673,6 +694,7 @@
         "v2",
         "p.rego"
       ],
+      "cwd": "parse-reserved/or",
       "stderr": "parse-reserved-or-v2.json.stderr"
     },
     "parse-reserved-ref-v1.json": {
@@ -688,7 +710,8 @@
         "--compatible",
         "v1",
         "p.rego"
-      ]
+      ],
+      "cwd": "parse-reserved/ref"
     },
     "parse-v1-bare-body.json": {
       "inputs": [
@@ -702,6 +725,7 @@
         "json",
         "p.rego"
       ],
+      "cwd": "parse-v1/bare-body",
       "stderr": "parse-v1-bare-body.json.stderr"
     },
     "parse-v1-partial-set.json": {
@@ -716,6 +740,7 @@
         "json",
         "p.rego"
       ],
+      "cwd": "parse-v1/partial-set",
       "stderr": "parse-v1-partial-set.json.stderr"
     },
     "parse-v1-partial-object.json": {
@@ -730,6 +755,7 @@
         "json",
         "p.rego"
       ],
+      "cwd": "parse-v1/partial-object",
       "stderr": "parse-v1-partial-object.json.stderr"
     },
     "parse-v1-contains.json": {
@@ -743,7 +769,8 @@
         "--format",
         "json",
         "p.rego"
-      ]
+      ],
+      "cwd": "parse-v1/contains"
     }
   }
 }

@@ -22,8 +22,8 @@ BeforeAll {
         New-Item -ItemType Directory -Path $dir -Force | Out-Null
         if ($IsWindows) {
             $path = Join-Path $dir 'opa.cmd'
-            $text = "@echo off`r`nif `"%1`"==`"version`" (`r`n  echo Version: $Version`r`n  exit /b 0`r`n)`r`n" +
-                "if `"%1`"==`"eval`" echo fake-out`r`necho fake-opa %* 1>&2`r`nif exist set\ (for %%f in (set\*) do echo staged %%~nxf 1>&2)`r`nexit /b 1`r`n"
+            $text = "@echo off`r`nif `"%~1`"==`"version`" (`r`n  echo Version: $Version`r`n  exit /b 0`r`n)`r`n" +
+                "if `"%~1`"==`"eval`" echo fake-out`r`necho fake-opa %* 1>&2`r`nif exist set\ (for %%f in (set\*) do echo staged %%~nxf 1>&2)`r`nexit /b 1`r`n"
             [System.IO.File]::WriteAllText($path, $text)
         }
         else {
@@ -150,6 +150,9 @@ Describe 'regen-goldens.ps1' {
         @($sidecar.goldens.'recursion.json'.inputs) | Should -Be @('commands.json', 'recursion/a.rego', 'recursion/b.rego')
         $sidecar.goldens.'recursion.json'.stream | Should -Be 'stderr'
         $sidecar.goldens.'recursion.json'.exitCode | Should -Be 1
+        $sidecar.goldens.'recursion.json'.stage.from | Should -Be 'recursion'
+        $sidecar.goldens.'recursion.json'.stage.to | Should -Be 'set'
+        $sidecar.goldens.'recursion.json'.PSObject.Properties['cwd'] | Should -BeNullOrEmpty
     }
 
     It 'stores exit code, stdout and stderr as the golden of a "stream": "all" command' {
@@ -184,6 +187,8 @@ Describe 'regen-goldens.ps1' {
         $sidecar.goldens.'report.json'.stream | Should -Be 'stderr'
         $sidecar.goldens.'report.json'.exitCode | Should -Be 1
         @($sidecar.goldens.'report.json'.args) | Should -Be @('check', '--capabilities', 'caps.json')
+        $sidecar.goldens.'report.json'.cwd | Should -Be 'fixture'
+        $sidecar.goldens.'report.json'.PSObject.Properties['stage'] | Should -BeNullOrEmpty
     }
 
     It 'fails, writing no golden, when a command names an input that does not exist' {
