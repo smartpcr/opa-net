@@ -17,7 +17,9 @@
 # through pwsh with gh, git and suiterun shims, and a git repository with a bare origin, in a TempDirFixture; Stage 1.10
 # compares and Roslyn-parses the BddSuite.MsTest3 copies built in the same job, runs the committed rewrite task under
 # this OS's MSBuild in a TempDirFixture, the same nested acceptance gate run and verifier, and Stage 1.9's shims).
-# GitHub-hosted runners only, no secrets, nothing here publishes packages.
+# GitHub-hosted runners only, nothing here publishes packages.
+# The only secret is the job's own GITHUB_TOKEN (permissions: packages: read), passed to NuGet as the credentials of
+# the GitHub Packages source in NuGet.config, which answers 401 to anonymous restores.
 #   - e2e: the Reqnroll scenarios of tests/Features/harness-IMPLEMENT-E2E-USING-/harness-foundation-h0 on both OSes,
 #          Debug and Release.
 # The plain solution gate and its acceptance TRX check (ES-1.02/ES-1.03, service:vstest-trx) run once, in the
@@ -32,6 +34,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 jobs:
   e2e:
@@ -62,6 +65,8 @@ jobs:
           }
 
       - name: Run e2e scenarios
+        env:
+          NuGetPackageSourceCredentials_GitHub: Username=${{ github.actor }};Password=${{ secrets.GITHUB_TOKEN }}
         run: dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj -p:OpaNetRunE2E=true --configuration ${{ matrix.configuration }} --filter "Category=e2e&TestCategory=phase-harness-foundation-h0" --logger trx --results-directory TestResults
 
       - name: Upload test results

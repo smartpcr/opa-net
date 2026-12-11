@@ -18,7 +18,9 @@
 # AcceptanceGuardTests) as child `dotnet test --no-build` runs with OPANET_E2E_FS_ROOT on a TempDirFixture, verifies
 # them with scripts/verify-acceptance-run.ps1 (pwsh, preinstalled on both images), runs the built suiterun ledger check
 # and dry runs over the checkout (read-only), and runs the five H0 features of this project as a child run.
-# GitHub-hosted runners only, no secrets, nothing here publishes packages.
+# GitHub-hosted runners only, nothing here publishes packages.
+# The only secret is the job's own GITHUB_TOKEN (permissions: packages: read), passed to NuGet as the credentials of
+# the GitHub Packages source in NuGet.config, which answers 401 to anonymous restores.
 #   - e2e: the Reqnroll scenarios of tests/Features/harness-IMPLEMENT-E2E-USING-/engine-and-fixture-actions-h1 on both
 #          OSes, Debug and Release.
 # The plain solution gate runs once, in the build-and-test job of build.yml (Setup "CI runner"), so this workflow does
@@ -33,6 +35,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 jobs:
   e2e:
@@ -55,6 +58,8 @@ jobs:
           global-json-file: global.json
 
       - name: Run e2e scenarios
+        env:
+          NuGetPackageSourceCredentials_GitHub: Username=${{ github.actor }};Password=${{ secrets.GITHUB_TOKEN }}
         run: dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj -p:OpaNetRunE2E=true --configuration ${{ matrix.configuration }} --filter "Category=e2e&TestCategory=phase-engine-and-fixture-actions-h1" --logger trx --results-directory TestResults
 
       - name: Upload test results

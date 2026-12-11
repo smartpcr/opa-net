@@ -9,6 +9,7 @@ namespace Forge.Tests.Stories.harness_PORT_OPA_TO_NET.foundations_and_harness;
 
 using System.Globalization;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using FluentAssertions;
@@ -52,7 +53,10 @@ public sealed class VendoredCorpusAndGoldensSteps
         this.archiveBytes.Should().NotBeEmpty();
     }
 
+    // Load() reads Assembly.GetCallingAssembly(); in Release the JIT would otherwise inline this step into Reqnroll's
+    // dynamic-method invoker, making the caller 'Anonymously Hosted DynamicMethods Assembly' instead of this one.
     [When(@"^EmbeddedCorpus\.Load\(\) runs$")]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public void WhenEmbeddedCorpusLoadRuns()
     {
         this.corpus = EmbeddedCorpus.Load();
