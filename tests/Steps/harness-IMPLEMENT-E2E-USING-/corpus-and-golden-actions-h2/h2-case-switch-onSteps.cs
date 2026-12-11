@@ -7,6 +7,7 @@
 namespace Forge.Tests.Stories.harness_IMPLEMENT_E2E_USING_.corpus_and_golden_actions_h2;
 
 using System.Collections;
+using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Linq.Expressions;
@@ -25,9 +26,10 @@ using Reqnroll;
 /// Actions H2", Stage 3.5 H2 Case Switch On). The gate scenarios share one replay per test run of the <c>build-and-test</c>
 /// job of <c>.github/workflows/build.yml</c>: its Build, Test, Verify and Check-TRX steps, read from the workflow and run
 /// from the repository root with this leg's configuration, the job's <c>TestResults</c> folder mapped into a
-/// <see cref="TempDirFixture"/>. The ledger scenario runs the built <c>suiterun</c> and <c>LedgerTests</c> over the checkout,
-/// and <c>suiterun ledger check</c> over the closing candidate's parent with the CMP-020 move alone applied (owes 57). The
-/// provenance scenario reads the H2 evidence record and, with git, the author's replay at <c>origin/main</c>. Nothing skips.
+/// <see cref="TempDirFixture"/>. The repo-tree scenarios read the checkout and git only (D-35): the ledger scenario runs the
+/// built <c>suiterun</c> and <c>LedgerTests</c> and reads #167's HC-23 moves from its merge commit and first parent; the
+/// provenance and audit-note scenarios read the committed author replay and the #167 audit note, and start no <c>gh</c>;
+/// the PG-13 scenario reads line 60 of the H3 feature against <c>suiterun ledger report</c>. Nothing skips.
 /// </summary>
 [Binding]
 [Scope(Feature = FeatureTitle)]
@@ -41,14 +43,17 @@ public sealed class H2CaseSwitchOnSteps
     private const string TrxNamespace = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010";
     private const string BuildWorkflow = ".github/workflows/build.yml";
     private const string GateJob = "build-and-test";
-    private const string CandidateRecord = ".forge/pr-description.md";
-    private const string EvidenceRecord = "tests/Features/harness-IMPLEMENT-E2E-USING-/corpus-and-golden-actions-h2/h2-case-switch-on.pr-evidence.md";
+    private const string FeatureDirectory = "tests/Features/harness-IMPLEMENT-E2E-USING-/corpus-and-golden-actions-h2";
+    private const string MergeCommitCommand = "git log -1 --format=%H --grep";
     private const string ReplayBegin = "<!-- baseline-replay:begin -->";
     private const string ReplayEnd = "<!-- baseline-replay:end -->";
 
     private static readonly string[] GateSteps = ["Restore dependencies", "Build", "Test", "Verify acceptance run identity", "Check the acceptance TRX files"];
     private static readonly Regex FailedAction = new(@"\((?<action>[a-z]+(?:\.[A-Za-z]+)+)\)(?=: | row \d+)", RegexOptions.CultureInvariant);
     private static readonly TimeSpan ProcessTimeout = TimeSpan.FromMinutes(15);
+
+    // The executable of every process the steps start, in order.
+    private static readonly ConcurrentQueue<string> Started = new();
 
     private static Lazy<Task<GateRun>> gate = NewGate();
 
@@ -61,13 +66,19 @@ public sealed class H2CaseSwitchOnSteps
     private Dictionary<string, string>? treeBefore;
     private ProcessRun? ledgerTestsRun;
     private XDocument? ledgerTestsTrx;
-    private string? record;
-    private string? committedEvidence;
-    private string? entry;
-    private string? candidate;
+    private string? mergeCommit;
     private string? parentTree;
     private int parentOwes;
-    private string? moveTree;
+    private string? movedFrom;
+    private List<(string Id, string Suite, string Stage)>? moves;
+    private string? committedPath;
+    private string? committedEvidence;
+    private JsonObject? authorReplay;
+    private string? notePath;
+    private string? note;
+    private JsonObject? noteFacts;
+    private int startedBefore;
+    private string? line;
 
     public H2CaseSwitchOnSteps(IReqnrollOutputHelper output) => this.output = output;
 
@@ -389,107 +400,77 @@ public sealed class H2CaseSwitchOnSteps
     [Then("{string} lists {string} in its cases")]
     public void ThenStageListsCase(string stage, string catalogId) => Stage(stage).Cases.Should().Contain(catalogId);
 
-    // D-17 (d): the plan's "owes 57" is the source ledger's 58 less CMP-020. The candidate's commit is the one that set
-    // the closedIn; its parent is the source ledger.
-    [Then("the closing candidate is the commit that set {string}'s closedIn, and at its parent {string} is open and owes {int}")]
-    public async Task ThenTheParentOwes(string stage, string _, int owes)
+    // ---------------- #167 and its HC-23 moves (D-35 (c)) ----------------
+
+    // The plan's command finds #167's squash merge; the first commit that wrote "closedIn: pr-167" must be that commit.
+    [Given("the commit {string} finds for {string} is the one that set {string}'s closedIn")]
+    public async Task GivenTheMergeCommit(string command, string grep, string stage)
     {
-        var closedIn = Stage(stage).ClosedIn!;
+        command.Should().Be(MergeCommitCommand);
+        this.mergeCommit = await MergeCommit(grep);
+        var closedIn = $"pr-{Regex.Match(grep, @"#(\d+)").Groups[1].Value}";
         var log = await Git("log", "--reverse", "--format=%H", $"-SclosedIn: {closedIn}", "HEAD", "--", "tests/bdd/stages.yaml");
         log.ExitCode.Should().Be(0, log.Describe());
-        this.candidate = log.StdOut.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault();
-        this.candidate.Should().NotBeNullOrEmpty("a commit set closedIn: {0} (the checkout has the full history)", closedIn);
-        this.output.WriteLine($"closing candidate of {stage}: {this.candidate}");
+        Lines(log.StdOut).FirstOrDefault().Should().Be(this.mergeCommit, "{0} set {1}'s closedIn: {2}", grep, stage, closedIn);
+        Block(await GitShow($"{this.mergeCommit}:tests/bdd/stages.yaml"), $"\n  - id: {stage}\n", "\n  - id: ").Should().Contain($"\n    closedIn: {closedIn}\n");
+        this.output.WriteLine($"{grep}: {this.mergeCommit}");
+    }
 
-        this.parentTree = this.Own(new TempDirFixture()).Path;
-        var suites = Path.Combine(this.parentTree, "suites");
-        Directory.CreateDirectory(suites);
-        var files = await Git("ls-tree", "--name-only", $"{this.candidate}^", "tests/bdd/suites/");
-        files.ExitCode.Should().Be(0, files.Describe());
-        foreach (var file in files.StdOut.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(f => f.EndsWith(".yml", StringComparison.Ordinal)))
-        {
-            File.WriteAllText(Path.Combine(suites, Path.GetFileName(file)), await GitShow($"{this.candidate}^:{file}"));
-        }
-
-        File.WriteAllText(Path.Combine(this.parentTree, "stages.yaml"), await GitShow($"{this.candidate}^:tests/bdd/stages.yaml"));
-        var row = await this.ReportRow(this.parentTree, stage);
-        row.Should().Be($"| {stage} | open | {owes} | {owes} |", "at the parent {0} is open, owes {1} and {1} cases carry its tag", stage, owes);
-        AllCases(suites).Count(c => c.Tags.Contains(stage)).Should().Be(owes);
+    [Then("at that commit's first parent {string} is open and owes {int}, the number of cases carrying its tag")]
+    public async Task ThenTheFirstParentOwes(string stage, int owes)
+    {
+        this.parentTree = await this.LedgerAt($"{this.mergeCommit}^1");
+        (await this.ReportRow(this.parentTree, stage)).Should().Be($"| {stage} | open | {owes} | {owes} |");
+        AllCases(Path.Combine(this.parentTree, "suites")).Count(c => c.Tags.Contains(stage)).Should().Be(owes);
         this.parentOwes = owes;
     }
 
-    [Then("the candidate's CMP-020 move alone, {string} in {string} and the {string} entry applied to that parent with {string} at owes {int}, passes the built {string} and reports {string}")]
-    public async Task ThenTheMoveAlonePasses(string caseName, string suite, string toStage, string stage, int owes, string command, string row)
+    [Then("the cases tagged {string} at that commit's first parent and not at that commit are exactly:")]
+    public async Task ThenTheMovedCasesAre(string stage, Table table)
     {
-        command.Should().Be("suiterun ledger check");
-        this.moveTree = this.Own(new TempDirFixture()).Path;
-        foreach (var file in Directory.GetFiles(this.parentTree!, "*", SearchOption.AllDirectories))
+        var merged = AllCases(Path.Combine(await this.LedgerAt(this.mergeCommit!), "suites"));
+        var after = merged.Where(c => c.Tags.Contains(stage)).Select(c => (c.File, c.Name)).ToHashSet();
+        var moved = AllCases(Path.Combine(this.parentTree!, "suites")).Where(c => c.Tags.Contains(stage) && !after.Contains((c.File, c.Name))).ToList();
+        moved.Select(c => $"{CatalogId(c)} {c.File}").Should().BeEquivalentTo(table.Rows.Select(r => $"{r["case"]} {r["suite"]}"), "git shows which cases left {0} in {1}", stage, this.mergeCommit);
+        this.movedFrom = stage;
+        this.moves = table.Rows.Select(r => (r["case"], r["suite"], r["stage"])).ToList();
+        foreach (var (id, suite, to) in this.moves)
         {
-            var target = Path.Combine(this.moveTree, Path.GetRelativePath(this.parentTree!, file));
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.Copy(file, target);
+            merged.Single(c => c.File == suite && c.Tags.Contains(id)).Tags.Should().Contain([to, "pending"], "{0} moved {1} to {2}", this.mergeCommit, id, to);
         }
 
-        var suitePath = Path.Combine(this.moveTree, "suites", suite);
-        var caseStart = $"\n  - name: {caseName}\n";
-        File.WriteAllText(suitePath, ReplaceBlock(File.ReadAllText(suitePath), caseStart, "\n  - name: ", Block(await GitShow($"{this.candidate}:tests/bdd/suites/{suite}"), caseStart, "\n  - name: ")));
-        var stagesPath = Path.Combine(this.moveTree, "stages.yaml");
-        var stages = File.ReadAllText(stagesPath);
-        var toStart = $"\n  - id: {toStage}\n";
-        stages = ReplaceBlock(stages, toStart, "\n  - id: ", Block(await GitShow($"{this.candidate}:tests/bdd/stages.yaml"), toStart, "\n  - id: "));
-        var fromStart = $"\n  - id: {stage}\n";
-        var from = Block(stages, fromStart, "\n  - id: ");
-        from.Should().Contain($"\n    owes: {this.parentOwes}\n");
-        File.WriteAllText(stagesPath, stages.Replace(from, from.Replace($"\n    owes: {this.parentOwes}\n", $"\n    owes: {owes}\n", StringComparison.Ordinal), StringComparison.Ordinal));
-
-        var check = await Suiterun("ledger", "check", "--suites", Path.Combine(this.moveTree, "suites"), "--stages", stagesPath);
-        this.output.WriteLine(check.Describe());
-        check.ExitCode.Should().Be(0, check.Describe());
-        check.StdOut.Should().Contain("0 error(s)");
-        (await this.ReportRow(this.moveTree, stage)).Should().Be(row);
-        this.output.WriteLine($"{stage} owes {owes} = {this.parentOwes} less {caseName} ({toStage})");
+        this.output.WriteLine($"{stage} at {this.mergeCommit}^1 less at {this.mergeCommit}: {string.Join(", ", this.moves.Select(m => $"{m.Id} -> {m.Stage}"))}");
     }
 
-    [Then("the same tree with {string} left at owes {int} fails the built {string} with {string}")]
-    public async Task ThenTheParentOwesFails(string stage, int owes, string command, string error)
+    [Then("in the checkout each of them is {string} under its product stage, which lists it and owes exactly the cases carrying its tag")]
+    public async Task ThenEachMoveIsPending(string tag)
     {
-        command.Should().Be("suiterun ledger check");
-        owes.Should().Be(this.parentOwes);
-        var stagesPath = Path.Combine(this.moveTree!, "stages58.yaml");
-        var stages = File.ReadAllText(Path.Combine(this.moveTree!, "stages.yaml"));
-        var from = Block(stages, $"\n  - id: {stage}\n", "\n  - id: ");
-        File.WriteAllText(stagesPath, stages.Replace(from, Regex.Replace(from, @"\n    owes: \d+\n", $"\n    owes: {owes}\n"), StringComparison.Ordinal));
-        var check = await Suiterun("ledger", "check", "--suites", Path.Combine(this.moveTree!, "suites"), "--stages", stagesPath);
-        this.output.WriteLine(check.Describe());
-        check.ExitCode.Should().NotBe(0);
-        (check.StdOut + check.StdErr).Should().Contain(error);
-    }
-
-    [Then("the HC-23 moves out of {string} are exactly:")]
-    public void ThenTheMovesAre(string stage, Table table)
-    {
-        var record = JsonNode.Parse(FencedJson(this.Record(), 0))!;
-        var moved = record["movedCases"]!.AsArray().Where(m => (string?)m!["from"] == stage).ToList();
-        moved.Select(m => (string)m!["id"]!).Should().BeEquivalentTo(table.Rows.Select(r => r["case"]), "the record lists every HC-23 move out of {0}", stage);
         var all = AllCases();
-        var movedNames = new List<string>();
-        foreach (var row in table.Rows)
+        var report = await Suiterun("ledger", "report");
+        report.ExitCode.Should().Be(0, report.Describe());
+        foreach (var (id, suite, to) in this.moves!)
         {
-            var c = all.Where(x => x.File == row["suite"] && x.Tags.Contains(row["case"])).Should().ContainSingle().Subject;
-            c.Tags.Should().Contain([row["stage"], "pending"]).And.NotContain(stage);
-            Stage(row["stage"]).Cases.Should().Contain(row["case"]);
-            moved.Single(m => (string)m!["id"]! == row["case"])!["to"]!.GetValue<string>().Should().Be(row["stage"]);
-            movedNames.Add(c.Name);
+            all.Where(c => c.File == suite && c.Tags.Contains(id)).Should().ContainSingle().Which.Tags.Should().Contain([to, tag]).And.NotContain(this.movedFrom);
+            var stage = Stage(to);
+            stage.Cases.Should().Contain(id);
+            var tagged = all.Count(c => c.Tags.Contains(to));
+            stage.Owes.Should().Be(tagged, "{0} owes the cases carrying its tag", to);
+            var row = ReportColumns(report.StdOut, to);
+            row.Owes.Should().Be(tagged);
+            row.Tagged.Should().Be(tagged);
+            this.output.WriteLine($"{id}: {tag} under {to}, | {to} | {row.Status} | {row.Owes} | {row.Tagged} |");
         }
+    }
 
-        // From git: the cases the parent tagged with the stage that the checkout no longer does.
-        var before = AllCases(Path.Combine(this.parentTree!, "suites")).Where(c => c.Tags.Contains(stage)).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
-        var after = all.Where(c => c.Tags.Contains(stage)).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
-        after.Should().BeSubsetOf(before, "the candidate added no case to {0}", stage);
-        before.Except(after).Should().BeEquivalentTo(movedNames, "the table is every case that left {0} between the parent and the checkout", stage);
-        Stage(stage).Owes.Should().Be(this.parentOwes - table.RowCount, "{0} owes the parent's {1} less the {2} moves", stage, this.parentOwes, table.RowCount);
-        Stage(stage).Owes.Should().Be(after.Count, "{0} owes exactly the cases it still tags", stage);
-        this.output.WriteLine($"{stage}: {this.parentOwes} - {table.RowCount} moves = {Stage(stage).Owes}");
+    [Then("{string} owes {int}, which is {int} minus those {int} cases and the number of cases still carrying its tag")]
+    public void ThenTheStageOwes(string stage, int owes, int parent, int moved)
+    {
+        parent.Should().Be(this.parentOwes);
+        moved.Should().Be(this.moves!.Count);
+        owes.Should().Be(parent - moved);
+        Stage(stage).Owes.Should().Be(owes);
+        AllCases().Count(c => c.Tags.Contains(stage)).Should().Be(owes);
+        this.output.WriteLine($"{stage}: {parent} - {moved} = {owes}");
     }
 
     [Then("the last step of {string} is {string} with kind {string} and actual {string}")]
@@ -503,70 +484,34 @@ public sealed class H2CaseSwitchOnSteps
         this.output.WriteLine(last);
     }
 
-    [Then("the H2 evidence record lists {string} in {string} from {string} to {string}")]
-    public void ThenTheRecordListsTheMove(string id, string field, string from, string to)
-    {
-        var item = JsonNode.Parse(FencedJson(this.Record(), 0))![field]!.AsArray().Should().ContainSingle(m => (string?)m!["id"] == id).Subject!;
-        ((string?)item["from"]).Should().Be(from);
-        ((string?)item["to"]).Should().Be(to);
-    }
-
-    [Then("the H2 evidence record lists {string} in {string} with {string}")]
-    public void ThenTheRecordListsTheDefect(string id, string field, string symptom)
-    {
-        var item = JsonNode.Parse(FencedJson(this.Record(), 0))![field]!.AsArray().Should().ContainSingle(m => (string?)m!["case"] == id).Subject!;
-        ((string?)item["symptom"]).Should().Be(symptom);
-    }
-
     [Then("no suiterun run changed a file under {string}")]
     public void ThenNothingChanged(string _) =>
-        HashLedgerTree().Should().Equal(this.treeBefore!, "a ledger check writes nothing");
+        HashLedgerTree().Should().Equal(this.treeBefore!, "a ledger check or report writes nothing");
 
-    // ---------------- provenance (D-34 (a), (b)) ----------------
+    // ---------------- provenance (D-34 (a), D-35 (d)) ----------------
 
-    [Given("the H2 evidence record for {string}, the closedIn of {string}")]
-    public void GivenTheRecord(string closedIn, string stage)
+    [Given("the checked-out {string} and the #167 audit note {string} beside this feature")]
+    public void GivenTheEvidenceFiles(string committed, string note)
     {
-        Stage(stage).ClosedIn.Should().Be(closedIn);
-        ((string?)JsonNode.Parse(FencedJson(this.Record(), 0))!["closedIn"]).Should().Be(closedIn, "the record belongs to the closing candidate");
+        this.committedPath = $"{FeatureDirectory}/{committed}";
+        this.notePath = $"{FeatureDirectory}/{note}";
+        File.Exists(RepoPath(this.committedPath)).Should().BeTrue();
+        File.Exists(RepoPath(this.notePath)).Should().BeTrue();
     }
 
-    [Given("{string} at {string}")]
-    public async Task GivenTheCommittedEvidence(string path, string reference)
+    [When("the E2E step reads them")]
+    public void WhenTheStepReadsThem()
     {
-        var show = await Git("show", $"{reference}:{path}");
-        show.ExitCode.Should().Be(0, "{0} is committed at {1} (the checkout has the full history).\n{2}", path, reference, show.Describe());
-        this.committedEvidence = show.StdOut;
+        this.committedEvidence = ReadText(this.committedPath!);
+        this.note = ReadText(this.notePath!);
     }
 
-    [When("the evaluator reads the {string} entry of {string}")]
-    public void WhenTheEvaluatorReadsTheEntry(string move, string section)
+    [Then("the committed {string} JSON has verdict {string}, commit {string} and filesMatched {int} of {int}")]
+    public void ThenTheReplayPassed(string field, string verdict, string commit, int matched, int expected)
     {
-        var text = this.Record().Replace("\r\n", "\n", StringComparison.Ordinal);
-        var sectionStart = text.IndexOf($"### {section}\n", StringComparison.Ordinal);
-        sectionStart.Should().BeGreaterThanOrEqualTo(0, "the record has a {0} section", section);
-        var heading = $"#### {move}\n";
-        var start = text.IndexOf(heading, sectionStart, StringComparison.Ordinal);
-        start.Should().BePositive("{0} has an entry for {1}", section, move);
-        var body = start + heading.Length;
-        var end = Regex.Match(text[body..], @"^#{1,4} ", RegexOptions.Multiline);
-        this.entry = end.Success ? text[start..(body + end.Index)] : text[start..];
-    }
-
-    [Then("its {string} JSON equals the committed file's {string} JSON")]
-    public void ThenAuthorReplayEquals(string field, string committedField)
-    {
-        var mine = JsonNode.Parse(JsonAfter(this.entry!, field))!;
-        var theirs = JsonNode.Parse(JsonAfter(this.committedEvidence!, committedField))!;
-        JsonNode.DeepEquals(mine, theirs).Should().BeTrue("the record copies {0} verbatim.\nrecord: {1}\ncommitted: {2}", field, mine.ToJsonString(), theirs.ToJsonString());
-    }
-
-    [Then("that JSON has verdict {string}, commit {string} and filesMatched {int} of {int}")]
-    public void ThenTheReplayPassed(string verdict, string commit, int matched, int expected)
-    {
-        var replay = JsonNode.Parse(JsonAfter(this.entry!, "authorReplay"))!;
-        ((string?)replay["verdict"]).Should().Be(verdict);
-        var result = replay["results"]!.AsArray().Should().ContainSingle().Subject!;
+        this.authorReplay = JsonNode.Parse(JsonAfter(this.committedEvidence!, field))!.AsObject();
+        ((string?)this.authorReplay["verdict"]).Should().Be(verdict);
+        var result = this.authorReplay["results"]!.AsArray().Should().ContainSingle().Subject!;
         ((string?)result["verdict"]).Should().Be(verdict);
         ((string?)result["commit"]).Should().Be(commit);
         ((int)result["filesMatched"]!).Should().Be(matched);
@@ -577,47 +522,163 @@ public sealed class H2CaseSwitchOnSteps
     [Then("that commit equals every {string} in {string}")]
     public void ThenTheCommitIsTheCaptureCommit(string field, string metaPath)
     {
-        var commit = (string)JsonNode.Parse(JsonAfter(this.entry!, "authorReplay"))!["results"]![0]!["commit"]!;
+        var commit = (string)this.authorReplay!["results"]![0]!["commit"]!;
         var entries = JsonNode.Parse(File.ReadAllText(RepoPath(metaPath)))!["entries"]!.AsArray();
         entries.Should().HaveCount(3);
         entries.Select(e => (string?)e![field]).Should().OnlyContain(c => c == commit);
-        this.entry.Should().Contain(commit, "the entry records capturedAtCommit");
     }
 
-    [Then("the entry has exactly one {string} block, holding {string}")]
-    public void ThenOneReplayBlock(string block, string content)
-    {
-        block.Should().Be("baseline-replay");
-        Regex.Matches(this.Record(), Regex.Escape(ReplayBegin)).Should().ContainSingle("the whole record has one crew replay block");
-        Regex.Matches(this.Record(), Regex.Escape(ReplayEnd)).Should().ContainSingle();
-        this.entry.Should().Contain($"{ReplayBegin}{content}{ReplayEnd}");
-    }
-
-    [Then("the entry has no {string} value taken from {string}")]
+    // The committed file's only reproducedBy is the crew's pending placeholder; the audit note has none and no copy of
+    // the author's replay.
+    [Then("neither file has a {string} value taken from {string}")]
     public void ThenNoReproducedByFromAuthor(string field, string source)
     {
-        var lines = this.entry!.Split('\n').Where(line => line.StartsWith(field + ":", StringComparison.Ordinal)).ToList();
-        lines.Should().ContainSingle().Which.Trim().Should().Be($"{field}: {ReplayBegin}pending-review{ReplayEnd}");
-        var replay = JsonNode.Parse(JsonAfter(this.entry, source))!.AsObject();
-        replay.ContainsKey(field).Should().BeFalse();
-        Regex.Matches(this.entry, $"\"{Regex.Escape(field)}\"").Should().BeEmpty("no JSON in the entry carries {0}", field);
+        this.authorReplay!.ContainsKey(field).Should().BeFalse();
+        var schema = (string)this.authorReplay["schema"]!;
+        foreach (var (path, text) in new[] { (this.committedPath!, this.committedEvidence!), (this.notePath!, this.note!) })
+        {
+            Regex.Matches(text, $"\"{Regex.Escape(field)}\"").Should().BeEmpty("no JSON in {0} carries {1}", path, field);
+            foreach (var line in text.Split('\n').Where(l => l.TrimStart().StartsWith(field + ":", StringComparison.Ordinal)))
+            {
+                line.Trim().Should().Be($"{field}: {ReplayBegin}pending-review{ReplayEnd}", "the only {0} in {1} waits for the crew, not {2}", field, path, source);
+            }
+        }
+
+        this.note.Should().NotContain(field, "the audit note carries no {0} (D-35 (a))", field).And.NotContain(schema, "the audit note copies no {0} JSON", source);
     }
 
-    [Then("the record names the crew's replay command {string}")]
-    public void ThenTheRecordNamesTheCommand(string command)
+    [Then("the audit note has no {string} block")]
+    public void ThenNoReplayBlock(string block)
     {
-        this.entry.Should().Contain($"`{command}`");
-        var script = File.ReadAllText(RepoPath("scripts/replay-baseline-capture.ps1"));
-        script.Should().Contain("$PreMoveCommit").And.Contain("$Directory");
+        this.note.Should().NotContain($"<!-- {block}:").And.NotContain("pending-review", "the crew's verdict belongs to Stage 3.6's PR (D-35 (d))");
     }
 
-    [Then("{string} is the parent of the move's squash merge {string}")]
-    public async Task ThenTheParentIs(string parent, string merge)
+    // ---------------- the #167 audit note (D-35 (a)) ----------------
+
+    [Given("the checked-out #167 audit note {string} beside this feature")]
+    public void GivenTheAuditNote(string note)
     {
-        var rev = await Git("rev-parse", $"{merge}^");
-        rev.ExitCode.Should().Be(0, rev.Describe());
-        rev.StdOut.Trim().Should().Be(parent);
+        this.notePath = $"{FeatureDirectory}/{note}";
+        File.Exists(RepoPath(this.notePath)).Should().BeTrue();
+        this.startedBefore = Started.Count;
     }
+
+    [When("the E2E step reads it and runs git log -1 --format=%H --grep {string}")]
+    public async Task WhenTheStepReadsTheNote(string grep)
+    {
+        this.note = ReadText(this.notePath!);
+        this.noteFacts = JsonNode.Parse(FencedJson(this.note, 0))!.AsObject();
+        this.mergeCommit = await MergeCommit(grep);
+        this.output.WriteLine($"{MergeCommitCommand} \"{grep}\": {this.mergeCommit}");
+    }
+
+    [Then("its first line says it is not the H2 evidence record and names {string} as the record")]
+    public void ThenTheFirstLine(string record)
+    {
+        var first = this.note!.Split('\n')[0].Trim();
+        this.output.WriteLine(first);
+        first.Should().StartWith("Supplemental audit note for #167.").And.Contain("This is not the H2 evidence record").And.EndWith($"the record is {record}.");
+    }
+
+    [Then("it has no {string} field")]
+    public void ThenNoField(string field) => this.note.Should().NotContain(field);
+
+    [Then("its {string} equals that commit and its {string} is {string}")]
+    public void ThenTheCommits(string mergeField, string headField, string head)
+    {
+        ((string?)this.noteFacts![mergeField]).Should().Be(this.mergeCommit);
+        ((string?)this.noteFacts[headField]).Should().Be(head);
+    }
+
+    [Then("it names the {string} run {word} on its headSha and the {string} run {word} on its mergeCommit")]
+    public void ThenTheRuns(string prEvent, string prRun, string pushEvent, string pushRun)
+    {
+        var pr = this.NoteRun(prRun);
+        ((string?)pr["event"]).Should().Be(prEvent);
+        ((string?)pr["headSha"]).Should().Be((string?)this.noteFacts!["headSha"]);
+        var push = this.NoteRun(pushRun);
+        ((string?)push["event"]).Should().Be(pushEvent);
+        ((string?)push["headSha"]).Should().Be(this.mergeCommit);
+        foreach (var r in new[] { pr, push })
+        {
+            ((string?)r["url"]).Should().Be($"https://github.com/smartpcr/opa-net/actions/runs/{r["id"]}");
+        }
+    }
+
+    [Then("run {word} has {int} {string} jobs, each {string}, and {int} {string} jobs, {string} being {string}")]
+    public void ThenTheJobs(string id, int gates, string gateJob, string gateConclusion, int e2es, string e2eJob, string failed, string conclusion)
+    {
+        var workflow = File.ReadAllText(RepoPath(BuildWorkflow));
+        var legs = MatrixList(workflow, "os").SelectMany(os => MatrixList(workflow, "configuration").Select(c => $"{os}, {c}")).ToList();
+        var jobs = this.NoteRun(id)["jobs"]!.AsArray().Select(j => (Name: (string)j!["name"]!, Conclusion: (string)j["conclusion"]!, Url: (string)j["url"]!)).ToList();
+        jobs.Should().OnlyContain(j => j.Url.StartsWith($"https://github.com/smartpcr/opa-net/actions/runs/{id}/job/", StringComparison.Ordinal));
+        var gate = jobs.Where(j => j.Name.StartsWith(gateJob + " (", StringComparison.Ordinal)).ToList();
+        gate.Should().HaveCount(gates);
+        gate.Select(j => j.Name).Should().BeEquivalentTo(legs.Select(l => $"{gateJob} ({l})"));
+        gate.Should().OnlyContain(j => j.Conclusion == gateConclusion);
+        var e2e = jobs.Where(j => j.Name.StartsWith(e2eJob + " (", StringComparison.Ordinal)).ToList();
+        e2e.Should().HaveCount(e2es);
+        e2e.Select(j => j.Name).Should().BeEquivalentTo(legs.Select(l => $"{e2eJob} ({l})"));
+        e2e.Should().ContainSingle(j => j.Name == failed).Which.Conclusion.Should().Be(conclusion);
+        this.output.WriteLine($"run {id}: {string.Join("; ", gate.Concat(e2e).Select(j => $"{j.Name} {j.Conclusion}"))}");
+    }
+
+    [Then("it names the failing scenario {string}, which {string} declares")]
+    public void ThenTheFailingScenario(string scenario, string feature)
+    {
+        var failing = this.noteFacts!["failingScenario"]!;
+        ((string?)failing["scenario"]).Should().Be(scenario);
+        var path = (string)failing["feature"]!;
+        path.Should().EndWith("/" + feature);
+        File.ReadAllText(RepoPath(path)).Should().Contain($"Scenario: {scenario}");
+        this.note.Should().Contain(scenario);
+    }
+
+    [Then("no {string} job of those runs reads {string}")]
+    public void ThenNoJobReads(string job, string conclusion) =>
+        this.noteFacts!["runs"]!.AsArray().SelectMany(r => r!["jobs"]!.AsArray())
+            .Where(j => ((string)j!["name"]!).StartsWith(job + " (", StringComparison.Ordinal))
+            .Should().NotBeEmpty().And.OnlyContain(j => (string)j!["conclusion"]! != conclusion);
+
+    [Then("the steps read no PR body and started no {string} process")]
+    public void ThenNoGh(string tool)
+    {
+        var started = Started.Skip(this.startedBefore).ToList();
+        started.Should().NotBeEmpty().And.OnlyContain(name => name == "git", "the note and git are the only sources; {0} is never started", tool);
+    }
+
+    // ---------------- the PG-13 line of the H3 feature (D-35 (b)) ----------------
+
+    [When("the E2E step reads line {int} of {string}")]
+    public void WhenTheStepReadsLine(int number, string path)
+    {
+        this.line = File.ReadAllLines(RepoPath(path))[number - 1];
+        this.output.WriteLine($"{path}:{number}: {this.line.Trim()}");
+    }
+
+    [Then("the line reads {string}")]
+    public void ThenTheLineReads(string text) => this.line.Should().MatchRegex($@"(?<![\w-]){Regex.Escape(text)}(?!\d)");
+
+    [Then("that count equals {string}'s owes and the report row's tagged count, both {int}")]
+    public void ThenTheCountEqualsTheLedger(string stage, int count)
+    {
+        int.Parse(Regex.Match(this.line!, $"\"{Regex.Escape(stage)}\" owes (\\d+)").Groups[1].Value).Should().Be(count);
+        Stage(stage).Owes.Should().Be(count);
+        var report = this.suiteruns.Should().ContainSingle().Subject;
+        report.ExitCode.Should().Be(0, report.Describe());
+        var row = ReportColumns(report.StdOut, stage);
+        row.Owes.Should().Be(count);
+        row.Tagged.Should().Be(count);
+        this.output.WriteLine($"| {stage} | {row.Status} | {row.Owes} | {row.Tagged} |");
+    }
+
+    [Then("the cases tagged {string} are exactly {string}")]
+    public void ThenTheTaggedCasesAre(string stage, string ids) =>
+        AllCases().Where(c => c.Tags.Contains(stage)).Select(CatalogId).Should().BeEquivalentTo(SplitList(ids));
+
+    [Then("{string} carries {string} and {string}")]
+    public void ThenTheCaseCarries(string id, string stage, string tag) =>
+        AllCases().Where(c => c.Tags.Contains(id)).Should().ContainSingle().Which.Tags.Should().Contain([stage, tag]);
 
     // ---------------- helpers ----------------
 
@@ -734,21 +795,42 @@ public sealed class H2CaseSwitchOnSteps
         return (text, shell.Success ? shell.Groups["shell"].Value : null, env);
     }
 
-    // The candidate's untracked .forge/pr-description.md when this checkout still has it and it is the stage-h2 record;
-    // otherwise the post-merge reproduction committed beside the feature.
-    private string Record()
+    private static async Task<string> MergeCommit(string grep)
     {
-        if (this.record is null)
+        var log = await Git("log", "-1", "--format=%H", "--grep", grep);
+        log.ExitCode.Should().Be(0, log.Describe());
+        var sha = log.StdOut.Trim();
+        sha.Should().MatchRegex("^[0-9a-f]{40}$", "a commit subject carries {0} (the checkout has the full history)", grep);
+        return sha;
+    }
+
+    // The ledger (stages.yaml and suites/*.yml) at a commit, written into a scratch directory.
+    private async Task<string> LedgerAt(string commit)
+    {
+        var tree = this.Own(new TempDirFixture()).Path;
+        var suites = Path.Combine(tree, "suites");
+        Directory.CreateDirectory(suites);
+        var files = await Git("ls-tree", "--name-only", commit, "tests/bdd/suites/");
+        files.ExitCode.Should().Be(0, files.Describe());
+        foreach (var file in Lines(files.StdOut).Where(f => f.EndsWith(".yml", StringComparison.Ordinal)))
         {
-            var path = RepoPath(CandidateRecord);
-            var closedIn = Stage("stage-h2").ClosedIn;
-            var source = File.Exists(path) && File.ReadAllText(path).Contains($"\"closedIn\": \"{closedIn}\"", StringComparison.Ordinal) ? path : RepoPath(EvidenceRecord);
-            this.output.WriteLine($"H2 evidence record: {Path.GetRelativePath(RepoRoot, source)}");
-            this.record = File.ReadAllText(source);
+            File.WriteAllText(Path.Combine(suites, Path.GetFileName(file)), await GitShow($"{commit}:{file}"));
         }
 
-        return this.record;
+        File.WriteAllText(Path.Combine(tree, "stages.yaml"), await GitShow($"{commit}:tests/bdd/stages.yaml"));
+        return tree;
     }
+
+    private JsonNode NoteRun(string id) =>
+        this.noteFacts!["runs"]!.AsArray().Should().ContainSingle(r => r!["id"]!.ToJsonString() == id, "the note names run {0}", id).Subject!;
+
+    private static string ReadText(string relative) => File.ReadAllText(RepoPath(relative)).Replace("\r\n", "\n", StringComparison.Ordinal);
+
+    private static List<string> Lines(string text) =>
+        text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+
+    private static string CatalogId(LedgerCaseInfo c) =>
+        c.Tags.Where(t => Regex.IsMatch(t, "^[A-Z][A-Z0-9]*-[0-9]+$")).Should().ContainSingle("{0} carries one catalog id", c.Name).Subject;
 
     private static Task<ProcessRun> Suiterun(params string[] args)
     {
@@ -769,9 +851,19 @@ public sealed class H2CaseSwitchOnSteps
     {
         var report = await Suiterun("ledger", "report", "--suites", Path.Combine(tree, "suites"), "--stages", Path.Combine(tree, "stages.yaml"));
         report.ExitCode.Should().Be(0, report.Describe());
-        var row = report.StdOut.Split('\n').Select(l => l.Trim()).Should().ContainSingle(l => l.StartsWith($"| {stage} |", StringComparison.Ordinal)).Subject;
+        var row = Row(report.StdOut, stage);
         this.output.WriteLine(row);
         return row;
+    }
+
+    private static string Row(string report, string stage) =>
+        report.Split('\n').Select(l => l.Trim()).Should().ContainSingle(l => l.StartsWith($"| {stage} |", StringComparison.Ordinal)).Subject;
+
+    private static (string Status, int Owes, int Tagged) ReportColumns(string report, string stage)
+    {
+        var cells = Row(report, stage).Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        cells.Should().HaveCount(4, "a report row is Stage | Status | Owes | Tagged");
+        return (cells[1], int.Parse(cells[2], System.Globalization.CultureInfo.InvariantCulture), int.Parse(cells[3], System.Globalization.CultureInfo.InvariantCulture));
     }
 
     private static async Task<string> GitShow(string spec)
@@ -788,12 +880,6 @@ public sealed class H2CaseSwitchOnSteps
         at.Should().BeGreaterThanOrEqualTo(0, "the text has {0}", start.Trim());
         var end = text.IndexOf(next, at + 1, StringComparison.Ordinal);
         return text[at..(end < 0 ? text.Length : end)];
-    }
-
-    private static string ReplaceBlock(string text, string start, string next, string replacement)
-    {
-        var block = Block(text, start, next);
-        return text.Replace(block, replacement, StringComparison.Ordinal);
     }
 
     // The n-th fenced ```json block of a markdown text.
@@ -973,6 +1059,9 @@ public sealed class H2CaseSwitchOnSteps
             info.ArgumentList.Add(arg);
         }
 
+        // Git reads the checkout only; no GitHub token reaches it (D-35 (a)).
+        info.Environment.Remove("GH_TOKEN");
+        info.Environment.Remove("GITHUB_TOKEN");
         return RunAsync(info, ProcessTimeout);
     }
 
@@ -1032,6 +1121,7 @@ public sealed class H2CaseSwitchOnSteps
     private static async Task<ProcessRun> RunAsync(ProcessStartInfo info, TimeSpan limit)
     {
         var command = $"{Path.GetFileName(info.FileName)} {string.Join(' ', info.ArgumentList.Select(a => a.Contains(' ') ? $"\"{a}\"" : a))}";
+        Started.Enqueue(Path.GetFileNameWithoutExtension(info.FileName));
         Process process;
         try
         {

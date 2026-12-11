@@ -1,91 +1,75 @@
-### H2 closing-candidate evidence record (Stage 3.5, D-29 (c), D-32 (c), D-34 (a), (b))
+Supplemental audit note for #167. This is not the H2 evidence record (architecture 3.6); the record is the PR description of Stage 3.6's re-closing PR.
 
-The H2 closing candidate merged as #167 (`f7f1c42`, head `7567ec6`). Its PR body is Forge's generated summary; the
-implementer's untracked `.forge/pr-description.md`, which held this record, never reached it (`.forge` is never
-committed). This file is a **post-merge reproduction** of the record's pre-merge fields that Stage 3.5 names, written by
-the Stage 3.5 qa-e2e workstream from the committed sources each field is copied from, as the Stage 3.4 handover was
-(D-32 (e)). The gate fields (`gateRuns[]`, `gateDurations[]`, `nbgvVersion`) and the post-merge `mainGateRun` are
-written by `scripts/finalize-closing-pr.ps1` into the PR, not reproduced here.
+### #167 as it merged (D-35 (a))
+
+The Stage 3.5 qa-e2e workstream wrote this note after #167, the H2 closing candidate, merged. #167's body is Forge's
+generated summary: it carries no `gate-evidence` block and no record fields, and `finalize-closing-pr.ps1` ran for
+neither phase. Nothing here is rerun for #167 and nothing here backfills its record. Stage 3.6 reopens `stage-h2` under
+tech-spec section 9 and closes it again. Its PR description is the H2 evidence record, and that record may cite this
+note. The run facts below were read with `gh` on the workstation on 2026-12-11, after both runs had completed. They are
+stated as the runs concluded. No CI step reads them from GitHub.
 
 ```json
 {
-  "stage": "stage-h2",
-  "closedIn": "pr-167",
+  "pullRequest": 167,
   "headSha": "7567ec6a60d6ca7c89cb4c90d6527c31318061f0",
   "mergeCommit": "f7f1c426c03b6f77e1edf5a7fb140e8d5b629bda",
-  "movedCases": [
-    { "id": "BLT-016", "suite": "04-built-in-functions.yml", "from": "stage-h2", "to": "stage-pg-04", "reason": "HC-23: corpus base64builtins/test-base64builtins-0935 calls base64.is_valid, which the product does not implement yet" },
-    { "id": "REGO-026", "suite": "01-rego-language.yml", "from": "stage-h2", "to": "stage-pg-07", "reason": "HC-23: corpus functionerrors 'undefined builtin result' calls units.parse_bytes, which the product does not implement yet" },
-    { "id": "REGO-023", "suite": "01-rego-language.yml", "from": "stage-h2", "to": "stage-pg-14", "reason": "HC-23: the evaluator does not consult the rule index (4.6-FU-6)" },
-    { "id": "CMP-020", "suite": "03-compiler.yml", "from": "stage-h2", "to": "stage-pg-21", "reason": "HC-23 by the D-17 (d) procedure (D-29 (c)): the rehearsal's golden.compare kind capabilities differs under /errors/0 (code, message and details)" }
-  ],
-  "productDefects": [
-    { "case": "BLT-016", "symptom": "base64.is_valid is not implemented", "owner": "PG-04" },
-    { "case": "REGO-026", "symptom": "units.parse_bytes is not implemented", "owner": "PG-07" },
-    { "case": "REGO-023", "symptom": "100 input.method == <M_i> rules trace 'matched 100 rules', opa 1.23.0 'matched 1 rule'", "owner": "PG-14" },
-    { "case": "CMP-020", "symptom": "template strings are rejected at compile time with OpaNet's text, not by the parser against the capabilities (PG-21)", "owner": "PG-21" }
-  ]
-}
-```
-
-### baselineCapture[]
-
-#### H2-conformance-core
-
-Move `H2-conformance-core`, directory `testdata/harness-baselines/conformance`, `capturedAtCommit`
-`ce53edaa8c31c18ff2df11900d122f6c014e790b` (from `baselines.meta.json`):
-
-| file | sha256 |
-| --- | --- |
-| `conformance-api.v1.txt` | `fc8ef5efd1e824026a2e53a3cb642946316127a8443f1f834f3945a3f45388fe` |
-| `conformance-outcomes.v1.txt` | `33f67d04d4d2f530cd72091228a122079b776d54ed859d5e98d6fecbf6ec2e08` |
-| `moved-test-inventory.v1.txt` | `034b18ab38e49f962f9a1704de7f33e8ed50c20ea62e85a1bb5dce7a6c1753b7` |
-
-authorReplay, copied verbatim from
-`tests/Features/harness-IMPLEMENT-E2E-USING-/corpus-and-golden-actions-h2/conformance-runner-move.pr-evidence.md` at
-`origin/main` (added by #149, `86d333f`), the stage owner's replay of the move #143 (`fa7a754`). It is the author's
-replay, not the crew's, so it is not `reproducedBy`:
-
-```json
-{
-  "schema": "opanet-baseline-replay/v1",
-  "verdict": "pass",
-  "directory": "testdata/harness-baselines/conformance",
-  "move": "H2-conformance-core",
-  "mainRef": "origin/main",
-  "preMoveCommit": "59a3253e5739dcf395182d6b4f1ae687a73daf44",
-  "commandAllowlist": "recorded-shape",
-  "results": [
+  "runs": [
     {
-      "commit": "ce53edaa8c31c18ff2df11900d122f6c014e790b",
-      "verdict": "pass",
-      "ancestorOfMain": true,
-      "toolingPresent": true,
-      "movedPathsUnchanged": true,
-      "commandAllowed": true,
-      "commandExitCode": 0,
-      "testsExecuted": 1,
-      "testsPassed": 1,
-      "filesExpected": 3,
-      "filesProduced": 3,
-      "filesMatched": 3,
-      "worktreeRemoved": true,
-      "outDirectory": "<scratch>\\out-ce53edaa8c31-c17e58e7658b4b058fba1346494efe71",
-      "problems": []
+      "id": 48886396167,
+      "event": "pull_request",
+      "headSha": "7567ec6a60d6ca7c89cb4c90d6527c31318061f0",
+      "conclusion": "failure",
+      "url": "https://github.com/smartpcr/opa-net/actions/runs/48886396167",
+      "jobs": [
+        { "name": "build-and-test (ubuntu-latest, Debug)", "conclusion": "success", "url": "https://github.com/smartpcr/opa-net/actions/runs/48886396167/job/150341230954" },
+        { "name": "build-and-test (ubuntu-latest, Release)", "conclusion": "success", "url": "https://github.com/smartpcr/opa-net/actions/runs/48886396167/job/150341231145" },
+        { "name": "build-and-test (windows-latest, Debug)", "conclusion": "success", "url": "https://github.com/smartpcr/opa-net/actions/runs/48886396167/job/150341230986" },
+        { "name": "build-and-test (windows-latest, Release)", "conclusion": "success", "url": "https://github.com/smartpcr/opa-net/actions/runs/48886396167/job/150341230610" },
+        { "name": "e2e (ubuntu-latest, Debug)", "conclusion": "failure", "url": "https://github.com/smartpcr/opa-net/actions/runs/48886396167/job/150341231168" },
+        { "name": "e2e (ubuntu-latest, Release)", "conclusion": "cancelled", "url": "https://github.com/smartpcr/opa-net/actions/runs/48886396167/job/150341231078" },
+        { "name": "e2e (windows-latest, Debug)", "conclusion": "cancelled", "url": "https://github.com/smartpcr/opa-net/actions/runs/48886396167/job/150341231222" },
+        { "name": "e2e (windows-latest, Release)", "conclusion": "cancelled", "url": "https://github.com/smartpcr/opa-net/actions/runs/48886396167/job/150341231306" },
+        { "name": "playwright", "conclusion": "success", "url": "https://github.com/smartpcr/opa-net/actions/runs/48886396167/job/150341231202" },
+        { "name": "benchmarks", "conclusion": "success", "url": "https://github.com/smartpcr/opa-net/actions/runs/48886396167/job/150341231131" }
+      ]
+    },
+    {
+      "id": 48886723478,
+      "event": "push",
+      "headSha": "f7f1c426c03b6f77e1edf5a7fb140e8d5b629bda",
+      "conclusion": "failure",
+      "url": "https://github.com/smartpcr/opa-net/actions/runs/48886723478",
+      "jobs": [
+        { "name": "build-and-test (ubuntu-latest, Debug)", "conclusion": "success", "url": "https://github.com/smartpcr/opa-net/actions/runs/48886723478/job/150342370880" },
+        { "name": "build-and-test (ubuntu-latest, Release)", "conclusion": "success", "url": "https://github.com/smartpcr/opa-net/actions/runs/48886723478/job/150342370860" },
+        { "name": "build-and-test (windows-latest, Debug)", "conclusion": "success", "url": "https://github.com/smartpcr/opa-net/actions/runs/48886723478/job/150342370784" },
+        { "name": "build-and-test (windows-latest, Release)", "conclusion": "success", "url": "https://github.com/smartpcr/opa-net/actions/runs/48886723478/job/150342370744" },
+        { "name": "e2e (ubuntu-latest, Debug)", "conclusion": "cancelled", "url": "https://github.com/smartpcr/opa-net/actions/runs/48886723478/job/150342370950" },
+        { "name": "e2e (ubuntu-latest, Release)", "conclusion": "failure", "url": "https://github.com/smartpcr/opa-net/actions/runs/48886723478/job/150342370657" },
+        { "name": "e2e (windows-latest, Debug)", "conclusion": "cancelled", "url": "https://github.com/smartpcr/opa-net/actions/runs/48886723478/job/150342370662" },
+        { "name": "e2e (windows-latest, Release)", "conclusion": "cancelled", "url": "https://github.com/smartpcr/opa-net/actions/runs/48886723478/job/150342370813" },
+        { "name": "playwright", "conclusion": "success", "url": "https://github.com/smartpcr/opa-net/actions/runs/48886723478/job/150342370222" },
+        { "name": "benchmarks", "conclusion": "success", "url": "https://github.com/smartpcr/opa-net/actions/runs/48886723478/job/150342370688" }
+      ]
     }
+  ],
+  "failingScenario": {
+    "feature": "tests/Features/harness-IMPLEMENT-E2E-USING-/cli-bundle-and-key-actions-h3/cli-and-bundle-drivers.feature",
+    "scenario": "The environment read check waits in PG-13",
+    "line": 60,
+    "cause": "Line 60 read \"stage-pg-13\" owes 4, but stage-pg-13 owes 3 (BLT-038, BLT-040, FUZ-013). #167 changed it from 3 to 4 when it moved REGO-039 to stage-pg-13. It then moved REGO-039 back to stage-h2 after the crew's review and left the line. No stage-h2 case failed on either run."
+  },
+  "movedCases": [
+    { "id": "CMP-020", "suite": "03-compiler.yml", "from": "stage-h2", "to": "stage-pg-21", "reason": "HC-23 by the D-17 (d) procedure (D-29 (c)): the rehearsal's golden.compare kind capabilities differs under /errors/0 (code, message and details); template strings are rejected at compile time with OpaNet's text, not by the parser against the capabilities (PG-21)" },
+    { "id": "BLT-016", "suite": "04-built-in-functions.yml", "from": "stage-h2", "to": "stage-pg-04", "reason": "HC-23: base64.is_valid is not implemented" },
+    { "id": "REGO-026", "suite": "01-rego-language.yml", "from": "stage-h2", "to": "stage-pg-07", "reason": "HC-23: units.parse_bytes is not implemented" },
+    { "id": "REGO-023", "suite": "01-rego-language.yml", "from": "stage-h2", "to": "stage-pg-14", "reason": "HC-23: the evaluator does not consult the rule index (4.6-FU-6)" }
   ]
 }
 ```
 
-Check for Forge's review crew: run, on this PR's head after `git fetch origin`,
-`pwsh scripts/replay-baseline-capture.ps1 -Directory testdata/harness-baselines/conformance -PreMoveCommit 59a3253e5739dcf395182d6b4f1ae687a73daf44`
-(`59a3253` is the parent of the squash merge `fa7a754`), and the PR creator replaces `pending-review` with the crew's
-verdict before Forge merges.
-
-reproducedBy: <!-- baseline-replay:begin -->pending-review<!-- baseline-replay:end -->
-
-### goldenRegenLog
-
-The record's `goldenRegenLog` is the single `golden-regen-log` block of
-`docs/stories/harness-IMPLEMENT-E2E-USING/evidence/stage-3.4-handover.md` at `origin/main` (added by #163, `436bb9a`),
-the regeneration of #161 (`9220ba1`). It is not repeated here; that file is its committed copy.
+The conformance move `H2-conformance-core` (#143, `fa7a754`) has one committed author replay, in
+`conformance-runner-move.pr-evidence.md` beside this note (#149, `86d333f`). It is the author's replay, so it is not
+copied here and nothing here is its provenance. Forge's review crew runs the move's replay check on Stage 3.6's PR, and
+that PR's description carries the verdict (D-34 (b), D-35 (d)).

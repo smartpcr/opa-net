@@ -1,26 +1,24 @@
 @story-harness:IMPLEMENT-E2E-USING- @phase-corpus-and-golden-actions-h2 @stage-h2-case-switch-on @setup-compose @e2e
 Feature: corpus_and_golden_actions_h2_h2_case_switch_on
     H2 Case Switch On, Stage 3.5 of Phase "Corpus and Golden Actions H2" (story harness:IMPLEMENT-E2E-USING-, HD-10,
-    D-19, D-29 (c), D-34 (a), (b)). The H2 closing candidate (#167) switched on the owed stage-h2 cases with one
-    `suiterun ledger apply --activate stage-h2 --closed-in pr-167` run and closed stage-h2 in the same commit. The plan's
-    "owes: 57" is the source ledger's 58 less CMP-020, moved to stage-pg-21 by the D-17 (d) procedure: the ledger
-    scenario applies that move alone to the candidate's parent, read with git, and the built `suiterun ledger check`
-    passes it at owes 57 and fails it at 58. The rehearsal then moved BLT-016 (stage-pg-04), REGO-026 (stage-pg-07) and
-    REGO-023 (stage-pg-14) under HC-23 (docs/test-scenarios/implementation.md 7.2), so the merged ledger owes 57 less
-    those three, 54; the scenario derives the four moves from git and checks the owes against them.
-    Gate provisioning: no docker and no opa binary. The gate scenarios share one replay per test run of the build-and-test
-    job of .github/workflows/build.yml on this runner's OS and configuration: its Restore dependencies (`dotnet restore
-    OpaNet.sln`, the only step that may use the network), Build (`dotnet build OpaNet.sln --no-restore`), Test (`dotnet
-    test OpaNet.sln --no-build --logger trx` with OPANET_ACCEPTANCE_JOURNAL), Verify acceptance run identity and Check the
-    acceptance TRX files steps, read from the workflow and run from the repository root with the job's TestResults folder
-    in a TempDirFixture (service:vstest-trx). The corpus and the opa 1.23.0
-    goldens are embedded resources, so the goldens alone carry every "same as OPA" claim. The ledger scenario runs the
-    built suiterun and LedgerTests over the checkout read-only (service:repo-tree). The H2 evidence record is the
-    candidate's untracked .forge/pr-description.md when the checkout has it; that file was not kept with #167, so the
-    steps otherwise read its Stage 3.5 fields as reproduced post-merge, from the committed sources each is copied from, in
-    h2-case-switch-on.pr-evidence.md beside this feature (as D-32 (e) did for Stage 3.4), and the authorReplay source
-    from origin/main with git (fetch-depth: 0). The e2e workflow runs every scenario on all four legs (ubuntu-latest and
-    windows-latest, Debug and Release). Nothing skips.
+    D-19, D-29 (c), D-34 (a), D-35). The H2 closing candidate #167 (merge f7f1c42, head 7567ec6) switched on the owed
+    stage-h2 cases and closed stage-h2 with closedIn pr-167. It moved four cases out of stage-h2 under HC-23: CMP-020 to
+    stage-pg-21 by the D-17 (d) procedure, plus BLT-016 to stage-pg-04, REGO-026 to stage-pg-07 and REGO-023 to
+    stage-pg-14. So main owes 58 - 4 = 54 (D-35 (c)). The ledger scenario reads the four moves from git: they are the
+    cases tagged stage-h2 at f7f1c42^1 and not at f7f1c42. #167 merged without its evidence record and with red e2e
+    legs. h2-case-switch-on.pr-evidence.md beside this feature is a supplemental audit note on #167, not the record. The
+    record is Stage 3.6's re-closing PR description, and that PR also carries the conformance move's crew replay
+    (D-35 (a), (d)). This PR also brings line 60 of the H3 feature back to "stage-pg-13" owes 3 (D-35 (b)).
+    Gate provisioning: no docker, no opa binary and no gh token. The gate scenarios share one replay per test run of
+    the build-and-test job of .github/workflows/build.yml on this runner's OS and configuration. The replay runs its
+    Restore dependencies step (`dotnet restore OpaNet.sln`, the only step that may use the network), then Build
+    (`dotnet build OpaNet.sln --no-restore`), then Test (`dotnet test OpaNet.sln --no-build --logger trx` with
+    OPANET_ACCEPTANCE_JOURNAL), then the Verify acceptance run identity and Check the acceptance TRX files steps. The
+    steps are read from the workflow and run from the repository root, with the job's TestResults folder in a
+    TempDirFixture (service:vstest-trx). The corpus and the opa 1.23.0 goldens are embedded resources, so the goldens
+    alone carry every "same as OPA" claim. The repo-tree scenarios run the built suiterun, LedgerTests and git over the
+    checkout read-only (fetch-depth: 0; service:repo-tree). The e2e workflow runs every scenario on all four legs
+    (ubuntu-latest and windows-latest, Debug and Release). Nothing skips.
 
     @in-process @gate
     Scenario: H2 corpus cases pass
@@ -53,8 +51,9 @@ Feature: corpus_and_golden_actions_h2_h2_case_switch_on
         And its "Check the acceptance TRX files" step exits 0 and prints "Acceptance TRX checks passed."
 
     @service:repo-tree @gate
-    Scenario: CMP-020 moves to PG-21 with its oracle comparison intact
+    Scenario: CMP-020 and #167's other HC-23 moves reach their product stages
         Given the checked-out "tests/bdd/stages.yaml" and suites
+        And the commit "git log -1 --format=%H --grep" finds for "(#167)" is the one that set "stage-h2"'s closedIn
         When the built "suiterun ledger check" runs over the checkout
         And OpaNet.Acceptance.UnitTest's "LedgerTests" run over the checkout
         Then the suiterun run exits 0 and prints "0 error(s)"
@@ -63,29 +62,48 @@ Feature: corpus_and_golden_actions_h2_h2_case_switch_on
         And the "golden.compare" kinds of the "stage-h2" cases are exactly "parse, fmt" and every name resolves in the embedded golden set
         And "cmp-020-capability-constrained-compilation" in "03-compiler.yml" carries "stage-pg-21" and "pending" and not "stage-h2"
         And "stage-pg-21" lists "CMP-020" in its cases
-        And the closing candidate is the commit that set "stage-h2"'s closedIn, and at its parent "stage-h2" is open and owes 58
-        And the candidate's CMP-020 move alone, "cmp-020-capability-constrained-compilation" in "03-compiler.yml" and the "stage-pg-21" entry applied to that parent with "stage-h2" at owes 57, passes the built "suiterun ledger check" and reports "| stage-h2 | open | 57 | 57 |"
-        And the same tree with "stage-h2" left at owes 58 fails the built "suiterun ledger check" with "stage-h2 owes 58 but 57 case(s) carry its tag"
-        And the HC-23 moves out of "stage-h2" are exactly:
+        And at that commit's first parent "stage-h2" is open and owes 58, the number of cases carrying its tag
+        And the cases tagged "stage-h2" at that commit's first parent and not at that commit are exactly:
             | case     | suite                     | stage       |
             | CMP-020  | 03-compiler.yml           | stage-pg-21 |
             | BLT-016  | 04-built-in-functions.yml | stage-pg-04 |
             | REGO-026 | 01-rego-language.yml      | stage-pg-07 |
             | REGO-023 | 01-rego-language.yml      | stage-pg-14 |
+        And in the checkout each of them is "pending" under its product stage, which lists it and owes exactly the cases carrying its tag
+        And "stage-h2" owes 54, which is 58 minus those 4 cases and the number of cases still carrying its tag
         And the last step of "cmp-020-capability-constrained-compilation" is "golden.compare" with kind "capabilities" and actual "${capture.capchk.report}"
-        And the H2 evidence record lists "CMP-020" in "movedCases" from "stage-h2" to "stage-pg-21"
-        And the H2 evidence record lists "CMP-020" in "productDefects" with "template strings are rejected at compile time with OpaNet's text, not by the parser against the capabilities (PG-21)"
         And no suiterun run changed a file under "tests/bdd"
 
     @service:repo-tree @gate
-    Scenario: The conformance move's provenance waits for the crew's replay, not the author's
-        Given the H2 evidence record for "pr-167", the closedIn of "stage-h2"
-        And "tests/Features/harness-IMPLEMENT-E2E-USING-/corpus-and-golden-actions-h2/conformance-runner-move.pr-evidence.md" at "origin/main"
-        When the evaluator reads the "H2-conformance-core" entry of "baselineCapture[]"
-        Then its "authorReplay" JSON equals the committed file's "authorReplay" JSON
-        And that JSON has verdict "pass", commit "ce53edaa8c31c18ff2df11900d122f6c014e790b" and filesMatched 3 of 3
+    Scenario: The conformance move's author replay is never its provenance
+        Given the checked-out "conformance-runner-move.pr-evidence.md" and the #167 audit note "h2-case-switch-on.pr-evidence.md" beside this feature
+        When the E2E step reads them
+        Then the committed "authorReplay" JSON has verdict "pass", commit "ce53edaa8c31c18ff2df11900d122f6c014e790b" and filesMatched 3 of 3
         And that commit equals every "capturedAtCommit" in "testdata/harness-baselines/conformance/baselines.meta.json"
-        And the entry has exactly one "baseline-replay" block, holding "pending-review"
-        And the entry has no "reproducedBy" value taken from "authorReplay"
-        And the record names the crew's replay command "pwsh scripts/replay-baseline-capture.ps1 -Directory testdata/harness-baselines/conformance -PreMoveCommit 59a3253e5739dcf395182d6b4f1ae687a73daf44"
-        And "59a3253e5739dcf395182d6b4f1ae687a73daf44" is the parent of the move's squash merge "fa7a754"
+        And neither file has a "reproducedBy" value taken from "authorReplay"
+        And the audit note has no "baseline-replay" block
+
+    @service:repo-tree @gate
+    Scenario: The #167 audit note states the gate as it ran and is not the record
+        Given the checked-out #167 audit note "h2-case-switch-on.pr-evidence.md" beside this feature
+        When the E2E step reads it and runs git log -1 --format=%H --grep "(#167)"
+        Then its first line says it is not the H2 evidence record and names "the PR description of Stage 3.6's re-closing PR" as the record
+        And it has no "closedIn" field
+        And its "mergeCommit" equals that commit and its "headSha" is "7567ec6a60d6ca7c89cb4c90d6527c31318061f0"
+        And it names the "pull_request" run 48886396167 on its headSha and the "push" run 48886723478 on its mergeCommit
+        And run 48886396167 has 4 "build-and-test" jobs, each "success", and 4 "e2e" jobs, "e2e (ubuntu-latest, Debug)" being "failure"
+        And run 48886723478 has 4 "build-and-test" jobs, each "success", and 4 "e2e" jobs, "e2e (ubuntu-latest, Release)" being "failure"
+        And it names the failing scenario "The environment read check waits in PG-13", which "cli-and-bundle-drivers.feature" declares
+        And no "e2e" job of those runs reads "success"
+        And the steps read no PR body and started no "gh" process
+
+    @service:repo-tree @gate
+    Scenario: The PG-13 owed count in the H3 feature matches the ledger again
+        Given the checked-out "tests/bdd/stages.yaml" and suites
+        When the E2E step reads line 60 of "tests/Features/harness-IMPLEMENT-E2E-USING-/cli-bundle-and-key-actions-h3/cli-and-bundle-drivers.feature"
+        And the built "suiterun ledger report" runs over the checkout
+        Then the line reads '"stage-pg-13" owes 3'
+        And that count equals "stage-pg-13"'s owes and the report row's tagged count, both 3
+        And the cases tagged "stage-pg-13" are exactly "BLT-038, BLT-040, FUZ-013"
+        And "REGO-039" carries "stage-h2" and "active"
+        And no suiterun run changed a file under "tests/bdd"
