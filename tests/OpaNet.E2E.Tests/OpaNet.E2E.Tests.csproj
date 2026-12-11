@@ -116,6 +116,11 @@ if (File.Exists(CodeBehind))
     <ProjectReference Include="..\..\tools\ProtocolGen\ProtocolGen.csproj" />
     <!-- Stage 7.1: the designer host (/healthz, static designer bundle, /lsp WebSocket bridge). -->
     <ProjectReference Include="..\..\src\OpaNet.Designer.Host\OpaNet.Designer.Host.csproj" />
+    <!--
+      Story harness:IMPLEMENT-E2E-USING- Stage 5.2: DesignerHostFactory, DesignerHostBehaviorProbe and HarnessBaselineCapture
+      run in-process from the test assembly that holds them until Stage 5.3 moves the factory to OpaNet.TestFixtures (D-26 (c)).
+    -->
+    <ProjectReference Include="..\OpaNet.Designer.Host.Tests\OpaNet.Designer.Host.Tests.csproj" />
     <!-- Stage 9.2: E2E-P9-12 invokes each [Benchmark] body of the BenchmarkDotNet suite once, in-process. -->
     <ProjectReference Include="..\OpaNet.Benchmarks\OpaNet.Benchmarks.csproj" />
     <!--

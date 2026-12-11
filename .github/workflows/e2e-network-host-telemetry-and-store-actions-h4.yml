@@ -7,6 +7,8 @@
 # scenario runs TestHygieneTests from the built OpaNet.Syntax.Tests over the checkout, read-only. No scenario skips.
 # Stage 5.7 starts no child test run (D-28 (8) (d)): dotnet msbuild on the opt-in target only, WorkflowGuardTests' rules
 # in-process, finalize-closing-pr.ps1 under pwsh against gh/git shims, and git ls-files over the checkout.
+# Stage 5.2 Designer Host Capture Tooling runs DesignerHostBehaviorProbe and CaptureDesignerHostFactoryBaselines in-process
+# from the built OpaNet.Designer.Host.Tests: the host on TestServer (in memory, no socket), every root a TempDirFixture.
 # GitHub-hosted runners only, nothing here publishes packages.
 # The only secret is the job's own GITHUB_TOKEN (permissions: packages: read), passed to NuGet as the credentials of
 # the GitHub Packages source in NuGet.config, which answers 401 to anonymous restores.
