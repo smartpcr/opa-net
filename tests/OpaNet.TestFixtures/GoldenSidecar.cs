@@ -361,11 +361,31 @@ public sealed record GoldenSet(
         var sidecar = GoldenSidecar.Load(assembly, kind);
         var inputs = sidecar.InputRoot == GoldenSidecar.CorpusInputRoot
             ? EmbeddedCorpus.Load(assembly)
-            : EmbeddedCorpus.LoadDirectory(assembly, $"{EmbeddedCorpus.ResourcePrefix}{sidecar.InputRoot.TrimEnd('/')}/");
+            : WithoutNestedCommandRoots(EmbeddedCorpus.LoadDirectory(assembly, $"{EmbeddedCorpus.ResourcePrefix}{sidecar.InputRoot.TrimEnd('/')}/"));
         var goldens = sidecar.Golden.EndsWith(".tar.gz", StringComparison.Ordinal)
             ? EmbeddedCorpus.ReadArchive(assembly, EmbeddedCorpus.GoldensPrefix + sidecar.Golden)
             : EmbeddedCorpus.LoadDirectory(assembly, $"{EmbeddedCorpus.GoldensPrefix}{sidecar.Golden.TrimEnd('/')}/");
         return new GoldenSet(sidecar, inputs, goldens);
+    }
+
+    /// <summary>
+    /// Drops the files under any subdirectory that holds its own <c>commands.json</c>: that directory is another
+    /// kind's input root (<c>cli/compile-errors</c> is the check kind's), so its files are not inputs of the enclosing
+    /// kind. scripts/regen-goldens.ps1 applies the same rule, so each kind goes stale and regenerates on its own.
+    /// </summary>
+    private static IReadOnlyDictionary<string, byte[]> WithoutNestedCommandRoots(IReadOnlyDictionary<string, byte[]> inputs)
+    {
+        ArgumentNullException.ThrowIfNull(inputs);
+
+        const string Commands = "commands.json";
+        var nested = inputs.Keys
+            .Where(p => p.EndsWith("/" + Commands, StringComparison.Ordinal))
+            .Select(p => p[..^Commands.Length])
+            .ToList();
+        return nested.Count == 0
+            ? inputs
+            : inputs.Where(p => !nested.Exists(n => p.Key.StartsWith(n, StringComparison.Ordinal)))
+                .ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
     }
 
     /// <summary>

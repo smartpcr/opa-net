@@ -139,6 +139,22 @@ public sealed class StaleGoldenTests
     }
 
     [TestMethod]
+    public void CheckFixture_IsAnInputOfTheCheckKindOnly()
+    {
+        var cli = GoldenSet.Load(TestAssembly, "cli");
+        var check = GoldenSet.Load(TestAssembly, "check");
+        const string fixture = "args-control/x.rego";
+
+        cli.Inputs.Keys.Should().NotContain(k => k.StartsWith("compile-errors/", StringComparison.Ordinal));
+        cli.Sidecar.Inputs.Keys.Should().NotContain(k => k.StartsWith("compile-errors/", StringComparison.Ordinal));
+        var inputs = check.Inputs.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
+        inputs[fixture] = [.. inputs[fixture], (byte)'\n'];
+
+        check.Sidecar.FindProblems(inputs, check.Goldens.Keys).Should().ContainSingle().Which.Should().StartWith($"{fixture}: input SHA-256 is");
+        cli.AssertNotStale();
+    }
+
+    [TestMethod]
     public void CliGoldens_RecordExitCodesAndStderr()
     {
         var set = GoldenSet.Load(TestAssembly, "cli");

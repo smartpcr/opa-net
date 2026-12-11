@@ -30,6 +30,8 @@ stdout and stderr in the `.error.txt` layout below. `cwd` runs it in a subdirect
 `"stage": { "from": "<dir>", "to": "<name>" }` copies that subdirectory to <name> in an empty temporary directory
 and runs there, so opa reports the same paths as a case that copies the set under that name. The sidecar entry records
 the command's `cwd` and `stage`, so a replay (CliGoldenTests) runs it in the same directory layout.
+A subdirectory holding its own commands.json is another kind's input directory and is not hashed as an input of the
+enclosing kind (cli does not record cli/compile-errors/**), so each kind regenerates on its own.
 
 Corpus goldens are named <corpus file without .yaml>/<case index>/<module index>.<ext>, where <ext> is
 `json` (parse) or `rego` (fmt) on success and `error.txt` (exit code, stdout, stderr) when opa fails.
@@ -175,8 +177,15 @@ function Invoke-CommandKind {
     $files = [ordered]@{}
     $goldens = [ordered]@{}
     $hashes = [ordered]@{}
+    # A subdirectory with its own commands.json is another kind's input root (cli/compile-errors is check's), so its
+    # files are not inputs of this kind; GoldenSet.Load applies the same rule. Without it, editing a check fixture
+    # would make every cli golden stale too.
+    $nested = @(Get-ChildItem -LiteralPath $root -Recurse -File -Filter 'commands.json' |
+        Where-Object { $_.DirectoryName -ne $root } |
+        ForEach-Object { [System.IO.Path]::GetRelativePath($root, $_.DirectoryName).Replace('\', '/') + '/' })
     foreach ($file in Get-ChildItem -LiteralPath $root -Recurse -File) {
         $rel = [System.IO.Path]::GetRelativePath($root, $file.FullName).Replace('\', '/')
+        if (@($nested | Where-Object { $rel.StartsWith($_, [StringComparison]::Ordinal) }).Count -gt 0) { continue }
         $hashes[$rel] = Get-Sha256Hex -Bytes ([System.IO.File]::ReadAllBytes($file.FullName))
     }
 
