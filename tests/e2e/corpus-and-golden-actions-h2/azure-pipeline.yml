@@ -2,7 +2,8 @@
 # Story harness:IMPLEMENT-E2E-USING-, Phase 3 "Corpus and Golden Actions H2", Stage 3.1 Conformance Capture Tooling
 # (CaptureConformanceBaselines, TestInventory and GoldenComparer in-process over the embedded corpus, and Pester 5 in a
 # child pwsh for the replay's TRX check and the build.yml "Test verify-packages script" step, under TestDrive: and a
-# TempDirFixture).
+# TempDirFixture), Stage 3.2 Conformance Runner Move and Stage 3.3 Conformance and Golden Drivers (the real
+# conformance.run, golden.compare and syntax.format handlers in-process over the embedded corpus and opa 1.23.0 goldens).
 # Microsoft-hosted agents only: no lab pool, Key Vault, variable group or secret is needed, no job runs docker, and
 # OPANET_CAPTURE_BASELINES is never set (docs/stories/harness-IMPLEMENT-E2E-USING/e2e-scenarios.md, Phase 3 Setup).
 trigger:

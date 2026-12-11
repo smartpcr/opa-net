@@ -40,6 +40,10 @@ internal static class AcceptanceBinding
         ["compile.check"] = "CompileCheck",
         ["syntax.format"] = "SyntaxFormat",
 
+        // Stage 3.3 (H2): ConformanceDriver and GoldenDriver.
+        ["conformance.run"] = "ConformanceRun",
+        ["golden.compare"] = "GoldenCompare",
+
         // Stage 4.2 (H3): CliDriver and BundleDriver.
         ["cli.run"] = "CliRun",
         ["bundle.write"] = "BundleWrite",
