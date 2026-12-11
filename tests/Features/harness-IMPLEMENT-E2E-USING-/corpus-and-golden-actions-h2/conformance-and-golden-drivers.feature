@@ -3,7 +3,7 @@ Feature: corpus_and_golden_actions_h2_conformance_and_golden_drivers
     Conformance and Golden Drivers, Stage 3.3 of Phase "Corpus and Golden Actions H2" (story harness:IMPLEMENT-E2E-USING-).
     ConformanceDriver backs conformance.run: it reaches OpaNet.Conformance.Core only through IProductHost.RunConformance,
     implemented in OpaNet.Acceptance.ProductBridge (D-26 (d)), and a source whose testdata is not vendored fails the step
-    naming it. GoldenDriver backs golden.compare over GoldenSet and GoldenComparer: a mismatch is capture data
+    naming it, as does a golden.compare step naming a golden that does not exist. GoldenDriver backs golden.compare over GoldenSet and GoldenComparer: a mismatch is capture data
     (match false with a diff), never an exception, and bytes are compared raw unless the step lists normalize.
     Gate provisioning: no docker, no opa binary and no network. The real case.*, conformance.run, golden.compare and
     syntax.format handlers run in the test process, loaded from OpaNet.Acceptance.UnitTest's output folder; the corpus
@@ -43,4 +43,7 @@ Feature: corpus_and_golden_actions_h2_conformance_and_golden_drivers
         And no "scheduler" testdata is embedded in OpaNet.Conformance.Core
         When conformance.run runs with source "scheduler" and all true
         Then the step fails with ActionException.Failed naming "scheduler"
+        And the failure is neither ActionException.Unsupported nor a match false capture
+        When golden.compare runs for the missing "fmt" golden "no/such/0/0.rego"
+        Then the step fails with ActionException.Failed naming "no/such/0/0.rego"
         And the failure is neither ActionException.Unsupported nor a match false capture

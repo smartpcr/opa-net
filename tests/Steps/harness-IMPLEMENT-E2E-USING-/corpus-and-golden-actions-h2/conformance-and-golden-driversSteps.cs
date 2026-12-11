@@ -55,6 +55,7 @@ public sealed partial class ConformanceAndGoldenDriversSteps
     private object? comparison;
 
     private Exception? failure;
+    private string? failedAction;
 
     public ConformanceAndGoldenDriversSteps(ScenarioContext scenarioContext) => this.scenarioContext = scenarioContext;
 
@@ -278,6 +279,9 @@ public sealed partial class ConformanceAndGoldenDriversSteps
     [When(@"^conformance\.run runs with source ""([^""]+)"" and all true$")]
     public void WhenConformanceRunRunsTheSource(string source)
     {
+        this.failure = null;
+        this.conformance = null;
+        this.failedAction = "conformance.run";
         try
         {
             this.conformance = this.Step("conformance.run", $"source: {source}\nall: true");
@@ -288,19 +292,46 @@ public sealed partial class ConformanceAndGoldenDriversSteps
         }
     }
 
-    [Then(@"^the step fails with ActionException\.Failed naming ""([^""]+)""$")]
-    public void ThenTheStepFails(string source)
+    [When(@"^golden\.compare runs for the missing ""([^""]+)"" golden ""([^""]+)""$")]
+    public void WhenGoldenCompareRunsForAMissingGolden(string kind, string name)
     {
-        this.failure.Should().NotBeNull("a source that is not vendored fails the step loudly");
+        var set = GoldenSet.Load(typeof(ConformanceAndGoldenDriversSteps).Assembly, kind);
+        set.FindProblems().Should().BeEmpty("the {0} goldens are fresh, so the step reaches the name lookup", kind);
+        set.TryResolve(name, out _).Should().BeFalse("'{0}' is not a {1} golden", name, kind);
+
+        this.failure = null;
+        this.comparison = null;
+        this.failedAction = "golden.compare";
+        try
+        {
+            this.comparison = this.Step("golden.compare", $"kind: {kind}\nname: {AcceptanceBinding.Quote(name)}\nactual: \"\"");
+        }
+        catch (Exception e) when (AcceptanceBinding.IsActionException(e))
+        {
+            this.failure = e;
+        }
+    }
+
+    [Then(@"^the step fails with ActionException\.Failed naming ""([^""]+)""$")]
+    public void ThenTheStepFails(string missing)
+    {
+        this.failure.Should().NotBeNull("a missing golden or an unvendored source fails the step loudly");
         AcceptanceBinding.Get(this.failure!, "Reason").Should().Be(AcceptanceBinding.FailedReason, "the failure is ActionException.Failed");
-        this.failure!.Message.Should().Contain($"source '{source}'").And.Contain("not vendored");
+        if (this.failedAction == "golden.compare")
+        {
+            this.failure!.Message.Should().Contain($"has no golden '{missing}'");
+        }
+        else
+        {
+            this.failure!.Message.Should().Contain($"source '{missing}'").And.Contain("not vendored");
+        }
     }
 
     [Then(@"^the failure is neither ActionException\.Unsupported nor a match false capture$")]
     public void ThenNotUnsupported()
     {
-        this.conformance.Should().BeNull("the step produced no capture");
-        this.failure!.Message.Should().NotContain("not supported by OpaNet yet", "an unvendored source is a failure, not an unsupported parameter");
+        (this.failedAction == "golden.compare" ? this.comparison : this.conformance).Should().BeNull("the {0} step produced no capture", this.failedAction);
+        this.failure!.Message.Should().NotContain("not supported by OpaNet yet", "a missing golden or source is a failure, not an unsupported parameter");
     }
 
     // ---------------- Helpers ----------------
