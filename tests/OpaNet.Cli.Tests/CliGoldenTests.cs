@@ -68,15 +68,38 @@ public sealed class CliGoldenTests
         AssertReplay(row.Golden, pending: null);
     }
 
+    // Controlled outcomes built from the recorded golden, so the check holds with any pending list, an empty one included
+    // (D-31 (d)): one row per golden layout (stdout only, stdout plus a .stderr companion, and stream "all").
     [TestMethod]
-    public void PendingRow_ForAGoldenTheProductDoesNotMatch_PassesOnlyWhileListed()
+    [DataRow("eval-authz.json")]
+    [DataRow("check-broken.txt")]
+    [DataRow("eval-bad-input.error.txt")]
+    public void PendingRow_ForAMismatchedOutcome_PassesOnlyWhileListed(string name)
     {
-        const string name = "eval-explain-full-varvalues-false-json";
-        Pending.Should().ContainKey(name);
+        var entry = Cli.Sidecar.Goldens![name];
+        var row = new PendingGolden(name, "cli-001-probe", "stage-h3", "probe");
+        var (exit, stdout, stderr) = RecordedOutcome(name, entry);
 
-        AssertReplay(name, Pending[name]);
-        var unlisted = () => AssertReplay(name, pending: null);
-        unlisted.Should().Throw<AssertFailedException>("the full comparison runs and the product has no --explain yet");
+        AssertOutcome(name, entry, pending: null, exit, stdout, stderr);
+        var listedMatch = () => AssertOutcome(name, entry, row, exit, stdout, stderr);
+        listedMatch.Should().Throw<Exception>().WithMessage($"*{name} is listed in cli-golden-pending.json*so remove its row*");
+
+        var mismatches = new List<(string What, int Exit, string StdOut, string StdErr)>
+        {
+            ("exit code", exit + 1, stdout, stderr),
+            ("stdout", exit, stdout + "differs\n", stderr),
+        };
+        if (entry.Stderr is not null || entry.Stream == "all")
+        {
+            mismatches.Add(("stderr", exit, stdout, stderr + "differs\n"));
+        }
+
+        foreach (var (what, e, o, r) in mismatches)
+        {
+            AssertOutcome(name, entry, row, e, o, r);
+            var unlisted = () => AssertOutcome(name, entry, pending: null, e, o, r);
+            unlisted.Should().Throw<AssertFailedException>("a differing {0} fails the full comparison of {1}", what, name);
+        }
     }
 
     [TestMethod]
@@ -179,6 +202,15 @@ public sealed class CliGoldenTests
 
         var (exit, stdout, stderr) = Run(ProductArgs(entry.Args), Files(entry));
 
+        AssertOutcome(name, entry, pending, exit, stdout, stderr);
+    }
+
+    /// <summary>
+    /// Checks one outcome of the golden <paramref name="name"/>'s command against it: it must match unless
+    /// <paramref name="pending"/> is set, and then the full comparison must fail.
+    /// </summary>
+    private static void AssertOutcome(string name, GoldenEntry entry, PendingGolden? pending, int exit, string stdout, string stderr)
+    {
         if (pending is not null)
         {
             var compare = () => AssertMatchesGolden(name, entry, exit, stdout, stderr);
@@ -300,6 +332,27 @@ public sealed class CliGoldenTests
     }
 
     private static string Golden(string name) => EmbeddedCorpus.Text(Cli.Goldens[name]);
+
+    /// <summary>The outcome <c>opa</c> recorded for the golden <paramref name="name"/>, rebuilt from the golden itself.</summary>
+    private static (int Exit, string StdOut, string StdErr) RecordedOutcome(string name, GoldenEntry entry)
+    {
+        var golden = Golden(name).Replace("\r\n", "\n", StringComparison.Ordinal);
+        switch (entry.Stream)
+        {
+            case null:
+                return (entry.ExitCode, golden, entry.Stderr is null ? string.Empty : Golden(entry.Stderr));
+            case "stderr":
+                return (entry.ExitCode, string.Empty, golden);
+            case "all":
+                const string Out = "\n--- stdout\n", Err = "\n--- stderr\n";
+                var o = golden.IndexOf(Out, StringComparison.Ordinal);
+                var r = golden.IndexOf(Err, o + Out.Length, StringComparison.Ordinal);
+                (o >= 0 && r >= 0).Should().BeTrue("{0} is in the exit/stdout/stderr layout", name);
+                return (entry.ExitCode, golden[(o + Out.Length)..r], golden[(r + Err.Length)..]);
+            default:
+                throw new AssertFailedException($"{name}: unknown golden stream '{entry.Stream}'.");
+        }
+    }
 
     /// <summary>A row of <c>cli-golden-pending.json</c>: a golden the product does not reproduce yet, and who owns the gap.</summary>
     internal sealed record PendingGolden(
