@@ -131,9 +131,15 @@ public sealed class H0GateRecoverySteps
                 exit 0
             }
             'run download' {
-                $source = Join-Path $state "artifacts/$(Get-Option '--name')"
-                if (-not (Test-Path -LiteralPath $source)) { [Console]::Error.WriteLine("no artifact $(Get-Option '--name')"); exit 1 }
-                Copy-Item -Path (Join-Path $source '*') -Destination (Get-Option '--dir') -Recurse
+                # As gh does: several --name values download into <dir>/<name>, one into <dir>; no matching name fails.
+                $names = @(for ($i = 0; $i -lt $argv.Count - 1; $i++) { if ($argv[$i] -ceq '--name') { $argv[$i + 1] } })
+                $found = @($names | Where-Object { Test-Path -LiteralPath (Join-Path $state "artifacts/$_") })
+                if ($found.Count -eq 0) { [Console]::Error.WriteLine("no artifact $($names -join ', ')"); exit 1 }
+                foreach ($name in $found) {
+                    $destination = if ($names.Count -gt 1) { Join-Path (Get-Option '--dir') $name } else { Get-Option '--dir' }
+                    [void] (New-Item -ItemType Directory -Path $destination -Force)
+                    Copy-Item -Path (Join-Path $state "artifacts/$name/*") -Destination $destination -Recurse
+                }
                 exit 0
             }
         }

@@ -579,18 +579,31 @@ function Find-E2ETrx([string] $Directory) {
         })
 }
 
-# D-28 (4): the leg's e2e-results artifact holds exactly one OpaNet.E2E.Tests TRX with failed 0 and executed above 0;
-# records its counters on $Leg, or returns the violation.
-function Read-E2ELeg([object] $Leg, [string] $RunId, [string] $Download) {
-    $artifact = "e2e-results-$($Leg.Os)-$($Leg.Configuration)"
-    $directory = Join-Path $Download $artifact
-    [void] (New-Item -ItemType Directory -Path $directory -Force)
-    $result = Invoke-Tool 'gh' @('run', 'download', $RunId, '--repo', $Repo, '--name', $artifact, '--dir', $directory)
+# D-28 (4): one 'gh run download' fetches every leg's e2e-results artifact. gh puts each artifact into <dir>/<name> when
+# it is given several names, and into <dir> itself when it is given one; it fails only when no name matches, so a single
+# missing artifact surfaces as a leg with no TRX. Returns the violations.
+function Save-E2EArtifacts([object[]] $Legs, [string] $RunId, [string] $Download) {
+    $names = @($Legs | ForEach-Object { "e2e-results-$($_.Os)-$($_.Configuration)" })
+    if ($names.Count -eq 0) { return @() }
+
+    $root = if ($names.Count -gt 1) { Join-Path $Download 'e2e' } else { Join-Path (Join-Path $Download 'e2e') $names[0] }
+    [void] (New-Item -ItemType Directory -Path $root -Force)
+    $arguments = @('run', 'download', $RunId, '--repo', $Repo)
+    foreach ($name in $names) { $arguments += @('--name', $name) }
+    $result = Invoke-Tool 'gh' ($arguments + @('--dir', $root))
     if ($result.ExitCode -ne 0) {
-        return "${artifact}: 'gh run download' exited $($result.ExitCode)"
+        return @("$($names -join ', '): 'gh run download' exited $($result.ExitCode)")
     }
 
-    $trx = Find-E2ETrx $directory
+    return @()
+}
+
+# D-28 (4): the leg's e2e-results artifact holds exactly one OpaNet.E2E.Tests TRX with failed 0 and executed above 0;
+# records its counters on $Leg, or returns the violation.
+function Read-E2ELeg([object] $Leg, [string] $Download) {
+    $artifact = "e2e-results-$($Leg.Os)-$($Leg.Configuration)"
+    $directory = Join-Path (Join-Path $Download 'e2e') $artifact
+    $trx = if (Test-Path -LiteralPath $directory) { Find-E2ETrx $directory } else { @() }
     if ($trx.Count -ne 1) {
         return "${artifact}: expected one $E2EAssembly TRX, found $($trx.Count)"
     }
@@ -723,9 +736,13 @@ function Get-GateEvidence([string] $HeadSha) {
             $leg.Ticks = ($finish - $start).Ticks
         }
 
-        foreach ($leg in $e2eLegs) {
-            $violation = Read-E2ELeg $leg "$($run.databaseId)" $download
-            if ($null -ne $violation) { $violations.Add($violation) }
+        $e2eDownload = @(Save-E2EArtifacts @($e2eLegs) "$($run.databaseId)" $download)
+        foreach ($violation in $e2eDownload) { $violations.Add($violation) }
+        if ($e2eDownload.Count -eq 0) {
+            foreach ($leg in $e2eLegs) {
+                $violation = Read-E2ELeg $leg $download
+                if ($null -ne $violation) { $violations.Add($violation) }
+            }
         }
     }
     finally {

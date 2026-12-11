@@ -72,9 +72,15 @@ switch ("$($argv[0]) $($argv[1])") {
     'run view' { [System.IO.File]::ReadAllText((Join-Path $state 'run-view.json'), $utf8); exit 0 }
     'run watch' { exit 0 }
     'run download' {
-        $source = Join-Path $state "artifacts/$(Get-Option '--name')"
-        if (-not (Test-Path -LiteralPath $source)) { [Console]::Error.WriteLine("no artifact $(Get-Option '--name')"); exit 1 }
-        Copy-Item -Path (Join-Path $source '*') -Destination (Get-Option '--dir') -Recurse
+        # As gh does: several --name values download into <dir>/<name>, one into <dir>; no matching name fails.
+        $names = @(for ($i = 0; $i -lt $argv.Count - 1; $i++) { if ($argv[$i] -ceq '--name') { $argv[$i + 1] } })
+        $found = @($names | Where-Object { Test-Path -LiteralPath (Join-Path $state "artifacts/$_") })
+        if ($found.Count -eq 0) { [Console]::Error.WriteLine("no artifact $($names -join ', ')"); exit 1 }
+        foreach ($name in $found) {
+            $destination = if ($names.Count -gt 1) { Join-Path (Get-Option '--dir') $name } else { Get-Option '--dir' }
+            [void] (New-Item -ItemType Directory -Path $destination -Force)
+            Copy-Item -Path (Join-Path $state "artifacts/$name/*") -Destination $destination -Recurse
+        }
         exit 0
     }
 }
@@ -775,7 +781,8 @@ Describe 'finalize-closing-pr.ps1 -Phase PreMerge: gate evidence (D-13)' {
             "  - { os: windows-latest, configuration: Release, url: $script:RunUrl/job/14, total: 351, passed: 348, failed: 0 }"
         )
         $edits[0] | Should -Not -Match 'budgetOverrun'
-        @((Get-CallsOf $state 'run download') | ForEach-Object { $_[[array]::IndexOf($_, '--name') + 1] } | Where-Object { $_ -like 'e2e-results-*' } | Sort-Object -Unique) |
+        @((Get-CallsOf $state 'run download') | Where-Object { $_ -contains 'e2e-results-ubuntu-latest-Debug' }).Count | Should -Be 2 -Because 'each run fetches the four e2e artifacts in one call'
+        @((Get-CallsOf $state 'run download') | ForEach-Object { $call = $_; for ($i = 0; $i -lt $call.Count - 1; $i++) { if ($call[$i] -ceq '--name') { $call[$i + 1] } } } | Where-Object { $_ -like 'e2e-results-*' } | Sort-Object -Unique) |
             Should -Be @('e2e-results-ubuntu-latest-Debug', 'e2e-results-ubuntu-latest-Release', 'e2e-results-windows-latest-Debug', 'e2e-results-windows-latest-Release')
     }
 
