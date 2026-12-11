@@ -411,6 +411,10 @@ Every `exclusions.json` entry cites one of these items. An exclusion is temporar
 | 4.6-FU-3 | `refheads/test-generic-refs.yaml#refheads/general, multiple result-set entries` | General ref-head enumeration returns the same rows as upstream but in key order rather than rule order; results are correct, ordering differs | runtime-and-facade | P2 | Row order matches upstream and the case passes |
 | 4.6-FU-4 | `refheads/test-generic-refs.yaml#refheads/general, overlapping rule, deep injection into other rule object value, conflict` | An object key conflict between an overlapping ref-head rule and a rule's object value is not reported (upstream `eval_conflict_error`), so a wrong merged value is returned | runtime-and-facade | P1 | The conflict error is raised and the case passes |
 | 4.6-FU-5 | `comprehensions/test-comprehensions-indexed-object-conflict.yaml#comprehensions/indexed object conflict in another group` | The comprehension index raises an object key conflict from a group the query never selects; upstream evaluates lazily and returns the result | runtime-and-facade | P1 | Unselected groups are not evaluated and the case passes |
+| 4.6-FU-6 | None (results are correct, so no corpus case is excluded); found by BDD case REGO-023 | The evaluator does not consult the equality and `or`-operand rule index: 100 `allow if input.method == <M_i>` rules trace `matched 100 rules` where `opa` 1.23.0 traces `matched 1 rule`, so every rule body is evaluated | runtime-and-facade | P1 | Rule evaluation narrows candidates through `RuleIndex`, the `Index` trace event reports `matched 1 rule`, and REGO-023 passes |
+
+4.6-FU-6 has no `exclusions.json` entry because its corpus results are correct; it is registered here so PG-14
+(`docs/parity/feature-parity.md`) owns it and TD-indexing (equality, or) stays Partial until it closes.
 
 # Phase 5: Bundles and CLI
 

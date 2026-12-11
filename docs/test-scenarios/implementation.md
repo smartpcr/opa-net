@@ -234,7 +234,7 @@ H2 58 to 54, product 126 to 133):
 | EVA-007 (05) | H1 | PG-14 | The conflict error lacks upstream's value listing (`1 at x.rego:3`, `opa` 1.23.0 `topdown/conflicts.go`). |
 | BLT-016 (04) | H2 | PG-04 | Corpus `base64builtins/test-base64builtins-0935` calls `base64.is_valid`, which the product does not implement yet. |
 | REGO-026 (01) | H2 | PG-07 | Corpus `functionerrors` `undefined builtin result` calls `units.parse_bytes`, which the product does not implement yet. |
-| REGO-023 (01) | H2 | PG-14 | The evaluator does not consult the rule index: 100 `input.method == <M_i>` rules trace `matched 100 rules`, `opa` 1.23.0 `matched 1 rule`. |
+| REGO-023 (01) | H2 | PG-14 | The evaluator does not consult the rule index: 100 `input.method == <M_i>` rules trace `matched 100 rules`, `opa` 1.23.0 `matched 1 rule`. Tracked as 4.6-FU-6 in PG-14's scope; TD-indexing (equality, or) is Partial until it closes. |
 | CMP-020 (03) | H2 | PG-21 | Template strings are rejected at compile time with OpaNet's text, not by the parser against the capabilities (D-29 (c)). |
 
 REGO-039 (01) stays in H2: it proves that `withkeyword` cases calling a builtin the product lacks are classified

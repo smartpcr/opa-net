@@ -1076,7 +1076,8 @@ tests:
   - name: rego-023-multiple-rule-definitions
     description: >-
       REGO-023 Multiple rule definitions. OpaNet scenario(s): E2E-P4-16, E2E-P3-14, PAR-ENG-01. The candidate count is read
-      from the Index trace event; engine.inspect ruleIndex takes no input yet (proposal).
+      from the Index trace event; engine.inspect ruleIndex takes no input yet (proposal). Pending on 4.6-FU-6 (PG-14):
+      the evaluator does not consult the rule index yet, so the trace reports matched 100 rules.
     tags: [REGO-023, p0, E2E-P4-16, E2E-P3-14, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-pg-14]
     setup:
       - action: fixture.workspace
