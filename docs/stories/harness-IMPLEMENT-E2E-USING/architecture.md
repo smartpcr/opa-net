@@ -665,7 +665,9 @@ conformance.run categories=[jwtdecodeverify] source=corpus captureAs=conf
        unsupported <- UnsupportedCount
        errorTextCases <- ErrorTextCaseCount   errorTextPass <- ErrorTextPassCount
        failures[]      <- { id, kind: failed|inconclusive, message } per non-passing, non-excluded case
-       missingBuiltins <- { builtin: cases blocked } from "unsupported_builtin: <name>" outcomes
+       missingBuiltins <- { builtin: cases blocked }: each unsupported case counted once under every builtin in its
+                          ConformanceCaseResult.MissingBuiltins (CaseBuiltins.Referenced minus the supported profile),
+                          not only the first one its "unsupported_builtin: <name>" reason names
    -> conf = { fileCount, caseCount, pass, fail, excluded, unsupported, errorTextCases, errorTextPass,
                failures, missingBuiltins }                       (exactly the catalog keys, ID-7)
 cli.run args=[fmt, policy.rego] captureAs=fmt

@@ -314,5 +314,7 @@ public sealed class CliDriverTests
         public BundleReadOutcome ReadBundle(BundleReadSpec spec) => throw new NotSupportedException();
 
         public IProductStore CreateStore(string dataJson) => throw new NotSupportedException();
+
+        public ConformanceRunOutcome RunConformance(ConformanceRunSpec spec) => throw new NotSupportedException();
     }
 }
