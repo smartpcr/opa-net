@@ -12,10 +12,13 @@
 # the new cli, capabilities and check goldens, the vendored compilecases and scheduler testdata and CMP-020's report
 # in-process, runs StaleGoldenTests, OpaNet.Acceptance.UnitTest and CliGoldenTests as child `dotnet test --no-build`
 # processes, runs regen-goldens.Tests.ps1's fake-opa refusal in a child pwsh under TestDrive:, and reads the full git
-# history (fetch-depth: 0) for the Stage 3.4 merge. No scenario skips.
+# history (fetch-depth: 0) for the Stage 3.4 merge. Its D-32 scenario reads the stage PR description: once the stage
+# worktree is gone, the body of PR #161 through gh, authenticated by GH_TOKEN (permissions: pull-requests: read).
+# No scenario skips.
 # GitHub-hosted runners only, nothing here publishes packages.
-# The only secret is the job's own GITHUB_TOKEN (permissions: packages: read), passed to NuGet as the credentials of
-# the GitHub Packages source in NuGet.config, which answers 401 to anonymous restores.
+# The only secret is the job's own GITHUB_TOKEN (permissions: packages: read, pull-requests: read), passed to NuGet as
+# the credentials of the GitHub Packages source in NuGet.config, which answers 401 to anonymous restores, and to gh as
+# GH_TOKEN.
 #   - e2e: the Reqnroll scenarios of tests/Features/harness-IMPLEMENT-E2E-USING-/corpus-and-golden-actions-h2 on both
 #          OSes, Debug and Release.
 # The plain solution gate runs once, in the build-and-test job of build.yml (Setup "CI runner"); this workflow does not
@@ -35,6 +38,7 @@ on:
 permissions:
   contents: read
   packages: read
+  pull-requests: read
 
 jobs:
   e2e:
@@ -59,6 +63,7 @@ jobs:
       - name: Run e2e scenarios
         env:
           NuGetPackageSourceCredentials_GitHub: Username=${{ github.actor }};Password=${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj -p:OpaNetRunE2E=true --configuration ${{ matrix.configuration }} --filter "Category=e2e&TestCategory=phase-corpus-and-golden-actions-h2" --logger trx --logger "console;verbosity=detailed" --results-directory TestResults
 
       - name: Upload test results

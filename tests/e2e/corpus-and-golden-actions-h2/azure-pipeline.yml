@@ -6,8 +6,10 @@
 # conformance.run, golden.compare and syntax.format handlers in-process over the embedded corpus and opa 1.23.0 goldens),
 # and Stage 3.4 Missing Goldens and Vendored Testdata (StaleGoldenTests, OpaNet.Acceptance.UnitTest and CliGoldenTests as
 # child `dotnet test --no-build` runs, regen-goldens.Tests.ps1 in a child pwsh under TestDrive:, and the git history of
-# the Stage 3.4 merge, which needs fetchDepth: 0; no opa binary).
-# Microsoft-hosted agents only: no lab pool, Key Vault, variable group or secret is needed, no job runs docker, and
+# the Stage 3.4 merge, which needs fetchDepth: 0; no opa binary). Its D-32 scenario reads the body of GitHub PR #161
+# through gh, so the pipeline needs one secret variable, OPANET_GH_TOKEN (a GitHub token that can read the repository's
+# pull requests), mapped to GH_TOKEN below; without it that scenario fails, it never skips.
+# Microsoft-hosted agents only: no lab pool, Key Vault or variable group is needed, no job runs docker, and
 # OPANET_CAPTURE_BASELINES is never set (docs/stories/harness-IMPLEMENT-E2E-USING/e2e-scenarios.md, Phase 3 Setup).
 trigger:
   branches:
@@ -44,6 +46,8 @@ stages:
 
           - script: dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj -p:OpaNetRunE2E=true --configuration $(configuration) --filter "Category=e2e&TestCategory=phase-corpus-and-golden-actions-h2" --logger trx --logger "console;verbosity=detailed" --results-directory $(Agent.TempDirectory)/TestResults
             displayName: Run e2e scenarios
+            env:
+              GH_TOKEN: $(OPANET_GH_TOKEN)
 
           - task: PublishTestResults@2
             displayName: Publish test results
