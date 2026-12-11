@@ -44,7 +44,11 @@ jobs:
         shell: bash
         run: npm ci && npm test && npm run typecheck:e2e && npm run build
 
+      # The GitHub Packages NuGet feed (NuGet.config source `GitHub`) answers 401 to anonymous requests, even for the
+      # public Smartpcr.BddSuite packages; NuGet reads this step-scoped variable as that source's credentials.
       - name: Restore dependencies
+        env:
+          NuGetPackageSourceCredentials_GitHub: Username=${{ github.actor }};Password=${{ secrets.GITHUB_TOKEN }}
         run: dotnet restore ${{ env.SOLUTION_FILE }}
 
       - name: Build
@@ -286,6 +290,8 @@ jobs:
         run: npm ci && npm test && npm run typecheck:e2e && npm run build
 
       - name: Restore dependencies
+        env:
+          NuGetPackageSourceCredentials_GitHub: Username=${{ github.actor }};Password=${{ secrets.GITHUB_TOKEN }}
         run: dotnet restore ${{ env.SOLUTION_FILE }}
 
       - name: Build
