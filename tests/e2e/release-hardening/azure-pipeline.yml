@@ -43,7 +43,7 @@ stages:
             displayName: Restore designer and install Chromium
             workingDirectory: web/designer
 
-          - script: dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj --configuration Release --filter "Category=e2e&TestCategory=phase-release-hardening" --logger trx --results-directory $(Agent.TempDirectory)/TestResults
+          - script: dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj -p:OpaNetRunE2E=true --configuration Release --filter "Category=e2e&TestCategory=phase-release-hardening" --logger trx --results-directory $(Agent.TempDirectory)/TestResults
             displayName: Run e2e scenarios
 
           - task: PublishTestResults@2

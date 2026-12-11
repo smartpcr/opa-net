@@ -195,14 +195,20 @@ it again. After merge, once the `push` run of `build.yml` on the merge commit ha
   `build.yml` on `headRefOid`. The four `build-and-test` jobs (`ubuntu-latest`/`windows-latest`, Debug/Release) and
   every `acceptance-process` job must have concluded `success`; each leg's `test-results-<os>-<configuration>`
   artifact must hold `acceptance-expected.json` with `headSha` = `headRefOid` (D-12) and one `OpaNet.Acceptance.MsTest`
-  TRX, whose `TestRun/Times` `start` to `finish` is the leg's duration. It then replaces the text between the
-  `gate-evidence` markers with `headSha`, `gateRuns[]` (one job URL per leg), `gateDurations[]` (seconds per leg) and,
-  when the run has one, `acceptanceProcessRun`, and saves the body with `gh pr edit --body-file`. Just before saving it
+  TRX, whose `TestRun/Times` `start` to `finish` is the leg's duration. The same run must also hold exactly one
+  `e2e (<os>, <configuration>)` job per leg, concluded `success`, and each `e2e-results-<os>-<configuration>` artifact
+  must hold exactly one TRX whose `UnitTest@storage` names `OpaNet.E2E.Tests.dll`, with `ResultSummary/Counters`
+  `failed` 0 and `executed` above 0 (Stage 5.7, D-28 (4)); a missing, cancelled, skipped or failed `e2e` leg, or a leg
+  whose opt-in did not take effect (no such TRX), exits 1. It then replaces the text between the
+  `gate-evidence` markers with `headSha`, `gateRuns[]` (one job URL per leg), `gateDurations[]` (seconds per leg),
+  when the run has one, `acceptanceProcessRun`, and `e2eRuns[]` (one entry per `e2e` leg in the same OS-then-configuration
+  order: `os`, `configuration`, the job `url` and the TRX `total`, `passed` and `failed`), and saves the body with
+  `gh pr edit --body-file`. Just before saving it
   reads the PR again: if `headRefOid` moved while the gate was checked (for example during `-Wait`) it exits 2 and
   edits nothing; otherwise it applies the block (and any `closedIn` correction) to that fresh body, so a reviewed note
   or checklist ticks added meanwhile are kept.
-- **Budget overrun (HC-25).** When a leg ran longer than 600 seconds (compared on the exact TRX duration; the shown
-  `seconds` are rounded up to a tenth), the block ends with
+- **Budget overrun (HC-25).** When a `build-and-test` leg ran longer than 600 seconds (compared on the exact TRX
+  duration; the shown `seconds` are rounded up to a tenth; the `e2e` legs never count, D-28 (7)), the block ends with
   `budgetOverrun: required (<legs>)`, or `budgetOverrun: see reviewed note (<legs>)` once the body holds a reviewed
   note: the human-written `budgetOverrun` fields of S-11 (legs, cause, remedy, owner, approving reviewer) between
   `<!-- budget-overrun-note:begin -->` and `<!-- budget-overrun-note:end -->`, outside the generated block. An overrun is

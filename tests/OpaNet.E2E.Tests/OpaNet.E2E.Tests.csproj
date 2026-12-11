@@ -19,6 +19,8 @@
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <!-- Stage 7.2: the eval timeout scenario advances a FakeTimeProvider registered via ConfigureTestServices. -->
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+    <!-- Story harness:IMPLEMENT-E2E-USING- Stage 5.5: a real OTLP/HTTP exporter feeds the telemetry.listen otlp: http receiver. -->
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
   </ItemGroup>
 
   <ItemGroup>
@@ -143,5 +145,8 @@ if (File.Exists(CodeBehind))
 
   <!-- Vendored OPA 1.23.0 corpus, capabilities and goldens for the Stage 1.2 scenarios (architecture.md 9.0 rule 5). -->
   <Import Project="..\..\testdata\opa-1.23.0\Embedded.props" />
+
+  <!-- Stage 5.7 (D-28): `dotnet test` skips this project unless run with -p:OpaNetRunE2E=true. -->
+  <Import Project="E2EOptIn.targets" />
 
 </Project>

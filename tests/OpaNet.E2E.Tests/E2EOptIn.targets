@@ -1,0 +1,18 @@
+<Project>
+
+  <!--
+    Story harness:IMPLEMENT-E2E-USING- Stage 5.7 (D-28 (1)): the suite runs only when opted in with
+    `-p:OpaNetRunE2E=true`, so `dotnet test OpaNet.sln` skips it and build.yml's `e2e` job runs it. The target runs only
+    at test time, before VSTest: evaluation-time properties and references stay unchanged, the project builds in
+    `dotnet build OpaNet.sln` as before, and a no-build test run works with or without the property. Pass the property
+    on the command line only, never as an environment variable, which every child process would inherit (D-28 (8) (c)).
+    scripts/tests/e2e-opt-in.Tests.ps1 imports this file into a canary project to prove the opt-in.
+  -->
+  <Target Name="OpaNetSkipE2EUnlessOptedIn" BeforeTargets="VSTest" Condition="'$(OpaNetRunE2E)' != 'true'">
+    <PropertyGroup>
+      <IsTestProject>false</IsTestProject>
+    </PropertyGroup>
+    <Message Importance="high" Text="$(MSBuildProjectName) skipped: pass -p:OpaNetRunE2E=true to run it" />
+  </Target>
+
+</Project>

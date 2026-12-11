@@ -12,7 +12,9 @@
 # fixture.certificates and fixture.patchJson handlers in-process against TempDirFixture case workspaces (keys,
 # certificates and tokens generated per case with System.Security.Cryptography, dated by services.clock, deleted by
 # case.end; nothing committed, no secret). No scenario skips.
-# GitHub-hosted runners only, no secrets, nothing here publishes packages.
+# GitHub-hosted runners only, nothing here publishes packages.
+# The only secret is the job's own GITHUB_TOKEN (permissions: packages: read), passed to NuGet as the credentials of
+# the GitHub Packages source in NuGet.config, which answers 401 to anonymous restores.
 #   - e2e: the Reqnroll scenarios of tests/Features/harness-IMPLEMENT-E2E-USING-/cli-bundle-and-key-actions-h3 on both
 #          OSes, Debug and Release.
 # The plain solution gate (CliRunContextTests included) and the Release/ubuntu pack-and-verify steps run once, in the
@@ -27,6 +29,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 jobs:
   e2e:
@@ -49,7 +52,9 @@ jobs:
           global-json-file: global.json
 
       - name: Run e2e scenarios
-        run: dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj --configuration ${{ matrix.configuration }} --filter "Category=e2e&TestCategory=phase-cli-bundle-and-key-actions-h3" --logger trx --logger "console;verbosity=detailed" --results-directory TestResults
+        env:
+          NuGetPackageSourceCredentials_GitHub: Username=${{ github.actor }};Password=${{ secrets.GITHUB_TOKEN }}
+        run: dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj -p:OpaNetRunE2E=true --configuration ${{ matrix.configuration }} --filter "Category=e2e&TestCategory=phase-cli-bundle-and-key-actions-h3" --logger trx --logger "console;verbosity=detailed" --results-directory TestResults
 
       - name: Upload test results
         if: always()

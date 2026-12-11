@@ -424,6 +424,9 @@ public sealed class H1CaseSwitchOnSteps
         this.h0Results = fixture.Path;
         var filter = string.Join('|', this.h0Features.Select(f => $"FullyQualifiedName~{H0FeatureNamespace}.{f.Class}."));
         var info = TestStartInfo(RepoPath("tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj"), "OpaNet.E2E.Tests", this.h0Results, filter);
+
+        // Stage 5.7 (D-28 (8) (b)): OpaNet.E2E.Tests runs only when opted in; the filter keeps this child to the five H0 features.
+        info.ArgumentList.Add("-p:OpaNetRunE2E=true");
         info.Environment.Remove(JournalVariable);
         info.Environment.Remove(AcceptanceBinding.FsRootVariable);
         this.h0Run = await RunAsync(info, NestedE2ETimeout);
@@ -443,6 +446,11 @@ public sealed class H1CaseSwitchOnSteps
             mine.Where(r => r.Outcome != outcome).Select(r => $"{r.Name}: {r.Outcome}: {r.Message}").Should().BeEmpty(feature);
             this.output.WriteLine($"{feature}: {mine.Count} scenario(s) {outcome}");
         }
+
+        // Stage 5.7 (D-28 (8) (a)): the filtered child must not start any other part of the suite.
+        var classes = results.Select(r => r.Class).Distinct().ToList();
+        classes.Should().BeSubsetOf(this.h0Features.Select(f => $"{H0FeatureNamespace}.{f.Class}"), "the child's --filter keeps it to the five H0 features");
+        this.output.WriteLine($"child TRX: {results.Count} result(s) in {classes.Count} class(es), all {outcome}");
     }
 
     [Then("the cases tagged {string} are exactly the cases of {string} and {string}, {int} cases")]
@@ -739,9 +747,10 @@ public sealed class H1CaseSwitchOnSteps
             info.ArgumentList.Add(filter);
         }
 
+        // OpaNetRunE2E as an environment variable would become an MSBuild property of every child (D-28 (8) (c)).
         foreach (var name in info.Environment.Keys.Where(key =>
                      key.StartsWith("MSBuild", StringComparison.OrdinalIgnoreCase) || key.StartsWith("VSTEST", StringComparison.OrdinalIgnoreCase) ||
-                     key.Equals("OPANET_ACCEPTANCE_PROCESS", StringComparison.OrdinalIgnoreCase)).ToList())
+                     key.Equals("OPANET_ACCEPTANCE_PROCESS", StringComparison.OrdinalIgnoreCase) || key.Equals("OpaNetRunE2E", StringComparison.OrdinalIgnoreCase)).ToList())
         {
             info.Environment.Remove(name);
         }

@@ -1,6 +1,9 @@
 # E2E for story harness:PORT-OPA-TO-.NET, Phase 9 "Release Hardening", Stage 9.1 "Playwright Browser Suite" (A17).
 # CI-only and never a required check (D10): both jobs use `continue-on-error`, and each browser scenario lists its
-# gate-blocking twin. GitHub-hosted runners only; no secrets (nothing here publishes packages).
+# gate-blocking twin. GitHub-hosted runners only; nothing here publishes packages.
+# The only secret is the job's own GITHUB_TOKEN (permissions: packages: read), passed to NuGet as the credentials of
+# the GitHub Packages source in NuGet.config, which answers 401 to anonymous restores; the compose path passes it to the
+# designer-host image build.
 #   - e2e-browser: OPANET_DESIGNER_HOST_URL unset. The Reqnroll scenarios publish the host with the designer and run the
 #                  QA spec through Playwright, whose globalSetup spawns the host on 127.0.0.1:0 (no docker).
 #                  OPANET_E2E_BROWSER_LANE=true marks this as the lane that owns the browser scenarios; on build.yml's
@@ -20,6 +23,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 jobs:
   e2e-browser:
@@ -52,7 +56,9 @@ jobs:
         run: npm ci && npx playwright install --with-deps chromium
 
       - name: Run e2e scenarios
-        run: dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj --configuration Release --filter "Category=e2e&TestCategory=phase-release-hardening" --logger trx --results-directory TestResults
+        env:
+          NuGetPackageSourceCredentials_GitHub: Username=${{ github.actor }};Password=${{ secrets.GITHUB_TOKEN }}
+        run: dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj -p:OpaNetRunE2E=true --configuration Release --filter "Category=e2e&TestCategory=phase-release-hardening" --logger trx --results-directory TestResults
 
       - name: Upload test results
         if: always()
@@ -82,6 +88,8 @@ jobs:
 
       - name: Run compose path
         shell: pwsh
+        env:
+          NuGetPackageSourceCredentials_GitHub: Username=${{ github.actor }};Password=${{ secrets.GITHUB_TOKEN }}
         run: ./tests/e2e/run-compose.ps1 -Phase ${{ matrix.phase }}
 
       # Playwright traces, screenshots, HTML report (bind-mounted /out) and compose.log, all written by run-compose.ps1

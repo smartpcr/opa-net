@@ -15,6 +15,9 @@ services:
       NUGET_PACKAGES: /work/nuget
       DOTNET_NOLOGO: "1"
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      # Passed through from run-compose.ps1's environment (the e2e-compose job sets it): the GitHub Packages source
+      # in NuGet.config answers 401 to anonymous restores. Left unset locally, NuGet restores anonymously.
+      NuGetPackageSourceCredentials_GitHub:
       OPANET_E2E_FS_ROOT: /e2e-fs
       # .NET's Path.GetTempPath() honours TMPDIR on Linux, so TempDirFixture (GetTempPath()/opanet-tests/<guid>)
       # and the E2E-P1-03 step's expected root both resolve to /e2e-fs/opanet-tests: the @local-fs scenario

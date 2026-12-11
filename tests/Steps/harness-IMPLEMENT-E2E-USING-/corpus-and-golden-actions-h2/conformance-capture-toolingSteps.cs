@@ -145,11 +145,14 @@ public sealed class ConformanceCaptureToolingSteps
 
     // ---------------- Capture tooling is deterministic ----------------
 
-    [Given("the unmoved conformance runner in {string} with {string} unset")]
-    public void GivenTheUnmovedConformanceRunner(string assemblyName, string variable)
+    // Stage 3.2 moved the runner into OpaNet.Conformance.Core; the capture stays in the test assembly and still covers
+    // every moved type (architecture 9.5).
+    [Given("the moved conformance runner in {string}, captured from {string}, with {string} unset")]
+    public void GivenTheMovedConformanceRunner(string runnerAssemblyName, string captureAssemblyName, string variable)
     {
-        typeof(ConformanceRunner).Assembly.GetName().Name.Should().Be(assemblyName, "the runner has not moved yet");
-        typeof(HarnessBaselineCapture).Assembly.Should().BeSameAs(typeof(ConformanceRunner).Assembly);
+        typeof(ConformanceRunner).Assembly.GetName().Name.Should().Be(runnerAssemblyName, "Stage 3.2 moved the runner");
+        typeof(HarnessBaselineCapture).Assembly.GetName().Name.Should().Be(captureAssemblyName, "the capture stays with the tests");
+        typeof(HarnessBaselineCapture).Assembly.Should().NotBeSameAs(typeof(ConformanceRunner).Assembly);
         HarnessBaselineCapture.CaptureDirectoryVariable.Should().Be(variable);
         HarnessBaselineCapture.MovedTypes.Should().OnlyContain(t => t.Assembly == typeof(ConformanceRunner).Assembly);
         ConformanceCorpus.Cases.Should().NotBeEmpty("the corpus is embedded");

@@ -95,9 +95,15 @@ public sealed class ClosingPrFinalizationToolingSteps
             'run list' { [System.IO.File]::ReadAllText((Join-Path $state 'run-list.json'), $utf8); exit 0 }
             'run view' { [System.IO.File]::ReadAllText((Join-Path $state 'run-view.json'), $utf8); exit 0 }
             'run download' {
-                $source = Join-Path $state "artifacts/$(Get-Option '--name')"
-                if (-not (Test-Path -LiteralPath $source)) { [Console]::Error.WriteLine("no artifact $(Get-Option '--name')"); exit 1 }
-                Copy-Item -Path (Join-Path $source '*') -Destination (Get-Option '--dir') -Recurse
+                # As gh does: several --name values download into <dir>/<name>, one into <dir>; no matching name fails.
+                $names = @(for ($i = 0; $i -lt $argv.Count - 1; $i++) { if ($argv[$i] -ceq '--name') { $argv[$i + 1] } })
+                $found = @($names | Where-Object { Test-Path -LiteralPath (Join-Path $state "artifacts/$_") })
+                if ($found.Count -eq 0) { [Console]::Error.WriteLine("no artifact $($names -join ', ')"); exit 1 }
+                foreach ($name in $found) {
+                    $destination = if ($names.Count -gt 1) { Join-Path (Get-Option '--dir') $name } else { Get-Option '--dir' }
+                    [void] (New-Item -ItemType Directory -Path $destination -Force)
+                    Copy-Item -Path (Join-Path $state "artifacts/$name/*") -Destination $destination -Recurse
+                }
                 exit 0
             }
         }
@@ -572,6 +578,10 @@ public sealed class ClosingPrFinalizationToolingSteps
         expected.AddRange(rows.Select(r => $"  - {{ os: {r.Os}, configuration: {r.Configuration}, url: {RunUrl}/job/{JobNumber(r.Os, r.Configuration)} }}"));
         expected.Add("gateDurations[]:");
         expected.AddRange(rows.Select(r => $"  - {{ os: {r.Os}, configuration: {r.Configuration}, seconds: {r.Seconds} }}"));
+
+        // Stage 5.7 (D-28 (4)): the four green e2e legs the fixture run carries, in the same leg order.
+        expected.Add("e2eRuns[]:");
+        expected.AddRange(rows.Select(r => $"  - {{ os: {r.Os}, configuration: {r.Configuration}, url: {RunUrl}/job/{E2EJobNumber(r.Os, r.Configuration)}, total: 351, passed: 348, failed: 0 }}"));
         BlockLines(this.LastEdit()).Should().Equal(expected, "the generated block.\n{0}", this.LastRun.Describe());
     }
 
@@ -786,6 +796,8 @@ public sealed class ClosingPrFinalizationToolingSteps
 
     private static int JobNumber(string os, string configuration) => Array.IndexOf(GateLegs, (os, configuration)) + 1;
 
+    private static int E2EJobNumber(string os, string configuration) => JobNumber(os, configuration) + 10;
+
     private static string Verb(string[] call) => call.Length >= 2 ? $"{call[0]} {call[1]}" : string.Join(' ', call);
 
     // The git subcommand, past leading "-C <dir>", "-c <key=value>" and "--git-dir <dir>" options.
@@ -832,7 +844,7 @@ public sealed class ClosingPrFinalizationToolingSteps
             ? Directory.GetFiles(directory).OrderBy(f => int.Parse(Path.GetFileNameWithoutExtension(f), CultureInfo.InvariantCulture)).ToList()
             : [];
 
-    private static string NewTrx(double seconds, string assembly)
+    private static string NewTrx(double seconds, string assembly, int total = 1, int passed = 1)
     {
         var start = new DateTimeOffset(2026, 12, 8, 10, 0, 0, TimeSpan.Zero);
         var finish = start.AddSeconds(seconds);
@@ -841,7 +853,7 @@ public sealed class ClosingPrFinalizationToolingSteps
             <TestRun id="{Guid.NewGuid()}" name="e2e" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
               <Times creation="{start:o}" queuing="{start:o}" start="{start:o}" finish="{finish:o}" />
               <TestDefinitions><UnitTest name="t" storage="/repo/bin/release/net10.0/{assembly}" id="{Guid.NewGuid()}"><TestMethod codeBase="/repo/{assembly}" className="C" name="t" /></UnitTest></TestDefinitions>
-              <ResultSummary outcome="Completed"><Counters total="1" executed="1" passed="1" failed="0" error="0" notExecuted="0" /></ResultSummary>
+              <ResultSummary outcome="Completed"><Counters total="{total}" executed="{passed}" passed="{passed}" failed="0" error="0" notExecuted="{total - passed}" /></ResultSummary>
             </TestRun>
             """;
     }
@@ -928,6 +940,16 @@ public sealed class ClosingPrFinalizationToolingSteps
                 });
             }
 
+            // Stage 5.7 (D-28 (4)): the four green e2e legs every green pull_request run carries.
+            foreach (var (os, configuration) in GateLegs)
+            {
+                jobs.Add(new JsonObject
+                {
+                    ["name"] = $"e2e ({os}, {configuration})", ["status"] = "completed",
+                    ["conclusion"] = "success", ["url"] = $"{RunUrl}/job/{E2EJobNumber(os, configuration)}",
+                });
+            }
+
             jobs.Add(new JsonObject { ["name"] = "playwright", ["status"] = "completed", ["conclusion"] = "failure", ["url"] = $"{RunUrl}/job/90" });
         }
 
@@ -952,6 +974,7 @@ public sealed class ClosingPrFinalizationToolingSteps
             });
             this.WriteText($"{directory}/runner_acceptance.trx", NewTrx(this.durations[leg], "opanet.acceptance.mstest.dll"));
             this.WriteText($"{directory}/runner_runtime.trx", NewTrx(5000, "opanet.runtime.tests.dll"));
+            this.WriteText($"artifacts/e2e-results-{os}-{configuration}/runner_e2e.trx", NewTrx(2000, "OpaNet.E2E.Tests.dll", total: 351, passed: 348));
         }
     }
 

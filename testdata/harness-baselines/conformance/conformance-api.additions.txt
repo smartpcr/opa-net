@@ -1,0 +1,6 @@
+OpaNet.Conformance.ConformanceCorpus: method public static System.Collections.Generic.IReadOnlyList<OpaNet.Conformance.ConformanceCase> Load(OpaNet.Conformance.ConformanceSource source)
+OpaNet.Conformance.ConformanceSource: field public const OpaNet.Conformance.ConformanceSource Authz = 3
+OpaNet.Conformance.ConformanceSource: field public const OpaNet.Conformance.ConformanceSource CompileCases = 1
+OpaNet.Conformance.ConformanceSource: field public const OpaNet.Conformance.ConformanceSource Corpus = 0
+OpaNet.Conformance.ConformanceSource: field public const OpaNet.Conformance.ConformanceSource Scheduler = 2
+OpaNet.Conformance.ConformanceSource: type public enum System.Int32
