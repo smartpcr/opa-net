@@ -51,6 +51,14 @@ internal static class AcceptanceBinding
         ["fixture.certificates"] = "FixtureCertificates",
         ["fixture.jwt"] = "FixtureJwt",
         ["fixture.patchJson"] = "FixturePatchJson",
+
+        // Stage 5.5 (H4): TelemetryDriver, StoreDriver and EngineDriver.EvalMany.
+        ["telemetry.listen"] = "TelemetryListen",
+        ["telemetry.collect"] = "TelemetryCollect",
+        ["store.create"] = "StoreCreate",
+        ["store.transact"] = "StoreTransact",
+        ["store.contend"] = "StoreContend",
+        ["engine.evalMany"] = "EngineEvalMany",
     };
 
     private static readonly Lazy<string> HostPath = new(FindHostPath);
