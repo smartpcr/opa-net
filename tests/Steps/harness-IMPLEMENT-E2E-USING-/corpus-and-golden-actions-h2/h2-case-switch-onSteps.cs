@@ -22,12 +22,12 @@ using Reqnroll;
 
 /// <summary>
 /// Step definitions for <c>h2-case-switch-on.feature</c> (story harness:IMPLEMENT-E2E-USING-, Phase "Corpus and Golden
-/// Actions H2", Stage 3.5 H2 Case Switch On). The gate scenarios share one run of the real gate per test run: the built
-/// <c>OpaNet.Acceptance.MsTest</c> with its own filter and <c>AcceptanceGuardTests</c>, as child
-/// <c>dotnet test --no-build</c> processes with the TRX logger and the journal in a <see cref="TempDirFixture"/>, then
-/// <c>scripts/verify-acceptance-run.ps1</c>. The ledger scenario runs the built <c>suiterun</c> and <c>LedgerTests</c> over
-/// the checkout and reads the suites through the binding loaded by <see cref="AcceptanceBinding"/>. The provenance scenario
-/// reads the committed H2 evidence record and, with git, the author's replay at <c>origin/main</c>. Nothing is skipped.
+/// Actions H2", Stage 3.5 H2 Case Switch On). The gate scenarios share one replay per test run of the <c>build-and-test</c>
+/// job of <c>.github/workflows/build.yml</c>: its Build, Test, Verify and Check-TRX steps, read from the workflow and run
+/// from the repository root with this leg's configuration, the job's <c>TestResults</c> folder mapped into a
+/// <see cref="TempDirFixture"/>. The ledger scenario runs the built <c>suiterun</c> and <c>LedgerTests</c> over the checkout,
+/// and <c>suiterun ledger check</c> over the closing candidate's parent with the CMP-020 move alone applied (owes 57). The
+/// provenance scenario reads the H2 evidence record and, with git, the author's replay at <c>origin/main</c>. Nothing skips.
 /// </summary>
 [Binding]
 [Scope(Feature = FeatureTitle)]
@@ -37,13 +37,16 @@ public sealed class H2CaseSwitchOnSteps
     private const string BindingsDirectory = "tests/bdd/bindings/dotnet";
     private const string MsTestProject = "OpaNet.Acceptance.MsTest";
     private const string UnitTestProject = "OpaNet.Acceptance.UnitTest";
-    private const string GuardTests = "OpaNet.Acceptance.UnitTest.AcceptanceGuardTests";
     private const string JournalVariable = "OPANET_ACCEPTANCE_JOURNAL";
     private const string TrxNamespace = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010";
+    private const string BuildWorkflow = ".github/workflows/build.yml";
+    private const string GateJob = "build-and-test";
+    private const string CandidateRecord = ".forge/pr-description.md";
     private const string EvidenceRecord = "tests/Features/harness-IMPLEMENT-E2E-USING-/corpus-and-golden-actions-h2/h2-case-switch-on.pr-evidence.md";
     private const string ReplayBegin = "<!-- baseline-replay:begin -->";
     private const string ReplayEnd = "<!-- baseline-replay:end -->";
 
+    private static readonly string[] GateSteps = ["Restore dependencies", "Build", "Test", "Verify acceptance run identity", "Check the acceptance TRX files"];
     private static readonly Regex FailedAction = new(@"\((?<action>[a-z]+(?:\.[A-Za-z]+)+)\)(?=: | row \d+)", RegexOptions.CultureInvariant);
     private static readonly TimeSpan ProcessTimeout = TimeSpan.FromMinutes(15);
 
@@ -61,6 +64,10 @@ public sealed class H2CaseSwitchOnSteps
     private string? record;
     private string? committedEvidence;
     private string? entry;
+    private string? candidate;
+    private string? parentTree;
+    private int parentOwes;
+    private string? moveTree;
 
     public H2CaseSwitchOnSteps(IReqnrollOutputHelper output) => this.output = output;
 
@@ -158,24 +165,41 @@ public sealed class H2CaseSwitchOnSteps
 
     // ---------------- the gate ----------------
 
-    [When("the gate runs the acceptance projects on this leg")]
-    public async Task WhenTheGateRuns()
+    [When("the {string} job of {string} replays its {string}, {string}, {string}, {string} and {string} steps on this leg")]
+    public async Task WhenTheJobReplays(string job, string workflow, string restore, string build, string test, string verify, string check)
     {
+        job.Should().Be(GateJob);
+        workflow.Should().Be(BuildWorkflow);
+        new[] { restore, build, test, verify, check }.Should().Equal(GateSteps, "the replay runs these build.yml steps, in this order");
         this.run = await gate.Value;
-        this.output.WriteLine($"{this.run.MsTest.Command} -> exit {this.run.MsTest.ExitCode}");
-        this.output.WriteLine($"{this.run.UnitTest.Command} -> exit {this.run.UnitTest.ExitCode}");
-        this.run.MsTest.ExitCode.Should().Be(0, this.run.MsTest.Describe());
-        this.run.UnitTest.ExitCode.Should().Be(0, this.run.UnitTest.Describe());
+        foreach (var (name, step) in this.run.Steps)
+        {
+            this.output.WriteLine($"{name}: {step.Command} -> exit {step.ExitCode}");
+        }
+
+        foreach (var name in new[] { restore, build, test })
+        {
+            this.run.Steps[name].ExitCode.Should().Be(0, this.run.Steps[name].Describe());
+        }
     }
 
-    [When("{string} verifies the gate's results directory")]
-    public void WhenTheScriptVerifies(string script)
+    [When("its {string} step runs {string} over the job's TestResults")]
+    public void WhenTheVerifyStepRuns(string stepName, string script)
     {
-        this.run.Should().NotBeNull("the gate ran first");
+        this.run.Should().NotBeNull("the job replayed first");
         File.Exists(RepoPath(script)).Should().BeTrue("{0} is committed", script);
-        this.output.WriteLine($"{this.run!.Verifier.Command} -> exit {this.run.Verifier.ExitCode}");
-        this.run.Verification.Should().NotBeNull("the script prints a RunVerification JSON object.\n{0}", this.run.Verifier.Describe());
+        var verifier = this.run!.Steps[stepName];
+        verifier.Command.Should().Contain(script).And.Contain(this.run.Results, "the step reads the replayed job's TestResults");
+        this.run.Verification.Should().NotBeNull("the script prints a RunVerification JSON object.\n{0}", verifier.Describe());
         this.output.WriteLine(this.run.Verification!.ToJsonString());
+    }
+
+    [Then("its {string} step exits 0 and prints {string}")]
+    public void ThenTheJobStepPasses(string stepName, string text)
+    {
+        var step = this.run!.Steps[stepName];
+        step.ExitCode.Should().Be(0, step.Describe());
+        step.StdOut.Should().Contain(text);
     }
 
     [Then("the acceptance TRX holds at least one test for each of those cases and every one of them is {string}")]
@@ -206,7 +230,8 @@ public sealed class H2CaseSwitchOnSteps
     [Then("the verifier exits 0 with no violation")]
     public void ThenTheVerifierPasses()
     {
-        this.run!.Verifier.ExitCode.Should().Be(0, this.run.Verifier.Describe());
+        var verifier = this.run!.Steps[GateSteps[3]];
+        verifier.ExitCode.Should().Be(0, verifier.Describe());
         ((bool?)this.run.Verification!["passed"]).Should().BeTrue();
         JsonStrings(this.run.Verification["violations"]).Should().BeEmpty();
     }
@@ -254,6 +279,17 @@ public sealed class H2CaseSwitchOnSteps
         entry.Owes.Should().Be(owes);
     }
 
+    [Given("the checked-out {string} has {string} closed with a closedIn matching {string} and owes every case still tagged {string}")]
+    public void GivenTheStageIsClosedOwingItsTags(string _, string stage, string pattern, string tag)
+    {
+        tag.Should().Be(stage);
+        var entry = Stage(stage);
+        entry.IsClosed.Should().BeTrue("{0} is closed", stage);
+        entry.ClosedIn.Should().MatchRegex(pattern);
+        entry.Owes.Should().Be(AllCases().Count(c => c.Tags.Contains(stage)));
+        this.output.WriteLine($"{stage}: closedIn {entry.ClosedIn}, owes {entry.Owes}");
+    }
+
     [Given("every case tagged {string} carries one of {string}")]
     public void GivenEveryActiveCaseCarries(string tag, string stages)
     {
@@ -275,16 +311,7 @@ public sealed class H2CaseSwitchOnSteps
     {
         var args = command.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         args[0].Should().Be("suiterun");
-        var dll = RepoPath($"{BindingsDirectory}/OpaNet.Acceptance.Cli/bin/{BuildConfiguration}/{TargetFramework}/suiterun.dll");
-        File.Exists(dll).Should().BeTrue("suiterun is built in {0} by this project's build-order reference", BuildConfiguration);
-        var info = NewStartInfo(DotnetCommand());
-        info.ArgumentList.Add(dll);
-        foreach (var arg in args.Skip(1))
-        {
-            info.ArgumentList.Add(arg);
-        }
-
-        var result = await RunAsync(info, ProcessTimeout);
+        var result = await Suiterun(args[1..]);
         this.output.WriteLine(result.Describe());
         this.suiteruns.Add(result);
     }
@@ -362,8 +389,81 @@ public sealed class H2CaseSwitchOnSteps
     [Then("{string} lists {string} in its cases")]
     public void ThenStageListsCase(string stage, string catalogId) => Stage(stage).Cases.Should().Contain(catalogId);
 
-    [Then("{string} owes {int}")]
-    public void ThenStageOwes(string stage, int owes) => Stage(stage).Owes.Should().Be(owes);
+    // D-17 (d): the plan's "owes 57" is the source ledger's 58 less CMP-020. The candidate's commit is the one that set
+    // the closedIn; its parent is the source ledger.
+    [Then("the closing candidate is the commit that set {string}'s closedIn, and at its parent {string} is open and owes {int}")]
+    public async Task ThenTheParentOwes(string stage, string _, int owes)
+    {
+        var closedIn = Stage(stage).ClosedIn!;
+        var log = await Git("log", "--reverse", "--format=%H", $"-SclosedIn: {closedIn}", "HEAD", "--", "tests/bdd/stages.yaml");
+        log.ExitCode.Should().Be(0, log.Describe());
+        this.candidate = log.StdOut.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault();
+        this.candidate.Should().NotBeNullOrEmpty("a commit set closedIn: {0} (the checkout has the full history)", closedIn);
+        this.output.WriteLine($"closing candidate of {stage}: {this.candidate}");
+
+        this.parentTree = this.Own(new TempDirFixture()).Path;
+        var suites = Path.Combine(this.parentTree, "suites");
+        Directory.CreateDirectory(suites);
+        var files = await Git("ls-tree", "--name-only", $"{this.candidate}^", "tests/bdd/suites/");
+        files.ExitCode.Should().Be(0, files.Describe());
+        foreach (var file in files.StdOut.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(f => f.EndsWith(".yml", StringComparison.Ordinal)))
+        {
+            File.WriteAllText(Path.Combine(suites, Path.GetFileName(file)), await GitShow($"{this.candidate}^:{file}"));
+        }
+
+        File.WriteAllText(Path.Combine(this.parentTree, "stages.yaml"), await GitShow($"{this.candidate}^:tests/bdd/stages.yaml"));
+        var row = await this.ReportRow(this.parentTree, stage);
+        row.Should().Be($"| {stage} | open | {owes} | {owes} |", "at the parent {0} is open, owes {1} and {1} cases carry its tag", stage, owes);
+        AllCases(suites).Count(c => c.Tags.Contains(stage)).Should().Be(owes);
+        this.parentOwes = owes;
+    }
+
+    [Then("the candidate's CMP-020 move alone, {string} in {string} and the {string} entry applied to that parent with {string} at owes {int}, passes the built {string} and reports {string}")]
+    public async Task ThenTheMoveAlonePasses(string caseName, string suite, string toStage, string stage, int owes, string command, string row)
+    {
+        command.Should().Be("suiterun ledger check");
+        this.moveTree = this.Own(new TempDirFixture()).Path;
+        foreach (var file in Directory.GetFiles(this.parentTree!, "*", SearchOption.AllDirectories))
+        {
+            var target = Path.Combine(this.moveTree, Path.GetRelativePath(this.parentTree!, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target);
+        }
+
+        var suitePath = Path.Combine(this.moveTree, "suites", suite);
+        var caseStart = $"\n  - name: {caseName}\n";
+        File.WriteAllText(suitePath, ReplaceBlock(File.ReadAllText(suitePath), caseStart, "\n  - name: ", Block(await GitShow($"{this.candidate}:tests/bdd/suites/{suite}"), caseStart, "\n  - name: ")));
+        var stagesPath = Path.Combine(this.moveTree, "stages.yaml");
+        var stages = File.ReadAllText(stagesPath);
+        var toStart = $"\n  - id: {toStage}\n";
+        stages = ReplaceBlock(stages, toStart, "\n  - id: ", Block(await GitShow($"{this.candidate}:tests/bdd/stages.yaml"), toStart, "\n  - id: "));
+        var fromStart = $"\n  - id: {stage}\n";
+        var from = Block(stages, fromStart, "\n  - id: ");
+        from.Should().Contain($"\n    owes: {this.parentOwes}\n");
+        File.WriteAllText(stagesPath, stages.Replace(from, from.Replace($"\n    owes: {this.parentOwes}\n", $"\n    owes: {owes}\n", StringComparison.Ordinal), StringComparison.Ordinal));
+
+        var check = await Suiterun("ledger", "check", "--suites", Path.Combine(this.moveTree, "suites"), "--stages", stagesPath);
+        this.output.WriteLine(check.Describe());
+        check.ExitCode.Should().Be(0, check.Describe());
+        check.StdOut.Should().Contain("0 error(s)");
+        (await this.ReportRow(this.moveTree, stage)).Should().Be(row);
+        this.output.WriteLine($"{stage} owes {owes} = {this.parentOwes} less {caseName} ({toStage})");
+    }
+
+    [Then("the same tree with {string} left at owes {int} fails the built {string} with {string}")]
+    public async Task ThenTheParentOwesFails(string stage, int owes, string command, string error)
+    {
+        command.Should().Be("suiterun ledger check");
+        owes.Should().Be(this.parentOwes);
+        var stagesPath = Path.Combine(this.moveTree!, "stages58.yaml");
+        var stages = File.ReadAllText(Path.Combine(this.moveTree!, "stages.yaml"));
+        var from = Block(stages, $"\n  - id: {stage}\n", "\n  - id: ");
+        File.WriteAllText(stagesPath, stages.Replace(from, Regex.Replace(from, @"\n    owes: \d+\n", $"\n    owes: {owes}\n"), StringComparison.Ordinal));
+        var check = await Suiterun("ledger", "check", "--suites", Path.Combine(this.moveTree!, "suites"), "--stages", stagesPath);
+        this.output.WriteLine(check.Describe());
+        check.ExitCode.Should().NotBe(0);
+        (check.StdOut + check.StdErr).Should().Contain(error);
+    }
 
     [Then("the HC-23 moves out of {string} are exactly:")]
     public void ThenTheMovesAre(string stage, Table table)
@@ -372,15 +472,24 @@ public sealed class H2CaseSwitchOnSteps
         var moved = record["movedCases"]!.AsArray().Where(m => (string?)m!["from"] == stage).ToList();
         moved.Select(m => (string)m!["id"]!).Should().BeEquivalentTo(table.Rows.Select(r => r["case"]), "the record lists every HC-23 move out of {0}", stage);
         var all = AllCases();
+        var movedNames = new List<string>();
         foreach (var row in table.Rows)
         {
             var c = all.Where(x => x.File == row["suite"] && x.Tags.Contains(row["case"])).Should().ContainSingle().Subject;
             c.Tags.Should().Contain([row["stage"], "pending"]).And.NotContain(stage);
             Stage(row["stage"]).Cases.Should().Contain(row["case"]);
             moved.Single(m => (string)m!["id"]! == row["case"])!["to"]!.GetValue<string>().Should().Be(row["stage"]);
+            movedNames.Add(c.Name);
         }
 
-        Stage(stage).Owes.Should().Be(all.Count(c => c.Tags.Contains(stage)), "{0} owes exactly the cases it still tags", stage);
+        // From git: the cases the parent tagged with the stage that the checkout no longer does.
+        var before = AllCases(Path.Combine(this.parentTree!, "suites")).Where(c => c.Tags.Contains(stage)).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        var after = all.Where(c => c.Tags.Contains(stage)).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        after.Should().BeSubsetOf(before, "the candidate added no case to {0}", stage);
+        before.Except(after).Should().BeEquivalentTo(movedNames, "the table is every case that left {0} between the parent and the checkout", stage);
+        Stage(stage).Owes.Should().Be(this.parentOwes - table.RowCount, "{0} owes the parent's {1} less the {2} moves", stage, this.parentOwes, table.RowCount);
+        Stage(stage).Owes.Should().Be(after.Count, "{0} owes exactly the cases it still tags", stage);
+        this.output.WriteLine($"{stage}: {this.parentOwes} - {table.RowCount} moves = {Stage(stage).Owes}");
     }
 
     [Then("the last step of {string} is {string} with kind {string} and actual {string}")]
@@ -514,36 +623,71 @@ public sealed class H2CaseSwitchOnSteps
 
     private static Lazy<Task<GateRun>> NewGate() => new(RunGateAsync, LazyThreadSafetyMode.ExecutionAndPublication);
 
-    // The gate on this leg: MsTest with its own filter, then AcceptanceGuardTests (which writes acceptance-expected.json
-    // beside the journal), then the verifier over both.
+    // The build-and-test job of build.yml on this leg, read from the workflow: its Build, Test, Verify and Check-TRX steps,
+    // in order, each run even when an earlier one failed (as the job's always() steps do). Steps run from the repository
+    // root, as the job does; only the job's TestResults folder moves into a temp folder, so the checkout stays clean.
     private static async Task<GateRun> RunGateAsync()
     {
         var root = new TempDirFixture();
         try
         {
-            var results = root.Combine("results");
-            var fsRoot = root.Combine("fsroot");
-            Directory.CreateDirectory(results);
-            Directory.CreateDirectory(fsRoot);
-            var journal = Path.Combine(results, "acceptance-executed.jsonl");
-
-            var info = TestStartInfo(RepoPath($"{BindingsDirectory}/{MsTestProject}/{MsTestProject}.csproj"), MsTestProject, results, null);
-            info.Environment[JournalVariable] = journal;
-            info.Environment[AcceptanceBinding.FsRootVariable] = fsRoot;
-            var msTest = await RunAsync(info, ProcessTimeout);
-
-            var unitInfo = TestStartInfo(RepoPath($"{BindingsDirectory}/{UnitTestProject}/{UnitTestProject}.csproj"), UnitTestProject, results, $"FullyQualifiedName~{GuardTests}.");
-            unitInfo.Environment[JournalVariable] = journal;
-            var unitTest = await RunAsync(unitInfo, ProcessTimeout);
-
-            var verifierInfo = NewStartInfo("pwsh");
-            foreach (var arg in new[] { "-NoProfile", "-NonInteractive", "-File", RepoPath("scripts/verify-acceptance-run.ps1"), "-ResultsDirectory", results })
+            var results = root.Combine("TestResults");
+            results.Should().NotContainAny([" ", "\t", "'", "\""], "the replay substitutes the folder into the steps' command lines unquoted");
+            var job = WorkflowJob(File.ReadAllText(RepoPath(BuildWorkflow)), GateJob);
+            var variables = new Dictionary<string, string>(StringComparer.Ordinal)
             {
-                verifierInfo.ArgumentList.Add(arg);
+                ["env.SOLUTION_FILE"] = Regex.Match(job, @"^    env:\n(?:      .*\n)*?      SOLUTION_FILE: (?<v>\S+)$", RegexOptions.Multiline).Groups["v"].Value,
+                ["matrix.configuration"] = BuildConfiguration,
+            };
+            variables["env.SOLUTION_FILE"].Should().NotBeEmpty("the {0} job sets SOLUTION_FILE", GateJob);
+            string Expand(string text) => Regex.Replace(
+                Regex.Replace(text, @"\$\{\{\s*(?<name>[\w.]+)\s*\}\}", m => variables.TryGetValue(m.Groups["name"].Value, out var v) ? v : throw new InvalidOperationException($"{GateJob}: no value for {m.Value}")),
+                @"(?<=^|[\s'""])TestResults(?=$|[\s/'""])",
+                results.Replace("$", "$$", StringComparison.Ordinal),
+                RegexOptions.Multiline);
+
+            var steps = new Dictionary<string, ProcessRun>(StringComparer.Ordinal);
+            foreach (var name in GateSteps)
+            {
+                var step = WorkflowStep(job, name);
+                ProcessStartInfo info;
+                if (step.Run.Contains('\n'))
+                {
+                    step.Shell.Should().Be("pwsh", "{0}: a multi-line step of the replay is a pwsh script", name);
+                    var script = root.Combine($"step-{steps.Count + 1}.ps1");
+                    File.WriteAllText(script, $"$ErrorActionPreference = 'stop'\n{Expand(step.Run)}\nif ((Test-Path -LiteralPath variable:\\LASTEXITCODE)) {{ exit $LASTEXITCODE }}\n");
+                    info = NewStartInfo("pwsh");
+                    foreach (var arg in new[] { "-NoProfile", "-NonInteractive", "-File", script })
+                    {
+                        info.ArgumentList.Add(arg);
+                    }
+                }
+                else
+                {
+                    var words = Expand(step.Run).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                    words.Should().NotContain(w => w.Contains('"') || w.Contains('\''), "{0}: a one-line step of the replay has no quoting", name);
+                    info = NewStartInfo(words[0] == "dotnet" ? DotnetCommand() : words[0]);
+                    foreach (var arg in words.Skip(1))
+                    {
+                        info.ArgumentList.Add(arg);
+                    }
+                }
+
+                StripRunnerEnvironment(info);
+                info.Environment.Remove(AcceptanceBinding.FsRootVariable);
+                foreach (var (key, value) in step.Env)
+                {
+                    // A github.* or secrets.* value (the restore's NuGet credentials) is the runner's own: inherited.
+                    if (!Regex.IsMatch(value, @"\$\{\{\s*(github|secrets)\."))
+                    {
+                        info.Environment[key] = Expand(value);
+                    }
+                }
+
+                steps[name] = await RunAsync(info, ProcessTimeout);
             }
 
-            var verifier = await RunAsync(verifierInfo, ProcessTimeout);
-            return new GateRun(root, msTest, unitTest, verifier, ParseLastJsonObject(verifier.StdOut)?.AsObject(), FindTrx(results, $"{MsTestProject}.dll"));
+            return new GateRun(root, results, steps, ParseLastJsonObject(steps[GateSteps[3]].StdOut)?.AsObject(), FindTrx(results, $"{MsTestProject}.dll"));
         }
         catch
         {
@@ -552,7 +696,105 @@ public sealed class H2CaseSwitchOnSteps
         }
     }
 
-    private string Record() => this.record ??= File.ReadAllText(RepoPath(EvidenceRecord));
+    // The block of a top-level job of a workflow, line endings normalized.
+    private static string WorkflowJob(string workflow, string job)
+    {
+        var text = workflow.Replace("\r\n", "\n", StringComparison.Ordinal);
+        var start = Regex.Match(text, $@"^  {Regex.Escape(job)}:\n", RegexOptions.Multiline);
+        start.Success.Should().BeTrue("{0} declares the {1} job", BuildWorkflow, job);
+        var end = Regex.Match(text[(start.Index + start.Length)..], @"^  \S", RegexOptions.Multiline);
+        return end.Success ? text.Substring(start.Index, start.Length + end.Index) : text[start.Index..];
+    }
+
+    // The run text, shell and env of the job step with this name.
+    private static (string Run, string? Shell, Dictionary<string, string> Env) WorkflowStep(string job, string name)
+    {
+        var start = Regex.Match(job, $@"^      - name: {Regex.Escape(name)}\n", RegexOptions.Multiline);
+        start.Success.Should().BeTrue("the {0} job has a '{1}' step", GateJob, name);
+        var body = job[(start.Index + start.Length)..];
+        var end = Regex.Match(body, @"^ {0,6}\S", RegexOptions.Multiline);
+        body = end.Success ? body[..end.Index] : body;
+        var run = Regex.Match(body, @"^        run: (?<line>.+)$", RegexOptions.Multiline);
+        run.Success.Should().BeTrue("the '{0}' step runs a command", name);
+        var text = run.Groups["line"].Value.Trim();
+        if (text == "|")
+        {
+            var lines = body[(run.Index + run.Length + 1)..].Split('\n').TakeWhile(l => l.Length == 0 || l.StartsWith("          ", StringComparison.Ordinal));
+            text = string.Join('\n', lines.Select(l => l.Length == 0 ? l : l[10..])).TrimEnd();
+        }
+
+        var shell = Regex.Match(body, @"^        shell: (?<shell>\S+)$", RegexOptions.Multiline);
+        var env = new Dictionary<string, string>(StringComparer.Ordinal);
+        var envBlock = Regex.Match(body, @"^        env:\n(?<vars>(?:          .*\n)+)", RegexOptions.Multiline);
+        foreach (Match variable in Regex.Matches(envBlock.Groups["vars"].Value, @"^          (?<key>\w+): (?<value>.+)$", RegexOptions.Multiline))
+        {
+            env[variable.Groups["key"].Value] = variable.Groups["value"].Value.Trim();
+        }
+
+        return (text, shell.Success ? shell.Groups["shell"].Value : null, env);
+    }
+
+    // The candidate's untracked .forge/pr-description.md when this checkout still has it and it is the stage-h2 record;
+    // otherwise the post-merge reproduction committed beside the feature.
+    private string Record()
+    {
+        if (this.record is null)
+        {
+            var path = RepoPath(CandidateRecord);
+            var closedIn = Stage("stage-h2").ClosedIn;
+            var source = File.Exists(path) && File.ReadAllText(path).Contains($"\"closedIn\": \"{closedIn}\"", StringComparison.Ordinal) ? path : RepoPath(EvidenceRecord);
+            this.output.WriteLine($"H2 evidence record: {Path.GetRelativePath(RepoRoot, source)}");
+            this.record = File.ReadAllText(source);
+        }
+
+        return this.record;
+    }
+
+    private static Task<ProcessRun> Suiterun(params string[] args)
+    {
+        var dll = RepoPath($"{BindingsDirectory}/OpaNet.Acceptance.Cli/bin/{BuildConfiguration}/{TargetFramework}/suiterun.dll");
+        File.Exists(dll).Should().BeTrue("suiterun is built in {0} by this project's build-order reference", BuildConfiguration);
+        var info = NewStartInfo(DotnetCommand());
+        info.ArgumentList.Add(dll);
+        foreach (var arg in args)
+        {
+            info.ArgumentList.Add(arg);
+        }
+
+        return RunAsync(info, ProcessTimeout);
+    }
+
+    // The "| <stage> | <status> | <owes> | <tagged> |" row of 'suiterun ledger report' over a scratch ledger.
+    private async Task<string> ReportRow(string tree, string stage)
+    {
+        var report = await Suiterun("ledger", "report", "--suites", Path.Combine(tree, "suites"), "--stages", Path.Combine(tree, "stages.yaml"));
+        report.ExitCode.Should().Be(0, report.Describe());
+        var row = report.StdOut.Split('\n').Select(l => l.Trim()).Should().ContainSingle(l => l.StartsWith($"| {stage} |", StringComparison.Ordinal)).Subject;
+        this.output.WriteLine(row);
+        return row;
+    }
+
+    private static async Task<string> GitShow(string spec)
+    {
+        var show = await Git("show", spec);
+        show.ExitCode.Should().Be(0, show.Describe());
+        return show.StdOut.Replace("\r\n", "\n", StringComparison.Ordinal);
+    }
+
+    // The text from the line "start" opens up to the next "next" (or the end).
+    private static string Block(string text, string start, string next)
+    {
+        var at = text.IndexOf(start, StringComparison.Ordinal);
+        at.Should().BeGreaterThanOrEqualTo(0, "the text has {0}", start.Trim());
+        var end = text.IndexOf(next, at + 1, StringComparison.Ordinal);
+        return text[at..(end < 0 ? text.Length : end)];
+    }
+
+    private static string ReplaceBlock(string text, string start, string next, string replacement)
+    {
+        var block = Block(text, start, next);
+        return text.Replace(block, replacement, StringComparison.Ordinal);
+    }
 
     // The n-th fenced ```json block of a markdown text.
     private static string FencedJson(string text, int index)
@@ -571,10 +813,10 @@ public sealed class H2CaseSwitchOnSteps
         return FencedJson(normalized[at.Index..], 0);
     }
 
-    private static List<LedgerCaseInfo> AllCases()
+    private static List<LedgerCaseInfo> AllCases(string? suitesDirectory = null)
     {
         var cases = new List<LedgerCaseInfo>();
-        foreach (var path in Directory.GetFiles(RepoPath("tests/bdd/suites"), "*.yml").Order(StringComparer.Ordinal))
+        foreach (var path in Directory.GetFiles(suitesDirectory ?? RepoPath("tests/bdd/suites"), "*.yml").Order(StringComparer.Ordinal))
         {
             var suite = AcceptanceBinding.CallStatic("OpaNet.Acceptance.Ledger.LedgerSuite", "Load", path)!;
             foreach (var c in (IEnumerable)AcceptanceBinding.Get(suite, "Cases")!)
@@ -723,6 +965,7 @@ public sealed class H2CaseSwitchOnSteps
     private static Task<ProcessRun> Git(params string[] args)
     {
         var info = NewStartInfo("git");
+        info.StandardOutputEncoding = new System.Text.UTF8Encoding(false);
         info.ArgumentList.Add("-c");
         info.ArgumentList.Add("core.quotepath=off");
         foreach (var arg in args)
@@ -764,7 +1007,14 @@ public sealed class H2CaseSwitchOnSteps
             info.ArgumentList.Add(filter);
         }
 
-        // OpaNetRunE2E as an environment variable would become an MSBuild property of every child (D-28 (8) (c)).
+        StripRunnerEnvironment(info);
+        return info;
+    }
+
+    // OpaNetRunE2E as an environment variable would become an MSBuild property of every child (D-28 (8) (c)); the outer
+    // test host's MSBuild and VSTest variables, and the ci-only and capture switches, are not the build-and-test job's.
+    private static void StripRunnerEnvironment(ProcessStartInfo info)
+    {
         foreach (var name in info.Environment.Keys.Where(key =>
                      key.StartsWith("MSBuild", StringComparison.OrdinalIgnoreCase) || key.StartsWith("VSTEST", StringComparison.OrdinalIgnoreCase) ||
                      key.Equals("OPANET_ACCEPTANCE_PROCESS", StringComparison.OrdinalIgnoreCase) || key.Equals("OPANET_CAPTURE_BASELINES", StringComparison.OrdinalIgnoreCase) ||
@@ -777,7 +1027,6 @@ public sealed class H2CaseSwitchOnSteps
         info.Environment["DOTNET_NOLOGO"] = "1";
         info.Environment["MSBUILDDISABLENODEREUSE"] = "1";
         info.Environment["DOTNET_CLI_USE_MSBUILD_SERVER"] = "0";
-        return info;
     }
 
     private static async Task<ProcessRun> RunAsync(ProcessStartInfo info, TimeSpan limit)
@@ -832,7 +1081,7 @@ public sealed class H2CaseSwitchOnSteps
 
     private sealed record StageInfo(bool IsClosed, string? ClosedIn, int Owes, List<string> Cases);
 
-    private sealed record GateRun(TempDirFixture Root, ProcessRun MsTest, ProcessRun UnitTest, ProcessRun Verifier, JsonObject? Verification, XDocument MsTestTrx);
+    private sealed record GateRun(TempDirFixture Root, string Results, IReadOnlyDictionary<string, ProcessRun> Steps, JsonObject? Verification, XDocument MsTestTrx);
 
     private sealed record ProcessRun(string Command, int ExitCode, string StdOut, string StdErr)
     {

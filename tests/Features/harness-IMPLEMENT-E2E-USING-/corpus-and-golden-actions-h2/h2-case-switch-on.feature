@@ -2,27 +2,31 @@
 Feature: corpus_and_golden_actions_h2_h2_case_switch_on
     H2 Case Switch On, Stage 3.5 of Phase "Corpus and Golden Actions H2" (story harness:IMPLEMENT-E2E-USING-, HD-10,
     D-19, D-29 (c), D-34 (a), (b)). The H2 closing candidate (#167) switched on the owed stage-h2 cases with one
-    `suiterun ledger apply --activate stage-h2 --closed-in pr-167` run and closed stage-h2 in the same commit. Under
-    HC-23 four H2 cases moved to product stages, so stage-h2 owes 54, not the 58 of the source ledger: CMP-020 to
-    stage-pg-21 by the D-17 (d) procedure, which the plan names (58 to 57), and BLT-016 (stage-pg-04), REGO-026
-    (stage-pg-07) and REGO-023 (stage-pg-14), which the rehearsal found (docs/test-scenarios/implementation.md 7.2).
-    Gate provisioning: no docker, no opa binary and no network. The gate scenarios share one run per test run of the real
-    gate on this runner's OS and configuration: the generated OpaNet.Acceptance.MsTest project with no command-line
-    filter (its own TestCategory=active&TestCategory=gate default) and AcceptanceGuardTests of OpaNet.Acceptance.UnitTest,
-    as child `dotnet test --no-build` processes with the TRX logger and OPANET_ACCEPTANCE_JOURNAL in a TempDirFixture,
-    then scripts/verify-acceptance-run.ps1 over those results (service:vstest-trx). The corpus and the opa 1.23.0 goldens
-    are embedded resources, so the goldens alone carry every "same as OPA" claim. The ledger scenario runs the built
-    suiterun and LedgerTests over the checkout read-only (service:repo-tree). The H2 evidence record lived in the
-    candidate's untracked .forge/pr-description.md; its Stage 3.5 fields are reproduced post-merge, from the committed
-    sources each is copied from, in h2-case-switch-on.pr-evidence.md beside this feature (as D-32 (e) did for Stage 3.4),
-    and the authorReplay source is read from origin/main with git (fetch-depth: 0). The e2e workflow runs every scenario
-    on all four legs (ubuntu-latest and windows-latest, Debug and Release). Nothing skips.
+    `suiterun ledger apply --activate stage-h2 --closed-in pr-167` run and closed stage-h2 in the same commit. The plan's
+    "owes: 57" is the source ledger's 58 less CMP-020, moved to stage-pg-21 by the D-17 (d) procedure: the ledger
+    scenario applies that move alone to the candidate's parent, read with git, and the built `suiterun ledger check`
+    passes it at owes 57 and fails it at 58. The rehearsal then moved BLT-016 (stage-pg-04), REGO-026 (stage-pg-07) and
+    REGO-023 (stage-pg-14) under HC-23 (docs/test-scenarios/implementation.md 7.2), so the merged ledger owes 57 less
+    those three, 54; the scenario derives the four moves from git and checks the owes against them.
+    Gate provisioning: no docker and no opa binary. The gate scenarios share one replay per test run of the build-and-test
+    job of .github/workflows/build.yml on this runner's OS and configuration: its Restore dependencies (`dotnet restore
+    OpaNet.sln`, the only step that may use the network), Build (`dotnet build OpaNet.sln --no-restore`), Test (`dotnet
+    test OpaNet.sln --no-build --logger trx` with OPANET_ACCEPTANCE_JOURNAL), Verify acceptance run identity and Check the
+    acceptance TRX files steps, read from the workflow and run from the repository root with the job's TestResults folder
+    in a TempDirFixture (service:vstest-trx). The corpus and the opa 1.23.0
+    goldens are embedded resources, so the goldens alone carry every "same as OPA" claim. The ledger scenario runs the
+    built suiterun and LedgerTests over the checkout read-only (service:repo-tree). The H2 evidence record is the
+    candidate's untracked .forge/pr-description.md when the checkout has it; that file was not kept with #167, so the
+    steps otherwise read its Stage 3.5 fields as reproduced post-merge, from the committed sources each is copied from, in
+    h2-case-switch-on.pr-evidence.md beside this feature (as D-32 (e) did for Stage 3.4), and the authorReplay source
+    from origin/main with git (fetch-depth: 0). The e2e workflow runs every scenario on all four legs (ubuntu-latest and
+    windows-latest, Debug and Release). Nothing skips.
 
     @in-process @gate
     Scenario: H2 corpus cases pass
         Given the "stage-h2" cases tagged "active" that call "conformance.run"
         And the e2e workflow ".github/workflows/e2e-corpus-and-golden-actions-h2.yml" runs these scenarios on "ubuntu-latest, windows-latest" in "Debug, Release"
-        When the gate runs the acceptance projects on this leg
+        When the "build-and-test" job of ".github/workflows/build.yml" replays its "Restore dependencies", "Build", "Test", "Verify acceptance run identity" and "Check the acceptance TRX files" steps on this leg
         Then the acceptance TRX holds at least one test for each of those cases and every one of them is "Passed"
         And no test of those cases failed at "conformance.run"
 
@@ -31,21 +35,22 @@ Feature: corpus_and_golden_actions_h2_h2_case_switch_on
         Given the "stage-h2" cases tagged "active" that call "golden.compare"
         And every "golden.compare" step of those cases captures its result and asserts that its "match" is true
         And every golden those steps compare is embedded and was generated by opa "1.23.0"
-        When the gate runs the acceptance projects on this leg
+        When the "build-and-test" job of ".github/workflows/build.yml" replays its "Restore dependencies", "Build", "Test", "Verify acceptance run identity" and "Check the acceptance TRX files" steps on this leg
         Then the acceptance TRX holds at least one test for each of those cases and every one of them is "Passed"
         And no test of those cases failed at "golden.compare"
 
     @service:vstest-trx @gate
     Scenario: Gate executed exactly the active set after H2
         Given the checked-out "tests/bdd/stages.yaml" has "stage-h1" closed with a closedIn matching "^pr-[0-9]+$" and owes 30
-        And the checked-out "tests/bdd/stages.yaml" has "stage-h2" closed with a closedIn matching "^pr-[0-9]+$" and owes 54
+        And the checked-out "tests/bdd/stages.yaml" has "stage-h2" closed with a closedIn matching "^pr-[0-9]+$" and owes every case still tagged "stage-h2"
         And every case tagged "active" carries one of "stage-h1, stage-h2"
-        When the gate runs the acceptance projects on this leg
-        And "scripts/verify-acceptance-run.ps1" verifies the gate's results directory
+        When the "build-and-test" job of ".github/workflows/build.yml" replays its "Restore dependencies", "Build", "Test", "Verify acceptance run identity" and "Check the acceptance TRX files" steps on this leg
+        And its "Verify acceptance run identity" step runs "scripts/verify-acceptance-run.ps1" over the job's TestResults
         Then the verifier exits 0 with no violation
         And the verifier's "ledgerCases" equals the number of "gate"-tagged "stage-h1, stage-h2" cases, which is the "stage-h1, stage-h2" owes
         And the verifier's "missing", "unexpected", "duplicates" and "failed" lists are all empty
         And every test in the "OpaNet.Acceptance.MsTest.dll" TRX belongs to an "active" case of "stage-h1, stage-h2"
+        And its "Check the acceptance TRX files" step exits 0 and prints "Acceptance TRX checks passed."
 
     @service:repo-tree @gate
     Scenario: CMP-020 moves to PG-21 with its oracle comparison intact
@@ -58,7 +63,9 @@ Feature: corpus_and_golden_actions_h2_h2_case_switch_on
         And the "golden.compare" kinds of the "stage-h2" cases are exactly "parse, fmt" and every name resolves in the embedded golden set
         And "cmp-020-capability-constrained-compilation" in "03-compiler.yml" carries "stage-pg-21" and "pending" and not "stage-h2"
         And "stage-pg-21" lists "CMP-020" in its cases
-        And "stage-h2" owes 54
+        And the closing candidate is the commit that set "stage-h2"'s closedIn, and at its parent "stage-h2" is open and owes 58
+        And the candidate's CMP-020 move alone, "cmp-020-capability-constrained-compilation" in "03-compiler.yml" and the "stage-pg-21" entry applied to that parent with "stage-h2" at owes 57, passes the built "suiterun ledger check" and reports "| stage-h2 | open | 57 | 57 |"
+        And the same tree with "stage-h2" left at owes 58 fails the built "suiterun ledger check" with "stage-h2 owes 58 but 57 case(s) carry its tag"
         And the HC-23 moves out of "stage-h2" are exactly:
             | case     | suite                     | stage       |
             | CMP-020  | 03-compiler.yml           | stage-pg-21 |
