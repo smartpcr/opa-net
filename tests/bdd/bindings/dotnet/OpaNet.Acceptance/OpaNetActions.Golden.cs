@@ -4,11 +4,12 @@
 // </copyright>
 // -----------------------------------------------------------------------
 
-// Stubs generated from tests/bdd/schema/actions.catalog.yaml (regenerate after a catalog edit; replace a stub when you implement it)
-
 namespace OpaNet.Acceptance;
 
 using Bdd.Suite.Actions;
+using OpaNet.Acceptance.Drivers;
+using OpaNet.Acceptance.Hosting;
+using OpaNet.Acceptance.Support;
 
 /// <summary>Comparison with committed opa 1.23.0 goldens.</summary>
 public static partial class OpaNetActions
@@ -27,7 +28,9 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
-    public static object? GoldenCompare(ActionRequest request) =>
-        throw new NotImplementedException("golden.compare: not implemented in the C# binding yet (tests/bdd/README.md)");
+    public static object? GoldenCompare(ActionRequest request) => Invoke(request, () =>
+    {
+        var step = StepReader.For(request);
+        return new GoldenDriver(AcceptanceRun.Of(request).For(request), ServiceSeams.Default()).Compare(step);
+    });
 }
