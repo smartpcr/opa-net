@@ -9,6 +9,10 @@
 # in-process, finalize-closing-pr.ps1 under pwsh against gh/git shims, and git ls-files over the checkout.
 # Stage 5.2 Designer Host Capture Tooling runs DesignerHostBehaviorProbe and CaptureDesignerHostFactoryBaselines in-process
 # from the built OpaNet.Designer.Host.Tests: the host on TestServer (in memory, no socket), every root a TempDirFixture.
+# Stage 5.3 Designer Host Factory Move runs HarnessBaselineTests in-process against the embedded designer-host baselines,
+# replays the two Stage 5.2 scenarios through their own bindings, and runs tests/OpaNet.Designer.Host.Tests and the
+# closure and fixture-reference tests of OpaNet.Acceptance.UnitTest as child `dotnet test --no-build` runs; it reads the
+# moved source and the capture commit's history from the checkout (fetch-depth: 0).
 # GitHub-hosted runners only, nothing here publishes packages.
 # The only secret is the job's own GITHUB_TOKEN (permissions: packages: read), passed to NuGet as the credentials of
 # the GitHub Packages source in NuGet.config, which answers 401 to anonymous restores.
