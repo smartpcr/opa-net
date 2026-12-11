@@ -15,6 +15,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using OpaNet.Rego.Designer;
 using OpaNet.TestFixtures;
+using OpaNet.TestFixtures.Designer;
 
 /// <summary>Stage 7.1 host basics: <c>/healthz</c>, loopback binding (D11) and the static designer bundle.</summary>
 [TestClass]

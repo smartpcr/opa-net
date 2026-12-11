@@ -14,6 +14,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using OpaNet.TestFixtures.Designer;
 
 /// <summary>
 /// The behaviour probe of the <c>DesignerHostFactory</c> move (architecture 9.5, move <c>H4-designer-host-factory</c>):

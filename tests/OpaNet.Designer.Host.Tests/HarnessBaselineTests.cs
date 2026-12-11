@@ -13,6 +13,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using OpaNet.TestFixtures;
+using OpaNet.TestFixtures.Designer;
 
 /// <summary>
 /// Compares the preservation baselines of the <see cref="DesignerHostFactory"/> move (architecture 9.5, move
@@ -39,7 +40,7 @@ public sealed partial class HarnessBaselineTests
     public const string PreMoveSourcePath = "tests/OpaNet.Designer.Host.Tests/DesignerHostFactory.cs";
 
     /// <summary>The repository-relative path of the factory after the move.</summary>
-    public const string MovedSourcePath = "tests/OpaNet.TestFixtures/DesignerHostFactory.cs";
+    public const string MovedSourcePath = "tests/OpaNet.TestFixtures.Designer/DesignerHostFactory.cs";
 
     private const string MetaSchema = "opanet-harness-baselines/v1";
 
@@ -51,7 +52,7 @@ public sealed partial class HarnessBaselineTests
 
     public TestContext TestContext { get; set; } = null!;
 
-    /// <summary>Gets a value indicating whether the factory already lives outside this test assembly (in <c>OpaNet.TestFixtures</c>).</summary>
+    /// <summary>Gets a value indicating whether the factory already lives outside this test assembly (in <c>OpaNet.TestFixtures.Designer</c>).</summary>
     private static bool FactoryMoved => typeof(DesignerHostFactory).Assembly != TestAssembly;
 
     [TestMethod]
@@ -85,6 +86,11 @@ public sealed partial class HarnessBaselineTests
     {
         var expectedText = Utf8NoBom.GetString(ReadBaseline(HarnessBaselineCapture.SourceFile));
         var relative = FactoryMoved ? MovedSourcePath : PreMoveSourcePath;
+        if (FactoryMoved)
+        {
+            Assert.AreEqual(MovedSourcePath, HarnessBaselineCapture.CurrentSourcePath, "the live capture reads the moved factory source");
+        }
+
         var actualText = Utf8NoBom.GetString(File.ReadAllBytes(RepositoryFile(relative)));
 
         var expectedLine = SingleNamespaceLine(expectedText, HarnessBaselineCapture.SourceFile);
@@ -148,6 +154,7 @@ public sealed partial class HarnessBaselineTests
             new[] { PreMoveSourcePath },
             root.GetProperty("movedPaths").EnumerateArray().Select(p => p.GetString()).ToArray(),
             "movedPaths");
+        Assert.AreEqual(PreMoveSourcePath, HarnessBaselineCapture.MovedSourcePath, "the capture keeps the pre-move provenance path that movedPaths records");
 
         var problems = new List<string>();
         var listed = new HashSet<string>(StringComparer.Ordinal);

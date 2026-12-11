@@ -14,6 +14,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using OpaNet.TestFixtures;
+using OpaNet.TestFixtures.Designer;
 
 /// <summary>
 /// The architecture 9.5 behaviour probe against the unmoved <see cref="DesignerHostFactory"/>: every key carries the

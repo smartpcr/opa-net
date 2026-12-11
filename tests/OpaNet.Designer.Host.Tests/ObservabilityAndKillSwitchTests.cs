@@ -18,6 +18,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using OpaNet.Rego;
 using OpaNet.Rego.LanguageServer;
 using OpaNet.Rego.LanguageServer.Protocol;
+using OpaNet.TestFixtures.Designer;
 using StreamJsonRpc;
 
 /// <summary>

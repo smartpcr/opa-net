@@ -18,14 +18,15 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using OpaNet.Designer.Host.Tests;
 using OpaNet.TestFixtures;
+using OpaNet.TestFixtures.Designer;
 using Reqnroll;
 
 /// <summary>
 /// Step definitions for <c>designer-host-capture-tooling.feature</c> (story harness:IMPLEMENT-E2E-USING-, Phase "Network
 /// Host Telemetry and Store Actions H4", Stage 5.2 Designer Host Capture Tooling). <see cref="DesignerHostBehaviorProbe"/>
-/// and <see cref="HarnessBaselineCapture"/> run in-process from the built <c>OpaNet.Designer.Host.Tests</c> against the
-/// unmoved <see cref="DesignerHostFactory"/> on <see cref="TestServer"/>; every probe root and output directory is a
-/// <see cref="TempDirFixture"/>. Stage 5.3 moves the factory to <c>OpaNet.TestFixtures</c> and updates these steps (D-26 (c)).
+/// and <see cref="HarnessBaselineCapture"/> run in-process from the built <c>OpaNet.Designer.Host.Tests</c> against
+/// <see cref="DesignerHostFactory"/>, which Stage 5.3 moved to <c>OpaNet.TestFixtures.Designer</c> (D-26 (c), D-33), on
+/// <see cref="TestServer"/>; every probe root and output directory is a <see cref="TempDirFixture"/>.
 /// </summary>
 [Binding]
 [Scope(Feature = FeatureTitle)]
@@ -92,7 +93,8 @@ public sealed class DesignerHostCaptureToolingSteps
         workspaceRoot.Should().Be(DesignerHostBehaviorProbe.RootToken + "/ws");
         typeof(DesignerHostFactory).GetConstructors().Should().ContainSingle()
             .Which.GetParameters().Select(p => p.Name).Should().Equal("webRootPath", "configureTestServices", "settings");
-        typeof(BaselineSentinel).Assembly.Should().BeSameAs(typeof(DesignerHostFactory).Assembly, "the sentinel is a test-only service beside the factory");
+        typeof(BaselineSentinel).Assembly.Should().BeSameAs(typeof(DesignerHostBehaviorProbe).Assembly, "the sentinel is a test-only service beside the probe");
+        typeof(BaselineSentinel).Assembly.Should().NotBeSameAs(typeof(DesignerHostFactory).Assembly, "the test-only sentinel stays out of the moved factory's assembly");
     }
 
     [When("DesignerHostBehaviorProbe runs under that probe root")]
@@ -150,15 +152,21 @@ public sealed class DesignerHostCaptureToolingSteps
 
     // ---------------- Capture is deterministic ----------------
 
-    [Given("the DesignerHostFactory in {string}, not yet moved to {string}")]
-    public void GivenTheUnmovedFactory(string holder, string destination)
+    [Given("the DesignerHostFactory in {string}, the capture in {string}, and no DesignerHostFactory in {string}")]
+    public void GivenTheMovedFactory(string holder, string captureHolder, string fixtures)
     {
-        typeof(DesignerHostFactory).Assembly.GetName().Name.Should().Be(holder);
-        typeof(HarnessBaselineCapture).Assembly.Should().BeSameAs(typeof(DesignerHostFactory).Assembly, "the capture runs beside the unmoved factory");
-        typeof(TempDirFixture).Assembly.GetName().Name.Should().Be(destination);
-        typeof(TempDirFixture).Assembly.GetTypes().Should().NotContain(t => t.Name == nameof(DesignerHostFactory), "Stage 5.3 has not moved it yet");
+        var factoryAssembly = typeof(DesignerHostFactory).Assembly;
+        var captureAssembly = typeof(HarnessBaselineCapture).Assembly;
+        factoryAssembly.GetName().Name.Should().Be(holder);
+        captureAssembly.GetName().Name.Should().Be(captureHolder);
+        captureAssembly.Should().NotBeSameAs(factoryAssembly, "Stage 5.3 moved the factory out of the capture's test assembly (D-33 (a))");
+        typeof(TempDirFixture).Assembly.GetName().Name.Should().Be(fixtures);
+        typeof(TempDirFixture).Assembly.GetTypes().Should().NotContain(t => t.Name == nameof(DesignerHostFactory), "the product-side factory never enters the harness-side fixtures");
+        HarnessBaselineCapture.MovedTypes.Should().NotBeEmpty().And.OnlyContain(t => t.Assembly == factoryAssembly);
         HarnessBaselineCapture.MovedTypes[0].Should().Be(typeof(DesignerHostFactory));
-        File.Exists(HarnessBaselineCapture.SourcePath()).Should().BeTrue();
+        var sourcePath = HarnessBaselineCapture.SourcePath();
+        File.Exists(sourcePath).Should().BeTrue();
+        sourcePath.Replace('\\', '/').Should().EndWith("/" + HarnessBaselineCapture.CurrentSourcePath);
     }
 
     [Given("{string} unset, as on the gate")]
@@ -249,7 +257,7 @@ public sealed class DesignerHostCaptureToolingSteps
     [Then("the source baseline is a byte copy of {string} and the other three are UTF-8 without a BOM with LF line ends")]
     public void ThenTheEncodingsHold(string sourcePath)
     {
-        HarnessBaselineCapture.MovedSourcePath.Should().Be(sourcePath);
+        HarnessBaselineCapture.CurrentSourcePath.Should().Be(sourcePath);
         var source = File.ReadAllBytes(Path.Combine([FindRepoRoot(), .. sourcePath.Split('/')]));
         this.Baseline(HarnessBaselineCapture.SourceFile).Should().Equal(source);
 

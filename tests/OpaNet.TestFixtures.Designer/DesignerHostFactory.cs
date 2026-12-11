@@ -4,7 +4,7 @@
 // </copyright>
 // -----------------------------------------------------------------------
 
-namespace OpaNet.Designer.Host.Tests;
+namespace OpaNet.TestFixtures.Designer;
 
 using System.Net.WebSockets;
 using Microsoft.AspNetCore.Hosting;

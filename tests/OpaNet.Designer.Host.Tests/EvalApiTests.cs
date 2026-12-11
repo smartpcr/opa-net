@@ -18,6 +18,7 @@ using OpaNet.Rego.Compiler;
 using OpaNet.Rego.Designer;
 using OpaNet.Rego.Designer.Eval;
 using OpaNet.Rego.Runtime;
+using OpaNet.TestFixtures.Designer;
 
 /// <summary>Stage 7.2 <c>POST /api/v1/eval</c> outcome mapping (tech-spec 7.1).</summary>
 [TestClass]

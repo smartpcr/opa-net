@@ -12,6 +12,7 @@ using FluentAssertions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using OpaNet.Rego.Designer;
 using OpaNet.TestFixtures;
+using OpaNet.TestFixtures.Designer;
 
 /// <summary>Stage 7.2 workspace endpoints over <see cref="FileSystemWorkspaceStore"/> (ETag, If-Match, confinement).</summary>
 [TestClass]

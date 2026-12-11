@@ -12,6 +12,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using OpaNet.TestFixtures;
+using OpaNet.TestFixtures.Designer;
 
 /// <summary>
 /// Capture tooling for the preservation baselines of the <see cref="DesignerHostFactory"/> move (architecture 9.5, move
@@ -49,8 +50,14 @@ public sealed class HarnessBaselineCapture
     /// <summary>The test inventory of this assembly, without infrastructure classes.</summary>
     public const string InventoryFile = "moved-test-inventory.v1.txt";
 
-    /// <summary>The repository-relative path of the file that moves.</summary>
+    /// <summary>
+    /// The repository-relative path of the file that moves, as it was before the move: the provenance that
+    /// <c>baselines.meta.json</c> <c>movedPaths</c> records. A replay at the capture commit runs that commit's own code.
+    /// </summary>
     public const string MovedSourcePath = "tests/OpaNet.Designer.Host.Tests/DesignerHostFactory.cs";
+
+    /// <summary>The repository-relative path of the factory source today, which <see cref="SourcePath"/> reads (D-33 (c)).</summary>
+    public const string CurrentSourcePath = "tests/OpaNet.TestFixtures.Designer/DesignerHostFactory.cs";
 
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
@@ -201,7 +208,7 @@ public sealed class HarnessBaselineCapture
     }
 
     /// <summary>
-    /// Returns the absolute path of <see cref="MovedSourcePath"/> in the checkout this assembly was built from (the
+    /// Returns the absolute path of <see cref="CurrentSourcePath"/> in the checkout this assembly was built from (the
     /// nearest ancestor of the test output directory that holds <c>OpaNet.sln</c>).
     /// </summary>
     public static string SourcePath()
@@ -210,10 +217,10 @@ public sealed class HarnessBaselineCapture
         {
             if (File.Exists(Path.Combine(dir.FullName, "OpaNet.sln")))
             {
-                var path = Path.Combine([dir.FullName, .. MovedSourcePath.Split('/')]);
+                var path = Path.Combine([dir.FullName, .. CurrentSourcePath.Split('/')]);
                 return File.Exists(path)
                     ? path
-                    : throw new FileNotFoundException($"The pre-move factory source {MovedSourcePath} is missing under {dir.FullName}.", path);
+                    : throw new FileNotFoundException($"The factory source {CurrentSourcePath} is missing under {dir.FullName}.", path);
             }
         }
 

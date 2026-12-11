@@ -10,6 +10,7 @@ using System.Net.WebSockets;
 using System.Text.Json;
 using OpaNet.Rego.LanguageServer;
 using OpaNet.Rego.LanguageServer.Protocol;
+using OpaNet.TestFixtures.Designer;
 using StreamJsonRpc;
 
 /// <summary>
