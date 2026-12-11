@@ -56,9 +56,9 @@ Feature: corpus_and_golden_actions_h2_conformance_and_golden_drivers
     @in-process @gate @ES-3.08
     Scenario: Missing source fails loudly
         Given a case begun for "missing-source"
-        And no "scheduler" testdata is embedded in OpaNet.Conformance.Core
-        When conformance.run runs with source "scheduler" and all true
-        Then the step fails with ActionException.Failed naming "scheduler"
+        And no "authz" testdata is embedded in OpaNet.Conformance.Core
+        When conformance.run runs with source "authz" and all true
+        Then the step fails with ActionException.Failed naming "authz"
         And the failure is neither ActionException.Unsupported nor a match false capture
         When golden.compare runs for the missing "fmt" golden "no/such/0/0.rego"
         Then the step fails with ActionException.Failed naming "no/such/0/0.rego"

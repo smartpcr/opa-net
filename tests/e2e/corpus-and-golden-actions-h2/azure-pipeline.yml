@@ -3,7 +3,10 @@
 # (CaptureConformanceBaselines, TestInventory and GoldenComparer in-process over the embedded corpus, and Pester 5 in a
 # child pwsh for the replay's TRX check and the build.yml "Test verify-packages script" step, under TestDrive: and a
 # TempDirFixture), Stage 3.2 Conformance Runner Move and Stage 3.3 Conformance and Golden Drivers (the real
-# conformance.run, golden.compare and syntax.format handlers in-process over the embedded corpus and opa 1.23.0 goldens).
+# conformance.run, golden.compare and syntax.format handlers in-process over the embedded corpus and opa 1.23.0 goldens),
+# and Stage 3.4 Missing Goldens and Vendored Testdata (StaleGoldenTests, OpaNet.Acceptance.UnitTest and CliGoldenTests as
+# child `dotnet test --no-build` runs, regen-goldens.Tests.ps1 in a child pwsh under TestDrive:, and the git history of
+# the Stage 3.4 merge, which needs fetchDepth: 0; no opa binary).
 # Microsoft-hosted agents only: no lab pool, Key Vault, variable group or secret is needed, no job runs docker, and
 # OPANET_CAPTURE_BASELINES is never set (docs/stories/harness-IMPLEMENT-E2E-USING/e2e-scenarios.md, Phase 3 Setup).
 trigger:
