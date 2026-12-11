@@ -1,0 +1,218 @@
+// -----------------------------------------------------------------------
+// <copyright file="GoldenDriver.cs" company="Microsoft Corp.">
+//     Copyright (c) Microsoft Corp. All rights reserved.
+// </copyright>
+// -----------------------------------------------------------------------
+
+namespace OpaNet.Acceptance.Drivers;
+
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Reflection;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Bdd.Suite.Model;
+using OpaNet.Acceptance.Hosting;
+using OpaNet.Acceptance.Support;
+using OpaNet.TestFixtures;
+
+/// <summary>
+/// <c>golden.compare</c> over <see cref="GoldenSet"/> and <see cref="GoldenComparer"/> (architecture 2.10, S3). A
+/// string <c>actual</c> is encoded as UTF-8 without BOM and compared with the golden's committed bytes, raw unless the
+/// step lists <c>normalize</c>; any other <c>actual</c> is compared as parsed JSON with the parsed golden, and the diff
+/// names the first differing JSON pointer. A mismatch is capture data (<c>match: false</c>), never an exception; an
+/// unknown kind or name, or a stale sidecar, fails the step. The driver holds no case resources.
+/// </summary>
+public sealed class GoldenDriver : AcceptanceDriver
+{
+    private static readonly IReadOnlyDictionary<string, GoldenNormalization> Normalizations = new Dictionary<string, GoldenNormalization>(StringComparer.Ordinal)
+    {
+        ["paths"] = GoldenNormalization.Paths,
+        ["newlines"] = GoldenNormalization.Newlines,
+        ["timings"] = GoldenNormalization.Timings,
+        ["versions"] = GoldenNormalization.Versions,
+        ["generatedVars"] = GoldenNormalization.GeneratedVars,
+        ["order"] = GoldenNormalization.Order,
+    };
+
+    private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
+
+    // A golden kind is loaded and checked for staleness once per assembly, then shared by every step.
+    private static readonly ConcurrentDictionary<(Assembly Assembly, string Kind), Lazy<(GoldenSet Set, IReadOnlyList<string> Problems)>> Sets = new();
+
+    private readonly Assembly goldens;
+
+    /// <summary>Initializes a new instance of the <see cref="GoldenDriver"/> class.</summary>
+    /// <param name="context">The case.</param>
+    /// <param name="seams">The deterministic services.</param>
+    /// <param name="goldens">The assembly the goldens are embedded in; this one when <see langword="null"/>.</param>
+    public GoldenDriver(AcceptanceCase context, ServiceSeams seams, Assembly? goldens = null)
+        : base(context, seams)
+    {
+        this.goldens = goldens ?? typeof(GoldenDriver).Assembly;
+    }
+
+    /// <summary>Runs <c>golden.compare</c>.</summary>
+    /// <param name="step">The step.</param>
+    /// <returns>The capture: <c>match, diff</c>.</returns>
+    public OrderedMap Compare(StepReader step)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        var kind = step.RequiredText("kind");
+        var name = step.RequiredText("name");
+        var normalize = ReadNormalize(step);
+        var actual = step.Request.Step!.Value("actual");
+        step.Request.Cancellation.ThrowIfCancellationRequested();
+        var golden = this.Resolve(step, kind, name);
+        var comparison = actual is string text
+            ? GoldenComparer.Compare(golden, Utf8.GetBytes(text), normalize)
+            : CompareJson(step, name, golden, actual, normalize);
+        return CaptureBuilder.For(step.Action)
+            .Set("match", comparison.Match)
+            .Set("diff", comparison.Diff)
+            .Build();
+    }
+
+    private static IReadOnlyList<GoldenNormalization> ReadNormalize(StepReader step)
+    {
+        var names = step.TextList("normalize") ?? [];
+        var result = new List<GoldenNormalization>(names.Count);
+        foreach (var name in names)
+        {
+            result.Add(Normalizations.TryGetValue(name, out var normalization)
+                ? normalization
+                : throw step.Fail($"parameter 'normalize': unknown normalization '{name}'; expected {string.Join(", ", Normalizations.Keys)}"));
+        }
+
+        return result;
+    }
+
+    private static GoldenComparison CompareJson(StepReader step, string name, byte[] golden, object? actual, IReadOnlyList<GoldenNormalization> normalize)
+    {
+        JsonNode? expected;
+        try
+        {
+            expected = JsonNode.Parse(golden);
+        }
+        catch (JsonException e)
+        {
+            throw step.Fail($"golden '{name}' is not JSON, so a non-string 'actual' cannot be compared with it: {e.Message}");
+        }
+
+        var produced = JsonNode.Parse(JsonText.Write(actual, $"{step.Action}.actual"));
+        var leaf = normalize.Where(n => n != GoldenNormalization.Order).ToArray();
+        var diff = FirstDifference(expected, produced, string.Empty, !normalize.Contains(GoldenNormalization.Order), leaf);
+        return new GoldenComparison(diff is null, diff ?? string.Empty);
+    }
+
+    // The first difference between two JSON trees, or null when they are equal: object member order never matters,
+    // array order unless the step lists 'order', and string values are compared after the other normalizations.
+    private static string? FirstDifference(JsonNode? expected, JsonNode? actual, string pointer, bool ordered, IReadOnlyList<GoldenNormalization> leaf)
+    {
+        switch (expected, actual)
+        {
+            case (null, null):
+                return null;
+            case (JsonObject e, JsonObject a):
+                foreach (var (key, value) in e)
+                {
+                    if (!a.TryGetPropertyValue(key, out var other))
+                    {
+                        return $"first difference at JSON pointer '{Pointer(pointer, key)}': expected {Excerpt(value)}, actual has no such member";
+                    }
+
+                    if (FirstDifference(value, other, Pointer(pointer, key), ordered, leaf) is { } inner)
+                    {
+                        return inner;
+                    }
+                }
+
+                return a.Select(m => m.Key).FirstOrDefault(k => !e.ContainsKey(k)) is { } extra
+                    ? $"first difference at JSON pointer '{Pointer(pointer, extra)}': expected no such member, actual {Excerpt(a[extra])}"
+                    : null;
+            case (JsonArray e, JsonArray a) when ordered:
+                for (var i = 0; i < Math.Min(e.Count, a.Count); i++)
+                {
+                    if (FirstDifference(e[i], a[i], Pointer(pointer, i.ToString(CultureInfo.InvariantCulture)), ordered, leaf) is { } inner)
+                    {
+                        return inner;
+                    }
+                }
+
+                return e.Count == a.Count ? null : $"first difference at JSON pointer '{pointer}': expected {e.Count} element(s), actual {a.Count}";
+            case (JsonArray e, JsonArray a):
+                var unmatched = a.ToList();
+                foreach (var element in e)
+                {
+                    var match = unmatched.FindIndex(other => FirstDifference(element, other, pointer, ordered, leaf) is null);
+                    if (match < 0)
+                    {
+                        return $"first difference at JSON pointer '{pointer}' (array order ignored): expected element {Excerpt(element)} is not in actual";
+                    }
+
+                    unmatched.RemoveAt(match);
+                }
+
+                return unmatched.Count == 0 ? null : $"first difference at JSON pointer '{pointer}' (array order ignored): actual element {Excerpt(unmatched[0])} is not expected";
+            case (JsonValue e, JsonValue a) when SameValue(e, a, leaf):
+                return null;
+            default:
+                return $"first difference at JSON pointer '{pointer}': expected {Excerpt(expected)}, actual {Excerpt(actual)}";
+        }
+    }
+
+    private static bool SameValue(JsonValue expected, JsonValue actual, IReadOnlyList<GoldenNormalization> leaf)
+    {
+        var kind = expected.GetValueKind();
+        if (kind != actual.GetValueKind())
+        {
+            return false;
+        }
+
+        return kind switch
+        {
+            JsonValueKind.String => GoldenComparer.Compare(Utf8.GetBytes(expected.GetValue<string>()), Utf8.GetBytes(actual.GetValue<string>()), leaf).Match,
+            JsonValueKind.Number => expected.ToJsonString() == actual.ToJsonString() ||
+                (decimal.TryParse(expected.ToJsonString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var e) &&
+                 decimal.TryParse(actual.ToJsonString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var a) &&
+                 e == a),
+            _ => true,
+        };
+    }
+
+    // RFC 6901: '~' and '/' in a member name are escaped.
+    private static string Pointer(string parent, string token) =>
+        $"{parent}/{token.Replace("~", "~0", StringComparison.Ordinal).Replace("/", "~1", StringComparison.Ordinal)}";
+
+    private static string Excerpt(JsonNode? node)
+    {
+        var json = node?.ToJsonString() ?? "null";
+        return json.Length <= GoldenComparer.ExcerptLength ? json : json[..GoldenComparer.ExcerptLength] + "...";
+    }
+
+    private byte[] Resolve(StepReader step, string kind, string name)
+    {
+        if (!this.goldens.GetManifestResourceNames().Contains($"{EmbeddedCorpus.GoldensPrefix}{kind}.meta.json", StringComparer.Ordinal))
+        {
+            throw step.Fail($"no opa 1.23.0 goldens of kind '{kind}' are embedded; generate them off-gate with scripts/regen-goldens.ps1");
+        }
+
+        var assembly = this.goldens;
+        var (set, problems) = Sets.GetOrAdd((assembly, kind), key => new Lazy<(GoldenSet, IReadOnlyList<string>)>(() =>
+        {
+            var loaded = GoldenSet.Load(key.Assembly, key.Kind);
+            return (loaded, loaded.FindProblems());
+        })).Value;
+        if (problems.Count > 0)
+        {
+            throw step.Fail(
+                $"{kind} goldens are stale ({problems.Count} problem(s)); regenerate off-gate with scripts/regen-goldens.ps1: " +
+                string.Join("; ", problems.Take(5)));
+        }
+
+        return set.TryResolve(name, out var golden)
+            ? golden
+            : throw step.Fail($"kind '{kind}' has no golden '{name}'");
+    }
+}

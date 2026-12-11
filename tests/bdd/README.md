@@ -547,6 +547,31 @@ query once per engine through `IProductEngine.Prepare` (bridge `BridgeQuery`) an
   resourceTags }` (`resource` is `key=value, ...` text) and one measurement per data point, plus `requests`, the
   number of `POST /v1/traces` with a body. `otlp: grpc` fails the step (the fixture serves HTTP/1.1 only).
 
+`ConformanceDriver` (`Drivers/ConformanceDriver.cs`) backs `conformance.run` (Stage 3.3) through
+`IProductHost.RunConformance` (bridge `ProductBridgeHost.Conformance.cs`, harness contracts `ConformanceRunSpec`,
+`ConformanceRunOutcome`; the harness never references `OpaNet.Conformance.Core`, D-26 (d)):
+
+- `source` loads `ConformanceCorpus.Load(ConformanceSource)`; only `corpus` is embedded, so `compilecases`,
+  `scheduler`, `authz` and `integration` fail the step naming the source. `categories` (the corpus directory, the first
+  segment of a case's file) and `cases` (case ids) select cases, unioned, and `all: true` selects every one; no
+  selection, an unknown category or an unknown case id fails the step.
+- Each selected case runs through `ConformanceRunner` against `ConformanceCorpus.Target` (`FacadeConformanceTarget`)
+  with the committed exclusions, or none with `ignoreExclusions: true`, and `ConformanceSummary` tallies them. `fail`
+  counts failed and inconclusive cases (listed in `failures` as `{ id, kind, message }`), `excluded` excluded and
+  skipped ones, and `missingBuiltins` counts the `unsupported_builtin: <name>` reasons.
+- The corpus target's clock is fixed at `2026-01-01T00:00:00Z` and its builder registers every plug-in package, so a
+  different `now` or a `builtinPackages` other than all four is unsupported (PG-17).
+
+`GoldenDriver` (`Drivers/GoldenDriver.cs`) backs `golden.compare` (Stage 3.3) over `GoldenSet.Load(assembly, kind)`
+and `GoldenComparer`; `OpaNet.Acceptance` embeds the goldens under the logical names `Embedded.props` gives them:
+
+- A kind with no embedded `<kind>.meta.json`, a stale kind (the `GoldenSidecar` check, cached per kind) or an unknown
+  `name` fails the step.
+- A string `actual` is compared byte for byte as UTF-8, after the listed `normalize` only. Any other `actual` is
+  compared as JSON with the parsed golden: member order never matters, array order unless `order` is listed, and the
+  diff names the first differing JSON pointer.
+- A mismatch is `match: false` with a non-empty `diff`, never an exception.
+
 Smartpcr.BddSuite 0.8.1 sets `request.Ref` only when the run has a step observer (`suiterun --events`, or a
 `SuiteSession` whose `RunOptions.Observer` implements `IStepObserver`). The generated MSTest code calls
 `Bdd.Suite.Testing.BddSuiteRun`, whose run has none, and no run setting, environment variable or

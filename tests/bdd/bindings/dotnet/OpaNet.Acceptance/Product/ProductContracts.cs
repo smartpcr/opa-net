@@ -56,6 +56,14 @@ public interface IProductHost
     /// <summary>Creates an <c>InMemoryStore</c> over the JSON object <paramref name="dataJson"/>.</summary>
     /// <exception cref="ArgumentException"><paramref name="dataJson"/> is not a JSON object.</exception>
     IProductStore CreateStore(string dataJson);
+
+    /// <summary>
+    /// Runs the selected cases of <c>ConformanceCorpus.Load(ConformanceSource)</c> through <c>ConformanceRunner</c>
+    /// against <c>FacadeConformanceTarget</c> with <c>ConformanceCorpus.Exclusions</c>, and tallies them with
+    /// <c>ConformanceSummary.FromOutcomes</c> (architecture 2.11, D-26 (d)). A source that is not vendored, an unknown
+    /// category or case id is an outcome with <see cref="ConformanceRunOutcome.Error"/>, not an exception.
+    /// </summary>
+    ConformanceRunOutcome RunConformance(ConformanceRunSpec spec);
 }
 
 /// <summary>
@@ -303,3 +311,62 @@ public sealed record BundleReadSpec(string Path, int RegoVersion);
 /// <param name="DataJson">The bundle's merged data, or <see langword="null"/> on error.</param>
 /// <param name="Modules">The module paths, in the order the bundle holds them.</param>
 public sealed record BundleReadOutcome(ProductError? Error, string? ManifestJson, string? DataJson, IReadOnlyList<string> Modules);
+
+/// <summary>A <c>conformance.run</c> request.</summary>
+/// <param name="Source">The case set in lower case: <c>corpus</c>, <c>compilecases</c>, <c>scheduler</c>, <c>authz</c> or <c>integration</c>.</param>
+/// <param name="Categories">Corpus directory names (the first segment of a case's file); every case under each one runs.</param>
+/// <param name="Cases">Case ids (<c>file#note</c>) to run.</param>
+/// <param name="All">Whether every case of <paramref name="Source"/> runs.</param>
+/// <param name="IgnoreExclusions">Whether excluded cases run as well.</param>
+/// <param name="Now">The clock the cases must see, or <see langword="null"/> for the corpus clock.</param>
+/// <param name="Cancellation">Stops the run between two cases.</param>
+public sealed record ConformanceRunSpec(
+    string Source,
+    IReadOnlyList<string> Categories,
+    IReadOnlyList<string> Cases,
+    bool All,
+    bool IgnoreExclusions,
+    DateTimeOffset? Now,
+    CancellationToken Cancellation);
+
+/// <summary>The outcome of a <see cref="IProductHost.RunConformance"/>, the <c>ConformanceSummary</c> counts and every case's outcome.</summary>
+/// <param name="Error">Why nothing ran (a source that is not vendored, an unknown category or case id), or <see langword="null"/>.</param>
+/// <param name="UnsupportedParameter">The step parameter the target cannot honour (<c>now</c>), or <see langword="null"/>.</param>
+/// <param name="FileCount"><c>ConformanceSummary.FileCount</c>.</param>
+/// <param name="CaseCount"><c>ConformanceSummary.CaseCount</c>.</param>
+/// <param name="Pass"><c>ConformanceSummary.PassCount</c>.</param>
+/// <param name="Fail"><c>ConformanceSummary.FailCount</c>.</param>
+/// <param name="Inconclusive"><c>ConformanceSummary.InconclusiveCount</c>.</param>
+/// <param name="Excluded"><c>ConformanceSummary.ExcludedCount</c>.</param>
+/// <param name="Skipped"><c>ConformanceSummary.SkippedCount</c>.</param>
+/// <param name="Unsupported"><c>ConformanceSummary.UnsupportedCount</c>.</param>
+/// <param name="ErrorTextCases"><c>ConformanceSummary.ErrorTextCaseCount</c>.</param>
+/// <param name="ErrorTextPass"><c>ConformanceSummary.ErrorTextPassCount</c>.</param>
+/// <param name="Results">One result per case run, in corpus order.</param>
+public sealed record ConformanceRunOutcome(
+    string? Error,
+    string? UnsupportedParameter,
+    int FileCount,
+    int CaseCount,
+    int Pass,
+    int Fail,
+    int Inconclusive,
+    int Excluded,
+    int Skipped,
+    int Unsupported,
+    int ErrorTextCases,
+    int ErrorTextPass,
+    IReadOnlyList<ConformanceCaseResult> Results)
+{
+    /// <summary>Returns an outcome where nothing ran.</summary>
+    /// <param name="error">Why.</param>
+    /// <param name="unsupportedParameter">The parameter the target cannot honour, if that is why.</param>
+    public static ConformanceRunOutcome Rejected(string? error, string? unsupportedParameter = null) =>
+        new(error, unsupportedParameter, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, []);
+}
+
+/// <summary>One case's <c>ConformanceOutcome</c>.</summary>
+/// <param name="Id">The case id, <c>file#note</c>.</param>
+/// <param name="Kind">The <c>ConformanceOutcomeKind</c> in lower case: <c>passed</c>, <c>failed</c>, <c>excluded</c>, <c>unsupported</c>, <c>inconclusive</c> or <c>skipped</c>.</param>
+/// <param name="Message">The failure text or reason (<c>unsupported_builtin: &lt;name&gt;</c>), or <see langword="null"/> when passed.</param>
+public sealed record ConformanceCaseResult(string Id, string Kind, string? Message);
