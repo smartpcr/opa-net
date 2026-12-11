@@ -72,9 +72,15 @@ switch ("$($argv[0]) $($argv[1])") {
     'run view' { [System.IO.File]::ReadAllText((Join-Path $state 'run-view.json'), $utf8); exit 0 }
     'run watch' { exit 0 }
     'run download' {
-        $source = Join-Path $state "artifacts/$(Get-Option '--name')"
-        if (-not (Test-Path -LiteralPath $source)) { [Console]::Error.WriteLine("no artifact $(Get-Option '--name')"); exit 1 }
-        Copy-Item -Path (Join-Path $source '*') -Destination (Get-Option '--dir') -Recurse
+        # As gh does: several --name values download into <dir>/<name>, one into <dir>; no matching name fails.
+        $names = @(for ($i = 0; $i -lt $argv.Count - 1; $i++) { if ($argv[$i] -ceq '--name') { $argv[$i + 1] } })
+        $found = @($names | Where-Object { Test-Path -LiteralPath (Join-Path $state "artifacts/$_") })
+        if ($found.Count -eq 0) { [Console]::Error.WriteLine("no artifact $($names -join ', ')"); exit 1 }
+        foreach ($name in $found) {
+            $destination = if ($names.Count -gt 1) { Join-Path (Get-Option '--dir') $name } else { Get-Option '--dir' }
+            [void] (New-Item -ItemType Directory -Path $destination -Force)
+            Copy-Item -Path (Join-Path $state "artifacts/$name/*") -Destination $destination -Recurse
+        }
         exit 0
     }
 }
@@ -171,7 +177,7 @@ stages:
         if ($BaseTip) { Write-Text (Join-Path $State 'git-show/origin_main.yaml') $BaseTip }
     }
 
-    function New-Trx([double] $Seconds, [string] $Assembly = 'opanet.acceptance.mstest.dll') {
+    function New-Trx([double] $Seconds, [string] $Assembly = 'opanet.acceptance.mstest.dll', [int] $Total = 1, [int] $Passed = 1, [int] $Failed = 0) {
         $start = [DateTimeOffset]::new(2026, 12, 8, 10, 0, 0, [TimeSpan]::Zero)
         $finish = $start.AddSeconds($Seconds)
         return @"
@@ -179,15 +185,17 @@ stages:
 <TestRun id="$([guid]::NewGuid())" name="sample" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
   <Times creation="$($start.ToString('o'))" queuing="$($start.ToString('o'))" start="$($start.ToString('o'))" finish="$($finish.ToString('o'))" />
   <TestDefinitions><UnitTest name="t" storage="/repo/bin/release/net10.0/$Assembly" id="$([guid]::NewGuid())"><TestMethod codeBase="/repo/$Assembly" className="C" name="t" /></UnitTest></TestDefinitions>
-  <ResultSummary outcome="Completed"><Counters total="1" executed="1" passed="1" failed="0" error="0" notExecuted="0" /></ResultSummary>
+  <ResultSummary outcome="Completed"><Counters total="$Total" executed="$($Passed + $Failed)" passed="$Passed" failed="$Failed" error="0" notExecuted="$($Total - $Passed - $Failed)" /></ResultSummary>
 </TestRun>
 "@
     }
 
     # A completed pull_request run 1001 on $HeadSha (plus an older failed run 900 that must not be picked) whose four
-    # build-and-test jobs concluded success unless $Conclusions overrides one ("os configuration" -> conclusion).
+    # build-and-test jobs concluded success unless $Conclusions overrides one ("os configuration" -> conclusion), and
+    # whose four e2e jobs (Stage 5.7, job/11 to job/14) concluded success unless $E2EConclusions overrides one;
+    # -NoE2E leaves the e2e jobs out.
     function Set-Run([string] $State, [string] $HeadSha = 'hhh111', [string] $Status = 'completed', [hashtable] $Conclusions = @{},
-        [object[]] $ExtraJobs = @(), [string] $Event = 'pull_request', [string] $RunConclusion = 'success') {
+        [object[]] $ExtraJobs = @(), [string] $Event = 'pull_request', [string] $RunConclusion = 'success', [hashtable] $E2EConclusions = @{}, [switch] $NoE2E) {
         $older = [ordered]@{ databaseId = 900; status = 'completed'; conclusion = 'failure'; url = 'https://github.com/smartpcr/opa-net/actions/runs/900'; headSha = $HeadSha }
         $latest = [ordered]@{ databaseId = 1001; status = $Status; conclusion = $(if ($Status -eq 'completed') { $RunConclusion } else { '' }); url = $script:RunUrl; headSha = $HeadSha }
         Write-Json (Join-Path $State 'run-list.json') @($latest, $older)
@@ -197,6 +205,11 @@ stages:
             foreach ($configuration in 'Debug', 'Release') {
                 $conclusion = if ($Conclusions.ContainsKey("$os $configuration")) { $Conclusions["$os $configuration"] } else { 'success' }
                 $jobs.Add([ordered]@{ name = "build-and-test ($os, $configuration)"; status = 'completed'; conclusion = $conclusion; url = "$script:RunUrl/job/$number" })
+                if (-not $NoE2E) {
+                    $conclusion = if ($E2EConclusions.ContainsKey("$os $configuration")) { $E2EConclusions["$os $configuration"] } else { 'success' }
+                    $jobs.Add([ordered]@{ name = "e2e ($os, $configuration)"; status = 'completed'; conclusion = $conclusion; url = "$script:RunUrl/job/$($number + 10)" })
+                }
+
                 $number++
             }
         }
@@ -209,8 +222,11 @@ stages:
     }
 
     # The four test-results artifacts: each an acceptance-expected.json on $ManifestSha (per-leg override in
-    # $ManifestShas), the acceptance TRX $Seconds apart (per-leg override in $Durations), and an unrelated TRX.
-    function Set-Artifacts([string] $State, [string] $ManifestSha = 'hhh111', [hashtable] $ManifestShas = @{}, [hashtable] $Durations = @{}) {
+    # $ManifestShas), the acceptance TRX $Seconds apart (per-leg override in $Durations), and an unrelated TRX. And the
+    # four e2e-results artifacts (Stage 5.7): each one OpaNet.E2E.Tests TRX with total 351, passed 348 and failed 0
+    # (per-leg failed count in $E2EFailed); a leg in $NoE2ETrx holds only an unrelated TRX.
+    function Set-Artifacts([string] $State, [string] $ManifestSha = 'hhh111', [hashtable] $ManifestShas = @{}, [hashtable] $Durations = @{},
+        [hashtable] $E2EFailed = @{}, [string[]] $NoE2ETrx = @()) {
         $defaults = @{ 'ubuntu-latest Debug' = 240; 'ubuntu-latest Release' = 300; 'windows-latest Debug' = 360; 'windows-latest Release' = 420 }
         foreach ($leg in $defaults.Keys) {
             $os, $configuration = $leg -split ' '
@@ -220,6 +236,15 @@ stages:
             Write-Json (Join-Path $directory 'acceptance-expected.json') ([ordered]@{ schema = 'opanet-acceptance-expected/v1'; selection = 'gate'; headSha = $sha; ledgerCases = 0 })
             Write-Text (Join-Path $directory 'runner_acceptance.trx') (New-Trx $seconds)
             Write-Text (Join-Path $directory 'runner_runtime.trx') (New-Trx 5000 'opanet.runtime.tests.dll')
+
+            $e2e = Join-Path $State "artifacts/e2e-results-$os-$configuration"
+            if ($NoE2ETrx -contains $leg) {
+                Write-Text (Join-Path $e2e 'runner_other.trx') (New-Trx 30 'opanet.runtime.tests.dll')
+            }
+            else {
+                $failed = if ($E2EFailed.ContainsKey($leg)) { $E2EFailed[$leg] } else { 0 }
+                Write-Text (Join-Path $e2e 'runner_e2e.trx') (New-Trx 2000 'OpaNet.E2E.Tests.dll' -Total 351 -Passed (348 - $failed) -Failed $failed)
+            }
         }
     }
 
@@ -662,6 +687,11 @@ Describe 'finalize-closing-pr.ps1 -Phase PreMerge: gate evidence (D-13)' {
                 '  - { os: ubuntu-latest, configuration: Release, seconds: 300 }'
                 '  - { os: windows-latest, configuration: Debug, seconds: 360 }'
                 '  - { os: windows-latest, configuration: Release, seconds: 420 }'
+                'e2eRuns[]:'
+                "  - { os: ubuntu-latest, configuration: Debug, url: $script:RunUrl/job/11, total: 351, passed: 348, failed: 0 }"
+                "  - { os: ubuntu-latest, configuration: Release, url: $script:RunUrl/job/12, total: 351, passed: 348, failed: 0 }"
+                "  - { os: windows-latest, configuration: Debug, url: $script:RunUrl/job/13, total: 351, passed: 348, failed: 0 }"
+                "  - { os: windows-latest, configuration: Release, url: $script:RunUrl/job/14, total: 351, passed: 348, failed: 0 }"
                 ''
             ) -join "`n")
         $edits[0] | Should -Not -Match 'budgetOverrun'
@@ -727,6 +757,67 @@ Describe 'finalize-closing-pr.ps1 -Phase PreMerge: gate evidence (D-13)' {
 
         $result.ExitCode | Should -Be 1 -Because $result.Output
         $result.Output | Should -Match 'test-results-windows-latest-Debug'
+        (Get-CallsOf $state 'pr edit').Count | Should -Be 0
+    }
+
+    It 'records four green e2e legs in OS, then configuration order, with no budgetOverrun, and reruns identically (Stage 5.7)' {
+        $state = New-GreenScenario -Durations @{ 'ubuntu-latest Debug' = 100 }
+        # The e2e TRX spans 2000 s on every leg; only build-and-test legs carry the HC-25 budget (D-28 (7)).
+
+        $first = Invoke-Finalize $state @('-PullRequest', '97', '-Phase', 'PreMerge')
+        $second = Invoke-Finalize $state @('-PullRequest', '97', '-Phase', 'PreMerge')
+
+        $first.ExitCode | Should -Be 0 -Because $first.Output
+        $second.ExitCode | Should -Be 0 -Because $second.Output
+        $edits = Get-Written $state
+        $edits.Count | Should -Be 2
+        $edits[1] | Should -BeExactly $edits[0]
+        $block = Get-Block $edits[0]
+        $e2e = @($block.Split("`n") | Select-Object -Skip ([array]::IndexOf($block.Split("`n"), 'e2eRuns[]:') + 1) | Where-Object { $_ -ne '' })
+        $e2e | Should -Be @(
+            "  - { os: ubuntu-latest, configuration: Debug, url: $script:RunUrl/job/11, total: 351, passed: 348, failed: 0 }"
+            "  - { os: ubuntu-latest, configuration: Release, url: $script:RunUrl/job/12, total: 351, passed: 348, failed: 0 }"
+            "  - { os: windows-latest, configuration: Debug, url: $script:RunUrl/job/13, total: 351, passed: 348, failed: 0 }"
+            "  - { os: windows-latest, configuration: Release, url: $script:RunUrl/job/14, total: 351, passed: 348, failed: 0 }"
+        )
+        $edits[0] | Should -Not -Match 'budgetOverrun'
+        @((Get-CallsOf $state 'run download') | Where-Object { $_ -contains 'e2e-results-ubuntu-latest-Debug' }).Count | Should -Be 2 -Because 'each run fetches the four e2e artifacts in one call'
+        @((Get-CallsOf $state 'run download') | ForEach-Object { $call = $_; for ($i = 0; $i -lt $call.Count - 1; $i++) { if ($call[$i] -ceq '--name') { $call[$i + 1] } } } | Where-Object { $_ -like 'e2e-results-*' } | Sort-Object -Unique) |
+            Should -Be @('e2e-results-ubuntu-latest-Debug', 'e2e-results-ubuntu-latest-Release', 'e2e-results-windows-latest-Debug', 'e2e-results-windows-latest-Release')
+    }
+
+    It 'exits 1 naming a red, cancelled or missing e2e job, and edits nothing (Stage 5.7)' -ForEach @(
+        @{ Case = 'failure'; Conclusions = @{ 'windows-latest Release' = 'failure' }; NoE2E = $false; Expected = "job 'e2e (windows-latest, Release)' concluded 'failure'" }
+        @{ Case = 'cancelled'; Conclusions = @{ 'ubuntu-latest Debug' = 'cancelled' }; NoE2E = $false; Expected = "job 'e2e (ubuntu-latest, Debug)' concluded 'cancelled'" }
+        @{ Case = 'no e2e jobs'; Conclusions = @{}; NoE2E = $true; Expected = "job 'e2e (ubuntu-latest, Debug)' appears 0 time(s)" }
+    ) {
+        $state = New-GreenScenario
+        Set-Run $state -E2EConclusions $Conclusions -NoE2E:$NoE2E
+
+        $result = Invoke-Finalize $state @('-PullRequest', '97', '-Phase', 'PreMerge')
+
+        $result.ExitCode | Should -Be 1 -Because $result.Output
+        $result.Output | Should -Match ([regex]::Escape($Expected))
+        if ($NoE2E) { $result.Output | Should -Match ([regex]::Escape("job 'e2e (windows-latest, Release)' appears 0 time(s)")) }
+        (Get-CallsOf $state 'pr edit').Count | Should -Be 0
+        (Get-CallsOf $state 'run download').Count | Should -Be 0
+    }
+
+    It 'exits 1 naming an e2e-results artifact without an OpaNet.E2E.Tests TRX, or whose TRX failed, and edits nothing (Stage 5.7)' -ForEach @(
+        @{ Case = 'no E2E TRX'; NoE2ETrx = @('ubuntu-latest Release'); E2EFailed = @{}; Missing = $false; Expected = 'e2e-results-ubuntu-latest-Release: expected one OpaNet.E2E.Tests.dll TRX, found 0' }
+        @{ Case = 'failed 2'; NoE2ETrx = @(); E2EFailed = @{ 'ubuntu-latest Release' = 2 }; Missing = $false; Expected = 'e2e-results-ubuntu-latest-Release: runner_e2e.trx has failed 2, expected 0' }
+        @{ Case = 'artifact missing, the other three downloaded'; NoE2ETrx = @(); E2EFailed = @{}; Missing = $true; Expected = 'e2e-results-ubuntu-latest-Release: expected one OpaNet.E2E.Tests.dll TRX, found 0' }
+    ) {
+        $state = New-GreenScenario
+        Remove-Item -LiteralPath (Join-Path $state 'artifacts/e2e-results-ubuntu-latest-Release') -Recurse
+        Set-Artifacts $state -NoE2ETrx $NoE2ETrx -E2EFailed $E2EFailed
+        if ($Missing) { Remove-Item -LiteralPath (Join-Path $state 'artifacts/e2e-results-ubuntu-latest-Release') -Recurse }
+
+        $result = Invoke-Finalize $state @('-PullRequest', '97', '-Phase', 'PreMerge')
+
+        $result.ExitCode | Should -Be 1 -Because $result.Output
+        $result.Output | Should -Match ([regex]::Escape($Expected))
+        $result.Output | Should -Not -Match 'property Count cannot be found'
         (Get-CallsOf $state 'pr edit').Count | Should -Be 0
     }
 

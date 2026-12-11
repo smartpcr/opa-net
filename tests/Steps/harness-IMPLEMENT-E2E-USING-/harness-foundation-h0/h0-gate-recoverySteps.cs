@@ -131,9 +131,15 @@ public sealed class H0GateRecoverySteps
                 exit 0
             }
             'run download' {
-                $source = Join-Path $state "artifacts/$(Get-Option '--name')"
-                if (-not (Test-Path -LiteralPath $source)) { [Console]::Error.WriteLine("no artifact $(Get-Option '--name')"); exit 1 }
-                Copy-Item -Path (Join-Path $source '*') -Destination (Get-Option '--dir') -Recurse
+                # As gh does: several --name values download into <dir>/<name>, one into <dir>; no matching name fails.
+                $names = @(for ($i = 0; $i -lt $argv.Count - 1; $i++) { if ($argv[$i] -ceq '--name') { $argv[$i + 1] } })
+                $found = @($names | Where-Object { Test-Path -LiteralPath (Join-Path $state "artifacts/$_") })
+                if ($found.Count -eq 0) { [Console]::Error.WriteLine("no artifact $($names -join ', ')"); exit 1 }
+                foreach ($name in $found) {
+                    $destination = if ($names.Count -gt 1) { Join-Path (Get-Option '--dir') $name } else { Get-Option '--dir' }
+                    [void] (New-Item -ItemType Directory -Path $destination -Force)
+                    Copy-Item -Path (Join-Path $state "artifacts/$name/*") -Destination $destination -Recurse
+                }
                 exit 0
             }
         }
@@ -686,6 +692,7 @@ public sealed class H0GateRecoverySteps
             }
         }
 
+        this.AddGreenE2ELegs(jobs, 11);
         var run = new JsonObject { ["databaseId"] = 1001, ["status"] = "completed", ["conclusion"] = conclusion, ["url"] = RunUrl, ["headSha"] = head };
         this.WriteJson("run-list.json", new JsonArray(run.DeepClone()));
         run["jobs"] = jobs;
@@ -1086,6 +1093,7 @@ public sealed class H0GateRecoverySteps
             }
         }
 
+        this.AddGreenE2ELegs(jobs, evidence.Count + 1);
         var run = new JsonObject
         {
             ["databaseId"] = 1001, ["status"] = "completed", ["conclusion"] = evidence.All(l => l.Conclusion == "success") ? "success" : "failure",
@@ -1160,17 +1168,37 @@ public sealed class H0GateRecoverySteps
 
         """);
 
-    private static string NewTrx(double seconds)
+    private static string NewTrx(double seconds, string assembly = "opanet.acceptance.mstest.dll", int total = 1, int passed = 1)
     {
         var start = new DateTimeOffset(2026, 12, 8, 10, 0, 0, TimeSpan.Zero);
         return $"""
             <?xml version="1.0" encoding="utf-8"?>
             <TestRun id="{Guid.NewGuid()}" name="e2e" xmlns="{TrxNamespace}">
               <Times creation="{start:o}" queuing="{start:o}" start="{start:o}" finish="{start.AddSeconds(seconds):o}" />
-              <TestDefinitions><UnitTest name="t" storage="/repo/bin/release/net10.0/opanet.acceptance.mstest.dll" id="{Guid.NewGuid()}"><TestMethod codeBase="/repo/opanet.acceptance.mstest.dll" className="C" name="t" /></UnitTest></TestDefinitions>
-              <ResultSummary outcome="Completed"><Counters total="1" executed="1" passed="1" failed="0" error="0" notExecuted="0" /></ResultSummary>
+              <TestDefinitions><UnitTest name="t" storage="/repo/bin/release/net10.0/{assembly}" id="{Guid.NewGuid()}"><TestMethod codeBase="/repo/{assembly}" className="C" name="t" /></UnitTest></TestDefinitions>
+              <ResultSummary outcome="Completed"><Counters total="{total}" executed="{passed}" passed="{passed}" failed="0" error="0" notExecuted="{total - passed}" /></ResultSummary>
             </TestRun>
             """;
+    }
+
+    // Stage 5.7 (D-28 (4)): the four green e2e jobs every green pull_request run carries, databaseIds from
+    // firstDatabaseId, each with its e2e-results-<os>-<cfg> artifact holding one OpaNet.E2E.Tests TRX.
+    private void AddGreenE2ELegs(JsonArray jobs, int firstDatabaseId)
+    {
+        var id = firstDatabaseId;
+        foreach (var os in GateOses)
+        {
+            foreach (var configuration in GateConfigurations)
+            {
+                jobs.Add(new JsonObject
+                {
+                    ["databaseId"] = id, ["name"] = $"e2e ({os}, {configuration})", ["status"] = "completed", ["conclusion"] = "success",
+                    ["url"] = $"{RunUrl}/job/{id}",
+                });
+                this.WriteText($"artifacts/e2e-results-{os}-{configuration}/runner_e2e.trx", NewTrx(2000, "OpaNet.E2E.Tests.dll", total: 351, passed: 348));
+                id++;
+            }
+        }
     }
 
     private static string Normalize(string text) => text.Replace("\r\n", "\n", StringComparison.Ordinal);
