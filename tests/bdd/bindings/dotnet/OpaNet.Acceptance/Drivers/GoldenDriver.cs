@@ -40,19 +40,35 @@ public sealed class GoldenDriver : AcceptanceDriver
 
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
-    // A golden kind is loaded and checked for staleness once per assembly, then shared by every step.
-    private static readonly ConcurrentDictionary<(Assembly Assembly, string Kind), Lazy<(GoldenSet Set, IReadOnlyList<string> Problems)>> Sets = new();
+    private static readonly Func<string, GoldenSet?> EmbeddedGoldens = FromAssembly(typeof(GoldenDriver).Assembly);
 
-    private readonly Assembly goldens;
+    // A golden kind is loaded and checked for staleness once per loader, then shared by every step.
+    private static readonly ConcurrentDictionary<(Func<string, GoldenSet?> Loader, string Kind), Lazy<(GoldenSet? Set, IReadOnlyList<string> Problems)>> Sets = new();
+
+    private readonly Func<string, GoldenSet?> goldens;
 
     /// <summary>Initializes a new instance of the <see cref="GoldenDriver"/> class.</summary>
     /// <param name="context">The case.</param>
     /// <param name="seams">The deterministic services.</param>
-    /// <param name="goldens">The assembly the goldens are embedded in; this one when <see langword="null"/>.</param>
-    public GoldenDriver(AcceptanceCase context, ServiceSeams seams, Assembly? goldens = null)
+    /// <param name="goldens">
+    /// Loads a golden kind, or returns <see langword="null"/> when there are no goldens of that kind; the goldens
+    /// embedded in this assembly when <see langword="null"/>. Results are cached per loader instance and kind.
+    /// </param>
+    public GoldenDriver(AcceptanceCase context, ServiceSeams seams, Func<string, GoldenSet?>? goldens = null)
         : base(context, seams)
     {
-        this.goldens = goldens ?? typeof(GoldenDriver).Assembly;
+        this.goldens = goldens ?? EmbeddedGoldens;
+    }
+
+    /// <summary>A golden loader over the goldens embedded in <paramref name="assembly"/>.</summary>
+    /// <param name="assembly">The assembly the goldens are embedded in.</param>
+    /// <returns>A loader returning <see langword="null"/> for a kind with no embedded <c>&lt;kind&gt;.meta.json</c>.</returns>
+    public static Func<string, GoldenSet?> FromAssembly(Assembly assembly)
+    {
+        ArgumentNullException.ThrowIfNull(assembly);
+        return kind => assembly.GetManifestResourceNames().Contains($"{EmbeddedCorpus.GoldensPrefix}{kind}.meta.json", StringComparer.Ordinal)
+            ? GoldenSet.Load(assembly, kind)
+            : null;
     }
 
     /// <summary>Runs <c>golden.compare</c>.</summary>
@@ -256,17 +272,16 @@ public sealed class GoldenDriver : AcceptanceDriver
 
     private byte[] Resolve(StepReader step, string kind, string name)
     {
-        if (!this.goldens.GetManifestResourceNames().Contains($"{EmbeddedCorpus.GoldensPrefix}{kind}.meta.json", StringComparer.Ordinal))
+        var (set, problems) = Sets.GetOrAdd((this.goldens, kind), key => new Lazy<(GoldenSet?, IReadOnlyList<string>)>(() =>
+        {
+            var loaded = key.Loader(key.Kind);
+            return (loaded, loaded?.FindProblems() ?? []);
+        })).Value;
+        if (set is null)
         {
             throw step.Fail($"no opa 1.23.0 goldens of kind '{kind}' are embedded; generate them off-gate with scripts/regen-goldens.ps1");
         }
 
-        var assembly = this.goldens;
-        var (set, problems) = Sets.GetOrAdd((assembly, kind), key => new Lazy<(GoldenSet, IReadOnlyList<string>)>(() =>
-        {
-            var loaded = GoldenSet.Load(key.Assembly, key.Kind);
-            return (loaded, loaded.FindProblems());
-        })).Value;
         if (problems.Count > 0)
         {
             throw step.Fail(

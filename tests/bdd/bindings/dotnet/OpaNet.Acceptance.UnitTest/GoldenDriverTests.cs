@@ -168,6 +168,60 @@ public sealed class GoldenDriverTests
     }
 
     [TestMethod]
+    [DataRow(false, "authz.rego: input SHA-256 is")]
+    [DataRow(true, "gone.json: golden listed in cli.meta.json is missing")]
+    public void Compare_StaleGoldenSet_FailsTheStepOnEveryCallAndLoadsTheKindOnce(bool listMissingGolden, string problem)
+    {
+        var input = Encoding.UTF8.GetBytes("package authz\n");
+        var listed = new Dictionary<string, GoldenEntry>(StringComparer.Ordinal) { ["out.json"] = new() { Inputs = ["authz.rego"] } };
+        if (listMissingGolden)
+        {
+            listed["gone.json"] = new() { Inputs = ["authz.rego"] };
+        }
+
+        var sidecar = new GoldenSidecar
+        {
+            Schema = 1,
+            Kind = "cli",
+            Opa = EmbeddedCorpus.OpaVersion,
+            Golden = "cli/",
+            InputRoot = "cli/",
+            Layout = GoldenSidecar.ExplicitLayout,
+            Inputs = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["authz.rego"] = listMissingGolden ? EmbeddedCorpus.Sha256Hex(input) : new string('0', 64),
+            },
+            Goldens = listed,
+        };
+        var set = new GoldenSet(
+            sidecar,
+            new Dictionary<string, byte[]>(StringComparer.Ordinal) { ["authz.rego"] = input },
+            new Dictionary<string, byte[]>(StringComparer.Ordinal) { ["out.json"] = Encoding.UTF8.GetBytes("{}") });
+        var loads = 0;
+        GoldenSet? Loader(string kind)
+        {
+            loads++;
+            return kind == "cli" ? set : null;
+        }
+
+        Func<string, GoldenSet?> loader = Loader;
+
+        for (var call = 0; call < 2; call++)
+        {
+            var run = FakeActionRequest.NewRun();
+            var request = FakeActionRequest.For("golden.compare", "kind: cli\nname: out.json\nactual: x", run);
+            var context = run.Begin(CaseKey.From(request));
+
+            var act = () => new Drivers.GoldenDriver(context, ServiceSeams.Default(), loader).Compare(StepReader.For(request));
+
+            act.Should().Throw<ActionException>().Which.Message.Should()
+                .Contain("cli goldens are stale (1 problem(s))").And.Contain("scripts/regen-goldens.ps1").And.Contain(problem);
+        }
+
+        loads.Should().Be(1, "a kind's staleness is checked once per loader and the failure is cached");
+    }
+
+    [TestMethod]
     public void Compare_HoldsNoCaseResources_SoCaseEndHasNothingToRelease()
     {
         var run = FakeActionRequest.NewRun();
