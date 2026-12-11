@@ -32,7 +32,7 @@ stages:
   - id: stage-h2
     kind: harness
     status: closed
-    closedIn: pr-166
+    closedIn: pr-167
     needs: [stage-h1]
     owes: 53
     provides: [conformance.run, golden.compare]
