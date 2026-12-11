@@ -1,7 +1,9 @@
 # Azure Pipelines twin of .github/workflows/e2e-network-host-telemetry-and-store-actions-h4.yml.
 # Story harness:IMPLEMENT-E2E-USING-, Phase 5 "Network Host Telemetry and Store Actions H4", Stage 5.1 Loopback HTTP
 # Fixture and Stub Driver (the real case.* and httpstub.* handlers in-process, each stub a LoopbackHttpFixture on
-# 127.0.0.1:0 inside the test process, and TestHygieneTests over the checkout, read-only).
+# 127.0.0.1:0 inside the test process, and TestHygieneTests over the checkout, read-only) and Stage 5.7 E2E Suite Opt In
+# Job (no child test run: dotnet msbuild on the opt-in target, WorkflowGuardTests' rules in-process, finalize-closing-pr.ps1
+# under pwsh against gh/git shims, git ls-files over the checkout).
 # Microsoft-hosted agents only: no lab pool, Key Vault, variable group or secret is needed, and no job runs docker
 # (docs/stories/harness-IMPLEMENT-E2E-USING/e2e-scenarios.md, Phase 5 Setup).
 trigger:

@@ -1,10 +1,12 @@
 # E2E for story harness:IMPLEMENT-E2E-USING-, Phase 5 "Network Host Telemetry and Store Actions H4", Stage 5.1 Loopback
-# HTTP Fixture and Stub Driver.
+# HTTP Fixture and Stub Driver and Stage 5.7 E2E Suite Opt In Job.
 # Setup (docs/stories/harness-IMPLEMENT-E2E-USING/e2e-scenarios.md, Phase 5): Type compose, but no CI job runs docker or
 # the compose file (tests/e2e/h4-network-host-store/docker-compose.yml is an optional local Linux reproduction only).
 # Stage 5.1 runs the real case.* and httpstub.* handlers in-process: each stub is a LoopbackHttpFixture, Kestrel inside
 # the test process on 127.0.0.1:0 (the OS assigns the port), reached by an HttpClient over loopback only. The hygiene
 # scenario runs TestHygieneTests from the built OpaNet.Syntax.Tests over the checkout, read-only. No scenario skips.
+# Stage 5.7 starts no child test run (D-28 (8) (d)): dotnet msbuild on the opt-in target only, WorkflowGuardTests' rules
+# in-process, finalize-closing-pr.ps1 under pwsh against gh/git shims, and git ls-files over the checkout.
 # GitHub-hosted runners only, no secrets, nothing here publishes packages.
 #   - e2e: the Reqnroll scenarios of tests/Features/harness-IMPLEMENT-E2E-USING-/network-host-telemetry-and-store-actions-h4
 #          on both OSes, Debug and Release.
