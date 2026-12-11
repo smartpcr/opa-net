@@ -14,7 +14,8 @@ Feature: corpus_and_golden_actions_h2_h2_case_switch_on
     Restore dependencies step (`dotnet restore OpaNet.sln`, the only step that may use the network), then Build
     (`dotnet build OpaNet.sln --no-restore`), then Test (`dotnet test OpaNet.sln --no-build --logger trx` with
     OPANET_ACCEPTANCE_JOURNAL), then the Verify acceptance run identity and Check the acceptance TRX files steps. The
-    steps are read from the workflow and run from the repository root, with the job's TestResults folder in a
+    steps are read from the workflow at HEAD and run in a detached git worktree of HEAD inside a TempDirFixture, so
+    the job's build never overwrites assemblies the test host has loaded; the job's TestResults folder is in that
     TempDirFixture (service:vstest-trx). The corpus and the opa 1.23.0 goldens are embedded resources, so the goldens
     alone carry every "same as OPA" claim. The repo-tree scenarios run the built suiterun, LedgerTests and git over the
     checkout read-only (fetch-depth: 0; service:repo-tree). The e2e workflow runs every scenario on all four legs

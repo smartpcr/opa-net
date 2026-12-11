@@ -24,9 +24,9 @@ using Reqnroll;
 /// <summary>
 /// Step definitions for <c>h2-case-switch-on.feature</c> (story harness:IMPLEMENT-E2E-USING-, Phase "Corpus and Golden
 /// Actions H2", Stage 3.5 H2 Case Switch On). The gate scenarios share one replay per test run of the <c>build-and-test</c>
-/// job of <c>.github/workflows/build.yml</c>: its Build, Test, Verify and Check-TRX steps, read from the workflow and run
-/// from the repository root with this leg's configuration, the job's <c>TestResults</c> folder mapped into a
-/// <see cref="TempDirFixture"/>. The repo-tree scenarios read the checkout and git only (D-35): the ledger scenario runs the
+/// job of <c>.github/workflows/build.yml</c>: its Build, Test, Verify and Check-TRX steps, read from the workflow at HEAD and run
+/// with this leg's configuration in a detached worktree of HEAD inside a <see cref="TempDirFixture"/> (so the job's build
+/// never overwrites assemblies this test host loaded), the job's <c>TestResults</c> folder mapped into that fixture. The repo-tree scenarios read the checkout and git only (D-35): the ledger scenario runs the
 /// built <c>suiterun</c> and <c>LedgerTests</c> and reads #167's HC-23 moves from its merge commit and first parent; the
 /// provenance and audit-note scenarios read the committed author replay and the #167 audit note, and start no <c>gh</c>;
 /// the PG-13 scenario reads line 60 of the H3 feature against <c>suiterun ledger report</c>. Nothing skips.
@@ -104,7 +104,7 @@ public sealed class H2CaseSwitchOnSteps
     {
         if (gate.IsValueCreated && gate.Value.IsCompletedSuccessfully)
         {
-            gate.Value.Result.Root.Dispose();
+            RemoveReplay(gate.Value.Result.Root, gate.Value.Result.Checkout);
         }
 
         gate = NewGate();
@@ -690,11 +690,25 @@ public sealed class H2CaseSwitchOnSteps
     private static async Task<GateRun> RunGateAsync()
     {
         var root = new TempDirFixture();
+        string? checkout = null;
         try
         {
+            // The job builds its checkout's commit. The replay checks HEAD out into a detached worktree of its own, so its
+            // bin and obj folders are never the ones whose assemblies this test host has loaded (Windows locks those).
+            var head = (await Git("rev-parse", "HEAD")).StdOut.Trim();
+            head.Should().MatchRegex("^[0-9a-f]{40}$");
+            var dirty = await Git("status", "--porcelain", "--untracked-files=no");
+            if (dirty.StdOut.Trim().Length > 0)
+            {
+                Console.WriteLine($"build-and-test replay: builds HEAD {head}; uncommitted changes in the checkout are not part of it:\n{dirty.StdOut}");
+            }
+
+            checkout = root.Combine("s");
+            var add = await Git("worktree", "add", "--detach", checkout, head);
+            add.ExitCode.Should().Be(0, add.Describe());
             var results = root.Combine("TestResults");
             results.Should().NotContainAny([" ", "\t", "'", "\""], "the replay substitutes the folder into the steps' command lines unquoted");
-            var job = WorkflowJob(File.ReadAllText(RepoPath(BuildWorkflow)), GateJob);
+            var job = WorkflowJob(File.ReadAllText(Path.Combine(checkout, ".github", "workflows", "build.yml")), GateJob);
             var variables = new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 ["env.SOLUTION_FILE"] = Regex.Match(job, @"^    env:\n(?:      .*\n)*?      SOLUTION_FILE: (?<v>\S+)$", RegexOptions.Multiline).Groups["v"].Value,
@@ -734,8 +748,11 @@ public sealed class H2CaseSwitchOnSteps
                     }
                 }
 
+                info.WorkingDirectory = checkout;
                 StripRunnerEnvironment(info);
                 info.Environment.Remove(AcceptanceBinding.FsRootVariable);
+                // No MSBuild node outlives its step holding files of the worktree that RemoveReplay deletes.
+                info.Environment["MSBUILDDISABLENODEREUSE"] = "1";
                 foreach (var (key, value) in step.Env)
                 {
                     // A github.* or secrets.* value (the restore's NuGet credentials) is the runner's own: inherited.
@@ -748,13 +765,24 @@ public sealed class H2CaseSwitchOnSteps
                 steps[name] = await RunAsync(info, ProcessTimeout);
             }
 
-            return new GateRun(root, results, steps, ParseLastJsonObject(steps[GateSteps[3]].StdOut)?.AsObject(), FindTrx(results, $"{MsTestProject}.dll"));
+            return new GateRun(root, checkout, results, steps, ParseLastJsonObject(steps[GateSteps[3]].StdOut)?.AsObject(), FindTrx(results, $"{MsTestProject}.dll"));
         }
         catch
         {
-            root.Dispose();
+            RemoveReplay(root, checkout);
             throw;
         }
+    }
+
+    private static void RemoveReplay(TempDirFixture root, string? checkout)
+    {
+        if (checkout is not null && Directory.Exists(checkout))
+        {
+            var remove = Git("worktree", "remove", "--force", checkout).GetAwaiter().GetResult();
+            remove.ExitCode.Should().Be(0, remove.Describe());
+        }
+
+        root.Dispose();
     }
 
     // The block of a top-level job of a workflow, line endings normalized.
@@ -1171,7 +1199,7 @@ public sealed class H2CaseSwitchOnSteps
 
     private sealed record StageInfo(bool IsClosed, string? ClosedIn, int Owes, List<string> Cases);
 
-    private sealed record GateRun(TempDirFixture Root, string Results, IReadOnlyDictionary<string, ProcessRun> Steps, JsonObject? Verification, XDocument MsTestTrx);
+    private sealed record GateRun(TempDirFixture Root, string Checkout, string Results, IReadOnlyDictionary<string, ProcessRun> Steps, JsonObject? Verification, XDocument MsTestTrx);
 
     private sealed record ProcessRun(string Command, int ExitCode, string StdOut, string StdErr)
     {
