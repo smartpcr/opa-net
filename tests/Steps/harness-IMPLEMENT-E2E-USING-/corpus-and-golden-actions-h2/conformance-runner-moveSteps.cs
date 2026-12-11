@@ -8,6 +8,7 @@ namespace Forge.Tests.Stories.harness_IMPLEMENT_E2E_USING_.corpus_and_golden_act
 
 using System.Collections;
 using System.Collections.Concurrent;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
@@ -49,7 +50,8 @@ public sealed class ConformanceRunnerMoveSteps
     private const string PlaceholderBlock = "<!-- baseline-replay:begin -->pending-review<!-- baseline-replay:end -->";
     private const string EvidenceFile = "tests/Features/harness-IMPLEMENT-E2E-USING-/corpus-and-golden-actions-h2/conformance-runner-move.pr-evidence.md";
 
-    private static readonly TimeSpan RunTimeout = TimeSpan.FromMinutes(15);
+    private static readonly TimeSpan RunTimeout = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan GitTimeout = TimeSpan.FromMinutes(1);
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
     private static readonly Regex CommitId = new("^(?:[0-9a-f]{40}|[0-9a-f]{64})$", RegexOptions.CultureInvariant);
 
@@ -660,25 +662,70 @@ public sealed class ConformanceRunnerMoveSteps
 
     private static async Task<(int ExitCode, string Output)> Git(params string[] args)
     {
-        var info = new ProcessStartInfo("git")
-        {
-            WorkingDirectory = RepoRoot,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
+        var info = NewStartInfo("git");
         info.ArgumentList.Add("--no-pager");
         foreach (var arg in args)
         {
             info.ArgumentList.Add(arg);
         }
 
-        using var process = Process.Start(info) ?? throw new InvalidOperationException("git did not start.");
-        var stdout = process.StandardOutput.ReadToEndAsync();
-        var stderr = process.StandardError.ReadToEndAsync();
-        await process.WaitForExitAsync();
-        return (process.ExitCode, await stdout + await stderr);
+        info.Environment["GIT_TERMINAL_PROMPT"] = "0";
+        var (exitCode, console) = await RunProcessAsync(info, GitTimeout);
+        return (exitCode, console);
+    }
+
+    private static ProcessStartInfo NewStartInfo(string fileName) => new(fileName)
+    {
+        WorkingDirectory = RepoRoot,
+        RedirectStandardOutput = true,
+        RedirectStandardError = true,
+        RedirectStandardInput = true,
+        UseShellExecute = false,
+        CreateNoWindow = true,
+    };
+
+    // Exit and both output pipes share one budget: a grandchild (MSBuild node or server, compiler server) that outlives
+    // the process and holds its pipes fails the scenario within the limit instead of stalling the whole test run.
+    private static async Task<(int ExitCode, string Console)> RunProcessAsync(ProcessStartInfo info, TimeSpan limit)
+    {
+        var command = $"{Path.GetFileNameWithoutExtension(info.FileName)} {string.Join(' ', info.ArgumentList.Select(a => a.Contains(' ') ? $"\"{a}\"" : a))}";
+        Process process;
+        try
+        {
+            process = Process.Start(info) ?? throw new InvalidOperationException($"{info.FileName} did not start.");
+        }
+        catch (Win32Exception exception)
+        {
+            throw new InvalidOperationException($"'{info.FileName}' could not be started; it must be on PATH for this scenario (no skip).", exception);
+        }
+
+        using (process)
+        {
+            // stdin is closed at once, so no child can wait on the gate's own console or pipe.
+            process.StandardInput.Close();
+            using var timeout = new CancellationTokenSource(limit);
+            var stdout = process.StandardOutput.ReadToEndAsync(timeout.Token);
+            var stderr = process.StandardError.ReadToEndAsync(timeout.Token);
+            try
+            {
+                await Task.WhenAll(process.WaitForExitAsync(timeout.Token), stdout, stderr);
+            }
+            catch (OperationCanceledException)
+            {
+                try
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+                catch (InvalidOperationException)
+                {
+                    // Already exited; only a grandchild held the pipes.
+                }
+
+                throw new TimeoutException($"{command} did not finish within {limit}.");
+            }
+
+            return (process.ExitCode, await stdout + await stderr);
+        }
     }
 
     // Runs a HarnessBaselineTests method in-process with an in-memory TestContext; records its failure, returns its log.
@@ -724,14 +771,7 @@ public sealed class ConformanceRunnerMoveSteps
 
         // --no-build: built in this configuration by this project's references; a nested build would race the outer
         // gate for obj/. The project's own VSTestTestCaseFilter still applies.
-        var info = new ProcessStartInfo(DotnetCommand())
-        {
-            WorkingDirectory = RepoRoot,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
+        var info = NewStartInfo(DotnetCommand());
         string[] args =
         [
             "test", projectFile, "--configuration", BuildConfiguration, "--no-build",
@@ -760,26 +800,16 @@ public sealed class ConformanceRunnerMoveSteps
 
         info.Environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
         info.Environment["DOTNET_NOLOGO"] = "1";
+
+        // No MSBuild node, MSBuild server or compiler server may outlive the nested run and hold its output pipes.
+        info.Environment["MSBUILDDISABLENODEREUSE"] = "1";
+        info.Environment["DOTNET_CLI_USE_MSBUILD_SERVER"] = "0";
         var command = $"dotnet {string.Join(' ', info.ArgumentList.Select(a => a.Contains(' ') ? $"\"{a}\"" : a))}";
 
-        using var process = Process.Start(info) ?? throw new InvalidOperationException("dotnet did not start.");
-        var stdout = process.StandardOutput.ReadToEndAsync();
-        var stderr = process.StandardError.ReadToEndAsync();
-        using var timeout = new CancellationTokenSource(RunTimeout);
-        try
-        {
-            await process.WaitForExitAsync(timeout.Token);
-        }
-        catch (OperationCanceledException)
-        {
-            process.Kill(entireProcessTree: true);
-            throw new TimeoutException($"{command} did not finish within {RunTimeout}.");
-        }
-
-        var console = await stdout + await stderr;
+        var (exitCode, console) = await RunProcessAsync(info, RunTimeout);
         var trx = Path.Combine(resultsDirectory, "run.trx");
         File.Exists(trx).Should().BeTrue("the TRX logger writes {0}.\n{1}", trx, Tail(console));
-        return TrxRun.Parse(command, process.ExitCode, console, XDocument.Load(trx));
+        return TrxRun.Parse(command, exitCode, console, XDocument.Load(trx));
     }
 
     private static string Tail(string text) => text.Length <= 4000 ? text : "..." + text[^4000..];
