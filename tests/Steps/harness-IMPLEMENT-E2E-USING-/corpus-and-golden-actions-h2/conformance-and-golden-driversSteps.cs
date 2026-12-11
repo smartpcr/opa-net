@@ -41,7 +41,7 @@ public sealed partial class ConformanceAndGoldenDriversSteps
     private string? caseName;
     private bool caseOpen;
 
-    private string? category;
+    private List<string> categories = [];
     private object? conformance;
     private Dictionary<string, string>? direct;
     private IReadOnlyDictionary<string, object>? exclusions;
@@ -110,23 +110,28 @@ public sealed partial class ConformanceAndGoldenDriversSteps
     [Given(@"^the corpus category ""([^""]+)"", which exclusions\.json excludes cases of$")]
     public void GivenTheCategory(string name)
     {
-        this.category = name;
-        var ids = ProductCases(name).Select(c => (string)Property(c, "Id")!).ToHashSet(StringComparer.Ordinal);
-        ids.Should().NotBeEmpty("the embedded corpus has a '{0}' category", name);
-        this.exclusions = ProductExclusions()
-            .Where(pair => ids.Contains(pair.Key))
-            .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
-        this.exclusions.Should().NotBeEmpty("'{0}' is chosen because exclusions.json excludes some of its cases", name);
+        this.SelectCategories([name]);
+        this.exclusions!.Should().NotBeEmpty("'{0}' is chosen because exclusions.json excludes some of its cases", name);
     }
 
-    [When(@"^conformance\.run runs the category through IProductHost$")]
+    // REGO-001 (tests/bdd/suites/01-rego-language.yml) runs exactly these categories.
+    [Given(@"^REGO-001's corpus categories (.+), which exclusions\.json excludes no cases of$")]
+    public void GivenRego001Categories(string list)
+    {
+        var names = QuotedName().Matches(list).Select(m => m.Groups[1].Value).ToList();
+        names.Should().Equal(["eqexpr", "evaltermexpr", "comparisonexpr"], "these are REGO-001's conformance.run categories");
+        this.SelectCategories(names);
+        this.exclusions!.Should().BeEmpty("REGO-001 asserts excluded 0 for its categories");
+    }
+
+    [When(@"^conformance\.run runs the categories through IProductHost$")]
     public void WhenConformanceRunRuns()
     {
         var host = AcceptanceBinding.Type("OpaNet.Acceptance.Product.ProductLoadContext").GetProperty("Host")!.GetValue(null)!;
         host.GetType().Assembly.GetName().Name.Should().Be("OpaNet.Acceptance.ProductBridge", "the driver reaches Core only through the bridge's IProductHost (D-26 (d))");
         AssemblyLoadContext.GetLoadContext(host.GetType().Assembly).Should().BeSameAs(ProductContext());
 
-        this.conformance = this.Step("conformance.run", $"categories: [{this.category}]");
+        this.conformance = this.Step("conformance.run", $"categories: [{string.Join(", ", this.categories)}]");
     }
 
     [When(@"^ConformanceRunner runs the same cases directly in the product load context with the same exclusions$")]
@@ -142,7 +147,7 @@ public sealed partial class ConformanceAndGoldenDriversSteps
         var runner = core.GetType("OpaNet.Conformance.ConformanceRunner", throwOnError: true)!.GetMethod("Run", BindingFlags.Public | BindingFlags.Static)!;
 
         this.direct = [];
-        foreach (var testCase in ProductCases(this.category!))
+        foreach (var testCase in ProductCases(this.categories))
         {
             var outcome = runner.Invoke(null, [testCase, target, exclusionMap])!;
             this.direct[(string)Property(testCase, "Id")!] = Property(outcome, "Kind")!.ToString()!;
@@ -180,6 +185,16 @@ public sealed partial class ConformanceAndGoldenDriversSteps
             .Should().BeEquivalentTo(this.exclusions!.Keys, "the direct run and the driver use the same exclusions.json");
         var skipped = this.direct!.Count(p => p.Value == "Skipped");
         Long(this.conformance!, "excluded").Should().Be(this.exclusions!.Count + skipped);
+    }
+
+    [Then(@"^every case passes, with fail, excluded and unsupported 0 as REGO-001 asserts$")]
+    public void ThenEveryCasePasses()
+    {
+        Long(this.conformance!, "caseCount").Should().BePositive();
+        Long(this.conformance!, "pass").Should().Be(Long(this.conformance!, "caseCount"));
+        Long(this.conformance!, "fail").Should().Be(0);
+        Long(this.conformance!, "excluded").Should().Be(0);
+        Long(this.conformance!, "unsupported").Should().Be(0);
     }
 
     // ---------------- Scenario: golden.compare mismatch is data, not an exception ----------------
@@ -236,19 +251,21 @@ public sealed partial class ConformanceAndGoldenDriversSteps
         set.FindProblems().Should().BeEmpty("the {0} goldens match the inputs they were generated from (R-16)", kind);
     }
 
+    // The module PAR-004 (tests/bdd/suites/02-parser.yml) formats and compares with this golden.
+    [Given(@"^the golden's corpus module is PAR-004's tab-indented module with a line comment and blank lines$")]
+    public void GivenPar004Module()
+    {
+        var module = this.CorpusModule();
+        module.Should().Be("package test\n\nf := 1 # a rule\n\np := y if {\n\ty = count([1, 2, 3]) with count as f\n}\n");
+        module.Should().Contain("\n\t", "the rule body is tab-indented")
+            .And.Contain(" # ", "a rule carries a line comment")
+            .And.Contain("\n\n", "blank lines separate the statements");
+    }
+
     [When(@"^syntax\.format formats the golden's corpus module$")]
     public void WhenSyntaxFormatRuns()
     {
-        // Layout "<input without .yaml>/<case index>/<module index>".
-        var segments = this.goldenName!.Split('/');
-        var file = string.Join('/', segments[..^2]) + ".yaml";
-        var caseIndex = int.Parse(segments[^2], System.Globalization.CultureInfo.InvariantCulture);
-        var moduleIndex = int.Parse(Path.GetFileNameWithoutExtension(segments[^1]), System.Globalization.CultureInfo.InvariantCulture);
-        var set = GoldenSet.Load(typeof(ConformanceAndGoldenDriversSteps).Assembly, this.goldenKind!);
-        set.Sidecar.InputsOf(this.goldenName!).Should().Equal(file);
-
-        var module = ConformanceCorpus.Cases.Single(c => c.File == file && c.Index == caseIndex).Modules[moduleIndex];
-        var capture = this.Step("syntax.format", $"source: {AcceptanceBinding.Quote(module)}\nregoVersion: 1");
+        var capture = this.Step("syntax.format", $"source: {AcceptanceBinding.Quote(this.CorpusModule())}\nregoVersion: 1");
         this.formatted = (string)AcceptanceBinding.Call(capture, "Value", "formatted")!;
         this.formatted.Should().NotBeEmpty();
     }
@@ -354,15 +371,18 @@ public sealed partial class ConformanceAndGoldenDriversSteps
     [GeneratedRegex(@"^(?:Given|When|Then|And|But) (.+)$")]
     private static partial Regex StepKeyword();
 
+    [GeneratedRegex(@"""([^""]+)""")]
+    private static partial Regex QuotedName();
+
     private static AssemblyLoadContext ProductContext() =>
         (AssemblyLoadContext)AcceptanceBinding.Type("OpaNet.Acceptance.Product.ProductLoadContext").GetProperty("Shared")!.GetValue(null)!;
 
     private static Assembly ProductCore() => ProductContext().LoadFromAssemblyName(new AssemblyName("OpaNet.Conformance.Core"));
 
-    private static List<object> ProductCases(string category) =>
+    private static List<object> ProductCases(IReadOnlyCollection<string> categories) =>
         ((IEnumerable)ProductCore().GetType("OpaNet.Conformance.ConformanceCorpus", throwOnError: true)!.GetProperty("Cases")!.GetValue(null)!)
             .Cast<object>()
-            .Where(c => ((string)Property(c, "File")!).StartsWith(category + "/", StringComparison.Ordinal))
+            .Where(c => categories.Any(category => ((string)Property(c, "File")!).StartsWith(category + "/", StringComparison.Ordinal)))
             .ToList();
 
     private static Dictionary<string, object> ProductExclusions()
@@ -382,6 +402,35 @@ public sealed partial class ConformanceAndGoldenDriversSteps
     private static long Long(object capture, string key) => (long)AcceptanceBinding.Call(capture, "Value", key)!;
 
     private static List<string> Strings(object? value) => value is IEnumerable items ? items.Cast<object?>().Select(i => i?.ToString() ?? string.Empty).ToList() : [];
+
+    private void SelectCategories(List<string> names)
+    {
+        this.categories = names;
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var name in names)
+        {
+            var cases = ProductCases([name]);
+            cases.Should().NotBeEmpty("the embedded corpus has a '{0}' category", name);
+            ids.UnionWith(cases.Select(c => (string)Property(c, "Id")!));
+        }
+
+        this.exclusions = ProductExclusions()
+            .Where(pair => ids.Contains(pair.Key))
+            .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+    }
+
+    // The corpus module the golden was generated from; layout "<input without .yaml>/<case index>/<module index>".
+    private string CorpusModule()
+    {
+        var segments = this.goldenName!.Split('/');
+        var file = string.Join('/', segments[..^2]) + ".yaml";
+        var caseIndex = int.Parse(segments[^2], System.Globalization.CultureInfo.InvariantCulture);
+        var moduleIndex = int.Parse(Path.GetFileNameWithoutExtension(segments[^1]), System.Globalization.CultureInfo.InvariantCulture);
+        var set = GoldenSet.Load(typeof(ConformanceAndGoldenDriversSteps).Assembly, this.goldenKind!);
+        set.Sidecar.InputsOf(this.goldenName!).Should().Equal(file);
+
+        return ConformanceCorpus.Cases.Single(c => c.File == file && c.Index == caseIndex).Modules[moduleIndex];
+    }
 
     private GoldenSet LoadGolden(string kind, string name)
     {
