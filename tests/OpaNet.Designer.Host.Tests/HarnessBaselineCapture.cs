@@ -9,6 +9,7 @@ namespace OpaNet.Designer.Host.Tests;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using OpaNet.TestFixtures;
 
@@ -32,8 +33,18 @@ public sealed class HarnessBaselineCapture
     /// <summary>The exact bytes of the pre-move factory source.</summary>
     public const string SourceFile = "designer-host-factory.premove.cs.txt";
 
-    /// <summary>The public surface of the factory and of the types its members expose that move with it.</summary>
+    /// <summary>
+    /// The public surface of the factory and of the types its members expose that move with it, written by
+    /// <see cref="DescribeApi"/> so the moved types carry <see cref="MovedNamespace"/> instead of their namespace.
+    /// </summary>
     public const string ApiFile = "designer-host-factory-api.v1.txt";
+
+    /// <summary>
+    /// Stands in for the namespace of every moved type in <see cref="ApiFile"/>. The move changes the factory's
+    /// <c>namespace</c> line, so a namespace-qualified surface would differ on every line; with this placeholder the API
+    /// baseline still compares as raw bytes after the move (architecture 9.5, tech-spec S-8 (1)).
+    /// </summary>
+    public const string MovedNamespace = "<ns>";
 
     /// <summary>The test inventory of this assembly, without infrastructure classes.</summary>
     public const string InventoryFile = "moved-test-inventory.v1.txt";
@@ -99,6 +110,26 @@ public sealed class HarnessBaselineCapture
         Assert.AreEqual(0, problems.Count, string.Join(Environment.NewLine, problems));
     }
 
+    [TestMethod]
+    public void ApiBaselineIsNamespaceNeutral()
+    {
+        var text = DescribeApi(MovedTypes);
+        var lines = text.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+
+        Assert.IsTrue(lines.Length > 0, "the API baseline is empty");
+        foreach (var ns in MovedTypes.Select(t => t.Namespace).OfType<string>().Distinct())
+        {
+            Assert.IsFalse(text.Contains(ns + ".", StringComparison.Ordinal), $"the API baseline still names the moved namespace {ns}:\n{text}");
+        }
+
+        Assert.IsTrue(lines.All(l => l.StartsWith(MovedNamespace + ".", StringComparison.Ordinal)), $"a described type is not written as {MovedNamespace}.<name>:\n{text}");
+        CollectionAssert.AreEqual(lines.Order(StringComparer.Ordinal).ToArray(), lines, "the API baseline is not ordinal-sorted");
+        StringAssert.Contains(
+            text,
+            $"{MovedNamespace}.{nameof(DesignerHostFactory)}: type public sealed class : Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<OpaNet.Rego.Designer.Program>",
+            "types that do not move keep their namespaces");
+    }
+
     /// <summary>
     /// Writes every baseline file into <paramref name="directory"/>. The behaviour probe runs under its own
     /// <see cref="TempDirFixture"/>; text files are UTF-8 without BOM with <c>\n</c> line ends, and the source baseline
@@ -115,8 +146,58 @@ public sealed class HarnessBaselineCapture
         }
 
         File.Copy(SourcePath(), Path.Combine(directory, SourceFile), overwrite: true);
-        await File.WriteAllTextAsync(Path.Combine(directory, ApiFile), ApiSurface.Describe(MovedTypes), Utf8NoBom);
+        await File.WriteAllTextAsync(Path.Combine(directory, ApiFile), DescribeApi(MovedTypes), Utf8NoBom);
         await File.WriteAllTextAsync(Path.Combine(directory, InventoryFile), TestInventory.Describe(typeof(HarnessBaselineCapture).Assembly), Utf8NoBom);
+    }
+
+    /// <summary>
+    /// Returns <see cref="ApiSurface.Describe"/> of <paramref name="movedTypes"/> with every reference to a moved type
+    /// written as <see cref="MovedNamespace"/><c>.Name</c> instead of <c>Namespace.Name</c>, so the text does not depend
+    /// on the namespace the moved file declares. Only the moved types are rewritten: framework, product and fixture
+    /// types keep their namespaces, so a moved type that starts exposing a different type still changes the text. The
+    /// capture writes this text; the post-move comparison must call this method too.
+    /// </summary>
+    public static string DescribeApi(IEnumerable<Type> movedTypes)
+    {
+        ArgumentNullException.ThrowIfNull(movedTypes);
+        var types = movedTypes.ToList();
+
+        // Nested types are formatted Namespace.Outer+Inner, so rewriting the outermost type covers them.
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var type in types)
+        {
+            var outer = type;
+            while (outer.DeclaringType is { } parent)
+            {
+                outer = parent;
+            }
+
+            var tick = outer.Name.IndexOf('`', StringComparison.Ordinal);
+            var name = tick < 0 ? outer.Name : outer.Name[..tick];
+            names[string.IsNullOrEmpty(outer.Namespace) ? name : outer.Namespace + "." + name] = name;
+        }
+
+        var text = ApiSurface.Describe(types);
+        if (names.Count == 0)
+        {
+            return text;
+        }
+
+        // A whole qualified name only: not the tail of a longer qualified name and not the head of a longer type name or
+        // namespace. Longer names are tried first so one moved name that prefixes another cannot cut it short.
+        var alternatives = names.Keys.OrderByDescending(k => k.Length).ThenBy(k => k, StringComparer.Ordinal).Select(Regex.Escape);
+        var pattern = new Regex(@"(?<![\w.])(?:" + string.Join("|", alternatives) + @")(?![\w.])", RegexOptions.CultureInvariant);
+        var lines = pattern.Replace(text, m => MovedNamespace + "." + names[m.Value])
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Order(StringComparer.Ordinal);
+
+        var builder = new StringBuilder();
+        foreach (var line in lines)
+        {
+            builder.Append(line).Append('\n');
+        }
+
+        return builder.ToString();
     }
 
     /// <summary>
