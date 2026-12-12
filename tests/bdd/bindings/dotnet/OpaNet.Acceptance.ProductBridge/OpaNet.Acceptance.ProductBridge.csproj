@@ -31,6 +31,8 @@
     <!-- The conformance runner and its embedded corpus (Stage 3.2, AD-11): it needs the product, so OpaNet.Acceptance
          reaches it here, in the product context, never through a reference of its own (HarnessDependencyClosureTests). -->
     <ProjectReference Include="..\..\..\..\OpaNet.Conformance.Core\OpaNet.Conformance.Core.csproj" />
+    <!-- bench.run (BenchDriver) loads the [Benchmark] classes from the product folder (implementation plan Stage 6.6). -->
+    <ProjectReference Include="..\..\..\..\OpaNet.Benchmarks\OpaNet.Benchmarks.csproj" />
     <!-- The contracts and ServiceSeams; resolved from the harness's load context, never copied here. -->
     <ProjectReference Include="..\OpaNet.Acceptance\OpaNet.Acceptance.csproj" Private="false" />
   </ItemGroup>

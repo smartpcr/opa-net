@@ -4,11 +4,12 @@
 // </copyright>
 // -----------------------------------------------------------------------
 
-// Stubs generated from tests/bdd/schema/actions.catalog.yaml (regenerate after a catalog edit; replace a stub when you implement it)
-
 namespace OpaNet.Acceptance;
 
 using Bdd.Suite.Actions;
+using OpaNet.Acceptance.Drivers;
+using OpaNet.Acceptance.Hosting;
+using OpaNet.Acceptance.Support;
 
 /// <summary>BenchmarkDotNet runs (informational, NG-8).</summary>
 public static partial class OpaNetActions
@@ -26,7 +27,12 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
-    public static object? BenchRun(ActionRequest request) =>
-        throw new NotImplementedException("bench.run: not implemented in the C# binding yet (tests/bdd/README.md)");
+    public static object? BenchRun(ActionRequest request) => Invoke(request, () =>
+    {
+        var step = StepReader.For(request);
+        var run = AcceptanceRun.Of(request);
+        var context = run.For(request);
+        var folder = context.Workspace ?? run.CreateWorkspace(context).Path;
+        return new BenchDriver(context, ServiceSeams.Default(), folder).Run(step);
+    });
 }

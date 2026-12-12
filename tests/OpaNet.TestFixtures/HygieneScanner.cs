@@ -266,6 +266,14 @@ public static class HygieneScanner
         return files;
     }
 
+    /// <summary>
+    /// Returns the code view of C# source the rules match against: comments and string/char literal content blanked,
+    /// line breaks kept, so a declaration or call named only in a comment or literal does not count.
+    /// </summary>
+    /// <param name="source">The C# source.</param>
+    /// <returns>The code view, as long as the source.</returns>
+    public static string CodeView(string source) => SourceMask.Split(source).Code;
+
     /// <summary>Parses the allow-list file: <c>{ "allow": [ { "path", "rule", "reason" } ] }</c>.</summary>
     /// <param name="json">The file text.</param>
     /// <returns>The entries.</returns>

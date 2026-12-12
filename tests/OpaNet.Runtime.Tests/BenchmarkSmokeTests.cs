@@ -33,8 +33,10 @@ public sealed class BenchmarkSmokeTests
     [TestMethod]
     public void EveryBenchmarkMethod_IsCoveredBySmokeTest()
     {
-        var benchmarkNames = typeof(PolicyBenchmarks)
-            .GetMethods(BindingFlags.Public | BindingFlags.Instance)
+        // Every class BenchmarkSwitcher.FromAssembly (Program.cs) runs, not PolicyBenchmarks alone.
+        var benchmarkNames = typeof(PolicyBenchmarks).Assembly.GetExportedTypes()
+            .Where(t => t.IsClass && !t.IsAbstract)
+            .SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.Instance))
             .Where(m => m.GetCustomAttribute<BenchmarkAttribute>() is not null)
             .Select(m => m.Name);
         var smokeNames = typeof(BenchmarkSmokeTests)
@@ -91,5 +93,31 @@ public sealed class BenchmarkSmokeTests
         var value = result.Results[0].Expressions[0].Value;
         RegoJson.ToJsonString(value).Should().Be(
             RegoJson.ToJsonString(RegoJson.Parse("""{"expensive":["chair","desk"],"total":466}""")));
+    }
+
+    [TestMethod]
+    public Task LoadLargeDataEngine() => AssertLoadLargeData(b => b.LoadLargeDataEngine());
+
+    [TestMethod]
+    public Task LoadLargeDataFile() => AssertLoadLargeData(b => Task.FromResult(b.LoadLargeDataFile()));
+
+    [TestMethod]
+    public Task LoadLargeDataBundle() => AssertLoadLargeData(b => Task.FromResult(b.LoadLargeDataBundle()));
+
+    // [TestInitialize] builds only PolicyBenchmarks, so each LoadLargeData test runs its own setup and cleanup.
+    private static async Task AssertLoadLargeData(Func<LoadLargeDataBenchmarks, Task<string>> benchmark)
+    {
+        var benchmarks = new LoadLargeDataBenchmarks();
+        try
+        {
+            benchmarks.Setup();
+            var result = await benchmark(benchmarks);
+
+            result.Should().Be("""[100000,"u99999",10000]""");
+        }
+        finally
+        {
+            benchmarks.Cleanup();
+        }
     }
 }
