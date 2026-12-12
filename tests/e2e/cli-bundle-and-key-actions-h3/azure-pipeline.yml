@@ -5,7 +5,9 @@
 # Drivers (cli.run, bundle.write, bundle.read and bundle.sign in-process against TempDirFixture case workspaces, and
 # `suiterun ledger check` over the checkout, read-only), and Stage 4.3 Key Material
 # Drivers (fixture.keys, fixture.jwt, fixture.certificates and fixture.patchJson in-process, key material generated per
-# case into TempDirFixture workspaces and deleted by case.end).
+# case into TempDirFixture workspaces and deleted by case.end), and Stage 4.4 H3 Case Switch On (the active stage-h3
+# cases, AcceptanceGuardTests and LedgerTests as child `dotnet test` runs, `suiterun ledger check` over the checkout,
+# read-only, and the D-23, D-29 and D-36 checks in-process).
 # Microsoft-hosted agents only: no lab pool, Key Vault, variable group or secret is needed, and no job runs docker
 # (docs/stories/harness-IMPLEMENT-E2E-USING/e2e-scenarios.md, Phase 4 Setup).
 trigger:
