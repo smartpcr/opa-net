@@ -109,8 +109,11 @@ public sealed class LedgerTests
 
     /// <summary>
     /// The 17 Cover/Merge cases split in H0 (ID-10, IS-H0-5, PF-4.0) and the stage each in-scope remainder owes
-    /// (tech-spec 3.3): the harness stage its remaining actions derive, or PG-21 for the two signing remainders and for
-    /// BND-010, which Stage 4.4 moved from H3 under HC-23 (D-23 (a): <c>opanet build</c> has no <c>--revision</c>), and OBS-019 and
+    /// (tech-spec 3.3): the harness stage its remaining actions derive, or PG-21 for the two signing remainders
+    /// (BND-026, SEC-015).
+    /// Stage 4.4 moved three H3 remainders under HC-23 to the product stage that owns the missing feature: BND-010 to
+    /// PG-21 (D-23 (a): <c>opanet build</c> has no <c>--revision</c>), OBS-019 to PG-18 (D-36: <c>opanet eval</c> has no
+    /// <c>--explain</c>) and CMP-024 to PG-17 (D-36: the evaluation options cannot disable optimisations).
     /// WASM-013, the 18th mixed case, had nothing in scope left and went back to the vote as one out case.
     /// </summary>
     private static readonly (string Id, string Stage)[] SplitCases =
