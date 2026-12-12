@@ -49,7 +49,7 @@ stages:
   - id: stage-h4
     kind: harness
     status: closed
-    closedIn: pr-200
+    closedIn: pr-206
     needs: [stage-h1]
     owes: 42
     provides: [httpstub.start, httpstub.requests, httpstub.update, host.start, host.request, host.lsp, host.stop,
