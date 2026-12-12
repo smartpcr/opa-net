@@ -7,7 +7,9 @@
 # and BenchmarkSmokeTests from the built OpaNet.Runtime.Tests. Stage 6.8 Acceptance Process CI Job: the WorkflowGuard
 # rules and WorkflowGuardTests in-process over the checked-out build.yml, the acceptance-process job's pack, verify and
 # offline tool-install steps under pwsh in a TempDirFixture workspace, and its ci-only selection step (the real
-# run-acceptance-selection.ps1 with a pull_request event on that child only) in this leg's configuration.
+# run-acceptance-selection.ps1 with a pull_request event on that child only) in this leg's configuration. Stage 6.2
+# Packed Tool Driver: the real ToolDriver and tool.install/tool.run handlers in-process over TempDirFixture packages
+# directories (empty, or OpaNet.Cli packed --no-build from this leg), and ToolDriverIntegrationTests offline.
 # Microsoft-hosted agents only: no lab pool, Key Vault, variable group or secret is needed, and no job runs docker
 # (docs/stories/harness-IMPLEMENT-E2E-USING/implementation-plan.md, Phase 6 Setup).
 trigger:

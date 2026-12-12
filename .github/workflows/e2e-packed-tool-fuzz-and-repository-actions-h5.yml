@@ -16,6 +16,10 @@
 # leg's configuration); and its ci-only selection step runs scripts/run-acceptance-selection.ps1 on the checkout with a
 # pull_request event set on that child only, in this leg's configuration. The OS matrix below is the "both OSes" of
 # those scenarios. pwsh and dotnet come with the hosted image; no docker, service or package push.
+# Stage 6.2 Packed Tool Driver adds the tool.install/tool.run scenarios to the same filter: the real ToolDriver and
+# handlers run in-process over a TempDirFixture packages directory (empty, or holding OpaNet.Cli packed --no-build from
+# this leg's configuration), and the built ToolDriverIntegrationTests installs and runs the packed tool offline. No
+# registry, docker or service; the OS matrix below is the "ubuntu-latest and windows-latest" of that scenario.
 # GitHub-hosted runners only, nothing here publishes packages.
 # The only secret is the job's own GITHUB_TOKEN (permissions: packages: read), passed to NuGet as the credentials of
 # the GitHub Packages source in NuGet.config, which answers 401 to anonymous restores.
