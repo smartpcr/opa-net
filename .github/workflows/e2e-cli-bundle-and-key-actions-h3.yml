@@ -11,7 +11,10 @@
 # read-only. Stage 4.3 runs the real fixture.keys, fixture.jwt,
 # fixture.certificates and fixture.patchJson handlers in-process against TempDirFixture case workspaces (keys,
 # certificates and tokens generated per case with System.Security.Cryptography, dated by services.clock, deleted by
-# case.end; nothing committed, no secret). No scenario skips.
+# case.end; nothing committed, no secret). Stage 4.4 H3 Case Switch On runs the active stage-h3 cases,
+# AcceptanceGuardTests and LedgerTests as child `dotnet test` runs of the acceptance projects (OPANET_E2E_FS_ROOT and
+# OPANET_ACCEPTANCE_JOURNAL in a TempDirFixture), `suiterun ledger check` over the checkout, read-only, and the D-23,
+# D-29 and D-36 parser, CLI, bundle and fs.mutate checks in-process. No scenario skips.
 # GitHub-hosted runners only, nothing here publishes packages.
 # The only secret is the job's own GITHUB_TOKEN (permissions: packages: read), passed to NuGet as the credentials of
 # the GitHub Packages source in NuGet.config, which answers 401 to anonymous restores.
