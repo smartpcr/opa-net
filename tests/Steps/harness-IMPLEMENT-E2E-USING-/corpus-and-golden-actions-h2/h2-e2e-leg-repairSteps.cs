@@ -42,7 +42,7 @@ public sealed class H2E2ELegRepairSteps
     private const string SentinelLine = "OPANET_SENTINEL=the runner's own GITHUB_ENV line";
 
     private static readonly TimeSpan CommandTimeout = TimeSpan.FromMinutes(5);
-    private static readonly TimeSpan NestedRunTimeout = TimeSpan.FromMinutes(75);
+    private static readonly TimeSpan NestedRunTimeout = TimeSpan.FromMinutes(20);
 
     private readonly IReqnrollOutputHelper output;
     private readonly List<TempDirFixture> fixtures = [];
@@ -77,6 +77,8 @@ public sealed class H2E2ELegRepairSteps
     // The opt-in scan.
     private List<string> files = [];
     private List<(string File, string Line)> hits = [];
+    private List<(string File, string Line)> baseHits = [];
+    private string? scanBase;
     private readonly List<string> started = [];
 
     // The Pester table.
@@ -85,8 +87,10 @@ public sealed class H2E2ELegRepairSteps
     private string? pesterResults;
 
     // The full-run TRX.
+    private readonly TestContext testContext;
     private string? recoveryFeature;
     private string? trxPath;
+    private TrxSource trxSource;
     private List<TrxResult> trxResults = [];
 
     // The unknown-case row.
@@ -94,7 +98,18 @@ public sealed class H2E2ELegRepairSteps
     private string? goldenSteps;
     private string? scenarioTest;
 
-    public H2E2ELegRepairSteps(IReqnrollOutputHelper output) => this.output = output;
+    public H2E2ELegRepairSteps(IReqnrollOutputHelper output, TestContext testContext)
+    {
+        this.output = output;
+        this.testContext = testContext;
+    }
+
+    private enum TrxSource
+    {
+        FullRunFile,
+        ThisRun,
+        HostedLeg,
+    }
 
     private static string BuildConfiguration { get; } =
         typeof(H2E2ELegRepairSteps).Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration
@@ -103,6 +118,9 @@ public sealed class H2E2ELegRepairSteps
     private static string TargetFramework => new DirectoryInfo(AppContext.BaseDirectory).Name;
 
     private static string E2EProjectFile => Path.Combine(AcceptanceBinding.RepoRoot, "tests", E2EProjectName, $"{E2EProjectName}.csproj");
+
+    // Joined, never a literal: this file is in the scan and its one hit would be a third Steps child.
+    private static string E2EProjectPath => string.Join('/', "tests", E2EProjectName, $"{E2EProjectName}.csproj");
 
     [AfterScenario]
     public void Cleanup()
@@ -443,29 +461,60 @@ public sealed class H2E2ELegRepairSteps
         listing.ExitCode.Should().Be(0, listing.Describe());
         this.files = Lines(listing.StdOut).Where(l => l.Length > 0).ToList();
         this.files.Should().Contain(f => f.EndsWith("/h1-case-switch-onSteps.cs", StringComparison.Ordinal));
+        this.scanBase = commit;
     }
 
     [When("every {string} script and every {string} C# file is scanned for a {string} of the E2E project")]
-    public void WhenTheFilesAreScanned(string e2eFolder, string stepsFolder, string verb)
+    public async Task WhenTheFilesAreScanned(string e2eFolder, string stepsFolder, string verb)
     {
-        var project = string.Join('/', "tests", E2EProjectName, $"{E2EProjectName}.csproj");
         var scanned = this.files.Where(f => f.StartsWith(e2eFolder, StringComparison.Ordinal)
             || (f.StartsWith(stepsFolder, StringComparison.Ordinal) && f.EndsWith(".cs", StringComparison.Ordinal)));
-        this.hits = scanned.SelectMany(f => Regex.Replace(File.ReadAllText(RepoPath(f)), @"[\\`]\r?\n\s*", " ").Split('\n')
-            .Where(l => l.Contains(project, StringComparison.Ordinal) && (l.Contains(verb, StringComparison.Ordinal) || f.EndsWith(".cs", StringComparison.Ordinal)))
-            .Select(l => (f, l.Trim()))).ToList();
+        this.hits = scanned.SelectMany(f => ScanHits(f, File.ReadAllText(RepoPath(f)), verb)).ToList();
         this.hits.ForEach(h => this.output.WriteLine($"{h.File}: {h.Line}"));
+
+        // The same scan of the tests/e2e/ scripts in the tree of the commit the plan counted (D-39 (b)).
+        var listed = await this.Git("grep", "-l", "-F", E2EProjectPath, this.scanBase!, "--", e2eFolder);
+        listed.ExitCode.Should().Be(0, listed.Describe());
+        this.baseHits = [];
+        foreach (var file in Lines(listed.StdOut).Where(l => l.Length > 0).Select(l => l[(this.scanBase!.Length + 1)..]))
+        {
+            var shown = await this.Git("show", $"{this.scanBase}:{file}");
+            shown.ExitCode.Should().Be(0, shown.Describe());
+            this.baseHits.AddRange(ScanHits(file, shown.StdOut, verb));
+        }
+
+        this.baseHits.ForEach(h => this.output.WriteLine($"{this.scanBase}: {h.File}: {h.Line}"));
     }
 
-    [Then("the scan finds {int} commands under {string} and exactly {int} child in each of {string}")]
-    public void ThenTheScanFinds(int commands, string folder, int children, string steps)
+    [Then("the scan finds {int} commands under {string} in {string}'s tree and exactly {int} child in each of {string}")]
+    public void ThenTheScanFinds(int commands, string folder, string commit, int children, string steps)
     {
-        this.hits.Count(h => h.File.StartsWith(folder, StringComparison.Ordinal)).Should().Be(commands);
+        commit.Should().Be(this.scanBase);
+        this.baseHits.Count(h => h.File.StartsWith(folder, StringComparison.Ordinal)).Should().Be(commands, "D-39 (b) counts {0} commands under {1} in {2}", commands, folder, commit);
         foreach (var file in SplitList(steps))
         {
             this.hits.Count(h => h.File.StartsWith("tests/Steps/", StringComparison.Ordinal) && Path.GetFileName(h.File) == file)
                 .Should().Be(children, "{0} runs the E2E project {1} time(s)", file, children);
         }
+    }
+
+    [Then("this branch's commands under {string} are those and one more in each of {string}, added after {string}")]
+    public async Task ThenTheBranchAddsOnly(string folder, string added, string commit)
+    {
+        var addedFiles = SplitList(added);
+        foreach (var file in addedFiles)
+        {
+            var exists = await this.Git("cat-file", "-e", $"{commit}:{file}");
+            exists.ExitCode.Should().NotBe(0, "{0} is not in {1}'s tree", file, commit);
+        }
+
+        static Dictionary<string, int> PerFile(IEnumerable<(string File, string Line)> hits, string folder) =>
+            hits.Where(h => h.File.StartsWith(folder, StringComparison.Ordinal)).GroupBy(h => h.File, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+
+        var expected = PerFile(this.baseHits, folder);
+        addedFiles.ForEach(f => expected[f] = 1);
+        PerFile(this.hits, folder).Should().BeEquivalentTo(expected, "the branch's commands under {0} are {1}'s and those of {2}", folder, commit, added);
     }
 
     [Then("each of them passes {string} with a {string}")]
@@ -560,38 +609,54 @@ public sealed class H2E2ELegRepairSteps
     // ---------------- the full-run TRX ----------------
 
     [Given("this branch's {string} and the full local E2E run's {string}")]
-    public async Task GivenTheFeatureAndTrx(string feature, string trx)
+    public void GivenTheFeatureAndTrx(string feature, string trx)
     {
         feature.Should().Be("h2-gate-recovery.feature");
-        trx.Should().Be(Path.GetFileName(FullRunTrx));
+        trx.Should().Be(FullRunTrx, "D-41 (e) fixes the full run's TRX path");
         this.recoveryFeature = ReadText($"tests/Features/harness-IMPLEMENT-E2E-USING-/corpus-and-golden-actions-h2/{feature}");
 
-        // D-41 (e): the stage's local full run writes .forge/e2e-full/e2e-full.trx. It counts only when its run started
-        // after this assembly was built; otherwise (a CI leg, or a stale file) the full run is made here, with the same
-        // switches, minus this scenario so the run never contains the scenario reading it (D-39 (d)).
-        var provided = RepoPath(FullRunTrx);
-        var built = File.GetLastWriteTimeUtc(typeof(H2E2ELegRepairSteps).Assembly.Location);
-        if (File.Exists(provided) && RunStart(provided) >= built)
+        // D-41 (e): only the stage's local full run writes .forge/e2e-full/e2e-full.trx, and nothing here starts a run.
+        // That run deletes the folder first and writes the TRX when it ends, so the scenario inside it cannot read it
+        // (D-39 (d)); a hosted leg has no .forge folder and its TRX is checked by verify-gate-legs.ps1 (D-13, D-38 (b)).
+        // Anywhere else a missing TRX fails the check.
+        var path = RepoPath(FullRunTrx);
+        var ownResults = this.testContext.TestRunDirectory ?? string.Empty;
+        this.output.WriteLine($"this run's results: TestRunDirectory={ownResults}, TestResultsDirectory={this.testContext.TestResultsDirectory}");
+        if (File.Exists(path))
         {
-            this.trxPath = provided;
-            this.output.WriteLine($"reading {FullRunTrx}: its run started {RunStart(provided):o}, after this assembly was built ({built:o})");
-            return;
+            this.trxSource = TrxSource.FullRunFile;
+            this.trxPath = path;
+            this.output.WriteLine($"reading {FullRunTrx}: run started {RunStart(path):o}");
         }
-
-        this.output.WriteLine(File.Exists(provided)
-            ? $"{FullRunTrx} is stale (its run started {RunStart(provided):o}, before this assembly was built at {built:o}); making the full run"
-            : $"{FullRunTrx} does not exist in this checkout; making the full run");
-        var self = ScenarioTest("No gating scenario replays a record of a run that contains it");
-        var info = this.NestedStartInfo(Path.GetFileNameWithoutExtension(FullRunTrx), $"FullyQualifiedName!={self}", isolate: true);
-        var run = await this.RunAsync(info, NestedRunTimeout);
-        this.output.WriteLine($"{run.Command} -> exit {run.ExitCode}");
-        this.trxPath = Path.Combine(this.nestedResults!, Path.GetFileName(FullRunTrx));
-        File.Exists(this.trxPath).Should().BeTrue("the full run writes {0} whatever its exit code: {1}", this.trxPath, run.Describe());
+        else if (IsUnder(ownResults, Path.GetDirectoryName(path)!))
+        {
+            this.trxSource = TrxSource.ThisRun;
+            this.output.WriteLine($"this run writes {FullRunTrx} when it ends; the stage agent reads its outcomes right after it (D-41 (e))");
+        }
+        else if (HostedLeg is { } host)
+        {
+            this.trxSource = TrxSource.HostedLeg;
+            this.output.WriteLine($"{host} leg: no .forge folder; the leg's own TRX is checked by verify-gate-legs.ps1 (D-13, D-38 (b))");
+        }
+        else
+        {
+            File.Exists(path).Should().BeTrue(
+                "D-41 (e): the stage's local full run writes {0}; run `dotnet test {1} -p:OpaNetRunE2E=true --logger \"trx;LogFileName=e2e-full.trx\" --results-directory .forge/e2e-full` from the worktree root first",
+                FullRunTrx,
+                string.Join('/', "tests", E2EProjectName, $"{E2EProjectName}.csproj"));
+        }
     }
 
     [When("the stage agent reads them")]
     public void WhenTheStageAgentReads()
     {
+        if (this.trxSource != TrxSource.FullRunFile)
+        {
+            return;
+        }
+
+        XNamespace ns = TrxNamespace;
+        var document = XDocument.Load(this.trxPath!);
         this.trxResults = TrxResults(this.trxPath!);
         this.trxResults.Should().NotBeEmpty("{0} holds the full run's results", this.trxPath);
         foreach (var group in this.trxResults.GroupBy(r => r.Outcome).OrderBy(g => g.Key, StringComparer.Ordinal))
@@ -603,6 +668,11 @@ public sealed class H2E2ELegRepairSteps
         {
             this.output.WriteLine($"  {result.Name}: {result.Outcome}: {FirstLine(result.Message)}");
         }
+
+        // A full run, not a filtered one: every test class of this assembly has a test in the TRX.
+        var ranClasses = document.Descendants(ns + "TestMethod").Select(m => (string?)m.Attribute("className")).ToHashSet(StringComparer.Ordinal);
+        TestClasses().Select(t => t.FullName!).Where(c => !ranClasses.Contains(c))
+            .Should().BeEmpty("{0} is the TRX of a full run of {1}, which runs every test class", FullRunTrx, E2EProjectName);
     }
 
     [Then("the feature has no scenario {string} and no step reading {string}")]
@@ -614,13 +684,25 @@ public sealed class H2E2ELegRepairSteps
     }
 
     [Then("the TRX has no result named {string}")]
-    public void ThenTheTrxHasNoResultNamed(string scenario) => this.trxResults.Should().NotContain(r => r.Name == scenario);
+    public void ThenTheTrxHasNoResultNamed(string scenario)
+    {
+        // No generated test of this assembly has that name, so no run of it, this one included, can report it.
+        GeneratedTests(scenario).Should().BeEmpty("the E2E assembly has no scenario {0}", scenario);
+        this.trxResults.Should().NotContain(r => r.Name == scenario);
+    }
 
     [Then("counting each UnitTestResult outcome, every result is {string} except that these may each be {string} with a message starting {string}")]
     public void ThenEveryResultPassed(string passed, string notExecuted, string message, DataTable exempt)
     {
         var allowed = exempt.Rows.Select(r => r["scenario"]).ToHashSet(StringComparer.Ordinal);
         allowed.Should().HaveCount(3);
+        allowed.Where(name => GeneratedTests(name).Count != 1).Should().BeEmpty("each exempt row names one scenario of the E2E assembly (D-41 (c))");
+        if (this.trxSource != TrxSource.FullRunFile)
+        {
+            this.output.WriteLine($"{this.trxSource}: outcomes are read from this run's TRX after it ends, not by a scenario inside it (D-39 (d), D-41 (e))");
+            return;
+        }
+
         var violations = this.trxResults.Where(r => r.Outcome != passed
                 && !(allowed.Contains(r.Name) && r.Outcome == notExecuted && r.Message.StartsWith(message, StringComparison.Ordinal)))
             .Select(r => $"{r.Name}: {r.Outcome}: {FirstLine(r.Message)}").ToList();
@@ -738,14 +820,34 @@ public sealed class H2E2ELegRepairSteps
     }
 
     // The fully qualified test name of the scenario with this title, from this assembly's generated MSTest methods.
-    private static string ScenarioTest(string title)
-    {
-        var tests = typeof(H2E2ELegRepairSteps).Assembly.GetTypes()
-            .Where(t => t.GetCustomAttribute<TestClassAttribute>() is not null)
+    private static string ScenarioTest(string title) =>
+        GeneratedTests(title).Should().ContainSingle("one generated test is named {0}", title).Subject;
+
+    private static List<Type> TestClasses() =>
+        typeof(H2E2ELegRepairSteps).Assembly.GetTypes().Where(t => t.GetCustomAttribute<TestClassAttribute>() is not null).ToList();
+
+    private static List<string> GeneratedTests(string title) =>
+        TestClasses()
             .SelectMany(t => t.GetMethods().Where(m => m.GetCustomAttribute<TestMethodAttribute>()?.DisplayName == title).Select(m => $"{t.FullName}.{m.Name}"))
             .ToList();
-        return tests.Should().ContainSingle("one generated test is named {0}", title).Subject;
+
+    private static bool IsUnder(string path, string directory)
+    {
+        if (string.IsNullOrEmpty(path))
+        {
+            return false;
+        }
+
+        var comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var relative = Path.GetRelativePath(Path.GetFullPath(directory), Path.GetFullPath(path));
+        return !relative.StartsWith("..", comparison) && !Path.IsPathRooted(relative);
     }
+
+    // GitHub Actions or Azure Pipelines, whose checkouts have no .forge folder.
+    private static string? HostedLeg =>
+        Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true" ? "GitHub Actions"
+        : string.Equals(Environment.GetEnvironmentVariable("TF_BUILD"), "True", StringComparison.OrdinalIgnoreCase) ? "Azure Pipelines"
+        : null;
 
     private string FirstOpenStage()
     {
@@ -847,6 +949,13 @@ public sealed class H2E2ELegRepairSteps
 
     private static List<string> SplitList(string value) =>
         value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+
+    // Each line naming the E2E project, with shell and PowerShell line continuations joined: a script's must also hold
+    // the verb, a C# file's is its child's argument.
+    private static IEnumerable<(string File, string Line)> ScanHits(string file, string text, string verb) =>
+        Regex.Replace(text, @"[\\`]\r?\n\s*", " ").Split('\n')
+            .Where(l => l.Contains(E2EProjectPath, StringComparison.Ordinal) && (l.Contains(verb, StringComparison.Ordinal) || file.EndsWith(".cs", StringComparison.Ordinal)))
+            .Select(l => (file, l.Trim()));
 
     private static List<string> Lines(string text) => text.ReplaceLineEndings("\n").Split('\n').ToList();
 

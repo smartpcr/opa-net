@@ -11,12 +11,13 @@ Feature: corpus_and_golden_actions_h2_h2_e2e_leg_repair
     directories are TempDirFixture folders under OPANET_E2E_FS_ROOT when set, else the OS temp directory
     (service:local-fs). The round trip seeds tests/bdd/stages.yaml and tests/bdd/suites/*.yml with git show from #170's
     immutable merge 77a003394a15218f48b777cb62bc03d0feee0c6f (fetch-depth: 0) and runs the built suiterun with --repo
-    there. The repo-tree scenarios read the checkout. Nested runs of this project use --no-build in this configuration with
-    -p:OpaNetRunE2E=true on the command line and their own results folder. The full-run TRX (service:vstest-trx) is
-    .forge/e2e-full/e2e-full.trx, written by the stage's local full run (D-41 (e)), when that file exists and its run
-    started after this assembly was built; otherwise (a CI leg, which has no .forge folder, or a stale file) the step makes
-    it with the same switches, minus this one scenario so the run never contains the scenario reading it (D-39 (d)), in
-    a TempDirFixture. Nothing skips.
+    there. The repo-tree scenarios read the checkout, and the opt-in scan also reads ddfd7b7's tree with git. Nested runs
+    of this project are narrow: --no-build in this configuration with -p:OpaNetRunE2E=true on the command line, a
+    --filter and their own results folder. The full-run TRX (service:vstest-trx) is .forge/e2e-full/e2e-full.trx, written
+    only by the stage's local full run (D-41 (e)); no step starts a full run. A missing file fails the scenario, except
+    inside that run, which writes the TRX when it ends and whose outcomes the stage agent reads right after it, and on a
+    hosted leg, which has no .forge folder and whose own TRX verify-gate-legs.ps1 checks (D-13, D-38 (b)); there the
+    scenario still checks the feature and that no test of this assembly has the record scenario's name. Nothing skips.
 
     @service:local-fs @gate
     Scenario: A replay worktree on a long path is removed and unlisted
@@ -61,13 +62,15 @@ Feature: corpus_and_golden_actions_h2_h2_e2e_leg_repair
         Then the run exits 0, every scenario it ran is "Passed"
         And the sentinel is byte-unchanged
 
-    # The plan's D-39 (b) counts 11 commands under tests/e2e/ as of ddfd7b7; #181 (9e88a8f) then added
-    # tests/e2e/packed-tool-fuzz-and-repository-actions-h5/azure-pipeline.yml, a 12th command that opts in by property.
+    # D-39 (b) counts 11 commands under tests/e2e/ as of ddfd7b7. #181 (9e88a8f) then added
+    # tests/e2e/packed-tool-fuzz-and-repository-actions-h5/azure-pipeline.yml, so the 11 are counted in ddfd7b7's tree and
+    # the branch's commands are those 11 plus that one, every one opted in by property.
     @service:repo-tree @gate
     Scenario: The opt-in scan accepts exactly the two Steps files that run the E2E project
         Given the committed files of this branch, which contains "ddfd7b7"
         When every "tests/e2e/" script and every "tests/Steps/" C# file is scanned for a "dotnet test" of the E2E project
-        Then the scan finds 12 commands under "tests/e2e/" and exactly 1 child in each of "h1-case-switch-onSteps.cs, h2-gate-recoverySteps.cs"
+        Then the scan finds 11 commands under "tests/e2e/" in "ddfd7b7"'s tree and exactly 1 child in each of "h1-case-switch-onSteps.cs, h2-gate-recoverySteps.cs"
+        And this branch's commands under "tests/e2e/" are those and one more in each of "tests/e2e/packed-tool-fuzz-and-repository-actions-h5/azure-pipeline.yml", added after "ddfd7b7"
         And each of them passes "-p:OpaNetRunE2E=true" with a "--filter"
         And no other Steps file has a hit
         And the scan started no child process other than "git"
@@ -80,7 +83,7 @@ Feature: corpus_and_golden_actions_h2_h2_e2e_leg_repair
 
     @service:vstest-trx @gate
     Scenario: No gating scenario replays a record of a run that contains it
-        Given this branch's "h2-gate-recovery.feature" and the full local E2E run's "e2e-full.trx"
+        Given this branch's "h2-gate-recovery.feature" and the full local E2E run's ".forge/e2e-full/e2e-full.trx"
         When the stage agent reads them
         Then the feature has no scenario "The recorded push run on Stage 3.7's merge commit has every leg green" and no step reading "tests/e2e/corpus-and-golden-actions-h2/evidence"
         And the TRX has no result named "The recorded push run on Stage 3.7's merge commit has every leg green"
