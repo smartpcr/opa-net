@@ -64,7 +64,11 @@ public sealed partial class ProductBridgeHost
         catch (Exception e)
         {
             factory.Dispose();
-            throw new InvalidOperationException($"the designer host did not start: {e.GetBaseException().Message}", e);
+
+            // The type is part of the error: suites match it (REL-019 'contains: OptionsValidationException'), and an
+            // exception's message does not name its own type.
+            var cause = e.GetBaseException();
+            throw new InvalidOperationException($"the designer host did not start: {cause.GetType().Name}: {cause.Message}", e);
         }
     }
 

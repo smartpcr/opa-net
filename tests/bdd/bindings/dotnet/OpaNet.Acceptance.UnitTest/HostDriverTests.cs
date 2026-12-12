@@ -393,6 +393,22 @@ public sealed class HostDriverTests
         this.run.Cases.Values.Single().Items.Should().NotContainKey(HostDriver.ItemKey);
     }
 
+    // REL-019 matches 'contains: OptionsValidationException', and an exception's message does not name its own type: the
+    // product's error names it. An unknown log level is a real startup failure: the host builds its LoggerFactory then.
+    [TestMethod]
+    public void Start_WhenTheRealHostFailsAtStartup_CapturesTheExceptionTypeAndMessage()
+    {
+        this.Step("case.begin");
+
+        var capture = this.Step("host.start", "mode: testServer\nenv: { Logging__LogLevel__Default: Bogus }");
+
+        capture.Value("started").Should().Be(false);
+        capture.Value("error").Should().BeOfType<string>().Which.Should()
+            .StartWith("the designer host did not start: InvalidOperationException: ").And.Contain("'Bogus'");
+        this.run.Cases.Values.Single().Items.Should().NotContainKey(HostDriver.ItemKey);
+        this.Step("host.stop");
+    }
+
     // REL-019 and FUZ-016 assert host.started: false and then run 'cleanup: host.stop'; the captured start failure is an
     // expected outcome, so the cleanup stop is the no-op, not "no designer host was started in this case".
     [TestMethod]
