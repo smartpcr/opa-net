@@ -49,6 +49,7 @@ public static partial class OpaNetActions
         "httpstub.requests",
         "httpstub.start",
         "httpstub.update",
+        "repo.check",
         "store.contend",
         "store.create",
         "store.transact",
