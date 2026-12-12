@@ -264,6 +264,22 @@ public sealed class FuzzDriverTests
     }
 
     [TestMethod]
+    public void GenerateFuzzPrograms_OnTheRealProductHost_IsDeterministicPerSeed()
+    {
+        var host = ProductLoadContext.Host;
+
+        var first = host.GenerateFuzzPrograms(42, 20);
+        var second = host.GenerateFuzzPrograms(42, 20);
+
+        first.Should().HaveCount(20);
+        first.Should().Equal(second, "FUZ-019 reproduces a finding from its seed");
+        first.Should().OnlyContain(p => p.Module.StartsWith("package fuzz", StringComparison.Ordinal));
+        host.GenerateFuzzPrograms(43, 20)[0].Should().NotBe(first[0]);
+        host.GenerateFuzzPrograms(42, 0).Should().BeEmpty();
+        host.Invoking(h => h.GenerateFuzzPrograms(42, -1)).Should().Throw<ArgumentOutOfRangeException>();
+    }
+
+    [TestMethod]
     public void Differential_HasNoReplay()
     {
         this.Step("case.begin");
