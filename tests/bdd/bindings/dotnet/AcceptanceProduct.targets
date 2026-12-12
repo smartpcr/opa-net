@@ -37,6 +37,18 @@
     <Copy SourceFiles="@(_AcceptanceProductFile)" DestinationFiles="@(_AcceptanceProductFile->'$(AcceptanceProductFolder)%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true">
       <Output TaskParameter="DestinationFiles" ItemName="FileWrites" />
     </Copy>
+    <!--
+      host.start mode: testServer (Stage 5.4, D-33 fact 7): WebApplicationFactory requires the host's deps.json under
+      AppContext.BaseDirectory and reads MvcTestingAppManifest.json from the working directory, both the harness
+      output rather than product\. They are not assemblies, so the harness's dependency closure does not change.
+    -->
+    <ItemGroup>
+      <_AcceptanceProductHostFile Include="$(_AcceptanceProductBridgeOutput)OpaNet.Designer.Host.deps.json;$(_AcceptanceProductBridgeOutput)MvcTestingAppManifest.json" />
+    </ItemGroup>
+    <Error Condition="!Exists('%(_AcceptanceProductHostFile.FullPath)')" Text="$(AcceptanceProductBridgeProject) wrote no %(_AcceptanceProductHostFile.Filename)%(_AcceptanceProductHostFile.Extension) to copy beside the harness output." />
+    <Copy SourceFiles="@(_AcceptanceProductHostFile)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true">
+      <Output TaskParameter="DestinationFiles" ItemName="FileWrites" />
+    </Copy>
   </Target>
 
 </Project>
