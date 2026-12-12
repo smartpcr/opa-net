@@ -472,6 +472,12 @@ tests:
           processId: null
           rootUri: null
           capabilities: {}
+      - and: the client confirms initialization
+        action: host.lsp
+        session: s1
+        method: initialized
+        notification: true
+        params: {}
       - and: the LSP position of y (line 0, character 11) converts to code-point column 12 and back (E2E-P2-09)
         action: host.lsp
         method: textDocument/didOpen
@@ -486,9 +492,11 @@ tests:
             text: ${capture.line}
         captureAs: lsp
         asserts:
-          - var: lsp.notifications.1.params.diagnostics.0.range.start.line
+          - var: lsp.waited.1.params.uri
+            equals: file:///w/p.rego
+          - var: lsp.waited.1.params.diagnostics.0.range.start.line
             equals: 1
-          - var: lsp.notifications.1.params.diagnostics.0.range.start.character
+          - var: lsp.waited.1.params.diagnostics.0.range.start.character
             equals: 11
     cleanup:
       - action: host.stop

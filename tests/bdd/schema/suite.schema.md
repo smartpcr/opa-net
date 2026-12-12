@@ -1421,6 +1421,8 @@ Captures:
 <captureAs>.error -> object (open: any other path is accepted unchecked)
 <captureAs>.notifications -> array
 <captureAs>.notifications.<index> -> object (open: any other path is accepted unchecked)
+<captureAs>.waited -> array
+<captureAs>.waited.<index> -> object (open: any other path is accepted unchecked)
 <captureAs>.closeCode -> integer
 ```
 

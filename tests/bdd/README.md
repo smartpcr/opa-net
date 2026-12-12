@@ -563,12 +563,16 @@ Every suite runs `case.begin` in `beforeEach` and `case.end` in `afterEach` (the
   `cancelAfterMs` that fires captures `{ cancelled: true, durationMs }`; any other cancellation (`HttpClient.Timeout`,
   a handler's) fails the step, and the step's own timeout times it out.
 - `host.lsp` opens the session `session` on first use (a WebSocket to `/lsp`, one JSON-RPC message per frame) and
-  captures `{ result, error, notifications, closeCode }`, leaving out `error` on success and `closeCode` while the
+  captures `{ result, error, notifications, waited, closeCode }`, leaving out `error` on success, `waited` without
+  `waitForNotification` and `closeCode` while the
   session is open. A request from the server is answered with a null result. `waitForNotification` before the
   session's `initialize` fails the step at once (the server drops messages until then, so it would never arrive).
   `waitForNotificationCount` (default 1, needs `waitForNotification`) waits for that many of them, counted from the
   send: a `didOpen` publishes its syntax diagnostics at once and its compile diagnostics in a second publish, so a
-  case asserting a compile error (PAR-007's unsafe `y`) waits for 2 and reads `notifications.1`.
+  case asserting a compile error (PAR-007's unsafe `y`) waits for 2 and reads `waited.1`. `notifications` holds
+  every notification the step read, including ones queued before the send and ones of other methods
+  (`window/logMessage`), so a position in it is not stable; `waited` holds only the `waitForNotification` ones read
+  after the send.
   After a successful `shutdown` it sends
   `exit` and waits for the host's close (1000); the closed session is released.
 

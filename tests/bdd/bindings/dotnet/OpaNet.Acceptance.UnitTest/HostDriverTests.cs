@@ -262,6 +262,14 @@ public sealed class HostDriverTests
         published.Should().HaveCount(2);
         published[0].Should().BeEmpty("the document parses");
         published[1].Should().NotBeEmpty("the compile reports the unsafe variable y");
+
+        // A suite cannot filter by method, so it indexes into `waited`, which holds only the waited-for publishes.
+        var waited = ((List<object?>)opened.Value("waited")!).Cast<OrderedMap>().ToList();
+        waited.Select(n => (string?)n.Value("method")).Should().AllBe("textDocument/publishDiagnostics");
+        waited.Select(n => (List<object?>)((OrderedMap)n.Value("params")!).Value("diagnostics")!)
+            .Should().BeEquivalentTo(published, o => o.WithStrictOrdering());
+        this.Step("host.lsp", "method: shutdown").Has("waited")
+            .Should().BeFalse("without waitForNotification there is nothing waited for");
     }
 
     [TestMethod]

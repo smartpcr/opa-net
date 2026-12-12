@@ -872,7 +872,8 @@ actions:
       properties:
         result: { type: any }
         error: { type: object, additionalProperties: true }
-        notifications: { type: array, items: { type: object, additionalProperties: true } }
+        notifications: { type: array, items: { type: object, additionalProperties: true }, description: 'Every notification read during the step, including ones already queued before the send and ones of other methods.' }
+        waited: { type: array, items: { type: object, additionalProperties: true }, description: 'With waitForNotification, only the notifications of that method read after the send, in arrival order; index into this rather than notifications.' }
         closeCode: { type: integer }
 
   - name: host.stop

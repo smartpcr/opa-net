@@ -233,7 +233,9 @@ public sealed class HostDriver : AcceptanceDriver
 
     /// <summary>
     /// <c>host.lsp</c>: sends a JSON-RPC request (or a notification) on the session, opening it on first use, and
-    /// captures <c>{ result, error?, notifications, closeCode? }</c>. After <c>shutdown</c> it sends <c>exit</c>; after
+    /// captures <c>{ result, error?, notifications, waited?, closeCode? }</c>, where <c>waited</c> holds, with
+    /// <c>waitForNotification</c>, only the notifications of that method read after the send, so a case can index into it
+    /// whatever else the server sends. After <c>shutdown</c> it sends <c>exit</c>; after
     /// <c>exit</c> it waits for the host to close the socket and captures its close code.
     /// </summary>
     public OrderedMap Lsp(StepReader step)
@@ -280,7 +282,7 @@ public sealed class HostDriver : AcceptanceDriver
                 parameters = json is null ? null : JsonText.Read(json.RootElement.GetRawText());
             }
 
-            var (response, notifications) = session.SendAsync(method, parameters, notification, waitFor, cancellation, (int)waitForCount)
+            var (response, notifications, waited) = session.SendAsync(method, parameters, notification, waitFor, cancellation, (int)waitForCount)
                 .GetAwaiter().GetResult();
             if (!notification && response is null && !session.Ended)
             {
@@ -308,6 +310,7 @@ public sealed class HostDriver : AcceptanceDriver
                 ("result", response?.Value("result")),
                 ("error", response?.Value("error")),
                 ("notifications", notifications),
+                ("waited", waitFor is null ? null : waited),
                 ("closeCode", session.CloseCode is { } code ? (long)code : null));
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
