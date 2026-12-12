@@ -83,7 +83,20 @@ public interface IProductHost
 
     /// <summary>Gets the names of every registered <c>OpaNet.Fuzz</c> target (<c>FuzzTargets.Names</c>), in registry order.</summary>
     IReadOnlyList<string> FuzzTargetNames { get; }
+
+    /// <summary>
+    /// Generates <paramref name="count"/> programs of the <c>OpaNet.Fuzz</c> Rego program generator from one
+    /// <see cref="Random"/> seeded with <paramref name="seed"/>: each module, then its input document. The same seed gives
+    /// the same programs. The <c>differential</c> target of <c>fuzz.run</c> (Stage 6.5) writes them for
+    /// <c>scripts/fuzz-differential.ps1</c>.
+    /// </summary>
+    IReadOnlyList<FuzzProgram> GenerateFuzzPrograms(int seed, int count);
 }
+
+/// <summary>One generated program of <see cref="IProductHost.GenerateFuzzPrograms"/>.</summary>
+/// <param name="Module">The Rego module text, in package <c>fuzz</c>.</param>
+/// <param name="Input">The JSON input document text.</param>
+public sealed record FuzzProgram(string Module, string Input);
 
 /// <summary>
 /// A started designer host on the product side (<c>DesignerHostFactory</c>). Only BCL types cross: the client and the
