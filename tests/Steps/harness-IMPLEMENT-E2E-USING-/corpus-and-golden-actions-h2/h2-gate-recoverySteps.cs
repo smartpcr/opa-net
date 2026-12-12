@@ -136,11 +136,7 @@ public sealed class H2GateRecoverySteps
             var path = Path.Combine(dir, "e2e-results-windows-latest-Debug.trx.gz");
             Gzip(path, [.. Gunzip(path), (byte)'\n']);
         },
-        ["the recorded run view altered"] = dir =>
-        {
-            var path = Path.Combine(dir, "run-view.json");
-            File.WriteAllText(path, File.ReadAllText(path).Replace("\"conclusion\":\"success\"", "\"conclusion\":\"cancelled\"", StringComparison.Ordinal));
-        },
+        ["the recorded run view altered"] = dir => File.AppendAllText(Path.Combine(dir, "run-view.json"), "\n"),
         ["a record of another commit"] = dir => EditManifest(dir, "headSha", H2ClosingMerge),
         ["a record of a pull_request run"] = dir => EditManifest(dir, "event", "pull_request"),
     };
