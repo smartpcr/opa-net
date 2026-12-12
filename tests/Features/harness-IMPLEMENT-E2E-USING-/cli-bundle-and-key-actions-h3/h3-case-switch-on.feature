@@ -44,8 +44,8 @@ Feature: cli_bundle_and_key_actions_h3_h3_case_switch_on
         Given the checked-out suites under "tests/bdd/suites"
         When the gate runs the active "stage-h3" cases, AcceptanceGuardTests and LedgerTests on this leg
         Then every "AcceptanceGuardTests" test in the UnitTest TRX is "Passed", including "EveryGuardRule_HoldsOverTheCommittedTree"
-        And no "active" case has a step with action "bundle.sign" or "bundle.applyDelta"
-        And no "active" case has a "bundle.read" step with "verificationKey"
+        And no active "stage-h3" case has a step with action "bundle.sign" or "bundle.applyDelta"
+        And no active "stage-h3" case has a "bundle.read" step with "verificationKey"
 
     @service:repo-tree @gate
     Scenario: BND-010 is derived into PG-21 by the ledger

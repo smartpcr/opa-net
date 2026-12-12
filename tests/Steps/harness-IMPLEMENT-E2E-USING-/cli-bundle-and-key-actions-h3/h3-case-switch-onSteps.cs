@@ -324,16 +324,18 @@ public sealed class H3CaseSwitchOnSteps
     public void GivenTheSuites(string directory)
     {
         Directory.GetFiles(RepoPath(directory), "*.yml").Should().NotBeEmpty();
-        this.selected = AllCases().Where(c => c.Tags.Contains("active")).ToList();
+        this.selected = AllCases().Where(c => c.Tags.Contains(Stage3) && c.Tags.Contains("active")).ToList();
         this.selected.Should().NotBeEmpty();
     }
 
-    [Then("no {string} case has a step with action {string} or {string}")]
-    public void ThenNoCaseUses(string tag, string first, string second)
+    // Scoped to one stage: product stages such as stage-pg-21 legitimately activate signing cases when they close.
+    [Then("no active {string} case has a step with action {string} or {string}")]
+    public void ThenNoCaseUses(string stage, string first, string second)
     {
-        var cases = AllCases().Where(c => c.Tags.Contains(tag)).ToList();
+        var cases = AllCases().Where(c => c.Tags.Contains(stage) && c.Tags.Contains("active")).ToList();
+        cases.Should().NotBeEmpty("{0} is closed and its cases are active", stage);
         cases.Where(c => c.Actions.Contains(first) || c.Actions.Contains(second)).Select(c => c.Name)
-            .Should().BeEmpty("{0} and {1} are PG-21 stubs no {2} case may reach", first, second, tag);
+            .Should().BeEmpty("{0} and {1} are PG-21 stubs no active {2} case may reach", first, second, stage);
         foreach (var c in cases)
         {
             StepBlocks(c).Where(s => Regex.IsMatch(s, $@"(?m)^\s*action: ({Regex.Escape(first)}|{Regex.Escape(second)})\s*$"))
@@ -341,14 +343,14 @@ public sealed class H3CaseSwitchOnSteps
         }
     }
 
-    [Then("no {string} case has a {string} step with {string}")]
-    public void ThenNoCaseUsesWith(string tag, string action, string parameter)
+    [Then("no active {string} case has a {string} step with {string}")]
+    public void ThenNoCaseUsesWith(string stage, string action, string parameter)
     {
-        var steps = AllCases().Where(c => c.Tags.Contains(tag) && c.Actions.Contains(action))
+        var steps = AllCases().Where(c => c.Tags.Contains(stage) && c.Tags.Contains("active") && c.Actions.Contains(action))
             .SelectMany(c => StepBlocks(c).Where(s => Regex.IsMatch(s, $@"(?m)^\s*action: {Regex.Escape(action)}\s*$")).Select(s => (c.Name, Step: s)))
             .ToList();
-        this.output.WriteLine($"{steps.Count} {action} step(s) in {tag} cases");
-        steps.Should().NotBeEmpty("active cases read bundles");
+        this.output.WriteLine($"{steps.Count} {action} step(s) in active {stage} cases");
+        steps.Should().NotBeEmpty("active {0} cases read bundles", stage);
         steps.Where(s => Regex.IsMatch(s.Step, $@"(?m)^\s*{Regex.Escape(parameter)}:")).Select(s => s.Name)
             .Should().BeEmpty("{0} with {1} is PG-21's signature verification", action, parameter);
     }
