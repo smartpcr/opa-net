@@ -14,7 +14,11 @@
 # replay in a fresh clone of the checked-out head, offline and with no gh token, followed by build.yml's e2e "Test E2E
 # suite" step narrowed to the PG-13 scenario, and scripts/tests/verify-gate-legs.Tests.ps1 in a child pwsh). No
 # scenario reads the record of the build.yml push run on Stage 3.7's merge commit, which Stage 8.1 verifies, records
-# and replays (D-39 (d)), and no job reads a hosted run (D-37 (b)).
+# and replays (D-39 (d)). Stage 3.7 H2 E2E Leg Repair (a long-path ReplayWorktree removal, a child pwsh under
+# AmbientRunnerFileCommands.Isolate, the stage-h2 reopen/activate round trip over #170's merge 77a0033 read with git show,
+# the H2 case-switch feature as a child `dotnet test --no-build` with GITHUB_ENV naming a sentinel, the opt-in scan,
+# verify-gate-legs.Tests.ps1 in a child pwsh, and the TRX check of a child full E2E run, which adds a full E2E run's time
+# to every job). No job reads a hosted run (D-37 (b)).
 # Microsoft-hosted agents only: no lab pool, Key Vault, variable group or secret is needed, no job runs docker, and
 # OPANET_CAPTURE_BASELINES is never set (docs/stories/harness-IMPLEMENT-E2E-USING/e2e-scenarios.md, Phase 3 Setup).
 trigger:
@@ -31,7 +35,7 @@ stages:
     jobs:
       - job: e2e
         displayName: e2e scenarios (OPANET_E2E_FS_ROOT unset)
-        timeoutInMinutes: 60
+        timeoutInMinutes: 120
         strategy:
           matrix:
             linux_debug: { imageName: ubuntu-latest, configuration: Debug }

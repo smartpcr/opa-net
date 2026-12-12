@@ -22,8 +22,14 @@
 # e2e "Test E2E suite" step narrowed to the PG-13 scenario in a fresh clone of HEAD, restoring offline from the
 # runner's global packages folder, with no gh token and gh shimmed to a logger; and runs
 # scripts/tests/verify-gate-legs.Tests.ps1. No scenario reads the record of the build.yml push run on Stage 3.7's
-# merge commit, which Stage 8.1 verifies, records and replays (D-39 (d)). No job reads a hosted run (D-37 (b)). No
-# scenario skips.
+# merge commit, which Stage 8.1 verifies, records and replays (D-39 (d)). Stage 3.7 H2 E2E Leg Repair removes a
+# ReplayWorktree with a path over 260 characters in a TempDirFixture repository, runs a child pwsh under
+# AmbientRunnerFileCommands.Isolate, round-trips `suiterun ledger apply --reopen`/`--activate stage-h2` over #170's merge
+# 77a0033 read with git show (fetch-depth: 0), runs the H2 case-switch feature as a child `dotnet test --no-build` with
+# GITHUB_ENV naming a sentinel, scans tests/e2e and tests/Steps with git only, runs verify-gate-legs.Tests.ps1 in a child
+# pwsh, and checks the TRX of a child full E2E run (all scenarios but its own; .forge/e2e-full/e2e-full.trx when a local
+# run left a fresh one, D-41 (e)), which adds a full E2E run's time to every leg. No job reads a hosted run (D-37 (b)).
+# No scenario skips.
 # GitHub-hosted runners only, nothing here publishes packages.
 # The only secret is the job's own GITHUB_TOKEN (permissions: packages: read), passed to NuGet as the credentials of
 # the GitHub Packages source in NuGet.config, which answers 401 to anonymous restores.
