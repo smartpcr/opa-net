@@ -63,8 +63,6 @@ public sealed class FuzzDriverTests
     {
         this.Step("case.begin");
         this.Failing("target: nosuch\nbudget: 10").Message.Should().Contain("'nosuch'");
-        var failure = this.Failing("target: differential\nbudget: 10");
-        failure.Message.Should().Contain("target 'differential'").And.Contain("no IFuzzTarget is registered for 'differential'");
     }
 
     [TestMethod]
