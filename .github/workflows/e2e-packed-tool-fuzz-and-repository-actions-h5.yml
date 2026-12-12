@@ -1,0 +1,59 @@
+# E2E for story harness:IMPLEMENT-E2E-USING-, Phase 6 "Packed Tool Fuzz and Repository Actions H5", Stage 6.1 Background
+# CLI Runs.
+# Setup (docs/stories/harness-IMPLEMENT-E2E-USING/implementation-plan.md, Phase 6): Type compose, but no CI job runs
+# docker or the compose file (tests/e2e/h5-tool-fuzz-repo/docker-compose.yml is an optional local Linux reproduction
+# only). Stage 6.1 runs the real case.*, fixture.* and cli.start/cli.output/cli.stop handlers in-process against the
+# real opanet product: each background run is CliApp.Run on a task with its own cancellation token and the case's
+# FakeTimeProvider, and the workspace scenario's policy is a file in a TempDirFixture under the OS temp folder. No
+# scenario skips and none needs a service, a packed tool or the published host (those are the ci-only acceptance-process
+# cases of later H5 stages, never this workflow).
+# GitHub-hosted runners only, nothing here publishes packages.
+# The only secret is the job's own GITHUB_TOKEN (permissions: packages: read), passed to NuGet as the credentials of
+# the GitHub Packages source in NuGet.config, which answers 401 to anonymous restores.
+#   - e2e: the Reqnroll scenarios of tests/Features/harness-IMPLEMENT-E2E-USING-/packed-tool-fuzz-and-repository-actions-h5
+#          on both OSes, Debug and Release.
+# The plain solution gate (BackgroundCliDriverTests and CliCancellationTests included) runs once, in the build-and-test
+# job of build.yml (Setup "CI runner"), so this workflow does not run the gate a second time.
+name: E2E - Packed Tool Fuzz and Repository Actions H5
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  e2e:
+    name: e2e (${{ matrix.os }}, ${{ matrix.configuration }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        configuration: [Debug, Release]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Run e2e scenarios
+        env:
+          NuGetPackageSourceCredentials_GitHub: Username=${{ github.actor }};Password=${{ secrets.GITHUB_TOKEN }}
+        run: dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj -p:OpaNetRunE2E=true --configuration ${{ matrix.configuration }} --filter "Category=e2e&TestCategory=phase-packed-tool-fuzz-and-repository-actions-h5" --logger trx --logger "console;verbosity=detailed" --results-directory TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-packed-tool-fuzz-and-repository-actions-h5-${{ matrix.os }}-${{ matrix.configuration }}
+          path: TestResults/*.trx

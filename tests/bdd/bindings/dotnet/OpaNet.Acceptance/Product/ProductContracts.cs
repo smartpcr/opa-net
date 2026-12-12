@@ -257,6 +257,10 @@ public sealed record CompileOutcome(IReadOnlyList<ProductError> Errors, IReadOnl
 /// <param name="TestBuiltins">The <c>customBuiltins</c> to register through <c>IBuiltinRegistryBuilder</c>; none when <see langword="null"/>.</param>
 /// <param name="Probe">Records the entries into <paramref name="TestBuiltins"/>; required when there are any.</param>
 /// <param name="Cancellation">Cancels the run.</param>
+/// <param name="Console">
+/// The console a background run (<c>cli.start</c>) writes to, readable while it runs; a fresh <c>StringConsole</c>
+/// when <see langword="null"/>. The outcome's output is read from it either way.
+/// </param>
 public sealed record CliSpec(
     IReadOnlyList<string> Args,
     string? WorkingDirectory,
@@ -266,7 +270,8 @@ public sealed record CliSpec(
     ServiceSeams Seams,
     IReadOnlyList<TestBuiltinSpec>? TestBuiltins = null,
     Drivers.TestBuiltinProbe? Probe = null,
-    CancellationToken Cancellation = default);
+    CancellationToken Cancellation = default,
+    SynchronizedConsole? Console = null);
 
 /// <summary>The outcome of a command.</summary>
 /// <param name="ExitCode">The exit code <c>CliApp.Run</c> returned.</param>

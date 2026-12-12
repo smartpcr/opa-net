@@ -77,7 +77,7 @@ public sealed class CliDriver : AcceptanceDriver
     }
 
     // A command line is text: a scalar a '${row.x}' substitution typed (1, true) is passed as it is written.
-    private static List<string> ReadArgs(StepReader step)
+    internal static List<string> ReadArgs(StepReader step)
     {
         var list = step.List("args") ?? throw step.Fail("parameter 'args' is required");
         var args = new List<string>(list.Count);
@@ -95,7 +95,7 @@ public sealed class CliDriver : AcceptanceDriver
         return args;
     }
 
-    private static Dictionary<string, string> ReadEnvironment(StepReader step)
+    internal static Dictionary<string, string> ReadEnvironment(StepReader step)
     {
         var environment = new Dictionary<string, string>(StringComparer.Ordinal);
         if (step.Map("env") is { } env)
@@ -129,7 +129,7 @@ public sealed class CliDriver : AcceptanceDriver
     }
 
     // The workspace, or cwd below it; null runs over an in-memory view (a case without a workspace).
-    private string? WorkingDirectory(StepReader step)
+    internal string? WorkingDirectory(StepReader step)
     {
         var cwd = step.Text("cwd");
         if (cwd is null)
