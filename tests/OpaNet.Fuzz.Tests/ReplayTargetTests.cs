@@ -9,6 +9,7 @@ namespace OpaNet.Fuzz.Tests;
 using FluentAssertions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using OpaNet.Fuzz.Targets;
+using OpaNet.Rego;
 
 /// <summary>Stage 6.4: the yaml, bundle, regex, jsonPatch, dataPath, jwt, crypto, schema, capabilities and designerOptions targets.</summary>
 [TestClass]
@@ -59,14 +60,23 @@ public sealed class ReplayTargetTests
     [DataRow("jwt", "io.jwt.decode")]
     [DataRow("crypto", "crypto.sha256")]
     [DataRow("schema", "json.match_schema")]
-    public void ABuiltinCallIsCompiledThroughThePublicEngine(string name, string builtin)
+    public void ABuiltinCallFailsToTypeCheckThroughThePublicEngineUntilItsFamilyIsRegistered(string name, string builtin)
     {
         var target = (BuiltinCallTarget)FuzzTargets.Create(name);
-        var args = Enumerable.Repeat("\"a\"", target.Builtins[builtin]).ToArray();
+        var arity = target.Builtins[builtin];
+        var args = Enumerable.Repeat("\"a\"", arity).ToArray();
+        var call = string.Join(", ", Enumerable.Range(0, arity).Select(i => $"input.args[{i}]"));
+        var build = () => new RegoEngineBuilder()
+            .AddModule("fuzz.rego", $"package {RegoProgramGenerator.Package}\n\nresult := {builtin}({call})\n")
+            .Build();
 
         var outcome = FuzzRunner.ExecuteOne(target, BuiltinCallTarget.Spec(builtin, args));
 
-        outcome.Kind.Should().NotBe(FuzzOutcomeKind.Crash, outcome.Message);
-        outcome.Kind.Should().NotBe(FuzzOutcomeKind.Timeout);
+        // testdata/fuzz/README.md (regressions/): none of these families is registered yet, so the target's module fails
+        // to type-check on the undefined function. The change that registers a family updates its row here and its
+        // regression meta to the outcome of the evaluated call.
+        outcome.ToString().Should().Be("expectedError:rego_type_error", outcome.Message);
+        build.Should().Throw<RegoCompileException>()
+            .Which.Message.Should().Contain($"rego_type_error: undefined function {builtin}");
     }
 }

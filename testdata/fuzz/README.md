@@ -53,8 +53,12 @@ the case that runs it and what it does with each seed.
     `fuzz.run` seed and iteration that produced it.
 - `FuzzRegressionTests` (`OpaNet.Acceptance.UnitTest`, gate) replays every input through its target. The test fails,
   naming the file, when the meta is missing or malformed, or when the outcome is different.
-- The `regex`, `jsonPatch`, `crypto` and `schema` inputs record `error:rego_type_error`, because those builtins are not
-  registered yet. The stage that registers them updates the meta in the same change.
+- The `regex`, `jsonPatch`, `crypto` and `schema` inputs and the `jwt` input `seed42-iter19.input` record
+  `error:rego_type_error`, because those builtins are not registered yet (`OpaNet.Builtins.Crypto` and
+  `OpaNet.Builtins.JsonSchema` are wired into the default registry but add none). `ReplayTargetTests` asserts the same
+  outcome for one builtin of each family. The stage that registers a family updates the meta and that test row in the
+  same change. The `jwt` input `seed42-iter6.input` is a mutated spec that is not JSON; it covers the spec rejection
+  path, not the builtin.
 - Add regression inputs in changes of at most 10 input/meta pairs.
 
 ## Provenance
