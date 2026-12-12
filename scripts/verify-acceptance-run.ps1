@@ -6,14 +6,17 @@
 
 <#
 .SYNOPSIS
-    Checks that a gate run executed exactly the expected acceptance tests, by identity (architecture 2.13, C1c).
+    Checks that an acceptance run executed exactly the expected tests of its selection, by identity (architecture 2.13,
+    C1c; Stage 6.7).
 
 .DESCRIPTION
     Reads three files from -ResultsDirectory:
-      * acceptance-expected.json (schema opanet-acceptance-expected/v1), written by AcceptanceGuardTests beside the
-        journal: ledgerCases, expectedCaseRows[] and expectedTrxTests[];
+      * acceptance-expected.json (schema opanet-acceptance-expected/v1): ledgerCases, expectedCaseRows[] and
+        expectedTrxTests[] of one selection on one commit. On the gate AcceptanceGuardTests writes it beside the
+        journal; for ci-only and off-gate, scripts/run-acceptance-selection.ps1 writes it with `suiterun expected`.
+        Its selection must equal -Selection and its headSha must equal -HeadSha;
       * acceptance-executed.jsonl, the journal of OPANET_ACCEPTANCE_JOURNAL: one { suite, case, row } line per
-        case.begin (absent when no case ran, which reads as an empty journal);
+        case.begin. It is required when expectedCaseRows is non-empty; otherwise its absence reads as an empty journal;
       * the one *.trx file of the OpaNet.Acceptance.MsTest.dll run (the TRX whose UnitTest@storage, or whose RunInfo
         text when no test ran, names that assembly).
     The run passes only when all of these hold:
@@ -22,26 +25,44 @@
       3. every TRX result is Passed, and the TRX ResultSummary reports notExecuted = 0 and failed = 0;
       4. the TRX result count equals the journal line count, and the distinct journal (suite, case) count equals
          ledgerCases.
+    A TRX with 0 results fails when the selection's expected set is non-empty, so a filter that matched nothing cannot
+    pass a selection that expects tests.
     Equal counts over a wrong subset fail rules 1 and 2. Nothing reads as zero or empty by default: a manifest missing
     ledgerCases, expectedCaseRows, expectedTrxTests or an entry field (or holding null or the wrong type there), and a
     TRX Counters element without a valid notExecuted or failed count, are violations. The script prints a RunVerification
     JSON object, reports each violation as a GitHub Actions ::error:: annotation, and exits 1 when there is any.
 
+.PARAMETER Selection
+    The selection the run executed: gate (the default, the plain gate of build.yml), ci-only or off-gate.
+
+.PARAMETER HeadSha
+    The commit the manifest must describe. Default, the D-12 order of HeadSha.FromProcess(): on a pull_request run
+    (GITHUB_EVENT_NAME), pull_request.head.sha from the GITHUB_EVENT_PATH payload, a violation when that is missing
+    (never git rev-parse HEAD, which is the merge commit there); else GITHUB_SHA; else git rev-parse HEAD of this
+    checkout; else none, which matches only a manifest whose headSha is null.
+
 .EXAMPLE
     pwsh scripts/verify-acceptance-run.ps1 -ResultsDirectory TestResults
+
+.EXAMPLE
+    pwsh scripts/verify-acceptance-run.ps1 -Selection off-gate -ResultsDirectory TestResults/off-gate
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
     [string] $ResultsDirectory,
-    [string] $AssemblyName = 'OpaNet.Acceptance.MsTest.dll'
+    [string] $AssemblyName = 'OpaNet.Acceptance.MsTest.dll',
+    [ValidateSet('gate', 'ci-only', 'off-gate')]
+    [string] $Selection = 'gate',
+    [ValidateNotNullOrEmpty()]
+    [string] $HeadSha
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $ExpectedSchema = 'opanet-acceptance-expected/v1'
-$Selection = 'gate'
+$HeadShaBound = $PSBoundParameters.ContainsKey('HeadSha')
 $TrxNamespace = @{ t = 'http://microsoft.com/schemas/VisualStudio/TeamTest/2010' }
 
 $script:Violations = [System.Collections.Generic.List[string]]::new()
@@ -157,9 +178,55 @@ function Get-TrxCounter([System.Xml.XmlElement] $Counters, [string] $Name, [stri
     return $value
 }
 
+# The D-12 head commit, mirroring HeadSha.FromProcess(): on a pull_request run GITHUB_SHA and git rev-parse HEAD both
+# name GitHub's merge commit, so the PR head comes from the event payload, with no fallback.
+function Resolve-HeadSha {
+    if ($env:GITHUB_EVENT_NAME -ceq 'pull_request') {
+        $eventPath = $env:GITHUB_EVENT_PATH
+        if ([string]::IsNullOrWhiteSpace($eventPath)) {
+            throw 'GITHUB_EVENT_NAME is pull_request but GITHUB_EVENT_PATH is not set; the PR head commit cannot be read (pass -HeadSha)'
+        }
+
+        if (-not (Test-Path -LiteralPath $eventPath -PathType Leaf)) {
+            throw "the pull_request event file '$eventPath' does not exist; the PR head commit cannot be read (pass -HeadSha)"
+        }
+
+        try {
+            $payload = Get-Content -LiteralPath $eventPath -Raw | ConvertFrom-Json
+        }
+        catch {
+            throw "the pull_request event file '$eventPath' is not valid JSON: $($_.Exception.Message)"
+        }
+
+        $sha = Get-Field (Get-Field (Get-Field $payload 'pull_request') 'head') 'sha'
+        if ($sha -isnot [string] -or [string]::IsNullOrWhiteSpace($sha)) {
+            throw "the pull_request event file '$eventPath' has no pull_request.head.sha"
+        }
+
+        return $sha.Trim()
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($env:GITHUB_SHA)) {
+        return $env:GITHUB_SHA.Trim()
+    }
+
+    try {
+        $head = @(& git -C $PSScriptRoot rev-parse HEAD 2>$null)
+        if ($LASTEXITCODE -eq 0 -and $head.Count -gt 0 -and -not [string]::IsNullOrWhiteSpace($head[0])) {
+            return "$($head[0])".Trim()
+        }
+    }
+    catch {
+        # git is not installed: no head commit, as HeadSha.FromProcess() returns null.
+    }
+
+    return $null
+}
+
 $verification = [ordered]@{
     resultsDirectory = $ResultsDirectory
     selection        = $Selection
+    expectedHeadSha  = $null
     headSha          = $null
     trxFile          = $null
     ledgerCases      = $null
@@ -175,6 +242,21 @@ $verification = [ordered]@{
     passed           = $false
 }
 
+# The commit the manifest must describe; a pull_request run without a usable payload is a violation, never a fallback.
+$headShaResolved = $true
+if ($HeadShaBound) {
+    $verification.expectedHeadSha = $HeadSha
+}
+else {
+    try {
+        $verification.expectedHeadSha = Resolve-HeadSha
+    }
+    catch {
+        $headShaResolved = $false
+        Add-Violation "verify-acceptance-run: -HeadSha default (D-12): $($_.Exception.Message)"
+    }
+}
+
 try {
     if (-not (Test-Path -LiteralPath $ResultsDirectory -PathType Container)) {
         throw "results directory '$ResultsDirectory' does not exist"
@@ -183,7 +265,7 @@ try {
     # --- expected sets ---
     $expectedPath = Join-Path $ResultsDirectory 'acceptance-expected.json'
     if (-not (Test-Path -LiteralPath $expectedPath -PathType Leaf)) {
-        throw "'$expectedPath' is missing: AcceptanceGuardTests writes it beside OPANET_ACCEPTANCE_JOURNAL, which must point into '$ResultsDirectory'"
+        throw "'$expectedPath' is missing: AcceptanceGuardTests writes it beside OPANET_ACCEPTANCE_JOURNAL on the gate, and scripts/run-acceptance-selection.ps1 writes it with 'suiterun expected' for ci-only and off-gate"
     }
 
     $expected = Get-Content -LiteralPath $expectedPath -Raw | ConvertFrom-Json
@@ -203,6 +285,11 @@ try {
 
     $verification.headSha = Get-Field $expected 'headSha'
     $verification.ledgerCases = [int] (Get-Field $expected 'ledgerCases')
+    if ($headShaResolved -and $verification.headSha -cne $verification.expectedHeadSha) {
+        $actualText = if ($null -eq $verification.headSha) { 'null' } else { "'$($verification.headSha)'" }
+        $expectedText = if ($null -eq $verification.expectedHeadSha) { 'none (no GITHUB_SHA and no git HEAD)' } else { "'$($verification.expectedHeadSha)'" }
+        Add-Violation "acceptance-expected.json: headSha is $actualText, expected $expectedText$(if (-not $HeadShaBound) { ' (D-12 default)' }): the manifest describes another commit"
+    }
 
     # Expanded-row id -> its ledger case (suite/catalogId), so rule 4 counts ledger cases rather than examples rows.
     $ledgerCaseOf = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
@@ -228,6 +315,10 @@ try {
     $journalPath = Join-Path $ResultsDirectory 'acceptance-executed.jsonl'
     $journalIds = [System.Collections.Generic.List[string]]::new()
     $journalCases = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    if ($expectedRowIds.Count -gt 0 -and -not (Test-Path -LiteralPath $journalPath -PathType Leaf)) {
+        Add-Violation "'$journalPath' is missing but the $Selection selection expects $($expectedRowIds.Count) case row(s): set OPANET_ACCEPTANCE_JOURNAL to it for the test run"
+    }
+
     if (Test-Path -LiteralPath $journalPath -PathType Leaf) {
         $number = 0
         foreach ($line in [System.IO.File]::ReadAllLines((Resolve-Path -LiteralPath $journalPath).ProviderPath)) {
@@ -313,6 +404,9 @@ try {
 
     $verification.trxResults = $trxIds.Count
     $verification.failed = [string[]] @($failed)
+    if ($trxFiles.Count -eq 1 -and $trxIds.Count -eq 0 -and $expectedTestIds.Count -gt 0) {
+        Add-Violation "$($trxFiles[0].Name) has 0 results of $AssemblyName but the $Selection selection expects $($expectedTestIds.Count) test(s): the filter matched nothing"
+    }
 
     # Rule 1 and 2: identity of both sets.
     $verification.caseRows = Compare-IdentitySet $expectedRowIds.ToArray() $journalIds.ToArray()

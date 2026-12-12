@@ -15,19 +15,21 @@ BeforeAll {
     $script:Dll = 'OpaNet.Acceptance.MsTest.dll'
 
     # One expanded case: the journal entry and the generated TRX test that both stand for it.
-    function New-Case([string] $Name, [object] $Row = $null, [string] $CatalogId = $Name) {
+    function New-Case([string] $Name, [object] $Row = $null, [string] $CatalogId = $Name, [string] $Suite = 'rego-language',
+        [string] $Class = $script:Class) {
         $testName = if ($null -ne $Row) { "$Name [n=$Row]" } else { $Name }
-        return [pscustomobject]@{ CatalogId = $CatalogId; Suite = 'rego-language'; Case = $testName; Row = $Row; Test = $testName }
+        return [pscustomobject]@{ CatalogId = $CatalogId; Suite = $Suite; Case = $testName; Row = $Row; Test = $testName; Class = $Class }
     }
 
-    function Write-Expected([string] $Directory, [object[]] $Cases, [int] $LedgerCases) {
+    function Write-Expected([string] $Directory, [object[]] $Cases, [int] $LedgerCases, [string] $Selection = 'gate',
+        [string] $HeadSha = 'hhh111') {
         $manifest = [ordered]@{
             schema           = 'opanet-acceptance-expected/v1'
-            selection        = 'gate'
-            headSha          = 'hhh111'
+            selection        = $Selection
+            headSha          = $HeadSha
             ledgerCases      = $LedgerCases
             expectedCaseRows = @($Cases | ForEach-Object { [ordered]@{ catalogId = $_.CatalogId; suite = $_.Suite; case = $_.Case; row = $_.Row; stage = 'stage-h1' } })
-            expectedTrxTests = @($Cases | ForEach-Object { [ordered]@{ testClass = $script:Class; displayName = $_.Test } })
+            expectedTrxTests = @($Cases | ForEach-Object { [ordered]@{ testClass = $_.Class; displayName = $_.Test } })
         }
         Set-Content -LiteralPath (Join-Path $Directory 'acceptance-expected.json') -Value ($manifest | ConvertTo-Json -Depth 5)
     }
@@ -51,7 +53,7 @@ BeforeAll {
             if ($outcome -eq 'Passed') { $passed++ } elseif ($outcome -eq 'Failed') { $failed++ }
             $name = [System.Security.SecurityElement]::Escape($case.Test)
             [void] $results.Append("<UnitTestResult executionId=`"$([guid]::NewGuid())`" testId=`"$id`" testName=`"$name`" outcome=`"$outcome`" />")
-            [void] $definitions.Append("<UnitTest name=`"$name`" storage=`"/repo/bin/release/net10.0/$($Dll.ToLowerInvariant())`" id=`"$id`"><TestMethod codeBase=`"/repo/bin/Release/net10.0/$Dll`" className=`"$script:Class`" name=`"M$($id.ToString('N'))`" /></UnitTest>")
+            [void] $definitions.Append("<UnitTest name=`"$name`" storage=`"/repo/bin/release/net10.0/$($Dll.ToLowerInvariant())`" id=`"$id`"><TestMethod codeBase=`"/repo/bin/Release/net10.0/$Dll`" className=`"$($case.Class)`" name=`"M$($id.ToString('N'))`" /></UnitTest>")
         }
 
         $total = @($Cases).Count + $NotExecuted
@@ -88,8 +90,13 @@ BeforeAll {
         Set-Content -LiteralPath $path -Value $text
     }
 
-    function Invoke-Verify([string] $Directory) {
-        $lines = @(& pwsh -NoProfile -File $script:VerifyScript -ResultsDirectory $Directory 2>&1 | ForEach-Object { "$_" })
+    # -HeadSha defaults to the sample manifests' 'hhh111', so a run never depends on this checkout's commit or the
+    # runner's GITHUB_* variables; pass -NoHeadSha to exercise the D-12 default of the script itself.
+    function Invoke-Verify([string] $Directory, [string] $Selection, [string] $HeadSha = 'hhh111', [switch] $NoHeadSha) {
+        $arguments = @('-NoProfile', '-File', $script:VerifyScript, '-ResultsDirectory', $Directory)
+        if ($Selection) { $arguments += @('-Selection', $Selection) }
+        if (-not $NoHeadSha) { $arguments += @('-HeadSha', $HeadSha) }
+        $lines = @(& pwsh @arguments 2>&1 | ForEach-Object { "$_" })
         $exitCode = $LASTEXITCODE
         $start = [array]::LastIndexOf($lines, '{')
         $start | Should -BeGreaterOrEqual 0 -Because "the script prints a RunVerification JSON object:`n$($lines -join "`n")"
@@ -320,6 +327,145 @@ Describe 'verify-acceptance-run.ps1' {
         $run.Result.violations.Count | Should -Be $Messages.Count -Because $run.Log
         foreach ($message in $Messages) {
             $run.Log | Should -Match ([regex]::Escape("acceptance.trx: ResultSummary/$message"))
+        }
+    }
+}
+
+# Stage 6.7: the ci-only and off-gate selections, written by `suiterun expected` through run-acceptance-selection.ps1,
+# and the headSha every manifest is bound to (D-12).
+Describe 'verify-acceptance-run.ps1 -Selection and -HeadSha' {
+    BeforeEach {
+        $script:Dir = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $script:Dir | Out-Null
+        $script:Dep = New-Case 'dep-009-deploy-without-internet-access' -CatalogId 'DEP-009' -Suite 'deployment-lifecycle' `
+            -Class 'OpaNet.Acceptance.Suites.Suite_DeploymentLifecycle'
+        $script:Fuz = New-Case 'fuz-019-differential-testing-across-opa-versions' -CatalogId 'FUZ-019' -Suite 'fuzz-and-regression-testing' `
+            -Class 'OpaNet.Acceptance.Suites.Suite_FuzzAndRegressionTesting'
+    }
+
+    It 'verifies a non-empty ci-only selection' {
+        Write-Expected $script:Dir @($script:Dep) 1 -Selection 'ci-only' -HeadSha 'abc123'
+        Write-Journal $script:Dir @($script:Dep)
+        Write-Trx $script:Dir @($script:Dep)
+
+        $run = Invoke-Verify $script:Dir -Selection 'ci-only' -HeadSha 'abc123'
+
+        $run.ExitCode | Should -Be 0 -Because $run.Log
+        $run.Result.selection | Should -Be 'ci-only'
+        $run.Result.headSha | Should -Be 'abc123'
+        $run.Result.ledgerCases | Should -Be 1
+        $run.Result.trxResults | Should -Be 1
+        foreach ($set in $run.Result.caseRows, $run.Result.trxTests) {
+            $set.missing | Should -BeNullOrEmpty
+            $set.unexpected | Should -BeNullOrEmpty
+            $set.duplicates | Should -BeNullOrEmpty
+        }
+        $run.Result.failed | Should -BeNullOrEmpty
+    }
+
+    It 'rejects a zero-result TRX for a non-empty off-gate selection' {
+        Write-Expected $script:Dir @($script:Fuz) 1 -Selection 'off-gate'
+        Write-Journal $script:Dir @()
+        Write-Trx $script:Dir @()
+
+        $run = Invoke-Verify $script:Dir -Selection 'off-gate'
+
+        $run.ExitCode | Should -Not -Be 0
+        $run.Result.trxResults | Should -Be 0
+        $run.Result.trxTests.missing | Should -Be @("$($script:Fuz.Class)::$($script:Fuz.Test)")
+        $run.Result.caseRows.missing | Should -Be @("fuzz-and-regression-testing/$($script:Fuz.Case)")
+        $run.Log | Should -Match 'has 0 results of OpaNet\.Acceptance\.MsTest\.dll but the off-gate selection expects 1 test\(s\)'
+    }
+
+    It 'rejects a manifest of another selection' {
+        Write-Expected $script:Dir @() 0 -Selection 'gate'
+        Write-Trx $script:Dir @()
+
+        $run = Invoke-Verify $script:Dir -Selection 'off-gate'
+
+        $run.ExitCode | Should -Not -Be 0
+        $run.Result.violations | Should -Contain "acceptance-expected.json: selection is 'gate', expected 'off-gate'"
+    }
+
+    It 'rejects a manifest of another commit' {
+        Write-Expected $script:Dir @() 0 -HeadSha 'aaa111'
+        Write-Trx $script:Dir @()
+
+        $run = Invoke-Verify $script:Dir -Selection 'gate' -HeadSha 'bbb222'
+
+        $run.ExitCode | Should -Not -Be 0
+        $run.Result.expectedHeadSha | Should -Be 'bbb222'
+        @($run.Result.violations | Where-Object { $_ -match "headSha is 'aaa111', expected 'bbb222'" }).Count | Should -Be 1 -Because $run.Log
+    }
+
+    It 'rejects a missing journal when the selection expects case rows' {
+        Write-Expected $script:Dir @($script:Dep) 1 -Selection 'ci-only'
+        Write-Trx $script:Dir @($script:Dep)
+
+        $run = Invoke-Verify $script:Dir -Selection 'ci-only'
+
+        $run.ExitCode | Should -Not -Be 0
+        $run.Log | Should -Match 'acceptance-executed\.jsonl'' is missing but the ci-only selection expects 1 case row\(s\)'
+    }
+
+    Context 'the -HeadSha default (D-12)' {
+        BeforeEach {
+            $script:SavedEnvironment = @{}
+            foreach ($name in 'GITHUB_EVENT_NAME', 'GITHUB_EVENT_PATH', 'GITHUB_SHA') {
+                $script:SavedEnvironment[$name] = [Environment]::GetEnvironmentVariable($name)
+            }
+
+            $script:EventPath = Join-Path $script:Dir 'event.json'
+            Set-Content -LiteralPath $script:EventPath -Value '{"pull_request":{"head":{"sha":"hhh111"}}}'
+            $env:GITHUB_EVENT_NAME = 'pull_request'
+            $env:GITHUB_EVENT_PATH = $script:EventPath
+            $env:GITHUB_SHA = 'mmm000'
+        }
+
+        AfterEach {
+            foreach ($name in $script:SavedEnvironment.Keys) {
+                [Environment]::SetEnvironmentVariable($name, $script:SavedEnvironment[$name])
+            }
+        }
+
+        It 'is the pull_request head, never GITHUB_SHA (the merge commit)' {
+            Write-Expected $script:Dir @($script:Dep) 1 -Selection 'gate' -HeadSha 'hhh111'
+            Write-Journal $script:Dir @($script:Dep)
+            Write-Trx $script:Dir @($script:Dep)
+
+            $head = Invoke-Verify $script:Dir -NoHeadSha
+
+            $head.ExitCode | Should -Be 0 -Because $head.Log
+            $head.Result.expectedHeadSha | Should -Be 'hhh111'
+
+            Write-Expected $script:Dir @($script:Dep) 1 -Selection 'gate' -HeadSha 'mmm000'
+
+            $merge = Invoke-Verify $script:Dir -NoHeadSha
+
+            $merge.ExitCode | Should -Not -Be 0
+            @($merge.Result.violations | Where-Object { $_ -match "headSha is 'mmm000', expected 'hhh111'" }).Count | Should -Be 1 -Because $merge.Log
+        }
+
+        It 'fails a pull_request run whose event payload is missing instead of falling back' {
+            Write-Expected $script:Dir @() 0 -HeadSha 'mmm000'
+            Write-Trx $script:Dir @()
+            Remove-Item -LiteralPath $script:EventPath
+
+            $run = Invoke-Verify $script:Dir -NoHeadSha
+
+            $run.ExitCode | Should -Not -Be 0
+            $run.Log | Should -Match 'the pull_request event file .* does not exist'
+        }
+
+        It 'is GITHUB_SHA on a push run' {
+            $env:GITHUB_EVENT_NAME = 'push'
+            Write-Expected $script:Dir @() 0 -HeadSha 'mmm000'
+            Write-Trx $script:Dir @()
+
+            $run = Invoke-Verify $script:Dir -NoHeadSha
+
+            $run.ExitCode | Should -Be 0 -Because $run.Log
+            $run.Result.expectedHeadSha | Should -Be 'mmm000'
         }
     }
 }

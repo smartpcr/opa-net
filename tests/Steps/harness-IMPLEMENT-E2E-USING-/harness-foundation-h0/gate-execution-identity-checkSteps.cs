@@ -40,6 +40,7 @@ public sealed class GateExecutionIdentityCheckSteps
     private const string ExpectedFile = "acceptance-expected.json";
     private const string JournalFile = "acceptance-executed.jsonl";
     private const string SampleTrxFile = "acceptance.trx";
+    private const string SampleHeadSha = "e2e0000000000000000000000000000000000016";
     private const string JournalVariable = "OPANET_ACCEPTANCE_JOURNAL";
     private const string GateJob = "build-and-test";
     private const string VerifyStepName = "Verify acceptance run identity";
@@ -119,7 +120,7 @@ public sealed class GateExecutionIdentityCheckSteps
         {
             ["schema"] = "opanet-acceptance-expected/v1",
             ["selection"] = selection,
-            ["headSha"] = "e2e0000000000000000000000000000000000016",
+            ["headSha"] = SampleHeadSha,
             ["ledgerCases"] = ledgerCases,
             ["expectedCaseRows"] = new JsonArray(cases.Select(c => (JsonNode)new JsonObject
             {
@@ -173,7 +174,8 @@ public sealed class GateExecutionIdentityCheckSteps
         var scriptPath = RepoPath(script);
         File.Exists(scriptPath).Should().BeTrue("{0} is committed", script);
 
-        this.verifier = await RunPwshAsync(["-File", scriptPath, "-ResultsDirectory", this.resultsDirectory!]);
+        // The sample manifest's commit, not this checkout's: the verifier's D-12 default would name the real head.
+        this.verifier = await RunPwshAsync(["-File", scriptPath, "-ResultsDirectory", this.resultsDirectory!, "-HeadSha", SampleHeadSha]);
         this.output.WriteLine($"{this.verifier.Command} -> exit {this.verifier.ExitCode}");
         this.verification = ParseLastJsonObject(this.verifier.Stdout)?.AsObject();
         this.verification.Should().NotBeNull("the script prints a RunVerification JSON object.\n{0}", this.verifier.Describe());

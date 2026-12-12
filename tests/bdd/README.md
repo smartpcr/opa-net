@@ -309,6 +309,31 @@ starts from a fresh runner. Before the `dotnet test` run you want to verify, del
 Remove-Item -Recurse -Force TestResults -ErrorAction SilentlyContinue
 ```
 
+The verifier takes `-Selection gate|ci-only|off-gate` (default `gate`) and `-HeadSha` (default: the D-12 order above,
+mirrored in PowerShell, so on a `pull_request` run it is the PR head and never the merge commit). It rejects a manifest
+of another selection or another commit, a missing `acceptance-executed.jsonl` when `expectedCaseRows` is non-empty, and
+a TRX with 0 results when the selection expects tests.
+
+### Verifying `ci-only` and off-gate runs
+
+`scripts/run-acceptance-selection.ps1` is the only supported `ci-only` and off-gate verification command. Neither the
+`ci-only` UnitTest filter nor the MsTest-only off-gate run executes `AcceptanceGuardTests`, so nothing else writes their
+manifest:
+
+```powershell
+pwsh scripts/run-acceptance-selection.ps1 -Selection off-gate
+pwsh scripts/run-acceptance-selection.ps1 -Selection ci-only -Configuration Release   # the acceptance-process cases; needs ./packages
+```
+
+From the repository root it recreates `TestResults/<selection>` (so the journal starts empty), builds
+`OpaNet.Acceptance.MsTest`, writes the manifest with
+`suiterun expected --selection <selection> --assembly <built OpaNet.Acceptance.MsTest.dll> --out TestResults/<selection>/acceptance-expected.json`
+(`headSha` from `HeadSha.FromProcess()`), runs
+`dotnet test ... --no-build --filter "TestCategory=active&TestCategory=<selection>" --logger trx` with
+`OPANET_ACCEPTANCE_JOURNAL=TestResults/<selection>/acceptance-executed.jsonl` for that child only, and then
+`verify-acceptance-run.ps1 -Selection <selection> -ResultsDirectory TestResults/<selection>`. It exits non-zero when any
+step fails; a filter that matches no test passes only when the manifest's `expectedTrxTests` is empty.
+
 ## Authoring in VS Code
 
 1. Install the **Suite Authoring** extension at release 0.8.1 (the version of `Smartpcr.BddSuite` in

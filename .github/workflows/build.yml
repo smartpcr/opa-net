@@ -172,14 +172,15 @@ jobs:
       # (a TestDrive: MSTest project restored from the global packages folder; Stage 5.7, D-28 (8) (d)) and the
       # regen-goldens.Tests.ps1 exact-1.23.0 refusal and -Kind parsing (fake opa scripts under TestDrive:; Stage 3.4,
       # D-22 (a)) and the verify-gate-legs.Tests.ps1 push and pull_request record/replay checks (gh shim under TestDrive:;
-      # Stage 3.6, D-37 (d)), so a broken check cannot pass silently
+      # Stage 3.6, D-37 (d)) and the run-acceptance-selection.Tests.ps1 ci-only/off-gate wrapper order (dotnet shim
+      # under TestDrive:; Stage 6.7), so a broken check cannot pass silently
       # (Pester 5 ships on ubuntu-latest; -CI fails the step on any test failure).
       - name: Test verify-packages script
         if: matrix.configuration == 'Release' && matrix.os == 'ubuntu-latest'
         shell: pwsh
         run: |
           Import-Module Pester -MinimumVersion 5.0
-          Invoke-Pester scripts/tests/verify-packages.Tests.ps1, scripts/tests/verify-acceptance-run.Tests.ps1, scripts/tests/finalize-closing-pr.Tests.ps1, scripts/tests/replay-baseline-capture.Tests.ps1, scripts/tests/e2e-opt-in.Tests.ps1, scripts/tests/regen-goldens.Tests.ps1, scripts/tests/verify-gate-legs.Tests.ps1 -CI
+          Invoke-Pester scripts/tests/verify-packages.Tests.ps1, scripts/tests/verify-acceptance-run.Tests.ps1, scripts/tests/finalize-closing-pr.Tests.ps1, scripts/tests/replay-baseline-capture.Tests.ps1, scripts/tests/e2e-opt-in.Tests.ps1, scripts/tests/regen-goldens.Tests.ps1, scripts/tests/verify-gate-legs.Tests.ps1, scripts/tests/run-acceptance-selection.Tests.ps1 -CI
 
       # E2E-P9-09: exactly one .nupkg per packable project, each carrying its assembly (tool: DotnetToolSettings.xml).
       - name: Verify packages

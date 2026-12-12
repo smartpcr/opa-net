@@ -1,0 +1,140 @@
+# -----------------------------------------------------------------------
+# <copyright file="run-acceptance-selection.Tests.ps1" company="Microsoft Corp.">
+#     Copyright (c) Microsoft Corp. All rights reserved.
+# </copyright>
+# -----------------------------------------------------------------------
+
+# Regression tests for scripts/run-acceptance-selection.ps1 (Pester 5): a `dotnet` shim under TestDrive: logs each call's
+# argv and OPANET_ACCEPTANCE_JOURNAL, writes an empty manifest for `run ... expected` and a zero-test TRX for `test`;
+# no build and no network.
+#   pwsh -c "Invoke-Pester scripts/tests/run-acceptance-selection.Tests.ps1 -Output Detailed"
+# CI runs this file on the Release/ubuntu leg of build.yml, beside verify-acceptance-run.Tests.ps1.
+
+BeforeAll {
+    $script:Wrapper = Join-Path $PSScriptRoot '..' 'run-acceptance-selection.ps1'
+
+    # The shim body, run as dotnet.ps1 (resolved by PowerShell) or through an executable `dotnet` on Linux and macOS.
+    $script:ShimBody = @'
+$ErrorActionPreference = 'Stop'
+$argv = @($args | ForEach-Object { "$_" })
+$journal = $env:OPANET_ACCEPTANCE_JOURNAL
+$stale = Join-Path (Get-Location).Path 'TestResults/off-gate/acceptance-executed.jsonl'
+$entry = [ordered]@{
+    argv           = $argv
+    journal        = $journal
+    staleJournal   = (Test-Path -LiteralPath $stale) -and ((Get-Content -LiteralPath $stale -Raw) -match 'stale')
+}
+Add-Content -LiteralPath $env:DOTNET_SHIM_LOG -Value ($entry | ConvertTo-Json -Compress)
+
+if ($argv[0] -eq 'run' -and $argv -contains 'expected') {
+    $out = $argv[[array]::IndexOf($argv, '--out') + 1]
+    $selection = $argv[[array]::IndexOf($argv, '--selection') + 1]
+    $manifest = [ordered]@{
+        schema = 'opanet-acceptance-expected/v1'; selection = $selection; headSha = $env:GITHUB_SHA
+        ledgerCases = 0; expectedCaseRows = @(); expectedTrxTests = @()
+    }
+    Set-Content -LiteralPath $out -Value ($manifest | ConvertTo-Json -Depth 5)
+}
+elseif ($argv[0] -eq 'test') {
+    $results = $argv[[array]::IndexOf($argv, '--results-directory') + 1]
+    Set-Content -LiteralPath (Join-Path $results 'shim.trx') -Value @"
+<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="$([guid]::NewGuid())" name="shim" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <ResultSummary outcome="Completed">
+    <Counters total="0" executed="0" passed="0" failed="0" error="0" notExecuted="0" />
+    <RunInfos><RunInfo computerName="shim" outcome="Warning"><Text>No test matches the given testcase filter in /repo/bin/Debug/net10.0/OpaNet.Acceptance.MsTest.dll</Text></RunInfo></RunInfos>
+  </ResultSummary>
+</TestRun>
+"@
+}
+
+exit 0
+'@
+}
+
+Describe 'run-acceptance-selection.ps1' {
+    BeforeEach {
+        $script:Root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        $script:Bin = Join-Path $script:Root 'shim-bin'
+        New-Item -ItemType Directory -Path $script:Bin | Out-Null
+        Set-Content -LiteralPath (Join-Path $script:Bin 'dotnet.ps1') -Value $script:ShimBody
+        if (-not $IsWindows) {
+            $launcher = Join-Path $script:Bin 'dotnet'
+            Set-Content -LiteralPath $launcher -Value "#!/bin/sh`nexec pwsh -NoProfile -File `"`$(dirname `"`$0`")/dotnet.ps1`" `"`$@`"`n"
+            & chmod +x $launcher
+        }
+
+        $script:Log = Join-Path $script:Root 'dotnet-shim.log'
+        $script:SavedEnvironment = @{}
+        foreach ($name in 'PATH', 'DOTNET_SHIM_LOG', 'OPANET_ACCEPTANCE_JOURNAL', 'GITHUB_EVENT_NAME', 'GITHUB_EVENT_PATH', 'GITHUB_SHA') {
+            $script:SavedEnvironment[$name] = [Environment]::GetEnvironmentVariable($name)
+        }
+
+        $env:PATH = $script:Bin + [IO.Path]::PathSeparator + $env:PATH
+        $env:DOTNET_SHIM_LOG = $script:Log
+        $env:OPANET_ACCEPTANCE_JOURNAL = $null
+        $env:GITHUB_EVENT_NAME = 'push'
+        $env:GITHUB_EVENT_PATH = $null
+        $env:GITHUB_SHA = 'sss000'
+    }
+
+    AfterEach {
+        foreach ($name in $script:SavedEnvironment.Keys) {
+            [Environment]::SetEnvironmentVariable($name, $script:SavedEnvironment[$name])
+        }
+    }
+
+    It 'wires the manifest, a fresh journal and the selection filter in order' {
+        $results = Join-Path $script:Root 'TestResults' 'off-gate'
+        New-Item -ItemType Directory -Path $results | Out-Null
+        Set-Content -LiteralPath (Join-Path $results 'acceptance-executed.jsonl') -Value '{"suite":"stale","case":"stale","row":null}'
+
+        $output = @(& pwsh -NoProfile -File $script:Wrapper -Selection off-gate -RepositoryRoot $script:Root 2>&1 | ForEach-Object { "$_" })
+        $exitCode = $LASTEXITCODE
+
+        $exitCode | Should -Be 0 -Because ($output -join "`n")
+        $calls = @(Get-Content -LiteralPath $script:Log | ForEach-Object { $_ | ConvertFrom-Json })
+        $calls.Count | Should -Be 3
+        $calls[0].argv[0] | Should -Be 'build'
+        $calls[0].argv | Should -Contain 'tests/bdd/bindings/dotnet/OpaNet.Acceptance.MsTest'
+
+        $calls[1].argv[0] | Should -Be 'run'
+        ($calls[1].argv -join ' ') | Should -Match 'expected --selection off-gate --assembly \S*OpaNet\.Acceptance\.MsTest\.dll --out TestResults/off-gate/acceptance-expected\.json$'
+
+        $test = $calls[2]
+        $test.argv[0] | Should -Be 'test'
+        $test.journal | Should -Be 'TestResults/off-gate/acceptance-executed.jsonl'
+        $test.argv | Should -Contain '--no-build'
+        $test.argv[[array]::IndexOf($test.argv, '--filter') + 1] | Should -Be 'TestCategory=active&TestCategory=off-gate'
+        $test.argv[[array]::IndexOf($test.argv, '--results-directory') + 1] | Should -Be 'TestResults/off-gate'
+        $test.staleJournal | Should -BeFalse
+
+        foreach ($call in $calls[0], $calls[1]) {
+            $call.journal | Should -BeNullOrEmpty
+        }
+        $env:OPANET_ACCEPTANCE_JOURNAL | Should -BeNullOrEmpty
+        $output -join "`n" | Should -Match 'verified'
+    }
+
+    It 'fails when a step fails and runs nothing after it' {
+        Set-Content -LiteralPath (Join-Path $script:Bin 'dotnet.ps1') -Value ($script:ShimBody -replace 'exit 0\s*$', "if (`$argv[0] -eq 'run') { exit 3 }`nexit 0")
+
+        $output = @(& pwsh -NoProfile -File $script:Wrapper -Selection ci-only -RepositoryRoot $script:Root 2>&1 | ForEach-Object { "$_" })
+        $exitCode = $LASTEXITCODE
+
+        $exitCode | Should -Be 1
+        $output -join "`n" | Should -Match 'suiterun expected exited 3'
+        $calls = @(Get-Content -LiteralPath $script:Log | ForEach-Object { $_ | ConvertFrom-Json })
+        @($calls | ForEach-Object { $_.argv[0] }) | Should -Be @('build', 'run')
+    }
+
+    It 'fails a run whose TRX misses an expected test' {
+        $withTest = $script:ShimBody -replace "expectedTrxTests = @\(\)", "expectedTrxTests = @([ordered]@{ testClass = 'OpaNet.Acceptance.Suites.Suite_DeploymentLifecycle'; displayName = 'dep-009-deploy-without-internet-access' })"
+        Set-Content -LiteralPath (Join-Path $script:Bin 'dotnet.ps1') -Value $withTest
+
+        $output = @(& pwsh -NoProfile -File $script:Wrapper -Selection ci-only -RepositoryRoot $script:Root 2>&1 | ForEach-Object { "$_" })
+
+        $LASTEXITCODE | Should -Be 1
+        $output -join "`n" | Should -Match 'verify-acceptance-run\.ps1 exited 1'
+    }
+}
