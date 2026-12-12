@@ -25,8 +25,10 @@
 # the in-memory designer host on TestServer, and FuzzRunner runs a test-only planted target directly. No service.
 # Stage 6.4 Fuzz Replay Targets and Regression Corpus adds the replay scenarios to the same filter: the real fuzz.run
 # replay: true handler replays the checkout's committed testdata/fuzz/*/regressions/ (read-only) through all 15 targets,
-# and FuzzRegressionTests/FuzzFixtureReferenceTests' checks run in-process over the checkout and TempDirFixture trees.
-# GitHub-hosted runners only, nothing here publishes packages.
+# and FuzzRegressionTests/FuzzFixtureReferenceTests' checks run in-process over the checkout and TempDirFixture trees.# Stage 6.5 Differential Fuzz Script adds the fuzz-differential scenarios to the same filter: the committed
+# scripts/fuzz-differential.ps1 runs under pwsh over fake opa/opanet shims in a TempDirFixture, the matching Pester 5
+# test of scripts/tests/fuzz-differential.Tests.ps1 runs in a child pwsh (Pester 5 ships on the hosted images), and the
+# real FuzzDriver runs in-process with an empty search path. No real opa, docker or service.# GitHub-hosted runners only, nothing here publishes packages.
 # The only secret is the job's own GITHUB_TOKEN (permissions: packages: read), passed to NuGet as the credentials of
 # the GitHub Packages source in NuGet.config, which answers 401 to anonymous restores.
 #   - e2e: the Reqnroll scenarios of tests/Features/harness-IMPLEMENT-E2E-USING-/packed-tool-fuzz-and-repository-actions-h5
