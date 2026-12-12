@@ -7,7 +7,10 @@
 # (DesignerHostBehaviorProbe and CaptureDesignerHostFactoryBaselines in-process on TestServer, every root a TempDirFixture),
 # and Stage 5.3 Designer Host Factory Move (HarnessBaselineTests in-process against the embedded baselines, the Stage 5.2
 # scenarios replayed, child `dotnet test --no-build` runs of OpaNet.Designer.Host.Tests and OpaNet.Acceptance.UnitTest,
-# git history of the capture commit read from the checkout, fetchDepth: 0).
+# git history of the capture commit read from the checkout, fetchDepth: 0), and Stage 5.4 Designer Host Driver (the real
+# host.* handlers in-process on TestServer, the product\ folder of the built OpaNet.Acceptance.UnitTest output, and the
+# ci-only HostDriverProcessIntegrationTests as a child `dotnet test --no-build` run on a --no-build publish of the host
+# into a TempDirFixture folder, its child host on 127.0.0.1:0).
 # Microsoft-hosted agents only: no lab pool, Key Vault, variable group or secret is needed, and no job runs docker
 # (docs/stories/harness-IMPLEMENT-E2E-USING/e2e-scenarios.md, Phase 5 Setup).
 trigger:
