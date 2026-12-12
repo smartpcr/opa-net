@@ -203,6 +203,7 @@ internal sealed class Commands(CliRunContext context)
         }
 
         var entries = parts.SelectMany(p => p.Entries).ToList();
+        context.Cancellation.ThrowIfCancellationRequested();
         Bundle bundle;
         try
         {
@@ -241,6 +242,9 @@ internal sealed class Commands(CliRunContext context)
 
         using var archive = new MemoryStream();
         BundleWriter.Write(bundle, archive);
+
+        // The last point before the output is committed: a cancelled build writes nothing.
+        context.Cancellation.ThrowIfCancellationRequested();
         context.Files.WriteAllBytes(verb.Output, archive.ToArray());
         return ExitCodes.Ok;
     }
@@ -441,16 +445,41 @@ internal sealed class Commands(CliRunContext context)
         }
     }
 
-    private IBundleSource OpenBundle(string path) =>
-        context.Files.DirectoryExists(path)
-            ? new InMemoryBundleSource(context.Files.EnumerateFiles(path).Select(f => new BundleEntry(f, context.Files.ReadAllBytes(Join(path, f)))))
-            : new TarGzBundleSource(new MemoryStream(context.Files.ReadAllBytes(path), writable: false));
+    private IBundleSource OpenBundle(string path)
+    {
+        if (!context.Files.DirectoryExists(path))
+        {
+            return new TarGzBundleSource(new MemoryStream(context.Files.ReadAllBytes(path), writable: false));
+        }
+
+        var entries = new List<BundleEntry>();
+        foreach (var file in context.Files.EnumerateFiles(path))
+        {
+            context.Cancellation.ThrowIfCancellationRequested();
+            entries.Add(new BundleEntry(file, context.Files.ReadAllBytes(Join(path, file))));
+        }
+
+        return new InMemoryBundleSource(entries);
+    }
 
     // A build root: a directory contributes its files relative to itself, a file contributes itself by name.
-    private List<BundleEntry> ReadBuildRoot(string root) =>
-        context.Files.DirectoryExists(root)
-            ? [.. context.Files.EnumerateFiles(root).Select(f => new BundleEntry(f, context.Files.ReadAllBytes(Join(root, f))))]
-            : [new BundleEntry(Path.GetFileName(root), context.Files.ReadAllBytes(root))];
+    private List<BundleEntry> ReadBuildRoot(string root)
+    {
+        if (!context.Files.DirectoryExists(root))
+        {
+            context.Cancellation.ThrowIfCancellationRequested();
+            return [new BundleEntry(Path.GetFileName(root), context.Files.ReadAllBytes(root))];
+        }
+
+        var entries = new List<BundleEntry>();
+        foreach (var file in context.Files.EnumerateFiles(root))
+        {
+            context.Cancellation.ThrowIfCancellationRequested();
+            entries.Add(new BundleEntry(file, context.Files.ReadAllBytes(Join(root, file))));
+        }
+
+        return entries;
+    }
 
     // The plain build paths share one bundle namespace, so two of them that map to the same bundle file (e.g.
     // a/policy.rego and b/policy.rego, or two directories with a root data.json) are a usage error, not a silent clash.

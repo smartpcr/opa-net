@@ -21,6 +21,7 @@ public sealed class CliCancellationTests
     [DataRow("fmt policy.rego")]
     [DataRow("check policy.rego")]
     [DataRow("parse policy.rego")]
+    [DataRow("build -b policy.rego -o out.tar.gz")]
     public void CancelledBeforeTheRun_ExitsCancelledWithoutOutput(string commandLine)
     {
         using var cancellation = new CancellationTokenSource();
@@ -74,6 +75,53 @@ public sealed class CliCancellationTests
     }
 
     [TestMethod]
+    [DataRow("build -b policy.rego -o out.tar.gz", "policy.rego")]
+    [DataRow("build policy.rego -o out.tar.gz", "policy.rego")]
+    [DataRow("build -b bundle -o out.tar.gz", "bundle/a.rego")]
+    public void CancelledBuild_StopsReadingAndWritesNoBundle(string commandLine, string firstRead)
+    {
+        using var cancellation = new CancellationTokenSource();
+        var console = new StringConsole();
+
+        // The first read cancels the build: it reads no further file, compiles nothing and writes no archive.
+        var files = new CancellingView(Files(), cancellation);
+        var exit = CliApp.Run(commandLine.Split(' '), new CliRunContext(console, files) { Cancellation = cancellation.Token });
+
+        exit.Should().Be(ExitCodes.Cancelled, console.StdErr);
+        console.StdOut.Should().BeEmpty();
+        console.StdErr.Should().Be("error: cancelled\n");
+        files.Reads.Should().Equal(firstRead);
+        files.Writes.Should().BeEmpty();
+        files.FileExists("out.tar.gz").Should().BeFalse();
+    }
+
+    [TestMethod]
+    public void UncancelledBuild_StillWritesTheBundle()
+    {
+        var files = Files();
+        var console = new StringConsole();
+
+        var exit = CliApp.Run(["build", "-b", "bundle", "-o", "out.tar.gz"], new CliRunContext(console, files) { Cancellation = CancellationToken.None });
+
+        exit.Should().Be(ExitCodes.Ok, console.StdErr);
+        files.FileExists("out.tar.gz").Should().BeTrue();
+    }
+
+    [TestMethod]
+    public void CancelledEval_StopsBetweenBundleFiles()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var console = new StringConsole();
+
+        var files = new CancellingView(Files(), cancellation);
+        var exit = CliApp.Run(["eval", "-b", "bundle", "data.a.x"], new CliRunContext(console, files) { Cancellation = cancellation.Token });
+
+        exit.Should().Be(ExitCodes.Cancelled, console.StdErr);
+        console.StdOut.Should().BeEmpty();
+        files.Reads.Should().Equal("bundle/a.rego");
+    }
+
+    [TestMethod]
     public void UncancelledEvaluationError_IsStillAnError()
     {
         var console = new StringConsole();
@@ -91,6 +139,8 @@ public sealed class CliCancellationTests
             ["policy.rego"] = "package p\n\nallow := true\n",
             ["other.rego"] = "package o\n\nx := 1\n",
             ["conflict.rego"] = "package c\n\nx := y if y := 1\n\nx := y if y := 2\n",
+            ["bundle/a.rego"] = "package a\n\nx := 1\n",
+            ["bundle/b.rego"] = "package b\n\ny := 2\n",
             ["block-caps.json"] =
                 "{\"builtins\": [{\"name\": \"" + BlockingBuiltin.BuiltinName + "\", \"decl\": {\"type\": \"function\", \"args\": [], \"result\": {\"type\": \"boolean\"}}}]}",
         });
@@ -120,6 +170,8 @@ public sealed class CliCancellationTests
     {
         public List<string> Reads { get; } = [];
 
+        public List<string> Writes { get; } = [];
+
         public bool FileExists(string path) => inner.FileExists(path);
 
         public bool DirectoryExists(string path) => inner.DirectoryExists(path);
@@ -131,7 +183,11 @@ public sealed class CliCancellationTests
             return inner.ReadAllBytes(path);
         }
 
-        public void WriteAllBytes(string path, byte[] content) => inner.WriteAllBytes(path, content);
+        public void WriteAllBytes(string path, byte[] content)
+        {
+            this.Writes.Add(path);
+            inner.WriteAllBytes(path, content);
+        }
 
         public IReadOnlyList<string> EnumerateFiles(string directory) => inner.EnumerateFiles(directory);
     }

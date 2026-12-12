@@ -15,7 +15,8 @@ using OpaNet.Acceptance.Support;
 /// <see cref="CancellationTokenSource"/>, <see cref="SynchronizedConsole"/> and <see cref="FakeTimeProvider"/>. It is
 /// pushed on the case's <c>ResourceStack</c>; <c>cli.stop</c> takes it back. Disposing a run that is still alive (a
 /// <c>cli.start</c> without <c>cli.stop</c>) cancels it, waits for it and then throws, so <c>case.end</c> lists it in
-/// <c>leaks</c>; a run whose command already ended is released cleanly.
+/// <c>leaks</c>. A run whose command already ended with an exit code is released cleanly; one whose command threw
+/// (the task faulted) throws too, so the crash is a leak rather than a passing case.
 /// </summary>
 public sealed class BackgroundCliRun : IAsyncDisposable
 {
@@ -121,6 +122,13 @@ public sealed class BackgroundCliRun : IAsyncDisposable
         {
             throw new InvalidOperationException(
                 $"background run '{this.Name}' ({this.CommandLine}) was still running at case end without cli.stop; cancelled it ({this.DescribeExit()})");
+        }
+
+        // A nonzero exit code is the command's data; an exception escaping the command is a crash the case must not pass.
+        if (this.Exit.Status != TaskStatus.RanToCompletion)
+        {
+            throw new InvalidOperationException(
+                $"background run '{this.Name}' ({this.CommandLine}) crashed before case end: {this.DescribeExit()}");
         }
     }
 

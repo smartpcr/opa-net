@@ -108,14 +108,34 @@ public sealed class BackgroundCliDriverTests
     }
 
     [TestMethod]
-    public void CaseEnd_ReleasesARunWhoseCommandAlreadyEnded()
+    [DataRow(0)]
+    [DataRow(2)]
+    public void CaseEnd_ReleasesARunWhoseCommandAlreadyEnded(int exitCode)
     {
         var (run, context) = Begin();
-        var driver = new BackgroundCliDriver(context, ServiceSeams.Default(), new ScriptedProduct { EndAfterReady = true });
+        var driver = new BackgroundCliDriver(context, ServiceSeams.Default(), new ScriptedProduct { EndAfterReady = true, EndExitCode = exitCode });
         driver.Start(Reader(run, "cli.start", "args: [once]"));
         BackgroundCliDriver.RunOf(context, "cli")!.Exit.Wait(Budget).Should().BeTrue();
 
-        Leaks(OpaNetActions.CaseEnd(FakeActionRequest.For("case.end", string.Empty, run))).Should().BeEmpty();
+        Leaks(OpaNetActions.CaseEnd(FakeActionRequest.For("case.end", string.Empty, run))).Should().BeEmpty("a nonzero exit code is data, not a leak");
+    }
+
+    [TestMethod]
+    public void CaseEnd_ReportsARunWhoseCommandCrashedAfterPrinting()
+    {
+        var (run, context) = Begin();
+        var driver = new BackgroundCliDriver(context, ServiceSeams.Default(), new ScriptedProduct { CrashAfterReady = true });
+        driver.Start(Reader(run, "cli.start", "name: crashing\nargs: [once]"));
+        var background = BackgroundCliDriver.RunOf(context, "crashing")!;
+        ((IAsyncResult)background.Exit).AsyncWaitHandle.WaitOne(Budget).Should().BeTrue();
+        background.Exit.IsFaulted.Should().BeTrue();
+
+        var end = () => OpaNetActions.CaseEnd(FakeActionRequest.For("case.end", string.Empty, run));
+
+        var failure = end.Should().Throw<ActionException>().Which;
+        failure.Message.Should().Contain("1 resource(s) leaked").And.Contain("crashed before case end")
+            .And.Contain("InvalidDataException: the command crashed");
+        Leaks(failure.Detail).Should().Equal("cli crashing");
     }
 
     [TestMethod]
@@ -276,7 +296,8 @@ public sealed class BackgroundCliDriverTests
     /// <summary>
     /// A command that prints <c>ready</c>, then <see cref="Lines"/> <c>tick</c> lines (even ones to stderr), then waits
     /// for its cancellation (or for <see cref="Release"/>, ignoring the cancellation) and exits with 130; or, with
-    /// <see cref="EndAfterReady"/>, exits with 0 at once.
+    /// <see cref="EndAfterReady"/>, exits with <see cref="EndExitCode"/> at once; or, with <see cref="CrashAfterReady"/>,
+    /// throws.
     /// </summary>
     private sealed class ScriptedProduct : IProductHost
     {
@@ -284,15 +305,24 @@ public sealed class BackgroundCliDriverTests
 
         public bool EndAfterReady { get; init; }
 
+        public int EndExitCode { get; init; }
+
+        public bool CrashAfterReady { get; init; }
+
         public ManualResetEventSlim? Release { get; init; }
 
         public CliOutcome RunCli(CliSpec spec)
         {
             var console = spec.Console!;
             console.Out.WriteLine("ready");
+            if (this.CrashAfterReady)
+            {
+                throw new InvalidDataException("the command crashed");
+            }
+
             if (this.EndAfterReady)
             {
-                return new CliOutcome(0, console.Stdout, console.Stderr);
+                return new CliOutcome(this.EndExitCode, console.Stdout, console.Stderr);
             }
 
             for (var i = 1; i <= this.Lines; i++)
