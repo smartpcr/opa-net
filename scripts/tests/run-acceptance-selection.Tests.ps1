@@ -137,4 +137,31 @@ Describe 'run-acceptance-selection.ps1' {
         $LASTEXITCODE | Should -Be 1
         $output -join "`n" | Should -Match 'verify-acceptance-run\.ps1 exited 1'
     }
+
+    It 'passes -Configuration <Configuration> to every call and the assembly path (D-40)' -TestCases @(
+        @{ Arguments = @(); Configuration = 'Release' }
+        @{ Arguments = @('-Configuration', 'Debug'); Configuration = 'Debug' }
+    ) {
+        param($Arguments, $Configuration)
+
+        $output = @(& pwsh -NoProfile -File $script:Wrapper -Selection ci-only @Arguments -RepositoryRoot $script:Root 2>&1 | ForEach-Object { "$_" })
+
+        $LASTEXITCODE | Should -Be 0 -Because ($output -join "`n")
+        $calls = @(Get-Content -LiteralPath $script:Log | ForEach-Object { $_ | ConvertFrom-Json })
+        @($calls | ForEach-Object { $_.argv[0] }) | Should -Be @('build', 'run', 'test')
+        foreach ($call in $calls) {
+            $call.argv[[array]::IndexOf($call.argv, '-c') + 1] | Should -BeExactly $Configuration
+        }
+
+        $assembly = $calls[1].argv[[array]::IndexOf($calls[1].argv, '--assembly') + 1] -replace '\\', '/'
+        $assembly | Should -BeLike "*OpaNet.Acceptance.MsTest/bin/$Configuration/net10.0/OpaNet.Acceptance.MsTest.dll"
+    }
+
+    It 'rejects a -Configuration outside Debug and Release before any call (D-40)' {
+        $output = @(& pwsh -NoProfile -File $script:Wrapper -Selection ci-only -Configuration Retail -RepositoryRoot $script:Root 2>&1 | ForEach-Object { "$_" })
+
+        $LASTEXITCODE | Should -Not -Be 0
+        $output -join "`n" | Should -Match 'Configuration'
+        Test-Path -LiteralPath $script:Log | Should -BeFalse
+    }
 }

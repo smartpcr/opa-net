@@ -28,7 +28,9 @@
     ci-only or off-gate. The gate is verified by the plain `dotnet test` of build.yml, not by this script.
 
 .PARAMETER Configuration
-    The build configuration (default Debug).
+    Debug or Release (default Release, D-40: the value every CI caller passes, and the configuration ./packages and
+    the designer host are packed and published in). The one value reaches the build, run and test calls and the
+    --assembly path, so the manifest comes from the assembly the test call runs.
 
 .PARAMETER RepositoryRoot
     The checkout to build and test in; TestResults/<selection> is created under it.
@@ -37,15 +39,15 @@
     pwsh scripts/run-acceptance-selection.ps1 -Selection off-gate
 
 .EXAMPLE
-    pwsh scripts/run-acceptance-selection.ps1 -Selection ci-only -Configuration Release
+    pwsh scripts/run-acceptance-selection.ps1 -Selection ci-only -Configuration Debug
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
     [ValidateSet('ci-only', 'off-gate')]
     [string] $Selection,
-    [ValidateNotNullOrEmpty()]
-    [string] $Configuration = 'Debug',
+    [ValidateSet('Debug', 'Release')]
+    [string] $Configuration = 'Release',
     [ValidateNotNullOrEmpty()]
     [string] $RepositoryRoot = (Join-Path $PSScriptRoot '..')
 )

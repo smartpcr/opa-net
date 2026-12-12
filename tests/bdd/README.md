@@ -322,10 +322,14 @@ manifest:
 
 ```powershell
 pwsh scripts/run-acceptance-selection.ps1 -Selection off-gate
-pwsh scripts/run-acceptance-selection.ps1 -Selection ci-only -Configuration Release   # the acceptance-process cases; needs ./packages
+pwsh scripts/run-acceptance-selection.ps1 -Selection ci-only                          # the acceptance-process cases; needs ./packages
+pwsh scripts/run-acceptance-selection.ps1 -Selection off-gate -Configuration Debug    # a local debug loop
 ```
 
-From the repository root it recreates `TestResults/<selection>` (so the journal starts empty), builds
+`-Configuration` is `Debug` or `Release` and defaults to `Release` (D-40), the value every CI caller passes and the
+configuration `./packages` and `artifacts/designer-host` are built in; the one value reaches the `build`, `run` and
+`test` calls and the `--assembly` path below. From the repository root it recreates `TestResults/<selection>` (so the
+journal starts empty), builds
 `OpaNet.Acceptance.MsTest`, writes the manifest with
 `suiterun expected --selection <selection> --assembly <built OpaNet.Acceptance.MsTest.dll> --out TestResults/<selection>/acceptance-expected.json`
 (`headSha` from `HeadSha.FromProcess()`), runs
