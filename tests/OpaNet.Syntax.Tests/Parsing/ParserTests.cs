@@ -224,6 +224,7 @@ public sealed class ParserTests
         tree.Diagnostics.Where(d => d.Code != DiagnosticCodes.ParseError || d.Severity != DiagnosticSeverity.Error).Should().BeEmpty();
         string.Join("|", tree.Diagnostics.Select(d => d.Message)).Should().Be(expected);
         tree.Diagnostics.Select(d => (d.Location!.Row, d.Location.Col)).Should().AllBeEquivalentTo((3, 1));
+        tree.Diagnostics.Should().NotContain(d => !d.OmitsParserDetail);
         tree.ContainsErrors.Should().Be(expected.Length > 0);
         tree.ToFullString().Should().Be(source);
     }
@@ -233,7 +234,8 @@ public sealed class ParserTests
     {
         var tree = Parser.ParseText("package p\n\np { x := }\n");
 
-        tree.Diagnostics.Should().NotBeEmpty().And.NotContain(d => d.Message.Contains("keyword is required", StringComparison.Ordinal));
+        tree.Diagnostics.Should().NotBeEmpty().And.NotContain(d => d.Message.Contains("keyword is required", StringComparison.Ordinal))
+            .And.NotContain(d => d.OmitsParserDetail);
     }
 
     [DataTestMethod]

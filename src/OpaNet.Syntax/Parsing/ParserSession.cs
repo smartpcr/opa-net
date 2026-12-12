@@ -343,7 +343,8 @@ internal sealed partial class ParserSession
 
     // rego_v1.go checkRegoV1Rule (RequireIfKeyword, RequireContainsKeyword), which parser_ext.go parseModule runs at
     // every rego.v1 baseline (opanet has no other): errors at the rule's start, the `if` one first. Only the
-    // statement's first rule is checked; its `else` and extra `{ ... }` bodies are left as they are.
+    // statement's first rule is checked; its `else` and extra `{ ... }` bodies are left as they are. Upstream builds
+    // these with NewError, so they carry no ParserErrorDetail (OmitsParserDetail).
     private static GreenNode WithRegoV1RuleErrors(GreenNode rule, GreenNode head, bool bracedBody, bool partialSet)
     {
         var errors = new List<GreenDiagnostic>();
@@ -351,12 +352,12 @@ internal sealed partial class ParserSession
         if (bracedBody)
         {
             var kind = head.Children.Any(c => c.Kind == SyntaxKind.RuleArguments) ? "function" : "rule";
-            errors.Add(GreenDiagnostic.ParseError($"`if` keyword is required before {kind} body", offset));
+            errors.Add(GreenDiagnostic.ParseError($"`if` keyword is required before {kind} body", offset) with { OmitsParserDetail = true });
         }
 
         if (partialSet)
         {
-            errors.Add(GreenDiagnostic.ParseError("`contains` keyword is required for partial set rules", offset));
+            errors.Add(GreenDiagnostic.ParseError("`contains` keyword is required for partial set rules", offset) with { OmitsParserDetail = true });
         }
 
         return errors.Count == 0 ? rule : new GreenNode(SyntaxKind.Rule, rule.Children, errors);
