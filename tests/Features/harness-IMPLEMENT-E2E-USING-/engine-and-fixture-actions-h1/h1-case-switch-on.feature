@@ -92,7 +92,7 @@ Feature: engine_and_fixture_actions_h1_h1_case_switch_on
         And the cases tagged "active" are exactly the cases of "stage-h0" and "stage-h1, stage-h2, stage-h3", 120 cases
         And the cases tagged both "active" and "gate" are the same 120 cases
         And the gate's "OpaNet.Acceptance.MsTest.dll" TRX executed 152 tests and the verifier counts 152 TRX results and "ledgerCases" 120
-        And the harness stages "stage-h1, stage-h2, stage-h3, stage-h4, stage-h5, stage-h6" owe "30, 54, 36, 47, 14, 10"
+        And the harness stages "stage-h1, stage-h2, stage-h3, stage-h4, stage-h5, stage-h6" owe "30, 54, 36, 42, 14, 10"
 
     @service:repo-tree @gate
     Scenario: SEC-027 move is re-derived, not hand-edited

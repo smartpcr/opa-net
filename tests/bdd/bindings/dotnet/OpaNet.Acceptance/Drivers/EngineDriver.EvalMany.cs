@@ -58,8 +58,8 @@ public sealed partial class EngineDriver
     /// <returns>
     /// The capture: <c>total, ok, errors, cancelled, mismatches, mixedVersions, errorCodes</c>, plus <c>seed</c>,
     /// <c>swapAt</c>, <c>cancelPoints</c> and <c>values</c> (each outcome, the value's JSON, <c>undefined</c> or
-    /// <c>error:&lt;code&gt;</c>, with its count); with <c>swapTo</c> also <c>versionsSeen</c>, how many of the two
-    /// expected values were returned at least once.
+    /// <c>error:&lt;code&gt;</c>, with its count) and <c>resultsDigest</c> (<see cref="ResultsDigest"/>); with <c>swapTo</c>
+    /// also <c>versionsSeen</c>, how many of the two expected values were returned at least once.
     /// </returns>
     public OrderedMap EvalMany(StepReader step)
     {
@@ -148,11 +148,45 @@ public sealed partial class EngineDriver
             throw HandlerErrors.TimedOut(step.Request, step.Action);
         }
 
-        return Tally(step, outcomes, cancelAt, expect, inputs.Length, swap is null ? null : swapAt, seed);
+        return Tally(step, outcomes, cancelAt, expect, inputs, swap is null ? null : swapAt, seed);
     }
 
-    private static OrderedMap Tally(StepReader step, QueryOutcome[] outcomes, bool[] cancelAt, JsonNode?[]? expect, int inputCount, int? swapAt, int seed)
+    /// <summary>
+    /// The lowercase hex SHA-256 of one line per distinct (input, outcome) pair, <c>canonical input JSON, tab, outcome,
+    /// newline</c>, sorted ordinally. The outcome is the result's canonical JSON, <c>undefined</c> or
+    /// <c>error:&lt;code&gt;</c>. Canonical JSON sorts object members by name, so the digest does not depend on input
+    /// order, parallelism or how many times an input repeats; two runs agree exactly when each input got the same results.
+    /// </summary>
+    private static string ResultsDigest(IReadOnlyList<string> inputs, IReadOnlyList<QueryOutcome> outcomes)
     {
+        var canonicalInputs = inputs.Select(Canonical).ToArray();
+        var lines = new SortedSet<string>(StringComparer.Ordinal);
+        for (var i = 0; i < outcomes.Count; i++)
+        {
+            var outcome = outcomes[i] switch
+            {
+                { ErrorCode: { } code } => "error:" + code,
+                { ValueJson: { } json } => Canonical(json),
+                _ => "undefined",
+            };
+            lines.Add(canonicalInputs[i % canonicalInputs.Length] + "\t" + outcome + "\n");
+        }
+
+        return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Concat(lines))));
+    }
+
+    private static string Canonical(string json) => Sorted(JsonNode.Parse(json))?.ToJsonString() ?? "null";
+
+    private static JsonNode? Sorted(JsonNode? node) => node switch
+    {
+        JsonObject o => new JsonObject(o.OrderBy(m => m.Key, StringComparer.Ordinal).Select(m => KeyValuePair.Create(m.Key, Sorted(m.Value)))),
+        JsonArray a => new JsonArray([.. a.Select(Sorted)]),
+        _ => node?.DeepClone(),
+    };
+
+    private static OrderedMap Tally(StepReader step, QueryOutcome[] outcomes, bool[] cancelAt, JsonNode?[]? expect, string[] inputs, int? swapAt, int seed)
+    {
+        var inputCount = inputs.Length;
         long ok = 0, errors = 0, cancelled = 0, mismatches = 0, mixed = 0;
         bool seenFirst = false, seenSecond = false;
         var codes = new SortedDictionary<string, long>(StringComparer.Ordinal);
@@ -219,7 +253,8 @@ public sealed partial class EngineDriver
             .Set("seed", (long)seed)
             .Set("swapAt", swapAt is { } swapped ? (long)swapped : null)
             .Set("cancelPoints", Enumerable.Range(0, cancelAt.Length).Where(i => cancelAt[i]).Select(i => (object?)(long)i).ToList())
-            .Set("values", Counts(values));
+            .Set("values", Counts(values))
+            .Set("resultsDigest", ResultsDigest(inputs, outcomes));
         if (swapAt is not null)
         {
             builder.Set("versionsSeen", (seenFirst ? 1L : 0L) + (seenSecond ? 1L : 0L));

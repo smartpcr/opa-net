@@ -1538,8 +1538,8 @@ tests:
         cancelAfterMs: 50
         captureAs: aborted
         asserts:
-          - var: aborted
-            count: 50
+          - var: aborted.cancelled
+            isTrue: true
         table:
           - run: 1
           - run: 2

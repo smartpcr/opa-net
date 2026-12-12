@@ -288,7 +288,8 @@ public sealed partial class EngineDriver : AcceptanceDriver
     /// Runs <c>engine.dispose</c>: takes the engine off the case, releases it and, with <c>collect</c>, forces a full
     /// collection and reports whether the <c>RegoEngine</c> became unreachable. It then reports what the product left
     /// behind (<see cref="LeftBehindProbe"/>): <c>liveActivities</c>, the <c>OpaNet.Rego</c> activities started since
-    /// <c>engine.build</c> that have not stopped, and <c>threadDelta</c>, the process thread count minus its count at
+    /// <c>engine.build</c> that have not stopped, and <c>threadDelta</c>, the threads in use (idle thread-pool workers
+    /// and the evaluator's parked workers excluded) minus their count at
     /// <c>engine.build</c>. Both are polled until no activity is live and the delta is at most 0, for up to 90% of the
     /// step's <c>timeoutSec</c> (<see cref="DefaultSettle"/> without one); the last sample is reported.
     /// </summary>

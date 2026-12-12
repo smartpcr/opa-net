@@ -232,11 +232,7 @@ tests:
           - name: e3
         captureAs: engines
         asserts:
-          - var: engines.0.ok
-            isTrue: true
-          - var: engines.1.ok
-            isTrue: true
-          - var: engines.2.ok
+          - var: engines.ok
             isTrue: true
       - and: 200 inputs from seed 42
         action: fixture.generate
@@ -311,6 +307,7 @@ tests:
               result: boolean
             behavior: sleepMs
             sleepMs: 2
+            returns: true
         captureAs: e1
         asserts:
           - var: e1.ok
@@ -332,6 +329,7 @@ tests:
               result: boolean
             behavior: sleepMs
             sleepMs: 2
+            returns: true
         captureAs: e2
         asserts:
           - var: e2.ok
@@ -395,6 +393,7 @@ tests:
               result: boolean
             behavior: sleepMs
             sleepMs: 2
+            returns: true
         captureAs: e2
         asserts:
           - var: e2.ok
@@ -416,6 +415,7 @@ tests:
               result: boolean
             behavior: sleepMs
             sleepMs: 2
+            returns: true
         captureAs: e1
         asserts:
           - var: e1.ok

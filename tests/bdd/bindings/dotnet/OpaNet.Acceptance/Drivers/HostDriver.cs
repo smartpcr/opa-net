@@ -50,6 +50,9 @@ public sealed class HostDriver : AcceptanceDriver
 
     private static readonly TimeSpan GracefulStopBudget = TimeSpan.FromSeconds(30);
 
+    // How often host.request advances an auto-advancing host's fake clock while a request is in flight (D-46 (b)).
+    private static readonly TimeSpan AdvanceInterval = TimeSpan.FromMilliseconds(10);
+
     private readonly IProductHost product;
     private readonly string designerHostDir;
 
@@ -196,8 +199,8 @@ public sealed class HostDriver : AcceptanceDriver
         var clock = Stopwatch.StartNew();
         try
         {
-            using var response = client.SendAsync(message, abort.Token).GetAwaiter().GetResult();
-            var text = response.Content.ReadAsStringAsync(abort.Token).GetAwaiter().GetResult();
+            var (sent, text) = SendAdvancingAsync(entry, client, message, abort.Token).GetAwaiter().GetResult();
+            using var response = sent;
             // Names keep the casing HttpClient reports (canonical for known headers: Content-Type, ETag), which is what
             // suites look up (`get.headers.ETag`); OrderedMap keys are case-sensitive.
             var headers = new OrderedMap();
@@ -254,6 +257,17 @@ public sealed class HostDriver : AcceptanceDriver
 
             var notification = step.Bool("notification") ?? false;
             var waitFor = step.Text("waitForNotification");
+            var waitForCount = step.Integer("waitForNotificationCount") ?? 1;
+            if (step.Has("waitForNotificationCount") && waitFor is null)
+            {
+                throw step.Fail("'waitForNotificationCount' needs 'waitForNotification'");
+            }
+
+            if (waitForCount is < 1 or > int.MaxValue)
+            {
+                throw step.Fail($"'waitForNotificationCount' must be at least 1, got {waitForCount}");
+            }
+
             if (waitFor is not null && !session.Initialized && method != "initialize")
             {
                 // The server drops every message before initialize, so the wait could only end at the step timeout.
@@ -266,7 +280,7 @@ public sealed class HostDriver : AcceptanceDriver
                 parameters = json is null ? null : JsonText.Read(json.RootElement.GetRawText());
             }
 
-            var (response, notifications) = session.SendAsync(method, parameters, notification, waitFor, cancellation)
+            var (response, notifications) = session.SendAsync(method, parameters, notification, waitFor, cancellation, (int)waitForCount)
                 .GetAwaiter().GetResult();
             if (!notification && response is null && !session.Ended)
             {
@@ -336,6 +350,38 @@ public sealed class HostDriver : AcceptanceDriver
 
     // The catalog's open shapes: a key that does not apply (pid on TestServer, error on success) is left out, so a step
     // guarded by 'ifCapture' skips, rather than set to null.
+    // D-46 (b): a FakeTimeProvider fires a timer only when its time moves, and AutoAdvanceAmount moves it only on a read,
+    // which a CPU-bound evaluation never makes. So on an auto-advancing host the driver moves the clock by one step about
+    // every AdvanceInterval of wall time until the response (status and body) arrives; any other host advances nothing.
+    private static async Task<(HttpResponseMessage Response, string Text)> SendAdvancingAsync(
+        HostEntry entry, HttpClient client, HttpRequestMessage message, CancellationToken cancellation)
+    {
+        var send = SendAsync(client, message, cancellation);
+        if (entry.AdvancingClock is { } clock)
+        {
+            while (await Task.WhenAny(send, Task.Delay(AdvanceInterval, CancellationToken.None)).ConfigureAwait(false) != send)
+            {
+                clock.Advance(entry.AdvanceStep);
+            }
+        }
+
+        return await send.ConfigureAwait(false);
+
+        static async Task<(HttpResponseMessage, string)> SendAsync(HttpClient client, HttpRequestMessage message, CancellationToken cancellation)
+        {
+            var response = await client.SendAsync(message, cancellation).ConfigureAwait(false);
+            try
+            {
+                return (response, await response.Content.ReadAsStringAsync(cancellation).ConfigureAwait(false));
+            }
+            catch
+            {
+                response.Dispose();
+                throw;
+            }
+        }
+    }
+
     private static OrderedMap Capture(StepReader step, params (string Key, object? Value)[] values)
     {
         var present = values.Where(v => v.Value is not null || v.Key is "result" or "json").ToArray();
@@ -433,7 +479,9 @@ public sealed class HostDriver : AcceptanceDriver
         {
             failure = null;
             var server = this.product.StartDesignerHost(new DesignerHostSpec(settings, seams, TestBuiltins: testBuiltins, Probe: probe));
-            return new HostEntry(server, workspaceRoot, probe);
+            return autoAdvanceMs is > 0
+                ? new HostEntry(server, workspaceRoot, probe, seams.TimeProvider, TimeSpan.FromMilliseconds(autoAdvanceMs.Value))
+                : new HostEntry(server, workspaceRoot, probe);
         }
         catch (InvalidOperationException e)
         {

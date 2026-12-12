@@ -358,6 +358,7 @@ actions:
         mismatches: { type: integer }
         mixedVersions: { type: integer, description: 'Evaluations that saw policy of one version and data of another.' }
         errorCodes: { type: object, additionalProperties: true }
+        resultsDigest: { type: string, description: 'SHA-256 over the sorted distinct (canonical input JSON, outcome) pairs; equal across runs exactly when each input got the same results, whatever the order or parallelism.' }
 
   - name: engine.inspect
     summary: Reads an engine's compiled facts - annotations, rule index decisions, required capabilities, options - for assertions.
@@ -864,6 +865,7 @@ actions:
       - { name: params, type: any }
       - { name: notification, type: boolean, default: false }
       - { name: waitForNotification, type: string, description: 'Wait until a notification of this method arrives, such as textDocument/publishDiagnostics.' }
+      - { name: waitForNotificationCount, type: integer, default: 1, description: 'How many waitForNotification notifications, sent after this message, to wait for; the language server publishes syntax diagnostics at once and compile diagnostics in a second publish.' }
     captures:
       type: object
       additionalProperties: true

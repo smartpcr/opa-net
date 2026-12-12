@@ -60,6 +60,7 @@ public static partial class OpaNetActions
     /// <item><c>params</c> (any)</item>
     /// <item><c>notification</c> (boolean, default false)</item>
     /// <item><c>waitForNotification</c> (string): Wait until a notification of this method arrives, such as textDocument/publishDiagnostics.</item>
+    /// <item><c>waitForNotificationCount</c> (integer, default 1): How many waitForNotification notifications, sent after this message, to wait for; the language server publishes syntax diagnostics at once and compile diagnostics in a second publish.</item>
     /// </list>
     /// <para>Returns the value published under the step's captureAs, with <c>result</c>, <c>error</c>, <c>notifications</c>, <c>closeCode</c>.</para>
     /// </remarks>

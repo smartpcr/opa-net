@@ -126,6 +126,24 @@ public sealed class EvalManyTests
         run2.Value("mixedVersions").Should().Be(5L);
     }
 
+    // HA-010 compares this digest across a sequential, a parallel and a reversed-input run of independent engines.
+    [TestMethod]
+    public void EvalMany_ResultsDigest_IgnoresInputOrderParallelismAndKeyOrder_AndChangesWithAnyResult()
+    {
+        var run = Begin();
+        Step(run, "engine.build", "name: a\n" + V1);
+        Step(run, "engine.build", "name: b\n" + V1);
+        Step(run, "engine.build", "name: c\n" + V2);
+
+        var sequential = Step(run, "engine.evalMany", "engine: a\nquery: data.p\ninputs: [{ admin: true, n: 1 }, { admin: false }]\nparallelism: 1\niterations: 2");
+        var reversed = Step(run, "engine.evalMany", "engine: b\nquery: data.p\ninputs: [{ admin: false }, { n: 1, admin: true }]\nparallelism: 8\niterations: 16");
+        var other = Step(run, "engine.evalMany", "engine: c\nquery: data.p\ninputs: [{ admin: true, n: 1 }, { admin: false }]\nparallelism: 1\niterations: 2");
+
+        sequential.Value("resultsDigest").Should().BeOfType<string>().Which.Should().MatchRegex("^[0-9a-f]{64}$");
+        reversed.Value("resultsDigest").Should().Be(sequential.Value("resultsDigest"));
+        other.Value("resultsDigest").Should().NotBe(sequential.Value("resultsDigest"), "engine c returns another v and no allow");
+    }
+
     [TestMethod]
     [DataRow("query: data.p.v\niterations: 0", "'iterations' must be at least 1")]
     [DataRow("query: data.p.v\ncancelRatio: 1.5", "'cancelRatio'")]

@@ -253,7 +253,7 @@ tests:
   - name: obs-008-policy-evaluation-timing
     description: >-
       OBS-008 Policy evaluation timing. OpaNet scenario(s): E2E-P4-19, E2E-P4-11, E2E-P7-08, PAR-CLI-04, PAR-OBS-02.
-    tags: [OBS-008, p1, E2E-P4-19, E2E-P4-11, E2E-P7-08, PAR-CLI-04, PAR-OBS-02, in-process, gate, existing, cover, pending, stage-h4]
+    tags: [OBS-008, p1, E2E-P4-19, E2E-P4-11, E2E-P7-08, PAR-CLI-04, PAR-OBS-02, in-process, gate, existing, cover, pending, stage-pg-17]
     steps:
       - given: a MeterListener subscribed to "OpaNet.Rego"
         action: telemetry.listen

@@ -86,6 +86,24 @@ public sealed class GoldenDriverTests
     }
 
     [TestMethod]
+    public void Compare_CliCaptureWithAnAllStreamsGolden_IsRenderedInTheGoldenLayout()
+    {
+        const string ErrorGolden = "v2-unsafe-wildcard.error.txt";
+        GoldenSet.Load(typeof(OpaNetActions).Assembly, "eval").TryResolve(ErrorGolden, out var bytes).Should().BeTrue();
+        var golden = Encoding.UTF8.GetString(bytes!);
+        var stdout = golden[(golden.IndexOf("--- stdout\n", StringComparison.Ordinal) + 11)..golden.IndexOf("\n--- stderr\n", StringComparison.Ordinal)];
+        string Capture(int exitCode) => $"kind: eval\nname: {ErrorGolden}\nactual: {{ exitCode: {exitCode}, stdout: {Quote(stdout)}, stderr: '', json: {{ errors: [] }} }}";
+
+        var same = Compare(Capture(2));
+        var otherExit = Compare(Capture(1));
+
+        same.Value("diff").Should().Be(string.Empty);
+        same.Value("match").Should().Be(true);
+        otherExit.Value("match").Should().Be(false, "the exit line is part of the golden");
+        ((string)otherExit.Value("diff")!).Should().Contain("first difference at byte 6");
+    }
+
+    [TestMethod]
     public void Compare_ArrayOrder_MattersUnlessTheStepListsOrder()
     {
         var element = "{ expressions: [ { value: true, text: data.authz.allow, location: { row: 1, col: 1 } } ] }";
@@ -160,6 +178,7 @@ public sealed class GoldenDriverTests
     [DataRow("kind: cli\nname: fmt-authz.rego\nactual: { a: 1 }", "golden 'fmt-authz.rego' is not JSON")]
     [DataRow("kind: cli\nname: eval-authz.json", "missing required parameter(s) 'actual'")]
     [DataRow("kind: cli\nname: eval-authz.json\nactual: x\nnormalize: [spaces]", "'normalize'")]
+    [DataRow("kind: eval\nname: v2-unsafe-wildcard.error.txt\nactual: { exitCode: 2, stdout: '' }", "integer 'exitCode' and string 'stdout' and 'stderr'")]
     public void Compare_UnknownGoldenOrInvalidStep_FailsTheStep(string yaml, string message)
     {
         var act = () => Compare(yaml);

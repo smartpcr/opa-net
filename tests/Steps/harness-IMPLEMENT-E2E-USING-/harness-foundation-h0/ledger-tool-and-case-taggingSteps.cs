@@ -438,7 +438,7 @@ public sealed class LedgerToolAndCaseTaggingSteps
     {
         var plan = File.ReadAllText(Path.Combine(RepoRoot, "docs", "test-scenarios", "implementation.md"));
         var current = string.Join("/", Enumerable.Range(1, 6).Select(h => this.stageCounts!.GetValueOrDefault($"stage-h{h}")));
-        plan.Should().Contain($"{postSplit} ({current} after the Stage 2.4, 3.5 and 4.4 moves", "table 7.1 states the post-split totals and the totals after the HC-23 moves");
+        plan.Should().Contain($"{postSplit} ({current} after the Stage 2.4, 3.5, 4.4 and 5.6 moves", "table 7.1 states the post-split totals and the totals after the HC-23 moves");
 
         var totals = Enumerable.Range(1, 6).ToDictionary(h => $"stage-h{h}", h => this.stageCounts!.GetValueOrDefault($"stage-h{h}"));
         this.Reconcile(plan, totals, moves);

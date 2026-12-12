@@ -52,13 +52,15 @@ public sealed class LspSession : IAsyncDisposable
 
     /// <summary>
     /// Sends <paramref name="method"/> as a request (or a notification), and reads until its response arrives and, when
-    /// <paramref name="waitFor"/> is given, until a notification of that method arrives. Every notification read on the
-    /// way is returned. Nothing is sent once the session has ended; the reply then carries only the close code.
+    /// <paramref name="waitFor"/> is given, until <paramref name="waitForCount"/> notifications of that method arrive.
+    /// Every notification read on the way is returned. Nothing is sent once the session has ended; the reply then
+    /// carries only the close code.
     /// </summary>
     /// <returns>The response (<see langword="null"/> for a notification or an ended session) and the notifications.</returns>
     public async Task<(OrderedMap? Response, List<object?> Notifications)> SendAsync(
-        string method, object? parameters, bool notification, string? waitFor, CancellationToken cancellationToken)
+        string method, object? parameters, bool notification, string? waitFor, CancellationToken cancellationToken, int waitForCount = 1)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(waitForCount, 1);
         var notifications = new List<object?>();
         if (this.Ended)
         {
@@ -96,7 +98,7 @@ public sealed class LspSession : IAsyncDisposable
 
             var drained = this.Drain(id, notifications);
             response ??= drained;
-            seen = seen || notifications.Skip(fresh).OfType<OrderedMap>().Any(n => string.Equals(n.Value("method") as string, waitFor, StringComparison.Ordinal));
+            seen = seen || notifications.Skip(fresh).OfType<OrderedMap>().Count(n => string.Equals(n.Value("method") as string, waitFor, StringComparison.Ordinal)) >= waitForCount;
         }
 
         var rest = this.Drain(id, notifications);

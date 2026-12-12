@@ -445,7 +445,7 @@ tests:
       a second engine half-way through its run without swapping, so B is built between two batches of A's evaluations (proposal
       engine.evalMany buildDuring, 26.proposals.md). Split under ID-10: discovery and bundle plugin activation (PAR-CP-02,
       PG-29) is the out case dep-016-upgrade-policy-independently-of-opa-scope-gated.
-    tags: [DEP-016, p0, PAR-EMB-14, local-fs, gate, new, merge, pending, stage-h4]
+    tags: [DEP-016, p0, PAR-EMB-14, local-fs, gate, new, merge, pending, stage-pg-18]
     setup:
       - action: fixture.workspace
     steps:

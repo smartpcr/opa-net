@@ -261,6 +261,7 @@ tests:
               result: boolean
             behavior: sleepMs
             sleepMs: 5
+            returns: true
         data:
           meta:
             rev: r1
@@ -285,6 +286,7 @@ tests:
               result: boolean
             behavior: sleepMs
             sleepMs: 5
+            returns: true
         data:
           meta:
             rev: r2

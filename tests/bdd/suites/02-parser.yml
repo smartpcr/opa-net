@@ -408,7 +408,8 @@ tests:
   - name: par-007-parse-unicode-strings
     description: >-
       PAR-007 Parse Unicode strings. OpaNet scenario(s): PAR-007, E2E-P2-10, E2E-P2-09, E2E-P1-13. The LSP check opens package
-      p with the line on row 1, so y is reported at line 1, character 11.
+      p with the line on row 1. opa reports an unsafe var at its expression's start (compilecases safety/unsafe-var), so
+      the expression y, after the non-ASCII literal, is reported at line 1, character 11 by the compile's second publish.
     tags: [PAR-007, p1, E2E-P2-10, E2E-P2-09, E2E-P1-13, golden, gate, existing, cover, pending, stage-h4]
     setup:
       - action: host.start
@@ -425,11 +426,11 @@ tests:
             '
           aao: "package generated\n\np := x if {\n\tcount(\"åäö\", x)\n}\n"
         captureAs: src
-      - and: the line x := "\u00e9" + y
+      - and: the line x if {"\u00e9"; y}
         action: core.set
         value: 'package p
 
-          x := "é" + y
+          x if {"é"; y}
 
           '
         captureAs: line
@@ -463,11 +464,20 @@ tests:
         asserts:
           - var: g2.match
             isTrue: true
+      - and: an /lsp session is initialized
+        action: host.lsp
+        session: s1
+        method: initialize
+        params:
+          processId: null
+          rootUri: null
+          capabilities: {}
       - and: the LSP position of y (line 0, character 11) converts to code-point column 12 and back (E2E-P2-09)
         action: host.lsp
         method: textDocument/didOpen
         notification: true
         waitForNotification: textDocument/publishDiagnostics
+        waitForNotificationCount: 2
         params:
           textDocument:
             uri: file:///w/p.rego
@@ -476,9 +486,9 @@ tests:
             text: ${capture.line}
         captureAs: lsp
         asserts:
-          - var: lsp.notifications.0.params.diagnostics.0.range.start.line
+          - var: lsp.notifications.1.params.diagnostics.0.range.start.line
             equals: 1
-          - var: lsp.notifications.0.params.diagnostics.0.range.start.character
+          - var: lsp.notifications.1.params.diagnostics.0.range.start.character
             equals: 11
     cleanup:
       - action: host.stop

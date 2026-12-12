@@ -21,7 +21,9 @@ using OpaNet.TestFixtures;
 /// <summary>
 /// <c>golden.compare</c> over <see cref="GoldenSet"/> and <see cref="GoldenComparer"/> (architecture 2.10, S3). A
 /// string <c>actual</c> is encoded as UTF-8 without BOM and compared with the golden's committed bytes, raw unless the
-/// step lists <c>normalize</c>; any other <c>actual</c> is compared as parsed JSON with the parsed golden
+/// step lists <c>normalize</c>. A <c>cli.run</c> capture compared with a golden of all streams (<c>exit: N</c>, the
+/// <c>.error.txt</c> layout) is rendered with <see cref="GoldenEntry.FormatAll"/> and compared the same way. Any
+/// other <c>actual</c> is compared as parsed JSON with the parsed golden
 /// (<see cref="CompareJson(byte[], string, IReadOnlyList{GoldenNormalization})"/>), and the diff names the first
 /// differing JSON pointer. A mismatch is capture data (<c>match: false</c>), never an exception; an
 /// unknown kind or name, or a stale sidecar, fails the step. The driver holds no case resources.
@@ -83,13 +85,31 @@ public sealed class GoldenDriver : AcceptanceDriver
         var actual = step.Request.Step!.Value("actual");
         step.Request.Cancellation.ThrowIfCancellationRequested();
         var golden = this.Resolve(step, kind, name);
-        var comparison = actual is string text
-            ? GoldenComparer.Compare(golden, Utf8.GetBytes(text), normalize)
-            : CompareJson(step, name, golden, actual, normalize);
+        var comparison = actual switch
+        {
+            string text => GoldenComparer.Compare(golden, Utf8.GetBytes(text), normalize),
+            OrderedMap outcome when IsAllStreams(golden) => GoldenComparer.Compare(golden, Utf8.GetBytes(FormatOutcome(step, outcome)), normalize),
+            _ => CompareJson(step, name, golden, actual, normalize),
+        };
         return CaptureBuilder.For(step.Action)
             .Set("match", comparison.Match)
             .Set("diff", comparison.Diff)
             .Build();
+    }
+
+    // A "stream": "all" golden (GoldenEntry.FormatAll) starts with its exit line; JSON and text goldens never do.
+    private static bool IsAllStreams(byte[] golden) => golden.AsSpan().StartsWith("exit: "u8);
+
+    private static string FormatOutcome(StepReader step, OrderedMap outcome)
+    {
+        if (outcome.Value("exitCode") is not long exitCode
+            || outcome.Value("stdout") is not string stdout
+            || outcome.Value("stderr") is not string stderr)
+        {
+            throw step.Fail("parameter 'actual': a golden of all streams (exit: N) compares a cli.run capture with an integer 'exitCode' and string 'stdout' and 'stderr'");
+        }
+
+        return GoldenEntry.FormatAll(checked((int)exitCode), stdout, stderr);
     }
 
     private static IReadOnlyList<GoldenNormalization> ReadNormalize(StepReader step)

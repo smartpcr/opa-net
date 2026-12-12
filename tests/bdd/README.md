@@ -468,8 +468,12 @@ Every suite runs `case.begin` in `beforeEach` and `case.end` in `afterEach` (the
   checkout, and any other `from` read-only from the repository through `RepoPath`. A folder copy creates its
   destination even when the source is empty, and may target the workspace root (`to: .`).
 - `fixture.generate` (`FixtureGenerator`) draws from its own `System.Random(seed)`, so a seed gives the same bytes on
-  every OS. It generates kinds `json`/`input` (one of `depth`, `count`, `size`; shape `arrays`, `root`) and `module`
-  (`count`; shape `package`, `rule`, `guard` with a `<value>` placeholder, `include`, `distinctValues`); any other
+  every OS. It generates kinds `json`/`input` (one of `depth`, `count`, `size`; shape `arrays`, `root`, `reverse`, or
+  `count` with one record layout: `{ array, element }` whose templates are `index` or strings with `<index>` and
+  `<index mod N>`, `{ wrapIn, keys: 0..n, value: role, adminEvery }` as an array indexed by key, or
+  `{ field, keys: a..b, distinct }` with integer keys), `module`
+  (`count`; shape `package`, `rule`, `guard` with a `<value>` placeholder, `include`, `distinctValues`), `policySet`
+  (shape `source: benchmark`) and `bundle` (a seeded one-root `.tar.gz` at `path`); any other
   kind or shape key fails the step until a stage implements it, and so does a `package`, `rule` or `guard` that is not
   a non-empty string.
 - `fs.list` returns paths with `/`, sorted ordinally, on both OSes (folders or `.tar.gz` entries; a missing path lists
@@ -543,6 +547,9 @@ Every suite runs `case.begin` in `beforeEach` and `case.end` in `afterEach` (the
   captures `{ result, error, notifications, closeCode }`, leaving out `error` on success and `closeCode` while the
   session is open. A request from the server is answered with a null result. `waitForNotification` before the
   session's `initialize` fails the step at once (the server drops messages until then, so it would never arrive).
+  `waitForNotificationCount` (default 1, needs `waitForNotification`) waits for that many of them, counted from the
+  send: a `didOpen` publishes its syntax diagnostics at once and its compile diagnostics in a second publish, so a
+  case asserting a compile error (PAR-007's unsafe `y`) waits for 2 and reads `notifications.1`.
   After a successful `shutdown` it sends
   `exit` and waits for the host's close (1000); the closed session is released.
 
@@ -652,6 +659,9 @@ query once per engine through `IProductEngine.Prepare` (bridge `BridgeQuery`) an
   members each come from one of the two versions, and from both) and `errorCodes`, plus `seed`, `swapAt`,
   `cancelPoints` and `values` (result multiset: value JSON, `undefined` or `error:<code>` with counts); with `swapTo`
   also `versionsSeen` (how many of the two expected values were returned, BND-032).
+- `resultsDigest` is the SHA-256 of the sorted distinct `canonical input JSON, tab, outcome` lines (canonical JSON
+  sorts object members), so runs agree exactly when each input got the same results, whatever the input order,
+  parallelism or repeats (HA-010 compares a sequential, a parallel and a reversed-input run).
 
 `TelemetryDriver` (`Drivers/TelemetryDriver.cs`, `TelemetryEntry.cs`, `OtlpDecoder.cs`) backs `telemetry.listen` and
 `telemetry.collect` (Stage 5.5, AD-12, R-13):

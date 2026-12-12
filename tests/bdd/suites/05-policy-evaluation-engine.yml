@@ -2186,7 +2186,7 @@ tests:
   - name: eva-030-deterministic-results-for-deterministic-policies
     description: >-
       EVA-030 Deterministic results for deterministic policies. OpaNet scenario(s): E2E-P4-05, E2E-P4-18, E2E-P1-12.
-    tags: [EVA-030, p0, E2E-P4-05, E2E-P4-18, E2E-P1-12, in-process, gate, existing, cover, pending, stage-h4]
+    tags: [EVA-030, p0, E2E-P4-05, E2E-P4-18, E2E-P1-12, in-process, gate, existing, cover, pending, stage-pg-18]
     steps:
       - given: every policy in testdata/opa-1.23.0/differential and one shared PreparedQuery
         action: fixture.workspace

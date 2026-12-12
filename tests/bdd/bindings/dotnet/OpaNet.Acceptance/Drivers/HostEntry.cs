@@ -12,6 +12,7 @@ using System.Net.WebSockets;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
+using Microsoft.Extensions.Time.Testing;
 using OpaNet.Acceptance.Product;
 
 /// <summary>
@@ -27,12 +28,16 @@ public sealed class HostEntry : IAsyncDisposable
     /// <param name="server">The host.</param>
     /// <param name="workspaceRoot">The workspace root the host was given, if any.</param>
     /// <param name="probe">The probe of the host's <c>services.customBuiltins</c>, disposed with the host.</param>
-    public HostEntry(IProductDesignerHost server, string? workspaceRoot, TestBuiltinProbe? probe = null)
+    /// <param name="advancingClock">The host's fake clock when it was started with <c>services.autoAdvanceMs</c>.</param>
+    /// <param name="advanceStep">The <c>services.autoAdvanceMs</c> step <c>host.request</c> advances that clock by.</param>
+    public HostEntry(IProductDesignerHost server, string? workspaceRoot, TestBuiltinProbe? probe = null, FakeTimeProvider? advancingClock = null, TimeSpan advanceStep = default)
     {
         this.Server = server ?? throw new ArgumentNullException(nameof(server));
         this.BaseAddress = server.BaseAddress;
         this.WorkspaceRoot = workspaceRoot;
         this.Probe = probe;
+        this.AdvancingClock = advancingClock;
+        this.AdvanceStep = advanceStep;
     }
 
     /// <summary>Initializes a new instance of the <see cref="HostEntry"/> class over a listening host process.</summary>
@@ -57,6 +62,15 @@ public sealed class HostEntry : IAsyncDisposable
 
     /// <summary>Gets the probe of the host's test builtins, or <see langword="null"/>.</summary>
     public TestBuiltinProbe? Probe { get; }
+
+    /// <summary>
+    /// Gets the fake clock <c>host.request</c> advances while a request is in flight (D-46 (b)), or <see langword="null"/>
+    /// on a host started without <c>services.autoAdvanceMs</c>.
+    /// </summary>
+    public FakeTimeProvider? AdvancingClock { get; }
+
+    /// <summary>Gets the step each in-flight advance of <see cref="AdvancingClock"/> moves it by.</summary>
+    public TimeSpan AdvanceStep { get; }
 
     /// <summary>Gets the open <c>host.lsp</c> sessions by name.</summary>
     public ConcurrentDictionary<string, LspSession> Sessions { get; } = new(StringComparer.Ordinal);

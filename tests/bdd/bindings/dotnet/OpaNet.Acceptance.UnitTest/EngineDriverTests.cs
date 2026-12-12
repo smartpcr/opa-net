@@ -297,7 +297,9 @@ public sealed class EngineDriverTests
         var eval = Step(run, "engine.eval", "query: data.p.allow\ninput: { x: 1 }\ncancelAfterMs: 0");
 
         eval.Value("defined").Should().Be(false);
-        ((OrderedMap)eval.Value("error")!).Value("code").Should().Be("eval_cancel_error");
+        var error = (OrderedMap)eval.Value("error")!;
+        error.Value("code").Should().Be("eval_cancel_error");
+        error.Value("type").Should().Be("RegoEvalException", "the cancellation reached the caller as the product's exception, not OperationCanceledException");
     }
 
     // The cancel error must come from the product, which records it as opanet.eval.duration{outcome=cancelled}; a
@@ -608,6 +610,63 @@ public sealed class EngineDriverTests
         }
     }
 
+    [TestMethod]
+    public void Dispose_IdlePoolWorkersLeftByABurst_AreNotInTheThreadDelta_ButBusyOnesAre()
+    {
+        // CON-014: 200 blocked evaluations grow the pool, which keeps the idle workers for about 20 s.
+        const int Burst = 24;
+        var (run, _) = Begin();
+        Step(run, "engine.build", "name: idle\n" + Allow);
+        Step(run, "engine.build", "name: busy\n" + Allow);
+        ThreadPool.GetMinThreads(out var minWorkers, out var minIo);
+        using var release = new ManualResetEventSlim();
+        using var entered = new CountdownEvent(Burst);
+        ThreadPool.SetMinThreads(minWorkers + Burst, minIo).Should().BeTrue();
+        List<Task> burst;
+        try
+        {
+            burst = [.. Enumerable.Range(0, Burst).Select(_ => Task.Factory.StartNew(
+                () => { entered.Signal(); release.Wait(); }, CancellationToken.None, TaskCreationOptions.None, TaskScheduler.Default))];
+            entered.Wait(TimeSpan.FromSeconds(30)).Should().BeTrue("the raised minimum starts every worker at once");
+        }
+        finally
+        {
+            ThreadPool.SetMinThreads(minWorkers, minIo);
+        }
+
+        try
+        {
+            var busy = Step(run, "engine.dispose", "engine: busy\ntimeoutSec: 1");
+
+            ((long)busy.Value("threadDelta")!).Should().BeGreaterThanOrEqualTo(Burst, "workers running work are in use");
+        }
+        finally
+        {
+            release.Set();
+            Task.WaitAll([.. burst]);
+        }
+
+        var idle = Step(run, "engine.dispose", "engine: idle\ntimeoutSec: 5");
+
+        ((long)idle.Value("threadDelta")!).Should().BeLessThanOrEqualTo(0L, "the idle workers the burst left are the pool's cache");
+    }
+
+    [TestMethod]
+    public void Dispose_EvaluationWorkersParkedAfterABurst_AreNotInTheThreadDelta()
+    {
+        // CON-014 run alone: the evaluator parks up to one large-stack worker per processor for reuse, so a burst
+        // wider than that leaves the parked ones alive until the process ends although no evaluation runs.
+        var parallelism = Environment.ProcessorCount + 4;
+        var (run, _) = Begin();
+        Step(run, "engine.build", "modules:\n  b.rego: \"package b\\nr if test.block()\\n\"\ncustomBuiltins:\n  - { name: test.block, decl: { args: [], result: boolean }, behavior: block }");
+
+        Step(run, "engine.evalMany", $"query: data.b.r\nparallelism: {parallelism}\niterations: {parallelism}\ncancelRatio: 1.0");
+        var disposed = Step(run, "engine.dispose", "timeoutSec: 5");
+
+        LeftBehindProbe.ParkedEvaluationWorkers().Should().BeGreaterThan(0, "the burst's workers park in the product's evaluator");
+        ((long)disposed.Value("threadDelta")!).Should().BeLessThanOrEqualTo(0L, "a parked worker runs no evaluation");
+    }
+
     private static (AcceptanceRun Run, AcceptanceCase Case) Begin()
     {
         var run = FakeActionRequest.NewRun();
@@ -622,6 +681,7 @@ public sealed class EngineDriverTests
             "engine.build" => OpaNetActions.EngineBuild(request),
             "engine.eval" => OpaNetActions.EngineEval(request),
             "engine.inspect" => OpaNetActions.EngineInspect(request),
+            "engine.evalMany" => OpaNetActions.EngineEvalMany(request),
             "engine.dispose" => OpaNetActions.EngineDispose(request),
             "case.end" => OpaNetActions.CaseEnd(request),
             _ => throw new ArgumentOutOfRangeException(nameof(action), action, null),

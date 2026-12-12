@@ -268,8 +268,9 @@ internal sealed class BridgeEngine : IProductEngine
         catch (RegoEvalException e)
         {
             // The calls made before a runtime error or cancellation still happened; keep them (catalog: builtinCalls).
+            // Only RegoEvalException is caught, so error.type tells a case no other exception reached the caller.
             return Failed(
-                new ProductError(e.Code, e.Message, e.Location?.File, e.Location?.Row, e.Location?.Col),
+                new ProductError(e.Code, e.Message, e.Location?.File, e.Location?.Row, e.Location?.Col, Type: e.GetType().Name),
                 Stopwatch.GetElapsedTime(start).TotalMilliseconds,
                 calls);
         }
