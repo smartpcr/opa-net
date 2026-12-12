@@ -27,12 +27,12 @@ Feature: network_host_telemetry_and_store_actions_h4_e2e_suite_opt_in_job
 
     @service-vstest-trx @gate
     Scenario: Forge's gate command skips the E2E project and fits in its limit
-        Given the checked-out "OpaNet.sln" with its 11 test projects, "OpaNet.E2E.Tests" and ten others
+        Given the checked-out "OpaNet.sln" with its 12 test projects, "OpaNet.E2E.Tests" and eleven others
         When the opt-in target "OpaNetSkipE2EUnlessOptedIn" of "tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj" runs through "dotnet msbuild", as the gate's "dotnet test OpaNet.sln" runs it before VSTest
         Then it prints "OpaNet.E2E.Tests skipped: pass -p:OpaNetRunE2E=true to run it" and leaves IsTestProject "false" for VSTest
         And with "-p:OpaNetRunE2E=true" it prints no skip line and IsTestProject stays "true"
         And the evaluated IsTestProject is "true", so "dotnet build OpaNet.sln" still builds the project as before
-        And only "OpaNet.E2E.Tests" imports "E2EOptIn.targets", so the ten other test projects still run and report in the gate
+        And only "OpaNet.E2E.Tests" imports "E2EOptIn.targets", so the eleven other test projects still run and report in the gate
         And the "build-and-test" test step runs "dotnet test ${{ env.SOLUTION_FILE }}" without "OpaNetRunE2E"
 
     @service-vstest-trx @gate

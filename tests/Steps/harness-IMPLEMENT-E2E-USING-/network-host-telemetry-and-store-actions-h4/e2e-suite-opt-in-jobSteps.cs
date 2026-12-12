@@ -172,7 +172,7 @@ public sealed class E2eSuiteOptInJobSteps
 
     // ---------------- gate skips the E2E project ----------------
 
-    [Given("the checked-out {string} with its {int} test projects, {string} and ten others")]
+    [Given("the checked-out {string} with its {int} test projects, {string} and eleven others")]
     public void GivenTheSolution(string solution, int count, string e2e)
     {
         this.solutionTests = Regex.Matches(File.ReadAllText(RepoPath(solution)), "\"([^\"]+\\.csproj)\"").Select(m => m.Groups[1].Value.Replace('\\', '/'))
@@ -220,13 +220,13 @@ public sealed class E2eSuiteOptInJobSteps
     [Then("the evaluated IsTestProject is {string}, so {string} still builds the project as before")]
     public void ThenTheEvaluationIsUnchanged(string value, string _) => this.runs[4].Stdout.Trim().Should().Be(value);
 
-    [Then("only {string} imports {string}, so the ten other test projects still run and report in the gate")]
+    [Then("only {string} imports {string}, so the eleven other test projects still run and report in the gate")]
     public async Task ThenOnlyTheE2EProjectImports(string e2e, string targets)
     {
         var importers = (await this.ListFilesAsync("*.csproj", "*.props", "*.targets"))
             .Where(f => File.ReadAllText(RepoPath(f)).Contains(targets, StringComparison.Ordinal)).ToList();
         importers.Should().Equal($"tests/{e2e}/{e2e}.csproj");
-        this.solutionTests!.Where(p => !importers.Contains(p)).Should().HaveCount(10);
+        this.solutionTests!.Where(p => !importers.Contains(p)).Should().HaveCount(11);
     }
 
     [Then("the {string} test step runs {string} without {string}")]
