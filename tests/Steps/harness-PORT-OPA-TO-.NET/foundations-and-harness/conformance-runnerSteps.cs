@@ -36,6 +36,9 @@ public sealed class ConformanceRunnerSteps
 
     private ConformanceSummary? summary;
 
+    private IConformanceTarget? target;
+    private IReadOnlyList<(ConformanceCase Case, ConformanceOutcome Outcome)>? outcomes;
+
     public ConformanceRunnerSteps(IReqnrollOutputHelper output)
     {
         this.output = output;
@@ -102,6 +105,72 @@ public sealed class ConformanceRunnerSteps
     {
         this.allCases!.Count.Should().BeGreaterThanOrEqualTo(this.corpus!.Count);
         this.log.Should().Contain($"conformance.case_count={this.allCases.Count}");
+    }
+
+    // ---------------- M0 NotReadyTarget ----------------
+    [Given(@"^the conformance target is NotReadyTarget$")]
+    public void GivenTheConformanceTargetIsNotReadyTarget()
+    {
+        this.target = new NotReadyTarget();
+    }
+
+    [When(@"^every case runs through the conformance target$")]
+    public void WhenEveryCaseRunsThroughTheConformanceTarget()
+    {
+        var runWith = this.target ?? throw new InvalidOperationException("No conformance target was given.");
+        var cases = ConformanceCaseLoader.LoadAll(this.corpus ?? throw new InvalidOperationException("No corpus was loaded."));
+        cases.Should().NotBeEmpty();
+        this.outcomes = cases.Select(c => (c, ConformanceRunner.Run(c, runWith, ConformanceCorpus.Exclusions))).ToArray();
+        this.summary = ConformanceSummary.FromOutcomes(cases, this.outcomes.Select(o => o.Outcome).ToArray());
+        foreach (var line in this.summary.MetricLines())
+        {
+            this.Log(line);
+        }
+
+        this.allCases = cases;
+    }
+
+    [Then(@"^there is exactly one outcome per loaded case$")]
+    public void ThenThereIsExactlyOneOutcomePerLoadedCase()
+    {
+        var ran = this.outcomes ?? throw new InvalidOperationException("No case was run.");
+        ran.Select(o => o.Case.Id).Should().Equal(this.allCases!.Select(c => c.Id));
+        ran.Select(o => o.Case.Id).Should().OnlyHaveUniqueItems();
+        ran.Should().OnlyContain(o => o.Outcome != null);
+    }
+
+    [Then(@"^every case that is not excluded or skipped is Inconclusive ""([^""]+)""$")]
+    public void ThenEveryRunCaseIsInconclusive(string reason)
+    {
+        reason.Should().Be(NotReadyTarget.Reason);
+        var run = this.outcomes!
+            .Where(o => o.Outcome.Kind is not (ConformanceOutcomeKind.Excluded or ConformanceOutcomeKind.Skipped))
+            .ToArray();
+        run.Should().NotBeEmpty("the corpus holds cases that are neither excluded nor skipped");
+        var others = run
+            .Where(o => o.Outcome.Kind != ConformanceOutcomeKind.Inconclusive || o.Outcome.Message != reason)
+            .Select(o => $"{o.Case.Id}: {o.Outcome.Kind} '{o.Outcome.Message}'")
+            .ToArray();
+        others.Should().BeEmpty("every case that runs is Inconclusive \"{0}\"", reason);
+    }
+
+    [Then(@"^no case is passed, failed or unsupported$")]
+    public void ThenNoCaseIsPassedFailedOrUnsupported()
+    {
+        var ran = this.outcomes!;
+        ran.Count(o => o.Outcome.Kind == ConformanceOutcomeKind.Passed).Should().Be(0);
+        ran.Count(o => o.Outcome.Kind == ConformanceOutcomeKind.Failed).Should().Be(0);
+        ran.Count(o => o.Outcome.Kind == ConformanceOutcomeKind.Unsupported).Should().Be(0);
+        (this.summary!.PassCount, this.summary.FailCount, this.summary.UnsupportedCount).Should().Be((0, 0, 0));
+    }
+
+    [Then(@"^the log contains ""([^""]+)""$")]
+    [Scope(Feature = "Conformance Runner")]
+    public void ThenTheLogContains(string line)
+    {
+        var ran = this.summary ?? throw new InvalidOperationException("No conformance run was made.");
+        ran.MetricLines().Should().Contain(line, "'{0}' must be a whole ConformanceSummary log line", line);
+        this.log.Should().Contain(line);
     }
 
     // ---------------- ResultComparer ----------------

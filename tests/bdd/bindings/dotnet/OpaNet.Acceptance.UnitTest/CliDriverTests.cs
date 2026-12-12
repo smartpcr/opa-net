@@ -336,5 +336,7 @@ public sealed class CliDriverTests
         public IProductDesignerHost StartDesignerHost(DesignerHostSpec spec) => throw new NotSupportedException();
 
         public FuzzRunOutcome RunFuzz(FuzzRunSpec spec) => throw new NotSupportedException();
+
+        public IReadOnlyList<FuzzProgram> GenerateFuzzPrograms(int seed, int count) => throw new NotSupportedException();
     }
 }
