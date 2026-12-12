@@ -80,6 +80,10 @@ public sealed class LspSession : IAsyncDisposable
             message.Set("params", parameters);
         }
 
+        // Notifications already in the inbox are still reported, but only those read after the send can satisfy
+        // `waitFor`; otherwise a stale notification from an earlier step would end the wait early.
+        this.Drain(null, notifications);
+        var fresh = notifications.Count;
         await this.WriteAsync(message, cancellationToken).ConfigureAwait(false);
         OrderedMap? response = null;
         var seen = waitFor is null;
@@ -92,7 +96,7 @@ public sealed class LspSession : IAsyncDisposable
 
             var drained = this.Drain(id, notifications);
             response ??= drained;
-            seen = seen || notifications.OfType<OrderedMap>().Any(n => string.Equals(n.Value("method") as string, waitFor, StringComparison.Ordinal));
+            seen = seen || notifications.Skip(fresh).OfType<OrderedMap>().Any(n => string.Equals(n.Value("method") as string, waitFor, StringComparison.Ordinal));
         }
 
         var rest = this.Drain(id, notifications);
