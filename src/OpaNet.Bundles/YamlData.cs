@@ -28,7 +28,16 @@ internal static partial class YamlData
         try
         {
             var stream = new YamlStream();
-            stream.Load(new StringReader(text));
+            try
+            {
+                stream.Load(new StringReader(text));
+            }
+            catch (InvalidOperationException ex)
+            {
+                // YamlDotNet's parser throws this, not a YamlException, for some unclosed flow collections ("r: {\nu: !x y").
+                throw new InvalidDataException(ex.Message, ex);
+            }
+
             return stream.Documents.Count switch
             {
                 0 => RegoNull.Instance,

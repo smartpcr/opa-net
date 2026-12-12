@@ -261,6 +261,17 @@ public sealed class BundleTests
     }
 
     [TestMethod]
+    [DataRow("r: {\nu: !custom tag\n")]
+    [DataRow("p: 2026-01-01\nt: [\nm: ~\n")]
+    public void Read_DataYamlUnclosedFlowCollection_IsRejectedNotCrashed(string yaml)
+    {
+        // Found by the Stage 6.4 yaml fuzz target: YamlDotNet throws InvalidOperationException here, not YamlException.
+        var act = () => BundleReader.Read(Files(("data.yaml", yaml)));
+
+        act.Should().Throw<RegoBundleException>().WithMessage("*data.yaml*");
+    }
+
+    [TestMethod]
     [DataRow("""{"file_rego_versions":{"a.rego":1,"a.rego":2}}""")]
     [DataRow("""{"metadata":{"k":1,"k":2}}""")]
     [DataRow("""{"revision":"a","revision":"b"}""")]

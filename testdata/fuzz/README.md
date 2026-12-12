@@ -22,6 +22,12 @@ the case that runs it and what it does with each seed.
 | `compiler` | FUZ-002 | A module compiled with `CompilerPipeline.StopAfter("CheckTypes")` and with `RegoEngineBuilder.Build()`. |
 | `evaluator` | FUZ-003 | A module in package `fuzz`. Its last `# input: <json>` comment line is the input document. |
 | `json` | FUZ-004 | A JSON document read through `RegoJson`. |
+| `yaml` | FUZ-017 | A bundle `data.yaml` text read through `BundleReader`'s YAML data path. |
+| `bundle` | FUZ-017 | `{"files": {"<path>": "<text>"}}` written as a deterministic `.tar.gz`, `{"tarGzBase64": "..."}` (a mutated archive), or any other text read as the archive bytes; read through `BundleReader`. |
+| `regex`, `jsonPatch`, `jwt`, `crypto`, `schema` | FUZ-017 | A builtin call `{"builtin": "<name>", "args": [...]}` evaluated as `result := <name>(input.args[0], ...)` through the public engine's default registry, which already carries `OpaNet.Builtins.Crypto` (`jwt`, `crypto`) and `OpaNet.Builtins.JsonSchema` (`schema`). |
+| `dataPath` | FUZ-017 | `{"data": {...}, "ops": [{"op": "read" \| "write", "path", "value"}]}` run against `InMemoryStore`. |
+| `capabilities` | FUZ-017 | A `capabilities.json` text loaded with `Capabilities.Load`, then used to build an engine over a fixed module. |
+| `designerOptions` | FUZ-017 | An `appsettings.json` text bound to `DesignerOptions` the way the designer host binds its `Designer` section. |
 | `hostApi` | FUZ-006 | A request spec `{"method", "path", "body" \| "bodyBase64", "contentType", "repeat"}` sent to the designer host. Text that is not a spec is posted to `/api/v1/eval` as the body. |
 
 ### `seeds.txt`
@@ -39,8 +45,21 @@ the case that runs it and what it does with each seed.
 - Each regression file holds the raw bytes of one input that crashed or timed out.
 - `fuzz.run replay: true` runs each file once, in name order. A file ending in `.meta.json` is not an input.
 - Each input has a `<input>.meta.json` next to it, holding:
-  - `fixedIn`: the PR or commit that fixed it.
+  - `fixedIn`: the PR or commit that fixed it (`#<pr>`, `<sha>` or `#<pr> (<sha>)`). For an input taken from a
+    seeded run that never failed, it is the PR that added it. `main` is squash-merged, so record the PR (and, once
+    merged, its squash commit on `main`), never a commit on the PR branch.
   - `expectedOutcome`: either `ok` or `error:<code>`.
+  - `source` (optional): where the input came from: the defect unit test that covers the fix, or the
+    `fuzz.run` seed and iteration that produced it.
+- `FuzzRegressionTests` (`OpaNet.Acceptance.UnitTest`, gate) replays every input through its target. The test fails,
+  naming the file, when the meta is missing or malformed, or when the outcome is different.
+- The `regex`, `jsonPatch`, `crypto` and `schema` inputs and the `jwt` input `seed42-iter19.input` record
+  `error:rego_type_error`, because those builtins are not registered yet (`OpaNet.Builtins.Crypto` and
+  `OpaNet.Builtins.JsonSchema` are wired into the default registry but add none). `ReplayTargetTests` asserts the same
+  outcome for one builtin of each family. The stage that registers a family updates the meta and that test row in the
+  same change. The `jwt` input `seed42-iter6.input` is a mutated spec that is not JSON; it covers the spec rejection
+  path, not the builtin.
+- Add regression inputs in changes of at most 10 input/meta pairs.
 
 ## Provenance
 

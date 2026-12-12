@@ -1,0 +1,7 @@
+"{\"data\": {\"a\": {\"b\": 1}}, \"ops\": [{\"op\": \"read\", \"path\": \"/a/b\"}, {\"op\": \"write\", \"path\": \"/a/c\", \"value\": [1]}]}"
+"{\"data\": {\"items\": [1]}, \"ops\": [{\"op\": \"write\", \"path\": \"/items/-\", \"value\": 2}]}"
+"{\"data\": {}, \"ops\": [{\"op\": \"write\", \"path\": \"/x/y\", \"value\": 1}]}"
+"{\"data\": {\"items\": [1]}, \"ops\": [{\"op\": \"write\", \"path\": \"/items/9\", \"value\": 1}]}"
+"{\"data\": {}, \"ops\": [{\"op\": \"write\", \"path\": \"/\", \"value\": 1}]}"
+"{\"data\": [], \"ops\": []}"
+"{\"data\": {}, \"ops\": [{\"op\": \"read\", \"path\": \"a\"}]}"

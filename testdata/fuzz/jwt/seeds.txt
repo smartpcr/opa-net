@@ -1,0 +1,6 @@
+"{\"builtin\": \"io.jwt.decode\", \"args\": [\"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhIn0.c2ln\"]}"
+"{\"builtin\": \"io.jwt.decode\", \"args\": [\"a.b\"]}"
+"{\"builtin\": \"io.jwt.decode\", \"args\": [\"eyJhbGciOiJub25lIn0.e30.\"]}"
+"{\"builtin\": \"io.jwt.verify_hs256\", \"args\": [\"a.b.c\", \"s3cret\"]}"
+"{\"builtin\": \"io.jwt.decode_verify\", \"args\": [\"a.b.c\", {\"secret\": \"s\"}]}"
+"{\"builtin\": \"io.jwt.encode_sign\", \"args\": [{\"alg\": \"HS256\"}, {\"sub\": \"a\"}, {\"kty\": \"oct\", \"k\": \"czNjcmV0\"}]}"
