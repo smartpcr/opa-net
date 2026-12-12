@@ -10,23 +10,21 @@ Feature: corpus_and_golden_actions_h2_h2_gate_recovery
     OPANET_E2E_FS_ROOT when set, else the OS temp directory; service:local-fs): a synthetic ledger shaped like the
     LedgerActivationTests fixture, or tests/bdd/stages.yaml and tests/bdd/suites/*.yml read with git show from #167's
     immutable merge f7f1c426c03b6f77e1edf5a7fb140e8d5b629bda (fetch-depth: 0). They never read the checkout's
-    stages.yaml or a PR number. The gate scenario replays, on this runner's OS and configuration, the Restore
-    dependencies, Build, Test, Verify acceptance run identity and Check the acceptance TRX files steps of build.yml's
-    build-and-test job, then the Test E2E suite step of its e2e job narrowed to the PG-13 scenario, each read from the
-    workflow at HEAD and run in a detached git worktree of HEAD inside a TempDirFixture, the TestResults folders in that
-    fixture (service:vstest-trx). The replay restores offline: a NuGet.config whose one source is the global packages
-    folder, passed as -p:RestoreConfigFile to the restore and the build (so the product bridge's inner restore reads
-    it too), NuGet audit off, checked in every project.assets.json it writes. The eight job conclusions and each e2e
-    leg's TRX are checked after the run by scripts/verify-gate-legs.ps1 (the phase workflow's gate-legs job runs it on
-    each completed pull_request run of build.yml). It reads the run with gh and never waits for it; its checks run here
-    through a gh shim over green and red runs built from the replay's TRX. Once the run of the PR head is green,
-    verify-gate-legs.ps1 -RecordDirectory commits its record (gh's run and pull request views as printed, the four e2e
-    TRX gzipped, a manifest of SHA-256s) under tests/e2e/corpus-and-golden-actions-h2/evidence/h2-gate-recovery, and this
-    scenario replays that record offline with -FromRecord, bound to the PR head that suiterun's HeadSha resolves (D-12).
-    A missing, altered or unbound record fails the scenario; only build.yml's own run on a head without one, the run
-    being recorded, checks its own leg and leaves the eight to the gate-legs job. The e2e
-    workflow runs every scenario on all four legs (ubuntu-latest and windows-latest, Debug and Release). Nothing skips.
-
+    stages.yaml or a PR number. The local gate replay (D-37 (b)) clones the checked-out head into a TempDirFixture and
+    replays, on this runner's OS and configuration, the Restore dependencies, Build, Test, Verify acceptance run identity
+    and Check the acceptance TRX files steps of build.yml's build-and-test job, then the Test E2E suite step of its e2e job
+    narrowed to the PG-13 scenario, each read from the clone's build.yml. The restore is offline: a NuGet.config whose one
+    source is the global packages folder, passed as -p:RestoreConfigFile to the restore and the build (so the product
+    bridge's inner restore reads it too), NuGet audit off, checked in every project.assets.json it writes. No step gets a
+    GitHub token, and gh is a shim first on PATH that only logs, so the replay reads no hosted run. The eight job
+    conclusions of a hosted run are proven by a record, not by this run waiting on itself (D-37 (d)): the stage owner
+    records the completed build.yml push run on Stage 3.7's merge commit with scripts/verify-gate-legs.ps1 -Event push
+    -RecordDirectory under tests/e2e/corpus-and-golden-actions-h2/evidence/h2-gate-recovery (gh's run view as printed, the
+    four e2e TRX gzipped, a manifest of SHA-256s), and a scenario here replays it offline with -FromRecord on the commit
+    it finds in the checked-out history (service:repo-tree). A missing or altered record, or a record of another commit
+    or of a pull_request run, fails it; until Stage 3.7 merges and the record is committed it fails at its Given. The
+    verifier's own record, replay and refusal checks run under Pester in scripts/tests/verify-gate-legs.Tests.ps1, as
+    build.yml's Pester step runs them. Nothing skips.
     @service:local-fs @gate
     Scenario: A closed stage reopens and closes again through the ledger
         Given a temp repository where "stage-h1" is closed with closedIn "pr-9" and owes the 2 active cases "STO-001, STO-002", and no other stage is closed
@@ -65,42 +63,50 @@ Feature: corpus_and_golden_actions_h2_h2_gate_recovery
         And the cases carrying "stage-h2" and "active" are the 54 seeded ones and "stage-h2" is "closed" with closedIn "pr-900"
         And the temp repository's files equal its starting files except one line, "    closedIn: pr-167" now "    closedIn: pr-900"
 
-    @service:vstest-trx @gate
-    Scenario: The gate and the E2E legs are green again
-        Given this stage's PR head, resolved by suiterun's "HeadSha.FromProcess" never a pull_request run's merge commit, and the checkout's HEAD the replay builds
-        And the "build-and-test" and "e2e" jobs of ".github/workflows/build.yml" run on "ubuntu-latest, windows-latest" in "Debug, Release" and neither sets continue-on-error
-        And the e2e workflow ".github/workflows/e2e-corpus-and-golden-actions-h2.yml" runs this scenario on "ubuntu-latest, windows-latest" in "Debug, Release"
-        And its "gate-legs" job runs "scripts/verify-gate-legs.ps1" on the head of each completed pull_request run of build.yml, requiring "The environment read check waits in PG-13"
+    @service:local-fs @gate
+    Scenario: The local gate replay and the PG-13 e2e step pass on the host leg
+        Given a fresh clone of the checked-out head under the OS temp dir, with no gh token and "gh" first on PATH as a shim that only logs
         And a cached-only NuGet configuration whose one enabled source is this host's global packages folder, with no audit source
         When the "build-and-test" job of ".github/workflows/build.yml" replays its "Restore dependencies", "Build", "Test", "Verify acceptance run identity" and "Check the acceptance TRX files" steps on this leg, restoring and building with "-p:RestoreConfigFile" set to that configuration, "-p:NuGetAudit=false" and "-p:DisableImplicitLibraryPacksFolder=true"
         And the "e2e" job replays its "Test E2E suite" step on this leg for the scenario "The environment read check waits in PG-13" of "cli-and-bundle-drivers.feature"
         Then every replayed step concluded "success", none cancelled
         And every project.assets.json of the replay, the product bridge's included, lists the global packages folder as its only source, read from that configuration alone, with enableAudit "false"
         And the "Check the acceptance TRX files" step printed "Acceptance TRX checks passed."
-        And the "OpaNet.E2E.Tests" TRX of the "e2e" step has "The environment read check waits in PG-13" "Passed" and no other result
-        When the post-run verifier "scripts/verify-gate-legs.ps1" requiring "The environment read check waits in PG-13" reads each build.yml run below on this head through a "gh" shim, every e2e TRX a copy of the replay's
-            | run                                         | arguments    | exit | prints                                                                                         |
-            | eight green legs                            |              | 0    | verify-gate-legs: verified                                                                     |
-            | e2e (windows-latest, Release) cancelled     |              | 1    | job 'e2e (windows-latest, Release)' is 'completed' and concluded 'cancelled'                   |
-            | build-and-test (ubuntu-latest, Debug) failed |              | 1    | job 'build-and-test (ubuntu-latest, Debug)' is 'completed' and concluded 'failure'             |
-            | e2e (ubuntu-latest, Release) missing        |              | 1    | job 'e2e (ubuntu-latest, Release)' appears 0 time(s), expected once                            |
-            | another e2e scenario failed                 |              | 1    | e2e-results-ubuntu-latest-Release: 'Another scenario' is Failed                                |
-            | an e2e TRX counts a failure                 |              | 1    | has failed '1', expected 0                                                                     |
-            | the PG-13 scenario missing                  |              | 1    | 0 result(s) for 'The environment read check waits in PG-13', expected 1                        |
-            | an e2e artifact not uploaded                |              | 1    | e2e-results-windows-latest-Debug: expected one OpaNet.E2E.Tests.dll TRX, found 0               |
-            | a run on another head                       | -RunId 1001  | 1    | is on headSha 'f7f1c426c03b6f77e1edf5a7fb140e8d5b629bda', expected                             |
-            | a push run on this head                     | -RunId 1001  | 1    | was triggered by 'push', expected 'pull_request'                                               |
-            | a run in progress                           |              | 2    | is 'in_progress'; not waited for                                                               |
-            | no run yet                                  |              | 2    | no pull_request run of build.yml on                                                            |
-        Then each run exits as listed, printing its line as its only finding, and the shim saw no "run watch" call
-        When the verifier records the green shimmed run of its pull request with "-RecordDirectory", then replays each record below with "-FromRecord" through a gh that only logs
-            | record                         | exit | prints                                                                        |
-            | as recorded                    | 0    | verified                                                                      |
-            | a recorded e2e TRX altered     | 1    | record file 'e2e-results-windows-latest-Debug.trx.gz' has SHA-256             |
-            | the recorded run view altered  | 1    | record file 'run-view.json' has SHA-256                                       |
-            | a record of another head       | 1    | record manifest headSha is 'f7f1c426c03b6f77e1edf5a7fb140e8d5b629bda'         |
-            | no record                      | 1    | manifest.json is missing                                                      |
-        Then each replay exits as listed, printing its line as its only finding, and no replay called gh
-        When the verifier replays this stage's committed record "tests/e2e/corpus-and-golden-actions-h2/evidence/h2-gate-recovery" with "-FromRecord" through a gh that only logs, on the head its manifest names
-        Then the record's head is this PR head, or an ancestor of it whose later commits change only the record, or the record was last changed by the squash commit of the pull request it names; only build.yml's own run on a head with no such record, the run being recorded, has none
-        And the replay exits 0 "verified" naming the eight legs and four e2e TRX with that scenario "Passed", and called no gh
+        And the "OpaNet.E2E.Tests" TRX of the "e2e" step has "The environment read check waits in PG-13" "Passed", no other result and notExecuted 0
+        And no replayed step had a gh token or a NuGet source credential, and the "gh" shim logged no call
+
+    @service:repo-tree @gate
+    Scenario: The recorded push run on Stage 3.7's merge commit has every leg green
+        Given the "build-and-test" and "e2e" jobs of ".github/workflows/build.yml" run on "ubuntu-latest, windows-latest" in "Debug, Release" and neither sets continue-on-error
+        And Stage 3.7's merge commit, the newest first-parent commit of the checked-out HEAD that removes "closedIn: pr-170" from "tests/bdd/stages.yaml"
+        And the record "tests/e2e/corpus-and-golden-actions-h2/evidence/h2-gate-recovery" of the build.yml push run on that commit, with "gh" first on PATH as a shim that only logs
+        When "scripts/verify-gate-legs.ps1" replays it with "-HeadSha" that commit, "-Event push" and "-FromRecord", requiring "The environment read check waits in PG-13" and "The PG-13 owed count in the H3 feature matches the ledger again"
+        Then it exits 0 "verified" naming all four "build-and-test" legs and all four "e2e" legs "success", none cancelled, and each e2e TRX with both scenarios "Passed"
+        And the record's manifest names event "push", headBranch "main" and that commit
+        And the gh shim logged no call
+        When each copy of the record below is replayed the same way
+            | record                          | exit | prints                                                                                   |
+            | a record file missing           | 1    | record file 'e2e-results-ubuntu-latest-Debug.trx.gz' is missing from the folder or the manifest |
+            | a recorded e2e TRX altered      | 1    | record file 'e2e-results-windows-latest-Debug.trx.gz' has SHA-256                        |
+            | the recorded run view altered   | 1    | record file 'run-view.json' has SHA-256                                                  |
+            | a record of another commit      | 1    | record manifest headSha is 'f7f1c426c03b6f77e1edf5a7fb140e8d5b629bda'                    |
+            | a record of a pull_request run  | 1    | record manifest event is 'pull_request', expected 'push'                                 |
+        Then each copy exits as listed, printing its line as its only finding, and no copy called gh
+
+    @service:local-fs @gate
+    Scenario: The gate-legs verifier records and replays a push run and keeps its pull-request checks
+        Given "scripts/tests/verify-gate-legs.Tests.ps1" with "gh" as a shim that replays canned run and pull-request JSON and TRX
+        When Pester 5 runs it in a child pwsh
+        Then it exits 0 with exactly these tests, each "Passed"
+            | test                                                                                                              |
+            | verify-gate-legs.ps1 -Event push / records a push run on main without -PullRequest and replays it offline with no gh call |
+            | verify-gate-legs.ps1 -Event push / refuses a push run on another branch and writes nothing                         |
+            | verify-gate-legs.ps1 -Event push / refuses a run on another headSha and writes nothing                             |
+            | verify-gate-legs.ps1 -Event push / refuses a pull_request run passed as -Event push and writes nothing             |
+            | verify-gate-legs.ps1 -Event push / refuses -PullRequest with -Event push and writes nothing                        |
+            | verify-gate-legs.ps1 -Event push / refuses a push record replayed with -Event pull_request                         |
+            | verify-gate-legs.ps1 -Event push / refuses a push record replayed for another commit                               |
+            | verify-gate-legs.ps1 -Event push / refuses a record file whose SHA-256 differs from the manifest                    |
+            | verify-gate-legs.ps1 -Event pull_request / still requires -PullRequest with -RecordDirectory                       |
+            | verify-gate-legs.ps1 -Event pull_request / still refuses a pull request whose head differs                         |
+            | verify-gate-legs.ps1 -Event pull_request / still records and replays a valid pull request record                   |

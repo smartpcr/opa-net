@@ -24,13 +24,15 @@
       - the run's event is -Event.
     It writes nothing outside a temporary download folder, which it removes, except with -RecordDirectory.
 
-    -RecordDirectory (online, with -PullRequest): once the run is verified, and only then, writes the record of it into
-    that folder: run-view.json and pr-view.json exactly as gh printed them, each e2e leg's TRX gzipped as
-    <artifact>.trx.gz, and manifest.json naming the head, run, pull request and the SHA-256 of every recorded file (of
-    each TRX before compression). The pull request's head must be -HeadSha.
+    -RecordDirectory (online): once the run is verified, and only then, writes the record of it into that folder:
+    run-view.json (and, for pull_request, pr-view.json) exactly as gh printed them, each e2e leg's TRX gzipped as
+    <artifact>.trx.gz, and manifest.json naming the head, branch, run, pull request and the SHA-256 of every recorded
+    file (of each TRX before compression). With -Event pull_request it needs -PullRequest, whose head must be -HeadSha.
+    With -Event push (D-37 (d)) it refuses -PullRequest, the run's headBranch must be main, and the manifest has
+    pullRequest null and headBranch main.
     -FromRecord (offline): never runs gh. Reads the run view and TRX from a record written by -RecordDirectory, checks
-    every SHA-256 against its manifest and the manifest's head, run and pull request against the recorded gh output,
-    then makes the same checks as an online run. A missing or altered record is a violation.
+    every SHA-256 against its manifest and the manifest's event, head, branch, run and pull request against the
+    recorded gh output, then makes the same checks as an online run. A missing or altered record is a violation.
 
     Exit codes: 0 verified, 1 violation, 2 pending (no such run yet, or the run has not completed), 3 gh unavailable.
 
@@ -38,7 +40,10 @@
     pwsh scripts/verify-gate-legs.ps1 -HeadSha (git rev-parse HEAD) -RequiredE2ETest 'The environment read check waits in PG-13'
 
 .EXAMPLE
-    pwsh scripts/verify-gate-legs.ps1 -HeadSha <pr-head> -PullRequest <n> -RequiredE2ETest 'The environment read check waits in PG-13' -RecordDirectory tests/e2e/corpus-and-golden-actions-h2/evidence/h2-gate-recovery
+    pwsh scripts/verify-gate-legs.ps1 -HeadSha <pr-head> -PullRequest <n> -RequiredE2ETest 'The environment read check waits in PG-13' -RecordDirectory <dir>
+
+.EXAMPLE
+    pwsh scripts/verify-gate-legs.ps1 -HeadSha <Stage 3.7 merge commit> -Event push -RunId <run> -RequiredE2ETest 'The environment read check waits in PG-13,The PG-13 owed count in the H3 feature matches the ledger again' -RecordDirectory tests/e2e/corpus-and-golden-actions-h2/evidence/h2-gate-recovery
 #>
 [CmdletBinding()]
 param(
@@ -68,6 +73,10 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
 $E2EAssembly = 'OpaNet.E2E.Tests.dll'
+# pwsh -File passes one string per parameter, so a comma-separated list names several required tests.
+$RequiredE2ETest = @($RequiredE2ETest | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+$IsPush = $Event -ceq 'push'
+$PushBranch = 'main'
 $ManifestSchema = 'opanet.gate-legs-record/v1'
 $TrxNamespace = @{ t = 'http://microsoft.com/schemas/VisualStudio/TeamTest/2010' }
 $RedOutcomes = @('Failed', 'Error', 'Timeout', 'Aborted')
@@ -121,6 +130,13 @@ function ConvertFrom-RecordedJson([string] $Name, [string] $Text) {
     catch {
         Stop-Verify 1 'violation' "record ${Name} is not JSON: $($_.Exception.Message)"
     }
+}
+
+# A property of a gh or record JSON object, or $null when it is absent (StrictMode throws on a missing property).
+function Get-Field([object] $Object, [string] $Name) {
+    $property = $Object.PSObject.Properties[$Name]
+    if ($null -eq $property) { return $null }
+    return $property.Value
 }
 
 function Get-Sha256([byte[]] $Bytes) {
@@ -209,11 +225,16 @@ if ($FromRecord -and $RecordDirectory) {
     Stop-Verify 1 'violation' '-FromRecord reads a record and -RecordDirectory writes one; pass one of them'
 }
 
-if ($RecordDirectory -and $PullRequest -le 0) {
+if ($IsPush -and $PullRequest -gt 0) {
+    Stop-Verify 1 'violation' "-PullRequest does not apply to -Event push; a push record binds the run's headSha and headBranch '$PushBranch'"
+}
+
+if ($RecordDirectory -and -not $IsPush -and $PullRequest -le 0) {
     Stop-Verify 1 'violation' '-RecordDirectory needs -PullRequest, the pull request whose head the record binds'
 }
 
 $names = @($Legs | ForEach-Object { "e2e-results-$($_.Os)-$($_.Configuration)" })
+$prViewFile = if ($IsPush) { @() } else { @('pr-view.json') }
 $manifest = $null
 if ($FromRecord) {
     $manifestPath = Join-Path $FromRecord 'manifest.json'
@@ -231,7 +252,7 @@ if ($FromRecord) {
 
     $recorded = @{}
     foreach ($file in @($manifest.files)) { $recorded["$($file.path)"] = "$($file.sha256)" }
-    $wanted = @('run-view.json', 'pr-view.json') + @($names | ForEach-Object { "$_.trx.gz" })
+    $wanted = @('run-view.json') + $prViewFile + @($names | ForEach-Object { "$_.trx.gz" })
     $present = @(Get-ChildItem -LiteralPath $FromRecord -File | Where-Object Name -cne 'manifest.json' | ForEach-Object Name)
     foreach ($name in @($present | Where-Object { $wanted -cnotcontains $_ })) {
         Stop-Verify 1 'violation' "record file '$name' is not part of a gate-legs record"
@@ -249,13 +270,23 @@ if ($FromRecord) {
         }
     }
 
-    $pr = ConvertFrom-RecordedJson 'pr-view.json' (Get-Content -LiteralPath (Join-Path $FromRecord 'pr-view.json') -Raw)
-    if ([int] $pr.number -ne [int] $manifest.pullRequest -or "$($pr.headRefOid)" -cne $HeadSha) {
-        Stop-Verify 1 'violation' "recorded pull request #$($pr.number) has head '$($pr.headRefOid)'; the manifest names #$($manifest.pullRequest) on $HeadSha"
+    if ($IsPush) {
+        if ($null -ne $manifest.pullRequest -or "$(Get-Field $manifest 'headBranch')" -cne $PushBranch) {
+            Stop-Verify 1 'violation' "record manifest names pull request '$($manifest.pullRequest)' and headBranch '$(Get-Field $manifest 'headBranch')', expected none and '$PushBranch' for a push record"
+        }
+
+        Write-Line "record '$FromRecord' of the push to '$PushBranch' on $HeadSha, recorded files match the manifest"
+    }
+    else {
+        $pr = ConvertFrom-RecordedJson 'pr-view.json' (Get-Content -LiteralPath (Join-Path $FromRecord 'pr-view.json') -Raw)
+        if ([int] $pr.number -ne [int] $manifest.pullRequest -or "$($pr.headRefOid)" -cne $HeadSha) {
+            Stop-Verify 1 'violation' "recorded pull request #$($pr.number) has head '$($pr.headRefOid)'; the manifest names #$($manifest.pullRequest) on $HeadSha"
+        }
+
+        Write-Line "record '$FromRecord' of pull request #$($pr.number) ($($pr.url)), recorded files match the manifest"
     }
 
     $RunId = [long] $manifest.runId
-    Write-Line "record '$FromRecord' of pull request #$($pr.number) ($($pr.url)), recorded files match the manifest"
 }
 elseif ($RunId -le 0) {
     $runs = @(Invoke-GhJson @('run', 'list', '--repo', $Repo, '--workflow', $Workflow, '--event', $Event, '--commit', $HeadSha,
@@ -273,7 +304,7 @@ $viewText = if ($FromRecord) {
     Get-Content -LiteralPath (Join-Path $FromRecord 'run-view.json') -Raw
 }
 else {
-    Invoke-Gh @('run', 'view', "$RunId", '--repo', $Repo, '--json', 'databaseId,status,conclusion,url,headSha,event,workflowName,jobs')
+    Invoke-Gh @('run', 'view', "$RunId", '--repo', $Repo, '--json', 'databaseId,status,conclusion,url,headSha,headBranch,event,workflowName,jobs')
 }
 
 $run = if ($FromRecord) {
@@ -292,6 +323,14 @@ if ("$($run.headSha)" -cne $HeadSha) {
 
 if ("$($run.event)" -cne $Event) {
     Stop-Verify 1 'violation' "run $($run.url) was triggered by '$($run.event)', expected '$Event'"
+}
+
+if ($IsPush -and "$(Get-Field $run 'headBranch')" -cne $PushBranch) {
+    Stop-Verify 1 'violation' "push run $($run.url) is on branch '$(Get-Field $run 'headBranch')', expected '$PushBranch'"
+}
+
+if ($FromRecord -and "$(Get-Field $manifest 'headBranch')" -cne "$(Get-Field $run 'headBranch')") {
+    Stop-Verify 1 'violation' "record manifest headBranch is '$(Get-Field $manifest 'headBranch')', the recorded run view has '$(Get-Field $run 'headBranch')'"
 }
 
 if ("$($run.status)" -cne 'completed') {
@@ -345,16 +384,21 @@ try {
     }
 
     if ($violations.Count -eq 0 -and $RecordDirectory) {
-        $prText = Invoke-Gh @('pr', 'view', "$PullRequest", '--repo', $Repo, '--json', 'number,headRefOid,url')
-        $pr = $prText | ConvertFrom-Json
-        if ("$($pr.headRefOid)" -cne $HeadSha) {
-            Stop-Verify 1 'violation' "pull request #$PullRequest has head '$($pr.headRefOid)', expected $HeadSha; nothing recorded"
+        $entries = @(@{ Name = 'run-view.json'; Text = $viewText })
+        if (-not $IsPush) {
+            $prText = Invoke-Gh @('pr', 'view', "$PullRequest", '--repo', $Repo, '--json', 'number,headRefOid,url')
+            $pr = $prText | ConvertFrom-Json
+            if ("$($pr.headRefOid)" -cne $HeadSha) {
+                Stop-Verify 1 'violation' "pull request #$PullRequest has head '$($pr.headRefOid)', expected $HeadSha; nothing recorded"
+            }
+
+            $entries += @{ Name = 'pr-view.json'; Text = $prText }
         }
 
         [void] (New-Item -ItemType Directory -Path $RecordDirectory -Force)
         Get-ChildItem -LiteralPath $RecordDirectory -File | Remove-Item -Force
         $files = [System.Collections.Generic.List[object]]::new()
-        foreach ($entry in @(@{ Name = 'run-view.json'; Text = $viewText }, @{ Name = 'pr-view.json'; Text = $prText })) {
+        foreach ($entry in $entries) {
             $bytes = [System.Text.UTF8Encoding]::new($false).GetBytes($entry.Text)
             [System.IO.File]::WriteAllBytes((Join-Path $RecordDirectory $entry.Name), $bytes)
             $files.Add([ordered]@{ path = $entry.Name; sha256 = Get-Sha256 $bytes })
@@ -369,10 +413,12 @@ try {
 
         $record = [ordered]@{
             schema = $ManifestSchema; repo = $Repo; workflow = $Workflow; event = $Event; headSha = $HeadSha
-            pullRequest = $PullRequest; runId = $RunId; runUrl = "$($run.url)"; requiredE2ETest = @($RequiredE2ETest); files = $files
+            headBranch = "$(Get-Field $run 'headBranch')"; pullRequest = if ($IsPush) { $null } else { $PullRequest }
+            runId = $RunId; runUrl = "$($run.url)"; requiredE2ETest = @($RequiredE2ETest); files = $files
         }
         [System.IO.File]::WriteAllText((Join-Path $RecordDirectory 'manifest.json'), (($record | ConvertTo-Json -Depth 5) -replace "`r`n", "`n") + "`n")
-        Write-Line "recorded run $($run.url) of pull request #$PullRequest into '$RecordDirectory'"
+        $source = if ($IsPush) { "the push to '$PushBranch'" } else { "pull request #$PullRequest" }
+        Write-Line "recorded run $($run.url) of $source into '$RecordDirectory'"
     }
 }
 finally {
