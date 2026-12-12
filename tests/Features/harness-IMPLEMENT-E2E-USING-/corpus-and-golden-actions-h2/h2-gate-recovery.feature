@@ -5,7 +5,7 @@ Feature: corpus_and_golden_actions_h2_h2_gate_recovery
     closed stage's cases to pending and sets the stage open with closedIn null, and refuses, writing nothing, while
     another closed stage needs the stage or has an active case using an action the stage provides. A recovery PR
     reopens and closes the stage again under its own closedIn, so its net ledger diff is that one closedIn line.
-    Gate provisioning: no docker, no opa binary and no gh token. The ledger scenarios run the built suiterun (from
+    Gate provisioning: no docker, no opa binary, and no gh token needed (without one the real-gh check is "unavailable"). The ledger scenarios run the built suiterun (from
     OpaNet.Acceptance.Cli's output folder) as a child process with --repo over a TempDirFixture repository (under
     OPANET_E2E_FS_ROOT when set, else the OS temp directory; service:local-fs): a synthetic ledger shaped like the
     LedgerActivationTests fixture, or tests/bdd/stages.yaml and tests/bdd/suites/*.yml read with git show from #167's
@@ -14,8 +14,13 @@ Feature: corpus_and_golden_actions_h2_h2_gate_recovery
     dependencies, Build, Test, Verify acceptance run identity and Check the acceptance TRX files steps of build.yml's
     build-and-test job, then the Test E2E suite step of its e2e job narrowed to the PG-13 scenario, each read from the
     workflow at HEAD and run in a detached git worktree of HEAD inside a TempDirFixture, the TestResults folders in that
-    fixture (service:vstest-trx). The e2e workflow runs every scenario on all four legs (ubuntu-latest and
-    windows-latest, Debug and Release). Nothing skips.
+    fixture (service:vstest-trx). The replay restores offline: a NuGet.config whose one source is the global packages
+    folder, NuGet audit off, checked in every project.assets.json it writes. The eight job conclusions and each e2e
+    leg's TRX are checked after the run by scripts/verify-gate-legs.ps1 (the phase workflow's gate-legs job runs it on
+    each completed pull_request run of build.yml). It reads the run with gh and never waits for it, so this scenario,
+    which runs inside that run, gets "pending" for its own head rather than waiting on itself, and fails on a
+    "violation". Its checks run here through a gh shim over green and red runs built from the replay's TRX. The e2e
+    workflow runs every scenario on all four legs (ubuntu-latest and windows-latest, Debug and Release). Nothing skips.
 
     @service:local-fs @gate
     Scenario: A closed stage reopens and closes again through the ledger
@@ -60,8 +65,27 @@ Feature: corpus_and_golden_actions_h2_h2_gate_recovery
         Given this stage's PR head is the checkout's HEAD
         And the "build-and-test" and "e2e" jobs of ".github/workflows/build.yml" run on "ubuntu-latest, windows-latest" in "Debug, Release" and neither sets continue-on-error
         And the e2e workflow ".github/workflows/e2e-corpus-and-golden-actions-h2.yml" runs this scenario on "ubuntu-latest, windows-latest" in "Debug, Release"
-        When the "build-and-test" job of ".github/workflows/build.yml" replays its "Restore dependencies", "Build", "Test", "Verify acceptance run identity" and "Check the acceptance TRX files" steps on this leg
+        And its "gate-legs" job runs "scripts/verify-gate-legs.ps1" on the head of each completed pull_request run of build.yml, requiring "The environment read check waits in PG-13"
+        And a cached-only NuGet configuration whose one enabled source is this host's global packages folder, with no audit source
+        When the "build-and-test" job of ".github/workflows/build.yml" replays its "Restore dependencies", "Build", "Test", "Verify acceptance run identity" and "Check the acceptance TRX files" steps on this leg, restoring with that configuration and "-p:NuGetAudit=false"
         And the "e2e" job replays its "Test E2E suite" step on this leg for the scenario "The environment read check waits in PG-13" of "cli-and-bundle-drivers.feature"
         Then every replayed step concluded "success", none cancelled
+        And every project.assets.json of the replay lists the global packages folder as its only source, with enableAudit "false"
         And the "Check the acceptance TRX files" step printed "Acceptance TRX checks passed."
         And the "OpaNet.E2E.Tests" TRX of the "e2e" step has "The environment read check waits in PG-13" "Passed" and no other result
+        When the post-run verifier "scripts/verify-gate-legs.ps1" requiring "The environment read check waits in PG-13" reads each build.yml run below on this head through a "gh" shim, every e2e TRX a copy of the replay's
+            | run                                         | arguments    | exit | prints                                                                                         |
+            | eight green legs                            |              | 0    | verify-gate-legs: verified                                                                     |
+            | e2e (windows-latest, Release) cancelled     |              | 1    | job 'e2e (windows-latest, Release)' is 'completed' and concluded 'cancelled'                   |
+            | build-and-test (ubuntu-latest, Debug) failed |              | 1    | job 'build-and-test (ubuntu-latest, Debug)' is 'completed' and concluded 'failure'             |
+            | e2e (ubuntu-latest, Release) missing        |              | 1    | job 'e2e (ubuntu-latest, Release)' appears 0 time(s), expected once                            |
+            | another e2e scenario failed                 |              | 1    | e2e-results-ubuntu-latest-Release: 'Another scenario' is Failed                                |
+            | an e2e TRX counts a failure                 |              | 1    | has failed '1', expected 0                                                                     |
+            | the PG-13 scenario missing                  |              | 1    | 0 result(s) for 'The environment read check waits in PG-13', expected 1                        |
+            | an e2e artifact not uploaded                |              | 1    | e2e-results-windows-latest-Debug: expected one OpaNet.E2E.Tests.dll TRX, found 0               |
+            | a run on another head                       | -RunId 1001  | 1    | is on headSha 'f7f1c426c03b6f77e1edf5a7fb140e8d5b629bda', expected                             |
+            | a run in progress                           |              | 2    | is 'in_progress'; not waited for                                                               |
+            | no run yet                                  |              | 2    | no pull_request run of build.yml on                                                            |
+        Then each run exits as listed, printing its line as its only finding, and the shim saw no "run watch" call
+        When the post-run verifier reads this head's latest pull_request run of build.yml with the real gh, without waiting
+        Then it exits 0 "verified" naming the eight legs and four e2e TRX with that scenario "Passed", or 2 "pending" or 3 "unavailable" with its reason, never 1 "violation"

@@ -11,6 +11,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Reflection;
 using System.Text;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using FluentAssertions;
@@ -24,7 +25,10 @@ using Reqnroll;
 /// <c>--repo</c> over <see cref="TempDirFixture"/> repositories: a synthetic ledger shaped like the
 /// <c>LedgerActivationTests</c> fixture, or the ledger of #167's merge read with <c>git show</c>. The gate scenario
 /// replays build.yml's <c>build-and-test</c> steps and the <c>e2e</c> job's E2E step (narrowed to the PG-13 scenario) in a
-/// detached worktree of HEAD inside a <see cref="TempDirFixture"/>. Nothing skips.
+/// detached worktree of HEAD inside a <see cref="TempDirFixture"/>, restoring offline from the global packages folder
+/// with NuGet audit off. It then runs <c>scripts/verify-gate-legs.ps1</c>, the post-run check of all eight legs and each
+/// e2e TRX, over shimmed <c>gh</c> runs (green and each kind of red), and once over this head's real run without waiting
+/// for it. Nothing skips.
 /// </summary>
 [Binding]
 [Scope(Feature = FeatureTitle)]
@@ -37,6 +41,44 @@ public sealed class H2GateRecoverySteps
     private const string E2EJob = "e2e";
     private const string E2EStep = "Test E2E suite";
     private const string H2ClosingMerge = "f7f1c426c03b6f77e1edf5a7fb140e8d5b629bda";
+    private const string PhaseWorkflow = ".github/workflows/e2e-corpus-and-golden-actions-h2.yml";
+    private const string VerifierScript = "scripts/verify-gate-legs.ps1";
+    private const string VerifierPrefix = "verify-gate-legs: ";
+    private const string ShimStateVariable = "GATE_LEGS_SHIM_STATE";
+
+    // gh: logs each argv to gh.log and serves run-list.json, run-view.json and artifacts/<name>/ from the state folder;
+    // several --name values download into <dir>/<name>, as gh does, and no matching name fails. Anything else exits 9.
+    private const string GhShim = """
+        Set-StrictMode -Off
+        $argv = @($args | ForEach-Object { "$_" })
+        $state = $env:GATE_LEGS_SHIM_STATE
+        Add-Content -LiteralPath (Join-Path $state 'gh.log') -Value ($argv -join ' ')
+        function Get-Option([string] $Name) {
+            $index = [array]::IndexOf($argv, $Name)
+            if ($index -ge 0 -and $index + 1 -lt $argv.Count) { return $argv[$index + 1] }
+            return $null
+        }
+
+        switch ("$($argv[0]) $($argv[1])") {
+            'run list' { Get-Content -LiteralPath (Join-Path $state 'run-list.json') -Raw; exit 0 }
+            'run view' { Get-Content -LiteralPath (Join-Path $state 'run-view.json') -Raw; exit 0 }
+            'run download' {
+                $names = @(for ($i = 0; $i -lt $argv.Count - 1; $i++) { if ($argv[$i] -ceq '--name') { $argv[$i + 1] } })
+                $found = @($names | Where-Object { Test-Path -LiteralPath (Join-Path $state "artifacts/$_") })
+                if ($found.Count -eq 0) { [Console]::Error.WriteLine("no artifact matches $($names -join ', ')"); exit 1 }
+                foreach ($name in $found) {
+                    $destination = if ($names.Count -gt 1) { Join-Path (Get-Option '--dir') $name } else { Get-Option '--dir' }
+                    [void] (New-Item -ItemType Directory -Path $destination -Force)
+                    Copy-Item -Path (Join-Path $state "artifacts/$name/*") -Destination $destination -Recurse
+                }
+
+                exit 0
+            }
+        }
+
+        [Console]::Error.WriteLine("unexpected gh call: $($argv -join ' ')")
+        exit 9
+        """;
 
     // The synthetic ledger of LedgerReopenTests (itself the LedgerActivationTests shape, stage-h1 closed in pr-9).
     private const string RepoStages = """
@@ -111,10 +153,46 @@ public sealed class H2GateRecoverySteps
     private static readonly string[] GateSteps = ["Restore dependencies", "Build", "Test", "Verify acceptance run identity", "Check the acceptance TRX files"];
     private static readonly TimeSpan ReplayTimeout = TimeSpan.FromMinutes(30);
     private static readonly TimeSpan CommandTimeout = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan VerifierTimeout = TimeSpan.FromMinutes(10);
+
+    // Each shimmed run of the verifier's table: the eight green legs of ShimRun.Green, changed in one place.
+    private static readonly Dictionary<string, Action<ShimRun>> ShimRuns = new(StringComparer.Ordinal)
+    {
+        ["eight green legs"] = _ => { },
+        ["e2e (windows-latest, Release) cancelled"] = r => r.Job("e2e (windows-latest, Release)")["conclusion"] = "cancelled",
+        ["build-and-test (ubuntu-latest, Debug) failed"] = r => r.Job("build-and-test (ubuntu-latest, Debug)")["conclusion"] = "failure",
+        ["e2e (ubuntu-latest, Release) missing"] = r => r.View["jobs"]!.AsArray().Remove(r.Job("e2e (ubuntu-latest, Release)")),
+        ["another e2e scenario failed"] = r =>
+        {
+            var result = r.Artifacts["e2e-results-ubuntu-latest-Release"].Descendants(XName.Get("UnitTestResult", TrxNamespace)).First();
+            var other = new XElement(result);
+            other.SetAttributeValue("testName", "Another scenario");
+            other.SetAttributeValue("outcome", "Failed");
+            result.AddAfterSelf(other);
+        },
+        ["an e2e TRX counts a failure"] = r =>
+            r.Artifacts["e2e-results-windows-latest-Release"].Descendants(XName.Get("Counters", TrxNamespace)).Single().SetAttributeValue("failed", 1),
+        ["the PG-13 scenario missing"] = r =>
+        {
+            foreach (var result in r.Artifacts["e2e-results-ubuntu-latest-Debug"].Descendants(XName.Get("UnitTestResult", TrxNamespace)))
+            {
+                result.SetAttributeValue("testName", "Another scenario");
+            }
+        },
+        ["an e2e artifact not uploaded"] = r => r.Artifacts.Remove("e2e-results-windows-latest-Debug"),
+        ["a run on another head"] = r => r.View["headSha"] = H2ClosingMerge,
+        ["a run in progress"] = r =>
+        {
+            r.View["status"] = "in_progress";
+            r.View["conclusion"] = string.Empty;
+        },
+        ["no run yet"] = r => r.List.Clear(),
+    };
 
     private readonly IReqnrollOutputHelper output;
     private readonly List<TempRepo> repos = [];
     private readonly Dictionary<string, ProcessRun> replayed = new(StringComparer.Ordinal);
+    private readonly List<(DataTableRow Row, ProcessRun Run, List<string> GhCalls)> verifierRuns = [];
 
     private List<string> returned = [];
     private HashSet<string> seededActive = [];
@@ -123,6 +201,10 @@ public sealed class H2GateRecoverySteps
     private string? checkout;
     private string? e2eResults;
     private string? pg13Title;
+    private string? globalPackages;
+    private string? offlineConfig;
+    private TempDirFixture? shimRoot;
+    private ProcessRun? hostedCheck;
 
     public H2GateRecoverySteps(IReqnrollOutputHelper output) => this.output = output;
 
@@ -153,6 +235,7 @@ public sealed class H2GateRecoverySteps
         }
 
         this.replayRoot?.Dispose();
+        this.shimRoot?.Dispose();
     }
 
     // ---------------- synthetic ledgers ----------------
@@ -430,23 +513,73 @@ public sealed class H2GateRecoverySteps
         text.Should().Contain("-p:OpaNetRunE2E=true").And.NotContain("continue-on-error");
     }
 
-    [When("the {string} job of {string} replays its {string}, {string}, {string}, {string} and {string} steps on this leg")]
-    public async Task WhenTheGateJobReplays(string job, string workflow, string restore, string build, string test, string verify, string check)
+    [Given("its {string} job runs {string} on the head of each completed pull_request run of build.yml, requiring {string}")]
+    public void GivenTheGateLegsJob(string job, string script, string scenario)
+    {
+        script.Should().Be(VerifierScript);
+        File.Exists(RepoPath(script)).Should().BeTrue();
+        var text = ReadText(PhaseWorkflow);
+        var buildName = Regex.Match(ReadText(BuildWorkflow), "^name: (?<name>.+)$", RegexOptions.Multiline).Groups["name"].Value;
+        text.Should().Contain($"  workflow_run:\n    workflows: [\"{buildName}\"]\n    types: [completed]\n", "the workflow runs once each build.yml run completes, never inside it");
+        WorkflowJob(text, E2EJob).Should().Contain("    if: github.event_name != 'workflow_run'\n", "the scenario matrix does not rerun after build.yml");
+        WorkflowJob(text, job).Should()
+            .Contain("    if: github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request'\n")
+            .And.Contain("      actions: read\n")
+            .And.Contain($"pwsh {script} -Repo ${{{{ github.repository }}}} -HeadSha ${{{{ github.event.workflow_run.head_sha }}}} -RunId ${{{{ github.event.workflow_run.id }}}} -RequiredE2ETest '{scenario}'\n")
+            .And.NotContain("continue-on-error");
+    }
+
+    [Given("a cached-only NuGet configuration whose one enabled source is this host's global packages folder, with no audit source")]
+    public async Task GivenACachedOnlyConfiguration()
+    {
+        var locals = await RunAsync(DotnetInfo("nuget", "locals", "global-packages", "--list"), CommandTimeout);
+        locals.ExitCode.Should().Be(0, locals.Describe());
+        var folder = Regex.Match(locals.StdOut, @"global-packages: (?<path>.+?)\s*$", RegexOptions.Multiline).Groups["path"].Value;
+        Directory.Exists(folder).Should().BeTrue("the global packages folder '{0}' holds this solution's restored packages", folder);
+        this.globalPackages = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+        this.replayRoot = NewFixture();
+        this.offlineConfig = this.replayRoot.Combine("nuget.offline.config");
+        File.WriteAllText(this.offlineConfig, $"""
+            <?xml version="1.0" encoding="utf-8"?>
+            <configuration>
+              <packageSources>
+                <clear />
+                <add key="global-packages" value="{System.Security.SecurityElement.Escape(this.globalPackages)}" />
+              </packageSources>
+              <auditSources>
+                <clear />
+              </auditSources>
+              <fallbackPackageFolders>
+                <clear />
+              </fallbackPackageFolders>
+            </configuration>
+            """);
+        var list = await RunAsync(DotnetInfo("nuget", "list", "source", "--configfile", this.offlineConfig, "--format", "Short"), CommandTimeout);
+        list.ExitCode.Should().Be(0, list.Describe());
+        Lines(list.StdOut).Select(l => l.Trim()).Where(l => l.Length > 0).Should().Equal([$"E {this.globalPackages}"], "the one enabled source is local: {0}", list.Describe());
+    }
+
+    [When("the {string} job of {string} replays its {string}, {string}, {string}, {string} and {string} steps on this leg, restoring with that configuration and {string}")]
+    public async Task WhenTheGateJobReplays(string job, string workflow, string restore, string build, string test, string verify, string check, string noAudit)
     {
         job.Should().Be(GateJob);
         workflow.Should().Be(BuildWorkflow);
+        noAudit.Should().Be("-p:NuGetAudit=false");
         new[] { restore, build, test, verify, check }.Should().Equal(GateSteps, "the replay runs these build.yml steps, in this order");
         this.head.Should().NotBeNull("the PR head was read first");
-        this.replayRoot = NewFixture();
-        this.checkout = this.replayRoot.Combine("s");
+        this.offlineConfig.Should().NotBeNull("the cached-only NuGet configuration was written first");
+        this.checkout = this.replayRoot!.Combine("s");
         var add = await Git("worktree", "add", "--detach", this.checkout, this.head!);
         add.ExitCode.Should().Be(0, add.Describe());
 
         var gateJob = WorkflowJob(File.ReadAllText(Path.Combine(this.checkout, ".github", "workflows", "build.yml")), GateJob);
+        WorkflowStep(gateJob, restore).Run.Should().StartWith("dotnet restore ", "the replay adds its offline options to a dotnet restore");
         var results = this.replayRoot.Combine("TestResults");
         foreach (var name in GateSteps)
         {
-            this.replayed[name] = await this.RunStep(gateJob, name, results, extraArgs: []);
+            // Test time has no network (architecture 9.0): the restore reads the global packages folder only, audit off.
+            string[] offline = name == restore ? ["--configfile", this.offlineConfig!, noAudit] : [];
+            this.replayed[name] = await this.RunStep(gateJob, name, results, offline);
         }
     }
 
@@ -518,7 +651,155 @@ public sealed class H2GateRecoverySteps
         results.Should().Equal([(scenario, outcome)]);
     }
 
+    [Then("every project.assets.json of the replay lists the global packages folder as its only source, with enableAudit {string}")]
+    public void ThenTheRestoreWasOffline(string enableAudit)
+    {
+        var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var solution = File.ReadAllText(Path.Combine(this.checkout!, "OpaNet.sln"));
+        var projects = Regex.Matches(solution, @"^Project\([^)]*\) = ""[^""]*"", ""(?<path>[^""]+\.csproj)""", RegexOptions.Multiline)
+            .Select(m => Path.GetDirectoryName(m.Groups["path"].Value.Replace('\\', Path.DirectorySeparatorChar))!).ToList();
+        projects.Should().NotBeEmpty();
+        foreach (var project in projects)
+        {
+            var assets = Path.Combine(this.checkout!, project, "obj", "project.assets.json");
+            File.Exists(assets).Should().BeTrue("the replayed restore restored {0}", project);
+            var restore = JsonNode.Parse(File.ReadAllText(assets))!["project"]!["restore"]!;
+            restore["sources"]!.AsObject().Select(p => Path.TrimEndingDirectorySeparator(p.Key)).Should()
+                .Equal([this.globalPackages!], (a, b) => comparer.Equals(a, b), "{0} restored from the cache only", project);
+            ((string?)restore["restoreAuditProperties"]?["enableAudit"]).Should().Be(enableAudit, "{0} restored without NuGet audit", project);
+        }
+
+        this.output.WriteLine($"{projects.Count} project(s) restored from {this.globalPackages} only, NuGet audit off");
+    }
+
+    [When("the post-run verifier {string} requiring {string} reads each build.yml run below on this head through a {string} shim, every e2e TRX a copy of the replay's")]
+    public async Task WhenTheVerifierReadsShimmedRuns(string script, string required, string tool, DataTable runs)
+    {
+        script.Should().Be(VerifierScript);
+        required.Should().Be(this.pg13Title);
+        tool.Should().Be("gh");
+        runs.Rows.Select(r => r["run"]).Should().BeEquivalentTo(ShimRuns.Keys, "the table lists every shimmed run once");
+        var trx = XDocument.Load(this.E2ETrx("OpaNet.E2E.Tests"));
+        this.shimRoot = NewFixture();
+        var bin = this.shimRoot.Combine("bin");
+        Directory.CreateDirectory(bin);
+        File.WriteAllText(Path.Combine(bin, "gh.ps1"), GhShim);
+        var index = 0;
+        foreach (var row in runs.Rows)
+        {
+            var state = this.shimRoot.Combine($"run-{++index}");
+            var shimmed = ShimRun.Green(this.head!, trx);
+            ShimRuns[row["run"]](shimmed);
+            shimmed.Write(state);
+            var run = await RunPwsh(
+                [RepoPath(script), "-HeadSha", this.head!, "-RequiredE2ETest", required, .. row["arguments"].Split(' ', StringSplitOptions.RemoveEmptyEntries)],
+                new() { ["PATH"] = bin + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH"), [ShimStateVariable] = state });
+            var log = Path.Combine(state, "gh.log");
+            this.verifierRuns.Add((row, run, File.Exists(log) ? [.. File.ReadAllLines(log)] : []));
+            this.output.WriteLine($"{row["run"]}: {run.Command} -> exit {run.ExitCode}\n{run.StdOut.TrimEnd()}");
+        }
+    }
+
+    [Then("each run exits as listed, printing its line as its only finding, and the shim saw no {string} call")]
+    public void ThenEachShimmedRunExitsAsListed(string forbidden)
+    {
+        this.verifierRuns.Should().HaveCount(ShimRuns.Count);
+        foreach (var (row, run, calls) in this.verifierRuns)
+        {
+            var exit = int.Parse(row["exit"], System.Globalization.CultureInfo.InvariantCulture);
+            run.ExitCode.Should().Be(exit, "{0}: {1}", row["run"], run.Describe());
+            calls.Should().NotBeEmpty().And.NotContain(c => c.StartsWith(forbidden, StringComparison.Ordinal), "{0}: the verifier never waits for a run", row["run"]);
+            var lines = VerifierLines(run);
+            if (exit == 0)
+            {
+                Lines(run.StdOut).Select(l => l.TrimEnd('\r')).Should().Contain(row["prints"]);
+                this.AssertVerified(lines);
+                continue;
+            }
+
+            lines.Last().Should().Be(exit == 1 ? "violation" : "pending", run.Describe());
+            lines.SkipLast(1).Where(l => !l.StartsWith("ok ", StringComparison.Ordinal) && !Regex.IsMatch(l, "^run \\S+ on [0-9a-f]{40}$"))
+                .Should().ContainSingle("{0} has one finding: {1}", row["run"], run.Describe()).Which.Should().Contain(row["prints"]);
+            if (exit == 2)
+            {
+                calls.Should().NotContain(c => c.StartsWith("run download", StringComparison.Ordinal), "a pending run is not read further");
+            }
+        }
+    }
+
+    [When("the post-run verifier reads this head's latest pull_request run of build.yml with the real gh, without waiting")]
+    public async Task WhenTheVerifierReadsTheHostedRun() =>
+        this.hostedCheck = await RunPwsh([RepoPath(VerifierScript), "-HeadSha", this.head!, "-RequiredE2ETest", this.pg13Title!], []);
+
+    [Then("it exits 0 {string} naming the eight legs and four e2e TRX with that scenario {string}, or 2 {string} or 3 {string} with its reason, never 1 {string}")]
+    public void ThenTheHostedVerdict(string verified, string passed, string pending, string unavailable, string violation)
+    {
+        passed.Should().Be("Passed");
+        var run = this.hostedCheck!;
+        var lines = VerifierLines(run);
+        this.output.WriteLine($"HEAD-BOUND GATE EVIDENCE of {this.head}: {(lines.Count > 0 ? lines[^1] : "(none)")} (exit {run.ExitCode})\n{run.StdOut.TrimEnd()}\n{run.StdErr.TrimEnd()}");
+        run.ExitCode.Should().BeOneOf([0, 2, 3], "a completed run on this head with a red, cancelled or missing leg, or a red e2e TRX, is a {0}: {1}", violation, run.Describe());
+        if (run.ExitCode == 0)
+        {
+            lines.Last().Should().Be(verified);
+            this.AssertVerified(lines);
+            return;
+        }
+
+        lines.Last().Should().Be(run.ExitCode == 2 ? pending : unavailable, run.Describe());
+        lines.Should().HaveCountGreaterThan(1, "the verdict comes with its reason");
+        Environment.GetEnvironmentVariable("OPANET_E2E_REQUIRE_HOSTED_EVIDENCE").Should().NotBe(
+            "1", "OPANET_E2E_REQUIRE_HOSTED_EVIDENCE=1 requires the verified run on this head: {0}", run.Describe());
+    }
+
     // ---------------- helpers ----------------
+
+    private void AssertVerified(List<string> lines)
+    {
+        lines.Last().Should().Be("verified");
+        lines.Where(l => Regex.IsMatch(l, @"^ok job '(build-and-test|e2e) \((ubuntu|windows)-latest, (Debug|Release)\)' concluded 'success'")).Should().HaveCount(8);
+        lines.Where(l => Regex.IsMatch(l, @"^ok e2e-results-(ubuntu|windows)-latest-(Debug|Release): .+ executed \d+, failed 0, '" + Regex.Escape(this.pg13Title!) + "' Passed$"))
+            .Should().HaveCount(4);
+    }
+
+    private static List<string> VerifierLines(ProcessRun run) =>
+        Lines(run.StdOut).Select(l => l.TrimEnd('\r')).Where(l => l.StartsWith(VerifierPrefix, StringComparison.Ordinal)).Select(l => l[VerifierPrefix.Length..]).ToList();
+
+    private string E2ETrx(string project)
+    {
+        XNamespace ns = TrxNamespace;
+        return Directory.GetFiles(this.e2eResults!, "*.trx", SearchOption.AllDirectories)
+            .Where(f => XDocument.Load(f).Descendants(ns + "UnitTest").Any(t => ((string?)t.Attribute("storage") ?? string.Empty).EndsWith($"{project}.dll", StringComparison.OrdinalIgnoreCase)))
+            .Should().ContainSingle("one {0} TRX in {1}", project, this.e2eResults).Subject;
+    }
+
+    private static Task<ProcessRun> RunPwsh(IEnumerable<string> arguments, Dictionary<string, string> environment)
+    {
+        var info = NewStartInfo("pwsh");
+        foreach (var arg in new[] { "-NoProfile", "-NonInteractive", "-File" }.Concat(arguments))
+        {
+            info.ArgumentList.Add(arg);
+        }
+
+        foreach (var (key, value) in environment)
+        {
+            info.Environment[key] = value;
+        }
+
+        return RunAsync(info, VerifierTimeout);
+    }
+
+    private static ProcessStartInfo DotnetInfo(params string[] args)
+    {
+        var info = NewStartInfo(DotnetCommand());
+        foreach (var arg in args)
+        {
+            info.ArgumentList.Add(arg);
+        }
+
+        StripRunnerEnvironment(info);
+        return info;
+    }
 
     private static TempDirFixture NewFixture()
     {
@@ -812,6 +1093,63 @@ public sealed class H2GateRecoverySteps
         public string Describe() => $"{this.Command} exited {this.ExitCode}\n{Tail(this.StdOut)}\n{Tail(this.StdErr)}";
 
         private static string Tail(string text) => text.Length <= 4000 ? text : text[^4000..];
+    }
+
+    // One build.yml run served by the gh shim: the run list, the run view with its jobs, and the e2e-results artifacts.
+    private sealed class ShimRun
+    {
+        private ShimRun(JsonObject view, JsonArray list)
+        {
+            this.View = view;
+            this.List = list;
+        }
+
+        public JsonObject View { get; }
+
+        public JsonArray List { get; }
+
+        public Dictionary<string, XDocument> Artifacts { get; } = new(StringComparer.Ordinal);
+
+        public static ShimRun Green(string head, XDocument trx)
+        {
+            const string url = "https://github.com/smartpcr/opa-net/actions/runs/1001";
+            var jobs = new JsonArray();
+            var number = 0;
+            var legs = new[] { "ubuntu-latest", "windows-latest" }.SelectMany(os => new[] { "Debug", "Release" }.Select(cfg => (os, cfg))).ToList();
+            foreach (var prefix in new[] { GateJob, E2EJob })
+            {
+                foreach (var (os, cfg) in legs)
+                {
+                    jobs.Add(new JsonObject { ["name"] = $"{prefix} ({os}, {cfg})", ["status"] = "completed", ["conclusion"] = "success", ["url"] = $"{url}/job/{++number}" });
+                }
+            }
+
+            jobs.Add(new JsonObject { ["name"] = "playwright", ["status"] = "completed", ["conclusion"] = "success", ["url"] = $"{url}/job/{++number}" });
+            var view = new JsonObject { ["databaseId"] = 1001, ["status"] = "completed", ["conclusion"] = "success", ["url"] = url, ["headSha"] = head, ["jobs"] = jobs };
+            var list = new JsonArray(new JsonObject { ["databaseId"] = 1001, ["status"] = "completed", ["conclusion"] = "success", ["url"] = url, ["headSha"] = head });
+            var run = new ShimRun(view, list);
+            foreach (var (os, cfg) in legs)
+            {
+                run.Artifacts[$"e2e-results-{os}-{cfg}"] = new XDocument(trx);
+            }
+
+            return run;
+        }
+
+        public JsonObject Job(string name) => this.View["jobs"]!.AsArray().Select(j => j!.AsObject()).Single(j => (string?)j["name"] == name);
+
+        public void Write(string directory)
+        {
+            Directory.CreateDirectory(directory);
+            File.WriteAllText(Path.Combine(directory, "run-view.json"), this.View.ToJsonString());
+            File.WriteAllText(Path.Combine(directory, "run-list.json"), this.List.ToJsonString());
+            foreach (var (name, trx) in this.Artifacts)
+            {
+                var folder = Path.Combine(directory, "artifacts", name);
+                Directory.CreateDirectory(folder);
+                trx.Save(Path.Combine(folder, $"{name}.trx"));
+            }
+        }
     }
 
     private sealed class TempRepo(TempDirFixture fixture)
