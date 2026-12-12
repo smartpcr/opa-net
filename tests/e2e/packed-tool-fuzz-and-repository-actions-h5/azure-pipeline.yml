@@ -2,7 +2,12 @@
 # Story harness:IMPLEMENT-E2E-USING-, Phase 6 "Packed Tool Fuzz and Repository Actions H5", Stage 6.1 Background CLI
 # Runs: the real case.*, fixture.* and cli.start/cli.output/cli.stop handlers in-process against the real opanet
 # product (each background run on a task with its own cancellation token and the case's FakeTimeProvider; the
-# workspace scenario's policy in a TempDirFixture under the OS temp folder).
+# workspace scenario's policy in a TempDirFixture under the OS temp folder). Stage 6.6 Repository Check and Bench
+# Drivers: the real repo.check and bench.run handlers in-process over the checkout (read-only) and TempDirFixture trees,
+# and BenchmarkSmokeTests from the built OpaNet.Runtime.Tests. Stage 6.8 Acceptance Process CI Job: the WorkflowGuard
+# rules and WorkflowGuardTests in-process over the checked-out build.yml, the acceptance-process job's pack, verify and
+# offline tool-install steps under pwsh in a TempDirFixture workspace, and its ci-only selection step (the real
+# run-acceptance-selection.ps1 with a pull_request event on that child only) in this leg's configuration.
 # Microsoft-hosted agents only: no lab pool, Key Vault, variable group or secret is needed, and no job runs docker
 # (docs/stories/harness-IMPLEMENT-E2E-USING/implementation-plan.md, Phase 6 Setup).
 trigger:

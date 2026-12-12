@@ -138,6 +138,8 @@ if (File.Exists(CodeBehind))
     <ProjectReference Include="..\OpaNet.Syntax.Tests\OpaNet.Syntax.Tests.csproj" ReferenceOutputAssembly="false" />
     <!-- Stage 3.4: build-order only; CliGoldenTests runs with dotnet test and no build step, and is loaded from its own output folder. -->
     <ProjectReference Include="..\OpaNet.Cli.Tests\OpaNet.Cli.Tests.csproj" ReferenceOutputAssembly="false" />
+    <!-- Story harness:IMPLEMENT-E2E-USING- Stage 6.6: build-order only; BenchmarkSmokeTests is loaded from OpaNet.Runtime.Tests' own output folder. -->
+    <ProjectReference Include="..\OpaNet.Runtime.Tests\OpaNet.Runtime.Tests.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <!-- Stage 6.3: the committed, generated wire types, under the "lsp/" prefix of the other language-server resources. -->

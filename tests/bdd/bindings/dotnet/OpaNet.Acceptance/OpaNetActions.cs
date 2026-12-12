@@ -20,6 +20,7 @@ public static partial class OpaNetActions
     /// </summary>
     public static IReadOnlySet<string> Implemented { get; } = new[]
     {
+        "bench.run",
         "bundle.applyDelta",
         "bundle.read",
         "bundle.sign",
@@ -52,6 +53,7 @@ public static partial class OpaNetActions
         "httpstub.requests",
         "httpstub.start",
         "httpstub.update",
+        "repo.check",
         "store.contend",
         "store.create",
         "store.transact",

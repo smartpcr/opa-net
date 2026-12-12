@@ -7,6 +7,15 @@
 # FakeTimeProvider, and the workspace scenario's policy is a file in a TempDirFixture under the OS temp folder. No
 # scenario skips and none needs a service, a packed tool or the published host (those are the ci-only acceptance-process
 # cases of later H5 stages, never this workflow).
+# Stage 6.6 Repository Check and Bench Drivers adds repo.check and bench.run scenarios to the same filter: they run the
+# real handlers in-process over the checkout (read-only) and over TempDirFixture trees, and run BenchmarkSmokeTests from
+# OpaNet.Runtime.Tests, built by the E2E project's build-order reference. No service, docker or opa is needed.
+# Stage 6.8 Acceptance Process CI Job adds the acceptance-process scenarios to the same filter: the WorkflowGuard rules
+# and the built OpaNet.Syntax.Tests WorkflowGuardTests run in-process over the checked-out build.yml; the job's committed
+# pack, verify and offline tool-install steps run under pwsh in a TempDirFixture workspace (pack --no-build of this
+# leg's configuration); and its ci-only selection step runs scripts/run-acceptance-selection.ps1 on the checkout with a
+# pull_request event set on that child only, in this leg's configuration. The OS matrix below is the "both OSes" of
+# those scenarios. pwsh and dotnet come with the hosted image; no docker, service or package push.
 # GitHub-hosted runners only, nothing here publishes packages.
 # The only secret is the job's own GITHUB_TOKEN (permissions: packages: read), passed to NuGet as the credentials of
 # the GitHub Packages source in NuGet.config, which answers 401 to anonymous restores.

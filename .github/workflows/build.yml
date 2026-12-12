@@ -315,6 +315,163 @@ jobs:
           path: TestResults/*.trx
           if-no-files-found: ignore
 
+  # Story harness:IMPLEMENT-E2E-USING- Stage 6.8 (AD-8, HC-9, HC-21, C12): the active ci-only acceptance cases and the
+  # ci-only harness unit tests, on both OSes in Release. They need what the gate legs never have: ./packages packed from
+  # this commit (the same pack list as build-and-test's Release/ubuntu leg) and the published designer host (API plus the
+  # designer SPA, -p:BuildDesigner=true, as that leg publishes it), handed to
+  # the run through BDD_SUITE_OPTION_PACKAGES_DIR and OPANET_DESIGNER_HOST_DIR (AcceptanceRun). OPANET_ACCEPTANCE_PROCESS
+  # is set in this job and no other. Required for a PR that activates a ci-only case (PR template, CLAUDE.md);
+  # WorkflowGuardTests keeps these rules.
+  acceptance-process:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+
+    env:
+      SOLUTION_FILE: OpaNet.sln
+      OPANET_ACCEPTANCE_PROCESS: '1'
+      BDD_SUITE_OPTION_PACKAGES_DIR: ${{ github.workspace }}/packages
+      OPANET_DESIGNER_HOST_DIR: ${{ github.workspace }}/artifacts/designer-host
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      # The designer host publish below runs with -p:BuildDesigner=true, whose BuildDesignerAssets target runs npm ci and
+      # npm run build in web/designer.
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/designer/package-lock.json
+
+      - name: Restore dependencies
+        env:
+          NuGetPackageSourceCredentials_GitHub: Username=${{ github.actor }};Password=${{ secrets.GITHUB_TOKEN }}
+        run: dotnet restore ${{ env.SOLUTION_FILE }}
+
+      - name: Build
+        run: dotnet build ${{ env.SOLUTION_FILE }} --configuration Release --no-restore
+
+      - name: Pack NuGet packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          for project in \
+            src/OpaNet.Syntax/OpaNet.Syntax.csproj \
+            src/OpaNet.Compiler/OpaNet.Compiler.csproj \
+            src/OpaNet.Runtime/OpaNet.Runtime.csproj \
+            src/OpaNet.Builtins.Crypto/OpaNet.Builtins.Crypto.csproj \
+            src/OpaNet.Builtins.Net/OpaNet.Builtins.Net.csproj \
+            src/OpaNet.Builtins.GraphQL/OpaNet.Builtins.GraphQL.csproj \
+            src/OpaNet.Builtins.JsonSchema/OpaNet.Builtins.JsonSchema.csproj \
+            src/OpaNet.Bundles/OpaNet.Bundles.csproj \
+            src/OpaNet/OpaNet.csproj \
+            src/OpaNet.LanguageServer/OpaNet.LanguageServer.csproj \
+            src/OpaNet.Cli/OpaNet.Cli.csproj; do
+            dotnet pack "$project" \
+              --configuration Release \
+              --no-build \
+              --output ./packages \
+              -p:ContinuousIntegrationBuild=true
+          done
+
+      - name: Verify packages
+        shell: pwsh
+        run: >-
+          ./scripts/verify-packages.ps1 -PackagesDirectory ./packages
+          -ExpectedPackageId OpaNet.Syntax,OpaNet.Compiler,OpaNet.Runtime,OpaNet.Builtins.Crypto,OpaNet.Builtins.Net,OpaNet.Builtins.GraphQL,OpaNet.Builtins.JsonSchema,OpaNet.Bundles,OpaNet,OpaNet.LanguageServer,OpaNet.Cli
+
+      # E2E-P9-10 on both OSes: the packed tool installs from ./packages alone (no remote source) and evaluates.
+      - name: Install packed opanet tool offline
+        shell: pwsh
+        run: |
+          $logs = New-Item -ItemType Directory -Path artifacts/acceptance-process-logs -Force
+          $tmp = Join-Path $env:RUNNER_TEMP 'opanet-tool'
+          if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }
+          New-Item -ItemType Directory -Path $tmp | Out-Null
+          $source = Join-Path $env:GITHUB_WORKSPACE 'packages'
+          $config = Join-Path $tmp 'nuget.config'
+          Set-Content -LiteralPath $config -Value @"
+          <?xml version="1.0" encoding="utf-8"?>
+          <configuration>
+            <packageSources>
+              <clear />
+              <add key="local" value="$source" />
+            </packageSources>
+          </configuration>
+          "@
+          $log = Join-Path $logs.FullName 'opanet-tool.log'
+          Push-Location -LiteralPath $tmp
+          try {
+            dotnet tool install OpaNet.Cli --tool-path (Join-Path $tmp 'tools') --configfile $config --prerelease | Tee-Object -FilePath $log
+            if ($LASTEXITCODE -ne 0) { throw "dotnet tool install OpaNet.Cli exited $LASTEXITCODE" }
+            $opanet = Join-Path $tmp 'tools' ($IsWindows ? 'opanet.exe' : 'opanet')
+            $out = (& $opanet eval '1 + 1' --format json) -join "`n"
+            $exit = $LASTEXITCODE
+            Add-Content -LiteralPath $log -Value $out
+            Write-Host $out
+            if ($exit -ne 0) { throw "opanet eval exited $exit" }
+            if (($out | ConvertFrom-Json).result[0].expressions[0].value -ne 2) { throw 'opanet eval "1 + 1" did not return 2' }
+          }
+          finally {
+            Pop-Location
+            Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+          }
+
+      # The same designer host the Release/ubuntu build-and-test leg publishes and asserts: the API plus the designer SPA
+      # in wwwroot (git-ignored, so only -p:BuildDesigner=true puts index.html and assets/* there).
+      - name: Publish designer host
+        shell: pwsh
+        run: |
+          $logs = New-Item -ItemType Directory -Path artifacts/acceptance-process-logs -Force
+          dotnet publish src/OpaNet.Designer.Host -c Release -p:BuildDesigner=true -o artifacts/designer-host | Tee-Object -FilePath (Join-Path $logs.FullName 'designer-host-publish.log')
+          if ($LASTEXITCODE -ne 0) { throw "dotnet publish src/OpaNet.Designer.Host exited $LASTEXITCODE" }
+          if (-not (Test-Path -LiteralPath artifacts/designer-host/OpaNet.Designer.Host.dll)) { throw 'artifacts/designer-host/OpaNet.Designer.Host.dll is missing' }
+          $root = 'artifacts/designer-host/wwwroot'
+          $index = Join-Path $root 'index.html'
+          if (-not (Test-Path -LiteralPath $index -PathType Leaf)) { throw "$index is missing" }
+          $refs = @([regex]::Matches((Get-Content -LiteralPath $index -Raw), '(?:src|href)="/?(assets/[^"]+\.(?:js|css))"') | ForEach-Object { $_.Groups[1].Value })
+          if ($refs.Count -eq 0) { throw 'index.html references no assets/*.js or assets/*.css' }
+          $missing = @($refs | Where-Object { -not (Test-Path -LiteralPath (Join-Path $root $_) -PathType Leaf) })
+          if ($missing.Count -ne 0) { throw "missing designer assets under ${root}: $($missing -join ', ')" }
+          $refs | ForEach-Object { Write-Host "ok $_" }
+
+      # Stage 6.7: fresh TestResults/ci-only, the manifest from `suiterun expected` on this checkout (headSha = the PR
+      # head, D-12), the journal, the MsTest run with TestCategory=active&TestCategory=ci-only and verify-acceptance-run.ps1
+      # -Selection ci-only. The runtime's record (results.xml) is written into the same folder.
+      - name: Run ci-only acceptance selection
+        shell: pwsh
+        env:
+          BDD_SUITE_RECORD_PATH: ${{ github.workspace }}/TestResults/ci-only/results.xml
+        run: pwsh scripts/run-acceptance-selection.ps1 -Selection ci-only -Configuration Release
+
+      # The command-line filter replaces the project filter TestCategory!=ci-only (Stage 1.1).
+      - name: Run ci-only harness unit tests
+        run: dotnet test tests/bdd/bindings/dotnet/OpaNet.Acceptance.UnitTest -c Release --filter "TestCategory=ci-only" --logger trx --results-directory TestResults/ci-only-unit
+
+      - name: Upload acceptance-process results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: acceptance-process-results-${{ matrix.os }}
+          path: |
+            TestResults/ci-only/
+            TestResults/ci-only-unit/
+            artifacts/acceptance-process-logs/
+          if-no-files-found: warn
+
   # Stage 9.1 (A17, D10): the Playwright browser suite. CI-only and informational: it is not a required check, and
   # `continue-on-error` keeps a failure from failing the workflow. The publish compiles the designer into the host's
   # wwwroot (BuildDesignerAssets runs `npm ci` + `npm run build`); the suite's globalSetup starts that published host.
