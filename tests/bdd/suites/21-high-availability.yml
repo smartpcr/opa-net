@@ -211,7 +211,8 @@ tests:
   - name: ha-010-compare-decisions-across-replicas
     description: >-
       HA-010 Compare decisions across replicas. OpaNet scenario(s): PAR-BND-13, E2E-P4-05. Byte identity is checked through
-      the canonical-JSON digest each evalMany run reports over its inputs in input order (proposal engine.evalMany resultsDigest).
+      the canonical-JSON digest of the sorted distinct (input, result) pairs each evalMany run reports, independent of input
+      order and parallelism, so the reversed-input run on e3 is a valid comparison (proposal engine.evalMany resultsDigest).
     tags: [HA-010, p0, PAR-BND-13, E2E-P4-05, in-process, gate, new, cover, active, stage-h4]
     steps:
       - given: three engines built independently from the same "b.tar.gz" and 200 inputs generated from seed 42
