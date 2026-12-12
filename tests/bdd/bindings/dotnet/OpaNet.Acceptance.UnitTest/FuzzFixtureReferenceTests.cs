@@ -6,7 +6,6 @@
 
 namespace OpaNet.Acceptance.UnitTest;
 
-using System.Collections;
 using System.Text.RegularExpressions;
 using Bdd.Suite.Model;
 using FluentAssertions;
@@ -29,6 +28,8 @@ public sealed class FuzzFixtureReferenceTests
 
     /// <summary>The stage tag whose cases are checked.</summary>
     public const string StageTag = "stage-h5";
+
+    private static readonly string[] CaseStepLists = ["setup", "steps", "cleanup"];
 
     private static readonly Regex RowReference = new(@"\$\{row\.([A-Za-z0-9_]+)\}", RegexOptions.CultureInvariant);
 
@@ -102,6 +103,34 @@ public sealed class FuzzFixtureReferenceTests
     }
 
     [TestMethod]
+    public void CaseExampleRows_AreExpanded_AndAStepTableReplacesThem()
+    {
+        const string Suite = """
+            tests:
+              - name: fuz-905-examples
+                tags: [stage-h5]
+                examples:
+                  - file: testdata/fuzz/parser/nosuch.txt
+                  - file: testdata/fuzz/parser/seeds.txt
+                setup:
+                  - action: fs.exists
+                    path: testdata/fuzz/setup-missing.txt
+                steps:
+                  - action: fixture.copy
+                    from: ${row.file}
+                  - action: fs.read
+                    path: ${row.file}
+                    table:
+                      - file: testdata/fuzz/parser/seeds.txt
+            """;
+        this.Write("testdata/fuzz/parser/seeds.txt");
+
+        Check(Suite, this.root.Path, ["parser"]).Should().BeEquivalentTo(
+            "case fuz-905-examples setup[0] (fs.exists path): testdata/fuzz/setup-missing.txt does not exist",
+            "case fuz-905-examples steps[0] (fixture.copy from): testdata/fuzz/parser/nosuch.txt does not exist");
+    }
+
+    [TestMethod]
     public void RequireMetaGlob_MustMatchAnInputInEveryTargetDirectory()
     {
         const string Suite = """
@@ -132,7 +161,7 @@ public sealed class FuzzFixtureReferenceTests
         var problems = new List<string>();
         foreach (var reference in References(suiteText))
         {
-            var at = $"case {reference.Case} steps[{reference.Step}] ({reference.Action} {reference.Kind})";
+            var at = $"case {reference.Case} {reference.Step} ({reference.Action} {reference.Kind})";
             if (reference.Kind != "requireMeta")
             {
                 var full = RepoPath.Resolve(repoRoot, reference.Path);
@@ -158,11 +187,12 @@ public sealed class FuzzFixtureReferenceTests
         return problems;
     }
 
-    // The testdata/ references of every stage-h5 case: (case, step index, action, kind, path), ${row.x} expanded over the
-    // step's table; any other ${...} is a runtime value and is skipped.
-    private static List<(string Case, int Step, string Action, string Kind, string Path)> References(string suiteText)
+    // The testdata/ references of every stage-h5 case: (case, step list and index, action, kind, path) over the case's
+    // setup, steps and cleanup. ${row.x} is expanded over the step's table when it has one, else over the case's examples
+    // (the runner's row semantics, as GuardRules.WalkCases walks them); any other ${...} is a runtime value and is skipped.
+    private static List<(string Case, string Step, string Action, string Kind, string Path)> References(string suiteText)
     {
-        var references = new List<(string, int, string, string, string)>();
+        var references = new List<(string, string, string, string, string)>();
         var suite = (OrderedMap)SuiteDocument.Load(suiteText).Value!;
         foreach (var test in (suite.List("tests") ?? []).OfType<OrderedMap>())
         {
@@ -172,27 +202,32 @@ public sealed class FuzzFixtureReferenceTests
             }
 
             var name = test.Text("name") ?? "(unnamed)";
-            var steps = (test.List("steps") ?? []).OfType<object?>().ToList();
-            for (var i = 0; i < steps.Count; i++)
+            var examples = (test.List("examples") ?? []).OfType<OrderedMap>().ToList();
+            foreach (var list in CaseStepLists)
             {
-                if (steps[i] is not OrderedMap step || step.Text("action") is not { } action)
+                var steps = test.List(list) ?? [];
+                for (var i = 0; i < steps.Count; i++)
                 {
-                    continue;
-                }
-
-                var (kind, value) = action switch
-                {
-                    "fixture.copy" => ("from", step.Value("from")),
-                    "bundle.read" => ("path", step.Value("path")),
-                    "repo.check" => ("requireMeta", (step.Value("args") as OrderedMap)?.Value("requireMeta")),
-                    _ when action.StartsWith("fs.", StringComparison.Ordinal) => ("path", step.Value("path")),
-                    _ => (string.Empty, null),
-                };
-                foreach (var path in Expand(value as string, step.List("table")))
-                {
-                    if (path.StartsWith("testdata/", StringComparison.Ordinal))
+                    if (steps[i] is not OrderedMap step || step.Text("action") is not { } action)
                     {
-                        references.Add((name, i, action, kind, path));
+                        continue;
+                    }
+
+                    var (kind, value) = action switch
+                    {
+                        "fixture.copy" => ("from", step.Value("from")),
+                        "bundle.read" => ("path", step.Value("path")),
+                        "repo.check" => ("requireMeta", (step.Value("args") as OrderedMap)?.Value("requireMeta")),
+                        _ when action.StartsWith("fs.", StringComparison.Ordinal) => ("path", step.Value("path")),
+                        _ => (string.Empty, null),
+                    };
+                    var table = (step.List("table") ?? []).OfType<OrderedMap>().ToList();
+                    foreach (var path in Expand(value as string, table.Count > 0 ? table : examples))
+                    {
+                        if (path.StartsWith("testdata/", StringComparison.Ordinal))
+                        {
+                            references.Add((name, $"{list}[{i}]", action, kind, path));
+                        }
                     }
                 }
             }
@@ -201,7 +236,7 @@ public sealed class FuzzFixtureReferenceTests
         return references;
     }
 
-    private static IEnumerable<string> Expand(string? value, IList? table)
+    private static IEnumerable<string> Expand(string? value, IReadOnlyList<OrderedMap> rows)
     {
         if (value is null)
         {
@@ -213,7 +248,7 @@ public sealed class FuzzFixtureReferenceTests
             return value.Contains("${", StringComparison.Ordinal) ? [] : [value];
         }
 
-        return (table ?? Array.Empty<object>()).OfType<OrderedMap>()
+        return rows
             .Select(row => RowReference.Replace(value, m => row.Value(m.Groups[1].Value) as string ?? m.Value))
             .Where(expanded => !expanded.Contains("${", StringComparison.Ordinal))
             .Distinct(StringComparer.Ordinal);

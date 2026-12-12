@@ -45,8 +45,8 @@ the case that runs it and what it does with each seed.
 - Each regression file holds the raw bytes of one input that crashed or timed out.
 - `fuzz.run replay: true` runs each file once, in name order. A file ending in `.meta.json` is not an input.
 - Each input has a `<input>.meta.json` next to it, holding:
-  - `fixedIn`: the PR or commit that fixed it. For an input taken from a seeded run that never failed, it is the
-    change that added it.
+  - `fixedIn`: the PR or commit that fixed it (`#<pr>`, `<sha>` or `#<pr> (<sha>)`). For an input taken from a
+    seeded run that never failed, it is the commit that added it.
   - `expectedOutcome`: either `ok` or `error:<code>`.
   - `source` (optional): where the input came from: the defect unit test that covers the fix, or the
     `fuzz.run` seed and iteration that produced it.

@@ -29,6 +29,9 @@ public sealed class FuzzRegressionTests
 
     private static readonly Regex Outcome = new(@"^(?:ok|error:\S+)$", RegexOptions.CultureInvariant);
 
+    // A PR ('#197'), an abbreviated or full commit ('271397b'), or both ('#197 (9f23b7c)').
+    private static readonly Regex FixedIn = new(@"^(?:#[1-9][0-9]*(?: \([0-9a-f]{7,40}\))?|[0-9a-f]{7,40})$", RegexOptions.CultureInvariant);
+
     private TempDirFixture root = null!;
 
     [TestInitialize]
@@ -74,6 +77,7 @@ public sealed class FuzzRegressionTests
     [DataRow("[]", "not a JSON object")]
     [DataRow("{\"expectedOutcome\": \"ok\"}", "'fixedIn'")]
     [DataRow("{\"fixedIn\": \"\", \"expectedOutcome\": \"ok\"}", "'fixedIn'")]
+    [DataRow("{\"fixedIn\": \"harness Stage 6.4\", \"expectedOutcome\": \"ok\"}", "'fixedIn'")]
     [DataRow("{\"fixedIn\": \"#1\"}", "'expectedOutcome'")]
     [DataRow("{\"fixedIn\": \"#1\", \"expectedOutcome\": \"crash\"}", "'expectedOutcome'")]
     [DataRow("{\"fixedIn\": \"#1\", \"expectedOutcome\": \"ok\"", "not valid JSON")]
@@ -201,9 +205,9 @@ public sealed class FuzzRegressionTests
             }
 
             if (!meta.RootElement.TryGetProperty("fixedIn", out var fixedIn) || fixedIn.ValueKind != JsonValueKind.String ||
-                string.IsNullOrWhiteSpace(fixedIn.GetString()))
+                !FixedIn.IsMatch(fixedIn.GetString()!))
             {
-                return $"{metaName} needs a non-empty string 'fixedIn' (the PR or commit that fixed the input)";
+                return $"{metaName} needs 'fixedIn' to name the PR or commit that fixed or added the input ('#<pr>', '<sha>' or '#<pr> (<sha>)')";
             }
 
             if (!meta.RootElement.TryGetProperty("expectedOutcome", out var outcome) || outcome.ValueKind != JsonValueKind.String ||

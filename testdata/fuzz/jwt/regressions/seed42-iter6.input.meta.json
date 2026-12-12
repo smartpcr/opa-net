@@ -1,5 +1,5 @@
 {
-  "fixedIn": "harness Stage 6.4: not a defect; outcome of a seeded run, reviewed in its PR",
+  "fixedIn": "2d493d2",
   "expectedOutcome": "error:JsonException",
-  "source": "fuzz.run target: jwt seed: 42, iteration 6 (the first generator output after the seeds). A mutated builtin-call spec that is not valid JSON; the target rejects it before building a query."
+  "source": "Not a defect: added by commit 2d493d2 (harness Stage 6.4) as the observed outcome of a seeded run, reviewed in its PR. fuzz.run target: jwt seed: 42, iteration 6 (the first generator output after the seeds). A mutated builtin-call spec that is not valid JSON; the target rejects it before building a query."
 }
