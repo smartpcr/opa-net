@@ -1,0 +1,5 @@
+{
+  "fixedIn": "harness Stage 6.4: not a defect; outcome of a seeded run, reviewed in its PR",
+  "expectedOutcome": "error:rego_type_error",
+  "source": "fuzz.run target: schema seed: 42, iteration 5 (the first generator output after the seeds). The json.verify_schema/json.match_schema builtins are not registered yet (PG-13), so the module fails to type-check; when PG-13 registers them this outcome changes and the meta is updated in that PR."
+}

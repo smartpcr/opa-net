@@ -1,0 +1,1 @@
+{"builtin": "json.match_schema", "args": [{"b": 1.5e3, "items": "abc", "n": true}, {"type": "array", "items": {"type": "string"}, "maxItems": 2}]}

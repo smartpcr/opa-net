@@ -1,0 +1,5 @@
+{
+  "fixedIn": "harness Stage 6.4 (Fuzz Replay Targets and Regression Corpus)",
+  "expectedOutcome": "error:opanet_invalid_bundle",
+  "source": "BundleTests.Read_DataYamlUnclosedFlowCollection_IsRejectedNotCrashed: found by the yaml target's seeded run; YamlDotNet's InvalidOperationException escaped BundleReader."
+}

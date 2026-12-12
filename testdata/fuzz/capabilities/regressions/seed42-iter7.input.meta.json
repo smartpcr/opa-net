@@ -1,0 +1,5 @@
+{
+  "fixedIn": "harness Stage 6.4: not a defect; outcome of a seeded run, reviewed in its PR",
+  "expectedOutcome": "error:InvalidDataException",
+  "source": "fuzz.run target: capabilities seed: 42, iteration 7 (the first generator output after the seeds). A mutated capabilities.json that is not valid JSON; Capabilities.Load rejects it."
+}

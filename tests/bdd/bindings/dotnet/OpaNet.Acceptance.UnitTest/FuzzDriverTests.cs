@@ -101,6 +101,21 @@ public sealed class FuzzDriverTests
     }
 
     [TestMethod]
+    public void CommittedRegressions_ReplayCleanThroughEveryRegisteredTarget()
+    {
+        this.Step("case.begin");
+
+        foreach (var target in ProductLoadContext.Host.FuzzTargetNames)
+        {
+            var replay = this.Step("fuzz.run", $"target: {target}\nreplay: true");
+            replay.Value("iterations").Should().BeOfType<long>().Which.Should().BePositive($"{target}/regressions/ holds inputs");
+            replay.Value("crashes").Should().Be(0L, target);
+            replay.Value("timeouts").Should().Be(0L, target);
+            ((List<object?>)replay.Value("findings")!).Should().BeEmpty(target);
+        }
+    }
+
+    [TestMethod]
     public void Parameters_BudgetIsRequiredForASeededRunAndNeverNegative()
     {
         this.Step("case.begin");

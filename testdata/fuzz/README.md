@@ -45,8 +45,16 @@ the case that runs it and what it does with each seed.
 - Each regression file holds the raw bytes of one input that crashed or timed out.
 - `fuzz.run replay: true` runs each file once, in name order. A file ending in `.meta.json` is not an input.
 - Each input has a `<input>.meta.json` next to it, holding:
-  - `fixedIn`: the PR or commit that fixed it.
+  - `fixedIn`: the PR or commit that fixed it. For an input taken from a seeded run that never failed, it is the
+    change that added it.
   - `expectedOutcome`: either `ok` or `error:<code>`.
+  - `source` (optional): where the input came from: the defect unit test that covers the fix, or the
+    `fuzz.run` seed and iteration that produced it.
+- `FuzzRegressionTests` (`OpaNet.Acceptance.UnitTest`, gate) replays every input through its target. The test fails,
+  naming the file, when the meta is missing or malformed, or when the outcome is different.
+- The `regex`, `jsonPatch`, `crypto` and `schema` inputs record `error:rego_type_error`, because those builtins are not
+  registered yet. The stage that registers them updates the meta in the same change.
+- Add regression inputs in changes of at most 10 input/meta pairs.
 
 ## Provenance
 
