@@ -64,7 +64,51 @@ public interface IProductHost
     /// category or case id is an outcome with <see cref="ConformanceRunOutcome.Error"/>, not an exception.
     /// </summary>
     ConformanceRunOutcome RunConformance(ConformanceRunSpec spec);
+
+    /// <summary>
+    /// Starts the designer host on <c>TestServer</c> through <c>OpaNet.TestFixtures.Designer.DesignerHostFactory</c>
+    /// (D-33 (d)): in-memory transport, no socket. <see cref="DesignerHostSpec.Seams"/> reach the host's evaluation
+    /// engines through <c>EvalEngineCustomization</c>, and its <c>TimeProvider</c> when the case asks for fake time.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The host did not start; the message says why.</exception>
+    IProductDesignerHost StartDesignerHost(DesignerHostSpec spec);
 }
+
+/// <summary>
+/// A started designer host on the product side (<c>DesignerHostFactory</c>). Only BCL types cross: the client and the
+/// <c>/lsp</c> socket talk to the in-memory server. <see cref="IAsyncDisposable.DisposeAsync"/> stops the host.
+/// </summary>
+public interface IProductDesignerHost : IAsyncDisposable
+{
+    /// <summary>Gets the base address of the in-memory server, such as <c>http://localhost/</c>.</summary>
+    Uri BaseAddress { get; }
+
+    /// <summary>Returns a client whose requests go to the in-memory server; the caller disposes it.</summary>
+    HttpClient CreateClient();
+
+    /// <summary>Opens a WebSocket to <c>/lsp</c>; a refused upgrade throws.</summary>
+    /// <param name="cancellationToken">Cancels the upgrade.</param>
+    Task<System.Net.WebSockets.WebSocket> ConnectLspAsync(CancellationToken cancellationToken);
+}
+
+/// <summary>A <c>host.start</c> <c>mode: testServer</c> request.</summary>
+/// <param name="Settings">In-memory configuration overrides, such as <c>Workspace:Root</c> and <c>Designer:*</c>.</param>
+/// <param name="Seams">
+/// The builtin services the host's evaluation engines get, and the fake <c>TimeProvider</c> (with any
+/// <c>services.autoAdvanceMs</c> already set as its <c>AutoAdvanceAmount</c>, D-44 (c)).
+/// </param>
+/// <param name="WebRootPath">The static-file root, or <see langword="null"/> for the host project's <c>wwwroot</c>.</param>
+/// <param name="TestBuiltins">
+/// <c>services.customBuiltins</c> (D-17 (b), D-44 (c)): registered and declared in every evaluation engine the host
+/// builds, through an <c>EvalEngineCustomization</c>.
+/// </param>
+/// <param name="Probe">Records test builtin entries; required when <paramref name="TestBuiltins"/> is non-empty.</param>
+public sealed record DesignerHostSpec(
+    IReadOnlyDictionary<string, string?> Settings,
+    ServiceSeams Seams,
+    string? WebRootPath = null,
+    IReadOnlyList<TestBuiltinSpec>? TestBuiltins = null,
+    Drivers.TestBuiltinProbe? Probe = null);
 
 /// <summary>
 /// A built engine (<c>RegoEngine</c>) on the product side. <see cref="IDisposable.Dispose"/> drops the bridge's

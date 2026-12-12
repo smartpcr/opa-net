@@ -4,11 +4,11 @@
 // </copyright>
 // -----------------------------------------------------------------------
 
-// Stubs generated from tests/bdd/schema/actions.catalog.yaml (regenerate after a catalog edit; replace a stub when you implement it)
-
 namespace OpaNet.Acceptance;
 
 using Bdd.Suite.Actions;
+using OpaNet.Acceptance.Drivers;
+using OpaNet.Acceptance.Support;
 
 /// <summary>The designer host: HTTP API and the /lsp WebSocket.</summary>
 public static partial class OpaNetActions
@@ -28,9 +28,8 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
     public static object? HostStart(ActionRequest request) =>
-        throw new NotImplementedException("host.start: not implemented in the C# binding yet (tests/bdd/README.md)");
+        Invoke(request, () => HostDriver.For(request).Start(StepReader.For(request)));
 
     /// <summary>Sends one HTTP request to the designer host and records status, headers and body.</summary>
     /// <remarks>
@@ -48,9 +47,8 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
     public static object? HostRequest(ActionRequest request) =>
-        throw new NotImplementedException("host.request: not implemented in the C# binding yet (tests/bdd/README.md)");
+        Invoke(request, () => HostDriver.For(request).Request(StepReader.For(request)));
 
     /// <summary>Sends a JSON-RPC request or notification over the host's /lsp WebSocket and records the reply and notifications.</summary>
     /// <remarks>
@@ -67,9 +65,8 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
     public static object? HostLsp(ActionRequest request) =>
-        throw new NotImplementedException("host.lsp: not implemented in the C# binding yet (tests/bdd/README.md)");
+        Invoke(request, () => HostDriver.For(request).Lsp(StepReader.For(request)));
 
     /// <summary>Stops the designer host gracefully or kills it, and records how it exited.</summary>
     /// <remarks>
@@ -82,7 +79,6 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
     public static object? HostStop(ActionRequest request) =>
-        throw new NotImplementedException("host.stop: not implemented in the C# binding yet (tests/bdd/README.md)");
+        Invoke(request, () => HostDriver.For(request).Stop(StepReader.For(request)));
 }
