@@ -166,6 +166,10 @@ public sealed class SyntaxDriverTests
         JsonText.Read("12345678901234567891").Should().BeOfType<decimal>().Which.Should().Be(12345678901234567891m);
         JsonText.Write(JsonText.Read("[12345678901234567891]"), "big").Should().Be("[12345678901234567891]");
         JsonText.Read("1e20").Should().BeOfType<double>();
+        JsonText.Read("123456789012345678901234567891").Should().BeOfType<JsonInteger>()
+            .Which.ToString().Should().Be("123456789012345678901234567891");
+        System.Text.Json.JsonSerializer.Serialize(JsonText.Read("123456789012345678901234567891")).Should().Be("123456789012345678901234567891");
+        JsonText.Write(JsonText.Read("[123456789012345678901234567891]"), "big").Should().Be("[123456789012345678901234567891]");
     }
 
     [TestMethod]

@@ -170,7 +170,8 @@ internal sealed class Commands(CliRunContext context)
         var errors = OutputWriter.WithParseDetails(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error), _ => source);
         if (errors.Count > 0 || module is null)
         {
-            context.Console.Error.WriteLine(OutputWriter.ErrorText(errors, duringLoading: false));
+            // Like opa parse --format json, the report goes to stderr as JSON; nothing is written to stdout.
+            context.Console.Error.Write(OutputWriter.JsonErrors(errors));
             return ExitCodes.Error;
         }
 

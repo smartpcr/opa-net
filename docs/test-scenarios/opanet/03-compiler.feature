@@ -18,7 +18,7 @@ Feature: Compiler
     When Build() is called
     Then RegoCompileException is thrown with exactly one error: code rego_unsafe_var_error, message "var x is unsafe", row 2
     And "p if { { x := 1 } or true; x > 0 }" at V2 raises rego_unsafe_var_error for x (E2E-P3-08)
-    And opanet check on the same file exits 1 with rego_unsafe_var_error on stdout (E2E-P5-07)
+    And opanet check on the same file exits 1 with rego_unsafe_var_error on stderr (E2E-P5-07)
 
   @CMP-003 @p0 @E2E-P3-04 @in-process @gate @existing
   Scenario: CMP-003 - Detect recursive rules

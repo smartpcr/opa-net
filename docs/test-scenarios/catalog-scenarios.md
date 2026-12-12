@@ -960,7 +960,7 @@ Catalog: SEC-022 · Upstream: `v1/bundle` archive path handling (zip-slip / tar 
 - **Given** a `TempDirFixture` with hand-written archives (built with `System.Formats.Tar`, not `BundleWriter`), each holding `/.manifest` `{"roots": [""]}`, `/policy.rego` (`package p\nallow := true`) and one hostile entry per row: `../escape.rego`, `a/../../escape.rego`, `..\escape.rego`, `C:/escape.rego`, `policy.rego:ads`
 - **And** one more archive with a symbolic-link entry `link -> /etc` and a hard-link entry `hard -> policy.rego`
 - **When** `opanet eval -b <archive> 'data.p.allow'` runs for each archive, the same archives are added with `RegoEngineBuilder.AddBundle(new TarGzBundleSource(...))`, and the link archive is read and written back with `BundleWriter.WriteDirectory(bundle, <temp>/out)`
-- **Then** each hostile row exits 1 with stderr `error: bundle file path '<entry>' is not a relative path inside the bundle`, stdout is empty, and `AddBundle` throws `RegoBundleException` with the same message
+- **Then** each hostile row exits 1 with stderr `error: opanet_invalid_bundle: bundle file path '<entry>' is not a relative path inside the bundle`, stdout is empty, and `AddBundle` throws `RegoBundleException` with the same message
 - **And** no `escape.rego` exists anywhere under the fixture's parent directory
 - **And** the link entries are skipped, not followed: `data.p.allow` is `true`, and `<temp>/out` contains only `.manifest`, `policy.rego` and `data.json`, with no link
 - **Cleanup** `TempDirFixture` deletes the directory; a stray `escape.rego` fails the test and is deleted

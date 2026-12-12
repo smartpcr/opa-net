@@ -112,7 +112,10 @@ public sealed class SyntaxTree
             {
                 var start = Math.Clamp(position + diagnostic.Offset, 0, this.Source.Length);
                 var span = new TextSpan(start, Math.Clamp(diagnostic.Length, 0, this.Source.Length - start));
-                found.Add(Diagnostic.Error(diagnostic.Code, diagnostic.Message, this.Source.GetLocation(span), span));
+                found.Add(Diagnostic.Error(diagnostic.Code, diagnostic.Message, this.Source.GetLocation(span), span) with
+                {
+                    OmitsParserDetail = diagnostic.OmitsParserDetail,
+                });
             }
 
             var childPositions = new int[node.Children.Count];

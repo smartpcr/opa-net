@@ -39,16 +39,17 @@ Feature: corpus_and_golden_actions_h2_h2_case_switch_on
         And no test of those cases failed at "golden.compare"
 
     @service:vstest-trx @gate
+    # The active set of every closed harness stage (D-19): H3 joins it in Stage 4.4.
     Scenario: Gate executed exactly the active set after H2
         Given the checked-out "tests/bdd/stages.yaml" has "stage-h1" closed with a closedIn matching "^pr-[0-9]+$" and owes 30
         And the checked-out "tests/bdd/stages.yaml" has "stage-h2" closed with a closedIn matching "^pr-[0-9]+$" and owes every case still tagged "stage-h2"
-        And every case tagged "active" carries one of "stage-h1, stage-h2"
+        And every case tagged "active" carries one of "stage-h1, stage-h2, stage-h3"
         When the "build-and-test" job of ".github/workflows/build.yml" replays its "Restore dependencies", "Build", "Test", "Verify acceptance run identity" and "Check the acceptance TRX files" steps on this leg
         And its "Verify acceptance run identity" step runs "scripts/verify-acceptance-run.ps1" over the job's TestResults
         Then the verifier exits 0 with no violation
-        And the verifier's "ledgerCases" equals the number of "gate"-tagged "stage-h1, stage-h2" cases, which is the "stage-h1, stage-h2" owes
+        And the verifier's "ledgerCases" equals the number of "gate"-tagged "stage-h1, stage-h2, stage-h3" cases, which is the "stage-h1, stage-h2, stage-h3" owes
         And the verifier's "missing", "unexpected", "duplicates" and "failed" lists are all empty
-        And every test in the "OpaNet.Acceptance.MsTest.dll" TRX belongs to an "active" case of "stage-h1, stage-h2"
+        And every test in the "OpaNet.Acceptance.MsTest.dll" TRX belongs to an "active" case of "stage-h1, stage-h2, stage-h3"
         And its "Check the acceptance TRX files" step exits 0 and prints "Acceptance TRX checks passed."
 
     @service:repo-tree @gate

@@ -167,17 +167,32 @@ public sealed class FileSystemDriver : AcceptanceDriver
         ArgumentNullException.ThrowIfNull(reader);
         var generated = FixtureGenerator.Generate(reader);
         var bytes = Utf8.GetBytes(generated.Text);
+        var total = (long)bytes.Length;
         var path = string.Empty;
         if (reader.Text("path") is { } relative)
         {
             path = this.Resolve(reader, relative, write: true);
-            WriteBytes(path, bytes);
+            if (generated.Files is { } files)
+            {
+                // A policy set is a folder: each file is written below it, so path names the folder.
+                total = 0;
+                foreach (var (name, text) in files)
+                {
+                    var content = Utf8.GetBytes(text);
+                    WriteBytes(this.Resolve(reader, Path.Combine(path, name), write: true), content);
+                    total += content.Length;
+                }
+            }
+            else
+            {
+                WriteBytes(path, bytes);
+            }
         }
 
         return CaptureBuilder.For(reader.Spec)
             .Set("path", path)
-            .Set("bytes", (long)bytes.Length)
-            .Set("value", bytes.Length <= SmallValueLimit ? generated.Value : null)
+            .Set("bytes", total)
+            .Set("value", total <= SmallValueLimit ? generated.Value : null)
             .Build();
     }
 
@@ -591,6 +606,10 @@ public sealed class FileSystemDriver : AcceptanceDriver
 
     private void Symlink(StepReader reader, string path, string target)
     {
+        var resolved = this.Resolve(reader, target, write: false);
+
+        // The parent first: on Windows File.Delete throws for a path under a folder that does not exist yet.
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         if (IsLink(path))
         {
             DeleteLink(path);
@@ -599,10 +618,11 @@ public sealed class FileSystemDriver : AcceptanceDriver
         {
             throw reader.Fail($"op symlink: '{path}' is a directory");
         }
+        else if (File.Exists(path))
+        {
+            File.Delete(path);
+        }
 
-        var resolved = this.Resolve(reader, target, write: false);
-        File.Delete(path);
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var folder = Directory.Exists(resolved);
         try
         {

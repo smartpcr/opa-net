@@ -80,7 +80,7 @@ tests:
   - name: cmp-002-detect-unsafe-variables
     description: >-
       CMP-002 Detect unsafe variables. OpaNet scenario(s): E2E-P3-04, E2E-P4-02, E2E-P3-08, E2E-P5-07, PAR-ENG-03.
-    tags: [CMP-002, p0, E2E-P3-04, E2E-P4-02, E2E-P3-08, E2E-P5-07, PAR-ENG-03, in-process, gate, existing, cover, pending, stage-h3]
+    tags: [CMP-002, p0, E2E-P3-04, E2E-P4-02, E2E-P3-08, E2E-P5-07, PAR-ENG-03, in-process, gate, existing, cover, active, stage-h3]
     setup:
       - action: fixture.workspace
       - action: fixture.writeFiles
@@ -134,14 +134,14 @@ tests:
             equals: rego_unsafe_var_error
           - var: scope.errors.0.message
             equals: var x is unsafe
-      - and: opanet check on the same file exits 1 with rego_unsafe_var_error on stdout (E2E-P5-07)
+      - and: opanet check on the same file exits 1 with rego_unsafe_var_error on stderr (E2E-P5-07)
         action: cli.run
         args: [check, x.rego]
         captureAs: cli
         asserts:
           - var: cli.exitCode
             equals: 1
-          - var: cli.stdout
+          - var: cli.stderr
             contains: rego_unsafe_var_error
   - name: cmp-003-detect-recursive-rules
     description: 'CMP-003 Detect recursive rules. OpaNet scenario(s): E2E-P3-04.'
@@ -182,7 +182,7 @@ tests:
     description: >-
       CMP-004 Detect circular dependencies. OpaNet scenario(s): PAR-LANG-12, E2E-P3-04. Each row copies its committed module
       set from testdata/opa-1.23.0/cli/compile-errors/<set>.
-    tags: [CMP-004, p0, PAR-LANG-12, E2E-P3-04, golden, gate, new, cover, pending, stage-h3]
+    tags: [CMP-004, p0, PAR-LANG-12, E2E-P3-04, golden, gate, new, cover, active, stage-h3]
     examples:
       - modules: f(x) := g(x) and g(x) := f(x)
         set: recursion-functions
@@ -249,7 +249,7 @@ tests:
         action: golden.compare
         kind: check
         name: ${row.set}.json
-        actual: ${capture.check.stdout}
+        actual: ${capture.check.stderr}
         normalize: [paths]
         captureAs: gold
         asserts:
@@ -380,7 +380,7 @@ tests:
     description: >-
       CMP-006 Detect invalid function arguments. OpaNet scenario(s): PAR-LANG-14, E2E-P3-04, E2E-P3-02, E2E-P4-10. Each row
       copies its committed module from testdata/opa-1.23.0/cli/compile-errors/<set>.
-    tags: [CMP-006, p0, PAR-LANG-14, E2E-P3-04, E2E-P3-02, E2E-P4-10, golden, gate, new, cover, pending, stage-h3]
+    tags: [CMP-006, p0, PAR-LANG-14, E2E-P3-04, E2E-P3-02, E2E-P4-10, golden, gate, new, cover, pending, stage-pg-20]
     examples:
       - rule: p := count(1)
         set: args-count-type
@@ -724,7 +724,7 @@ tests:
             count: 0
   - name: cmp-010-compile-multiple-modules
     description: 'CMP-010 Compile multiple modules. OpaNet scenario(s): E2E-P3-07, E2E-P5-12, E2E-P4-16.'
-    tags: [CMP-010, p0, E2E-P3-07, E2E-P5-12, E2E-P4-16, local-fs, gate, existing, cover, pending, stage-h3]
+    tags: [CMP-010, p0, E2E-P3-07, E2E-P5-12, E2E-P4-16, local-fs, gate, existing, cover, active, stage-h3]
     setup:
       - action: fixture.workspace
       - action: fixture.copy
@@ -865,7 +865,7 @@ tests:
   - name: cmp-012-validate-input-against-json-schema
     description: >-
       CMP-012 Validate input against JSON Schema. OpaNet scenario(s): E2E-P3-11, E2E-P3-12, E2E-P5-10, PAR-CLI-01, PAR-BI-13.
-    tags: [CMP-012, p1, E2E-P3-11, E2E-P3-12, E2E-P5-10, PAR-CLI-01, PAR-BI-13, in-process, gate, existing, cover, pending, stage-h3]
+    tags: [CMP-012, p1, E2E-P3-11, E2E-P3-12, E2E-P5-10, PAR-CLI-01, PAR-BI-13, in-process, gate, existing, cover, active, stage-h3]
     setup:
       - action: fixture.workspace
       - action: fixture.writeFiles
@@ -902,13 +902,13 @@ tests:
         asserts:
           - var: cli.exitCode
             equals: 1
-          - var: cli.json.errors
+          - var: cli.stderrJson.errors
             count: 1
-          - var: cli.json.errors.0.code
+          - var: cli.stderrJson.errors.0.code
             equals: rego_type_error
-          - var: cli.json.errors.0.location.file
+          - var: cli.stderrJson.errors.0.location.file
             endsWith: policy/age.rego
-          - var: cli.json.errors.0.location.row
+          - var: cli.stderrJson.errors.0.location.row
             equals: 2
       - and: 'a schema whose user property is {"$ref": "#/definitions/user"} types input.user.role as string (E2E-P3-12)'
         action: compile.check
@@ -938,13 +938,20 @@ tests:
               user:
                 $ref: '#/definitions/user'
         captureAs: ref
+        why: >-
+          opa 1.23.0 reports the mismatch as "match error" with the detail lines "left  : string" and "right : number",
+          as for CMP-007, so the resolved string type is asserted on the details, not the message.
         asserts:
           - var: ref.ok
             isFalse: true
           - var: ref.errors.0.code
             equals: rego_type_error
           - var: ref.errors.0.message
-            contains: string
+            equals: match error
+          - var: ref.errors.0.details.0
+            equals: 'left  : string'
+          - var: ref.errors.0.details.1
+            equals: 'right : number'
   - name: cmp-013-strict-compilation-mode
     description: 'CMP-013 Strict compilation mode. OpaNet scenario(s): PAR-LANG-02, PAR-CLI-05.'
     tags: [CMP-013, p1, PAR-LANG-02, PAR-CLI-05, golden, gate, planned, cover, pending, stage-pg-18]
@@ -1475,7 +1482,7 @@ tests:
       the differential half compares two engines directly (proposal: conformance.run evalOptions). Split under ID-10: the
       Wasm compile target and -O bundles (PAR-CLI-23, PG-32) are the out case
       cmp-024-evaluation-equivalence-before-and-after-optimization-scope-gated.
-    tags: [CMP-024, p0, PAR-LANG-17, PAR-BI-05, in-process, gate, new, cover, pending, stage-h3]
+    tags: [CMP-024, p0, PAR-LANG-17, PAR-BI-05, in-process, gate, new, cover, pending, stage-pg-17]
     setup:
       - action: fixture.workspace
       - action: fixture.copy

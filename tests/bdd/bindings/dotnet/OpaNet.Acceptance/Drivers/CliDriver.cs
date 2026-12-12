@@ -72,6 +72,7 @@ public sealed class CliDriver : AcceptanceDriver
             .Set("stdout", outcome.Stdout)
             .Set("stderr", outcome.Stderr)
             .Set("json", ParseJson(outcome.Stdout))
+            .Set("stderrJson", ParseJson(outcome.Stderr))
             .Build();
     }
 

@@ -116,6 +116,9 @@ public sealed class LedgerToolAndCaseTaggingSteps
     private Dictionary<string, int>? preSplitTotals;
     private Dictionary<string, int>? postSplitTotals;
 
+    /// <summary>The product stage each HC-23 move sent a case to; a split remainder moved later is owed there now.</summary>
+    private readonly Dictionary<string, string> movedUnderHc23 = new(StringComparer.Ordinal);
+
     private HashSet<string>? implemented;
     private TempDirFixture? workspace;
     private int reportExit;
@@ -435,13 +438,14 @@ public sealed class LedgerToolAndCaseTaggingSteps
     {
         var plan = File.ReadAllText(Path.Combine(RepoRoot, "docs", "test-scenarios", "implementation.md"));
         var current = string.Join("/", Enumerable.Range(1, 6).Select(h => this.stageCounts!.GetValueOrDefault($"stage-h{h}")));
-        plan.Should().Contain($"{postSplit} ({current} after the Stage 2.4 and 3.5 moves", "table 7.1 states the post-split totals and the totals after the HC-23 moves");
+        plan.Should().Contain($"{postSplit} ({current} after the Stage 2.4, 3.5 and 4.4 moves", "table 7.1 states the post-split totals and the totals after the HC-23 moves");
 
         var totals = Enumerable.Range(1, 6).ToDictionary(h => $"stage-h{h}", h => this.stageCounts!.GetValueOrDefault($"stage-h{h}"));
         this.Reconcile(plan, totals, moves);
         foreach (var row in moves.Rows)
         {
             row["now"].Should().StartWith("stage-pg-", "an HC-23 move goes to the owning product stage");
+            this.movedUnderHc23[row["cases"]] = row["now"];
             var stage = Acceptance.Call(this.repoLedger!, "Find", row["now"]);
             stage.Should().NotBeNull(row["now"]);
             Strings(Acceptance.Get(stage!, "Cases")).Should().Contain(row["cases"], "{0} lists its moved case", row["now"]);
@@ -500,7 +504,7 @@ public sealed class LedgerToolAndCaseTaggingSteps
                 // A split out case shares its remainder's catalog id but carries no stage tag (ID-10).
                 var c = this.repoCases.Where(x => (string?)Acceptance.Get(Acceptance.Get(x, "Tags")!, "CatalogId") == id && StagesOf(x).Count != 0)
                     .Should().ContainSingle("{0} has one staged case", id).Subject;
-                StagesOf(c).Should().Equal([now], "{0} now derives {1}", id, now);
+                StagesOf(c).Should().Equal([this.movedUnderHc23.GetValueOrDefault(id, now)], "{0} now derives {1}, or the stage a later HC-23 move sent it to", id, now);
             }
 
             // Product stages are tracked too so a move between a product and a harness stage moves the harness count.

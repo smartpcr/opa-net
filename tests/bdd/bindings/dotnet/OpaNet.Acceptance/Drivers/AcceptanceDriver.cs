@@ -99,8 +99,19 @@ public abstract class AcceptanceDriver
             var full = this.ResolvePath(step, "modulePaths", path);
             if (Directory.Exists(full))
             {
-                // The switch-on stage whose rehearsal first reaches a folder adds it (D-17 (g), HC-17).
-                throw step.Fail($"parameter 'modulePaths': {path} is a folder; folders are not implemented in the C# binding yet");
+                // As opa's loader: every .rego file below the folder, named by the folder path plus its relative path
+                // (D-17 (g), first reached by CMP-004 in Stage 4.4). Links are not followed.
+                var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
+                var files = Directory.EnumerateFiles(full, "*.rego", options)
+                    .Select(file => Path.GetRelativePath(full, file).Replace('\\', '/'))
+                    .Order(StringComparer.Ordinal);
+                foreach (var relative in files)
+                {
+                    var name = this.ModuleName(path).TrimEnd('/', '\\') + "/" + relative;
+                    modules.Add(new ModuleSource(name, File.ReadAllText(Path.Combine(full, relative))));
+                }
+
+                continue;
             }
 
             if (!File.Exists(full))

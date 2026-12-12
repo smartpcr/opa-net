@@ -46,6 +46,7 @@ public sealed class SkeletonBuiltinsTests
              "[1.3310000000000002,0.6,123456789012345678900000000000,123456789012345678901234567891]")]
     [DataRow("[numbers.range(1, 3), numbers.range(2, 0)]", "[[1,2,3],[2,1,0]]")]
     [DataRow("[to_number(null), to_number(true), to_number(\"-42.0\"), to_number(\"1e2\"), to_number(\".5\")]", "[0,1,-42,100,0.5]")]
+    [DataRow("[to_number(\"123456789012345678901234567890\"), to_number(\"-007\")]", "[123456789012345678901234567890,-7]")]
     [DataRow("[format_int(255, 16), format_int(-10.9, 2), format_int(8, 8), format_int(12345678901234567890, 10)]",
              "[\"ff\",\"-1010\",\"10\",\"12345678901234567890\"]")]
     [DataRow("{1, 2, 3} - {2}", "[1,3]")]

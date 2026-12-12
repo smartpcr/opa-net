@@ -49,7 +49,7 @@ tests:
       PAR-CLI-05. The golden eval-authz.json depends only on the decision value, the query text and its location, so the brief's
       policy with this input reproduces it byte for byte. The v1 check uses negation.rego (E2E-P5-08).
     tags: [CLI-003, p0, E2E-P5-06, E2E-P5-07, E2E-P5-08, PAR-CLI-01, PAR-CLI-02, PAR-CLI-03, PAR-CLI-04, PAR-CLI-05, in-process,
-      golden, gate, existing, cover, pending, stage-h3]
+      golden, gate, existing, cover, active, stage-h3]
     setup:
       - action: fixture.workspace
       - action: fixture.writeFiles
@@ -151,7 +151,7 @@ tests:
             equals: 2
   - name: cli-005-opa-check
     description: 'CLI-005 opa check. OpaNet scenario(s): E2E-P5-10, E2E-P5-07, PAR-CLI-08.'
-    tags: [CLI-005, p0, E2E-P5-10, E2E-P5-07, PAR-CLI-08, in-process, gate, existing, cover, pending, stage-h3]
+    tags: [CLI-005, p0, E2E-P5-10, E2E-P5-07, PAR-CLI-08, in-process, gate, existing, cover, active, stage-h3]
     setup:
       - action: fixture.workspace
     steps:
@@ -199,13 +199,13 @@ tests:
         asserts:
           - var: check.exitCode
             equals: 1
-          - var: check.json.errors
+          - var: check.stderrJson.errors
             count: 1
-          - var: check.json.errors.0.code
+          - var: check.stderrJson.errors.0.code
             equals: rego_type_error
-          - var: check.json.errors.0.location.file
+          - var: check.stderrJson.errors.0.location.file
             endsWith: age.rego
-          - var: check.json.errors.0.location.row
+          - var: check.stderrJson.errors.0.location.row
             equals: 2
       - and: '"opanet check policy/" with an added unsafe-variable file'
         action: fixture.writeFiles
@@ -223,13 +223,13 @@ tests:
         asserts:
           - var: unsafe.exitCode
             equals: 1
-          - var: unsafe.stdout
+          - var: unsafe.stderr
             contains: rego_unsafe_var_error
   - name: cli-006-opa-fmt
     description: >-
       CLI-006 opa fmt. OpaNet scenario(s): E2E-P5-09, E2E-P5-11, PAR-CLI-06. a.rego is the committed, deliberately unformatted
       golden input testdata/opa-1.23.0/cli/policy/authz.rego.
-    tags: [CLI-006, p1, E2E-P5-09, E2E-P5-11, PAR-CLI-06, local-fs, golden, gate, existing, cover, pending, stage-h3]
+    tags: [CLI-006, p1, E2E-P5-09, E2E-P5-11, PAR-CLI-06, local-fs, golden, gate, existing, cover, active, stage-h3]
     setup:
       - action: fixture.workspace
       - action: fixture.copy
@@ -300,7 +300,7 @@ tests:
             equals: ${capture.afterWrite1.lastWriteTime}
   - name: cli-007-opa-build
     description: 'CLI-007 opa build. OpaNet scenario(s): E2E-P5-12, PAR-BND-06.'
-    tags: [CLI-007, p0, E2E-P5-12, PAR-BND-06, local-fs, gate, existing, cover, pending, stage-h3]
+    tags: [CLI-007, p0, E2E-P5-12, PAR-BND-06, local-fs, gate, existing, cover, active, stage-h3]
     setup:
       - action: fixture.workspace
     steps:
@@ -557,17 +557,18 @@ tests:
   - name: cli-010-opa-parse
     description: >-
       CLI-010 opa parse. OpaNet scenario(s): E2E-P5-09, PAR-CLI-07. authz.rego is the committed golden input testdata/opa-1.23.0/cli/policy/authz.rego.
-    tags: [CLI-010, p1, E2E-P5-09, PAR-CLI-07, golden, gate, existing, cover, pending, stage-h3]
+    tags: [CLI-010, p1, E2E-P5-09, PAR-CLI-07, golden, gate, existing, cover, active, stage-h3]
     setup:
       - action: fixture.workspace
     steps:
       - given: '"authz.rego" in an in-memory file view'
         action: fixture.copy
         from: testdata/opa-1.23.0/cli/policy/authz.rego
-        to: authz.rego
-      - when: '"opanet parse --format json authz.rego" runs'
+        to: policy/authz.rego
+      - when: '"opanet parse --format json --rego-version 1 policy/authz.rego" runs'
+        why: opa 1.23.0 parses at v1 by default and generated the golden from policy/authz.rego; opanet defaults to v2.
         action: cli.run
-        args: [parse, --format, json, authz.rego]
+        args: [parse, --format, json, --rego-version, '1', policy/authz.rego]
         captureAs: parse
       - then: stdout equals "goldens/cli/parse-authz.json"
         action: golden.compare
@@ -742,7 +743,7 @@ tests:
             contains: disabled
   - name: cli-014-load-input-from-file
     description: 'CLI-014 Load input from file. OpaNet scenario(s): E2E-P5-06.'
-    tags: [CLI-014, p0, E2E-P5-06, golden, gate, existing, cover, pending, stage-h3]
+    tags: [CLI-014, p0, E2E-P5-06, golden, gate, existing, cover, active, stage-h3]
     setup:
       - action: fixture.workspace
     steps:
@@ -1004,7 +1005,7 @@ tests:
             isTrue: true
   - name: cli-018-output-json-format
     description: 'CLI-018 Output JSON format. OpaNet scenario(s): E2E-P5-06.'
-    tags: [CLI-018, p0, E2E-P5-06, golden, gate, existing, cover, pending, stage-h3]
+    tags: [CLI-018, p0, E2E-P5-06, golden, gate, existing, cover, active, stage-h3]
     setup:
       - action: fixture.workspace
       - action: fixture.writeFiles
@@ -1165,7 +1166,7 @@ tests:
       CLI-021 Exit code correctness. OpaNet scenario(s): E2E-P5-07. Each row's args are split on spaces into the argument
       list. bad.rego (package b, p if { x > 1 }) and the vendored full capabilities.json as caps/opa-1.23.0.json are placed
       beside policy/ (E2E-P5-07).
-    tags: [CLI-021, p0, E2E-P5-07, in-process, gate, existing, cover, pending, stage-h3]
+    tags: [CLI-021, p0, E2E-P5-07, in-process, gate, existing, cover, active, stage-h3]
     examples:
       - args: eval -d policy/ -i suspended.json data.authz.allow --fail
         exit: 1
@@ -1181,7 +1182,7 @@ tests:
         text: opanet_invalid_rego_version
       - args: check policy/ bad.rego
         exit: 1
-        stream: stdout
+        stream: stderr
         text: rego_unsafe_var_error
       - args: eval -d policy/ data.authz.allow --capabilities caps/opa-1.23.0.json
         exit: 2
@@ -1235,7 +1236,7 @@ tests:
   - name: cli-022-invalid-command-line-arguments
     description: >-
       CLI-022 Invalid command-line arguments. OpaNet scenario(s): E2E-P5-07, PAR-CLI-11, PAR-CLI-10.
-    tags: [CLI-022, p1, E2E-P5-07, PAR-CLI-11, PAR-CLI-10, in-process, gate, existing, cover, pending, stage-h3]
+    tags: [CLI-022, p1, E2E-P5-07, PAR-CLI-11, PAR-CLI-10, in-process, gate, existing, cover, active, stage-h3]
     setup:
       - action: fixture.workspace
     steps:

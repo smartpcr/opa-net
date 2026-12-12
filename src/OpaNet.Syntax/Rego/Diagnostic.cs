@@ -32,6 +32,13 @@ public sealed record Diagnostic(string Code, string Message, Location? Location,
     public IReadOnlyList<string> Details { get; init; } = []; // additive
 
     /// <summary>
+    /// Gets a value indicating whether OPA reports this parse error without a <c>ParserErrorDetail</c> (the source
+    /// line and caret), as for errors built with <c>ast.NewError</c> rather than by the parser itself (e.g. the
+    /// rego.v1 rule checks of <c>rego_v1.go checkRegoV1Rule</c>).
+    /// </summary>
+    public bool OmitsParserDetail { get; init; } // additive
+
+    /// <summary>
     /// Formats the diagnostic as OPA's <c>ast.Error.Error()</c> does: <c>file:row: code: message</c> when the
     /// location has a file, <c>row:col: code: message</c> when it does not, and <c>code: message</c> without one,
     /// followed by each detail line on its own tab-indented line.

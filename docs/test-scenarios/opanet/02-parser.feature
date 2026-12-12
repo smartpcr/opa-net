@@ -10,7 +10,7 @@ Feature: Parser
     When each syntax tree is printed back and each lowered module is written with AstJsonWriter
     Then the printed bytes equal the input bytes for every module
     And the AST JSON equals the committed opa parse --format json golden, with a mismatch report naming the module and the first differing JSON path
-    And opanet parse --format json authz.rego equals goldens/cli/parse-authz.json
+    And opanet parse --format json --rego-version 1 policy/authz.rego equals goldens/cli/parse-authz.json
 
   @PAR-002 @p0 @E2E-P2-02 @E2E-P2-14 @E2E-P2-06 @PAR-CLI-07 @in-process @gate @existing
   Scenario Outline: PAR-002 - Reject invalid syntax
