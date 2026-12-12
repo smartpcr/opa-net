@@ -17,11 +17,6 @@
 # the built OpaNet.Acceptance.UnitTest output's product\ folder, publishes src/OpaNet.Designer.Host --no-build into a
 # TempDirFixture folder and runs the ci-only HostDriverProcessIntegrationTests as a child `dotnet test --no-build` run on
 # it (the child host binds 127.0.0.1:0).
-# Stage 5.8 OPA Port Gate Step Bindings reruns three OPA-port scenarios (completion on broken file, M0 NotReadyTarget,
-# schema $ref) as opted-in child `dotnet test --no-build` runs, each filtered to one generated test with its
-# own TRX in a TempDirFixture (language server over an in-memory pipe, embedded corpus, embedded schema). Its full-run
-# scenario reads the stage worktree's .forge/e2e-full/e2e-full.trx (D-41 (e)), which a hosted checkout has not, so on
-# these legs it reports Inconclusive rather than pass (D-45 (b)).
 # GitHub-hosted runners only, nothing here publishes packages.
 # The only secret is the job's own GITHUB_TOKEN (permissions: packages: read), passed to NuGet as the credentials of
 # the GitHub Packages source in NuGet.config, which answers 401 to anonymous restores.
