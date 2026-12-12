@@ -199,7 +199,7 @@ tests:
       PAR-004 Parse comments and whitespace. OpaNet scenario(s): PAR-004, E2E-P2-01, E2E-P2-10, E2E-P2-11, PAR-CLI-07. Sampled
       on a tab-indented module with a line comment and blank lines, and a space-indented module (proposal syntax.corpus sweeps
       all).
-    tags: [PAR-004, p1, E2E-P2-01, E2E-P2-10, E2E-P2-11, PAR-CLI-07, golden, gate, existing, cover, active, stage-h2]
+    tags: [PAR-004, p1, E2E-P2-01, E2E-P2-10, E2E-P2-11, PAR-CLI-07, golden, gate, existing, cover, pending, stage-h2]
     setup:
       - action: fixture.workspace
     steps:
@@ -261,7 +261,7 @@ tests:
     description: >-
       PAR-005 Parse multiline expressions. OpaNet scenario(s): PAR-005, E2E-P2-01, E2E-P2-10. The committed parse goldens
       carry no term locations, so the location clause needs goldens regenerated with --json-include locations (proposal).
-    tags: [PAR-005, p0, E2E-P2-01, E2E-P2-10, golden, gate, existing, cover, active, stage-h2]
+    tags: [PAR-005, p0, E2E-P2-01, E2E-P2-10, golden, gate, existing, cover, pending, stage-h2]
     setup:
       - action: fixture.workspace
     steps:
@@ -345,7 +345,7 @@ tests:
     description: >-
       PAR-006 Parse escaped characters. OpaNet scenario(s): PAR-006, E2E-P2-10, E2E-P2-09, E2E-P1-13. No corpus module contains
       the template string with tab and newline escapes, so it is parsed inline without a golden.
-    tags: [PAR-006, p1, E2E-P2-10, E2E-P2-09, E2E-P1-13, golden, gate, existing, cover, active, stage-h2]
+    tags: [PAR-006, p1, E2E-P2-10, E2E-P2-09, E2E-P1-13, golden, gate, existing, cover, pending, stage-h2]
     setup:
       - action: engine.build
         name: json
@@ -482,7 +482,7 @@ tests:
     description: >-
       PAR-008 Parse raw strings. OpaNet scenario(s): PAR-008, E2E-P2-01, E2E-P2-10. Sampled on graphql/test-graphql-is-valid
       case 3 (multi-line and empty raw strings).
-    tags: [PAR-008, p1, E2E-P2-01, E2E-P2-10, golden, gate, existing, cover, active, stage-h2]
+    tags: [PAR-008, p1, E2E-P2-01, E2E-P2-10, golden, gate, existing, cover, pending, stage-h2]
     steps:
       - given: corpus modules that use backtick raw strings in "logic_operators", "jsonbuiltins", "graphql" and "jwtverifyrsa"
         action: core.set

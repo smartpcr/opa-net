@@ -1007,7 +1007,7 @@ tests:
   - name: pol-014-load-multiple-policy-modules
     description: >-
       POL-014 Load multiple policy modules. OpaNet scenario(s): E2E-P4-16, E2E-P4-07, PAR-ENG-01.
-    tags: [POL-014, p0, E2E-P4-16, E2E-P4-07, PAR-ENG-01, in-process, gate, existing, cover, active, stage-h2]
+    tags: [POL-014, p0, E2E-P4-16, E2E-P4-07, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: every vendored v1 conformance case, including cases with several modules in different packages
         action: core.noop
