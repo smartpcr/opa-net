@@ -297,7 +297,8 @@ public static class WorkflowGuard
     /// <summary>
     /// The <see cref="AcceptanceProcessJob"/> rules (Stage 6.8): the job exists on both <see cref="AcceptanceProcessOses"/>,
     /// sets <see cref="AcceptanceProcessVariable"/> in its env, packs the same list as the <see cref="GateJob"/> pack step
-    /// and installs the packed tool offline, runs <see cref="CiOnlySelectionCommand"/> once and never a direct
+    /// and installs the packed tool offline, checking it with <c>opanet eval "1 + 1" --format json</c> and never with a
+    /// version flag (D-43 (b)), runs <see cref="CiOnlySelectionCommand"/> once and never a direct
     /// <c>dotnet test</c> of <see cref="AcceptanceMsTestProject"/>, then runs <see cref="AcceptanceUnitTestProject"/> with
     /// the filter exactly <see cref="CiOnlyUnitFilter"/>; nothing in it sets continue-on-error; and no other job sets the
     /// variable (<see cref="AcceptanceProcessVariableFindings"/>).
@@ -393,6 +394,18 @@ public static class WorkflowGuard
         if (!steps.Any(s => s.Code.Split('\n').Any(l => Regex.IsMatch(l, @"\bdotnet\s+tool\s+install\s+OpaNet\.Cli\b.*\s--configfile\s"))))
         {
             findings.Add($"the '{name}' job does not install the packed OpaNet.Cli offline (dotnet tool install OpaNet.Cli ... --configfile) (rule: acceptance-process tool smoke)");
+        }
+
+        // D-43 (b): the installed tool is checked with the eval of 1 + 1, never with a version flag or verb the CLI lacks.
+        if (!code.Any(l => Regex.IsMatch(l, @"\beval\s+(['""])1 \+ 1\1\s+--format\s+json\b"))
+            || !code.Any(l => l.Contains(".result[0].expressions[0].value", StringComparison.Ordinal) && Regex.IsMatch(l, @"\b2\b")))
+        {
+            findings.Add($"the '{name}' job does not run the installed opanet eval \"1 + 1\" --format json and check .result[0].expressions[0].value is 2 (rule: acceptance-process tool smoke, D-43 (b))");
+        }
+
+        foreach (var line in code.Where(l => Regex.IsMatch(l, @"(?:\bopanet(?:\.exe)?|\$opanet)['""]?\s+(?:--version|version)\b")))
+        {
+            findings.Add($"the '{name}' job runs opanet's version, which the CLI does not support: {line} (rule: acceptance-process tool smoke, D-43 (b))");
         }
 
         return findings;

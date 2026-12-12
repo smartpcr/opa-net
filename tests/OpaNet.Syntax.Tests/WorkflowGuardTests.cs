@@ -359,6 +359,8 @@ public sealed class WorkflowGuardTests
     [DataRow("drop-configuration", "runs scripts/run-acceptance-selection.ps1 -Selection ci-only without -Configuration Release (rule: ci-only selection)")]
     [DataRow("widen-unit-filter", "the filter must be exactly \"TestCategory=ci-only\" (rule: ci-only unit tests)")]
     [DataRow("drop-tool-install", "does not install the packed OpaNet.Cli offline")]
+    [DataRow("drop-eval-check", "does not run the installed opanet eval \"1 + 1\" --format json and check .result[0].expressions[0].value is 2 (rule: acceptance-process tool smoke, D-43 (b))")]
+    [DataRow("version-smoke", "runs opanet's version, which the CLI does not support: & $opanet --version (rule: acceptance-process tool smoke, D-43 (b))")]
     [DataRow("delete-job", "no 'acceptance-process' job (rule: acceptance-process job exists)")]
     public void AcceptanceProcessRule_ReportsExactlyTheBrokenRule_ForEachMutationOfBuildYml(string mutation, string finding)
     {
@@ -372,6 +374,8 @@ public sealed class WorkflowGuardTests
             "drop-configuration" => ReplaceOnce(text, CiOnlySelectionCommand + " " + CiOnlySelectionConfiguration, CiOnlySelectionCommand),
             "widen-unit-filter" => ReplaceInJob(text, AcceptanceProcessJob, $"--filter \"{CiOnlyUnitFilter}\"", $"--filter \"{CiOnlyUnitFilter}&TestCategory=process\""),
             "drop-tool-install" => ReplaceInJob(text, AcceptanceProcessJob, "dotnet tool install OpaNet.Cli --tool-path", "dotnet tool list --tool-path"),
+            "drop-eval-check" => ReplaceInJob(text, AcceptanceProcessJob, "if (($out | ConvertFrom-Json).result[0].expressions[0].value -ne 2) { throw 'opanet eval \"1 + 1\" did not return 2' }\n", string.Empty),
+            "version-smoke" => ReplaceInJob(text, AcceptanceProcessJob, "            $out = (& $opanet eval", "            & $opanet --version\n            $out = (& $opanet eval"),
             "delete-job" => DeleteJob(text, AcceptanceProcessJob),
             _ => throw new ArgumentOutOfRangeException(nameof(mutation), mutation, null),
         };
