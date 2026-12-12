@@ -17,8 +17,9 @@
 # and replays (D-39 (d)). Stage 3.7 H2 E2E Leg Repair (a long-path ReplayWorktree removal, a child pwsh under
 # AmbientRunnerFileCommands.Isolate, the stage-h2 reopen/activate round trip over #170's merge 77a0033 read with git show,
 # the H2 case-switch feature as a child `dotnet test --no-build` with GITHUB_ENV naming a sentinel, the opt-in scan,
-# verify-gate-legs.Tests.ps1 in a child pwsh, and the full-run TRX check, which on a hosted agent, with no .forge
-# folder, checks only the feature and the suite's test names, D-41 (e)). No job reads a hosted run (D-37 (b)).
+# verify-gate-legs.Tests.ps1 in a child pwsh, and the full-run TRX check, which reads only .forge/e2e-full/e2e-full.trx
+# and so, on a hosted agent with no .forge folder, reports Inconclusive, never Passed, D-41 (e)). No job reads a hosted
+# run (D-37 (b)).
 # Microsoft-hosted agents only: no lab pool, Key Vault, variable group or secret is needed, no job runs docker, and
 # OPANET_CAPTURE_BASELINES is never set (docs/stories/harness-IMPLEMENT-E2E-USING/e2e-scenarios.md, Phase 3 Setup).
 trigger:
