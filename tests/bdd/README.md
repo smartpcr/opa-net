@@ -551,10 +551,14 @@ certificate it validates needs an explicit window spanning the run, as suites 18
 - `tool.uninstall` runs `dotnet tool uninstall OpaNet.Cli --tool-path <toolPath>`; `removed` is whether it exited 0,
   and a removed install is taken off the case's resources.
 - Cancelling a child (step timeout, uninstall budget) kills its whole tree, which also ends a stdin write it never
-  reads and a drain a descendant holds open; the run then returns `Cancelled` within twice `ToolProcessRunner.ReapGrace`.
+  reads and a drain a descendant holds open. The tree is owned from the start (`Drivers/ProcessTree.cs`: a kill-on-close
+  job object on Windows, a `setsid` process group on Linux), so the kill reaches descendants that outlived the started
+  process; every wait is also bounded by the token on its own, so the run returns `Cancelled` within a few
+  `ToolProcessRunner.ReapGrace` even when nothing could be killed.
 - `ToolDriverTests` (gate) replace the process runner; `ToolDriverIntegrationTests` (`ci-only`, `acceptance-process`)
   install the packed tool, run `eval "1 + 1" --format json` and check `dotnet tool list --tool-path` (D-43 (c): no
-  `opanet --version`); `ToolProcessRunnerIntegrationTests` (`ci-only`) cancel a real shell that ignores a 16 MB stdin.
+  `opanet --version`); `ToolProcessRunnerIntegrationTests` (`ci-only`) cancel a real shell that ignores a 16 MB stdin,
+  and one that exits first, leaving a descendant holding stdin unread and stdout open, which must be dead afterwards.
 
 `StoreDriver` (`Drivers/StoreDriver.cs`) backs `store.create`, `store.transact` and `store.contend` (Stage 5.5) over the
 product's `InMemoryStore` through `IStore` and `IStoreTransaction` (bridge `BridgeStore`, harness contract
