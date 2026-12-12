@@ -77,6 +77,7 @@ public sealed class H2E2ELegRepairSteps
 
     // The opt-in scan.
     private List<string> files = [];
+    private readonly Dictionary<string, string> committedText = new(StringComparer.Ordinal);
     private List<(string File, string Line)> hits = [];
     private List<(string File, string Line)> baseHits = [];
     private string? scanBase;
@@ -452,7 +453,8 @@ public sealed class H2E2ELegRepairSteps
     {
         var ancestor = await this.Git("merge-base", "--is-ancestor", commit, "HEAD");
         ancestor.ExitCode.Should().Be(0, "this branch contains {0} (fetch-depth: 0): {1}", commit, ancestor.Describe());
-        var listing = await this.Git("ls-files", "--cached", "--others", "--exclude-standard", "--", "tests", "scripts", ".github/workflows");
+        // HEAD's tree only: untracked or locally edited files in the checkout do not change what is scanned.
+        var listing = await this.Git("ls-tree", "-r", "--name-only", "HEAD", "--", "tests", "scripts", ".github/workflows");
         listing.ExitCode.Should().Be(0, listing.Describe());
         this.files = Lines(listing.StdOut).Where(l => l.Length > 0).ToList();
         this.files.Should().Contain(f => f.EndsWith("/h1-case-switch-onSteps.cs", StringComparison.Ordinal));
@@ -464,7 +466,15 @@ public sealed class H2E2ELegRepairSteps
     {
         var scanned = this.files.Where(f => f.StartsWith(e2eFolder, StringComparison.Ordinal)
             || (f.StartsWith(stepsFolder, StringComparison.Ordinal) && f.EndsWith(".cs", StringComparison.Ordinal)));
-        this.hits = scanned.SelectMany(f => ScanHits(f, File.ReadAllText(RepoPath(f)), verb)).ToList();
+        this.hits = [];
+        foreach (var file in scanned)
+        {
+            var blob = await this.Git("show", $"HEAD:{file}");
+            blob.ExitCode.Should().Be(0, blob.Describe());
+            this.committedText[file] = blob.StdOut;
+            this.hits.AddRange(ScanHits(file, blob.StdOut, verb));
+        }
+
         this.hits.ForEach(h => this.output.WriteLine($"{h.File}: {h.Line}"));
 
         // The same scan of the tests/e2e/ scripts in the tree of the commit the plan counted (D-39 (b)).
@@ -959,6 +969,11 @@ public sealed class H2E2ELegRepairSteps
     {
         var file = this.files.FirstOrDefault(f => f.StartsWith("tests/Steps/", StringComparison.Ordinal) && Path.GetFileName(f) == fileName)
             ?? Directory.GetFiles(RepoPath("tests/Steps"), fileName, SearchOption.AllDirectories).Should().ContainSingle().Subject;
+        if (this.committedText.TryGetValue(file, out var committed))
+        {
+            return committed.ReplaceLineEndings("\n");
+        }
+
         return File.ReadAllText(Path.IsPathRooted(file) ? file : RepoPath(file)).ReplaceLineEndings("\n");
     }
 
