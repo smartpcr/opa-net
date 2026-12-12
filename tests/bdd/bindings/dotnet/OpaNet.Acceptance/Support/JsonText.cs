@@ -38,10 +38,15 @@ public static class JsonText
     /// exactly and as <see cref="JsonInteger"/> past that (other numbers as <see cref="double"/>).
     /// </summary>
     /// <param name="json">The JSON text.</param>
-    public static object? Read(string json)
+    public static object? Read(string json) => ReadDeep(json, maxDepth: 0);
+
+    /// <summary>As <see cref="Read(string)"/>, accepting nesting up to <paramref name="maxDepth"/> levels.</summary>
+    /// <param name="json">The JSON text.</param>
+    /// <param name="maxDepth">The deepest nesting accepted; 0 keeps <see cref="JsonDocument"/>'s default of 64.</param>
+    public static object? ReadDeep(string json, int maxDepth)
     {
         ArgumentNullException.ThrowIfNull(json);
-        using var document = JsonDocument.Parse(json);
+        using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = maxDepth });
         return ReadValue(document.RootElement);
     }
 

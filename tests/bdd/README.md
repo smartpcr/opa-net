@@ -504,6 +504,51 @@ Every suite runs `case.begin` in `beforeEach` and `case.end` in `afterEach` (the
   matched, cancelled }`; `path` filters them. A request is journaled, and takes its place in a `sequence`, when its
   headers arrive, so a slow upload keeps its place; its `body` stays empty until the whole body has arrived.
 
+`HostDriver` (`Drivers/HostDriver.cs`, `HostEntry.cs`, `LspSession.cs`) backs `host.start`, `host.request`,
+`host.lsp` and `host.stop` (Stage 5.4, `service:designer-host`, D-33):
+
+- `mode: testServer` (default) starts the real host pipeline in memory through `IProductHost.StartDesignerHost`
+  (bridge `ProductBridgeHost.Designer.cs` over `OpaNet.TestFixtures.Designer.DesignerHostFactory`; no harness project
+  references the fixture or the host). `options` and `env` (`ASPNETCORE_` dropped, `__` read as `:`) become
+  configuration, `workspaceRoot` (default: the case's workspace) becomes `Workspace:Root`, and `services` replaces the
+  evaluator's builtin services and, with `timeProvider: fake`, the host's `TimeProvider`. `services` takes the
+  `ServicesSpec` keys plus two `testServer`-only keys that `HostDriver` reads first (D-44 (c)): `customBuiltins`
+  (the `engine.build` D-17 (b) vocabulary, registered with `TestBuiltins.Register` and declared with
+  `TestBuiltins.Declare` in every evaluation engine the host builds, through an `EvalEngineCustomization`) and
+  `autoAdvanceMs` (a non-negative integer, the fake `TimeProvider`'s `AutoAdvanceAmount`; without
+  `timeProvider: fake` the step fails naming `services.autoAdvanceMs`). A product
+  `InvalidOperationException` captures `{ started: false, error }`. `AcceptanceProduct.targets` places
+  `OpaNet.Designer.Host.deps.json` and `MvcTestingAppManifest.json` in the output root, where `WebApplicationFactory`
+  looks for them.
+- `mode: process` runs `dotnet <AcceptanceRun.DesignerHostDir>/OpaNet.Designer.Host.dll --urls http://127.0.0.1:0`
+  (`OPANET_DESIGNER_HOST_DIR`, default `artifacts/designer-host`), with `options` as `--Key=value` arguments and `env`
+  on the child. The address comes from the `Now listening on:` line as it is written (never a sleep); a missing host
+  fails the step naming the path before any process starts, and a host that exits first captures `started: false`
+  with its output. `pid` is captured only here; `services` fails the step.
+- One host per case, registered on the case's `ResourceStack` as `designer host`; `case.end` closes its LSP sessions
+  and stops it (a process tree is killed). `host.stop` `graceful` sends SIGTERM on Unix and kills after 30 s; on
+  Windows, and with `kill`, it kills. It captures the closed shape `{ exitCode, durationMs }` and removes the host
+  from the case, so a later `host.start` starts a new one (D-44 (d)). With no host running in a case that started
+  one, `host.stop` is a cleanup no-op capturing the last host's `exitCode` and `durationMs: 0`. A `host.start` that
+  captured `started: false` counts as a start (it is an expected outcome, not a step failure), so the `host.stop` in
+  the `cleanup` of a failed-start case such as REL-019 or FUZ-016 is that no-op, with the exited process's code in
+  `mode: process` and 0 in memory. In a case that never started a host it fails the step.
+- `host.request` captures `{ status, headers, body, json, durationMs }`, `json` parsed only from a JSON content type,
+  up to the 1000 levels the host writes (a `JsonDocument`'s default is 64);
+  header names keep the casing `HttpClient` reports (canonical for known headers, so suites read
+  `headers.Content-Type` and `headers.ETag`; lookups are case-sensitive). It runs under `AcceptanceCase.TraceRequest`.
+  `cancelAfterMs` that fires captures `{ cancelled: true, durationMs }`; any other cancellation (`HttpClient.Timeout`,
+  a handler's) fails the step, and the step's own timeout times it out.
+- `host.lsp` opens the session `session` on first use (a WebSocket to `/lsp`, one JSON-RPC message per frame) and
+  captures `{ result, error, notifications, closeCode }`, leaving out `error` on success and `closeCode` while the
+  session is open. A request from the server is answered with a null result. `waitForNotification` before the
+  session's `initialize` fails the step at once (the server drops messages until then, so it would never arrive).
+  After a successful `shutdown` it sends
+  `exit` and waits for the host's close (1000); the closed session is released.
+
+`HostDriverProcessIntegrationTests` (class `ci-only`) runs `mode: process` against the published host in
+`acceptance-process`.
+
 `KeyMaterialDriver` (`Drivers/KeyMaterialDriver.cs`) backs `fixture.keys`, `fixture.certificates`, `fixture.jwt` and
 `fixture.patchJson`. Key material is generated per case and written only into the case's latest workspace, so
 `case.end` deletes it and none is committed (HC-11); a generated file is never overwritten. Every timestamp comes from
