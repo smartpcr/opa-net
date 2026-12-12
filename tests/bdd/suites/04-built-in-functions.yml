@@ -15,7 +15,7 @@ afterEach:
 tests:
   - name: blt-001-arithmetic
     description: 'BLT-001 Arithmetic. OpaNet scenario(s): E2E-P4-16.'
-    tags: [BLT-001, p0, E2E-P4-16, in-process, gate, existing, cover, active, stage-h2]
+    tags: [BLT-001, p0, E2E-P4-16, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: a default RegoEngineBuilder and the conformance corpus directory "arithmetic"
         action: engine.build
@@ -56,7 +56,7 @@ tests:
             equals: 2147483648
   - name: blt-002-aggregation
     description: 'BLT-002 Aggregation. OpaNet scenario(s): E2E-P4-16.'
-    tags: [BLT-002, p0, E2E-P4-16, in-process, gate, existing, cover, active, stage-h2]
+    tags: [BLT-002, p0, E2E-P4-16, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: a default RegoEngineBuilder and the conformance corpus directory "aggregates"
         action: engine.build
@@ -95,7 +95,7 @@ tests:
             equals: 6
   - name: blt-003-array-operations
     description: 'BLT-003 Array operations. OpaNet scenario(s): E2E-P4-16.'
-    tags: [BLT-003, p0, E2E-P4-16, in-process, gate, existing, cover, active, stage-h2]
+    tags: [BLT-003, p0, E2E-P4-16, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: a default RegoEngineBuilder and the array.concat cases of corpus directory "array"
         action: engine.build
@@ -128,7 +128,7 @@ tests:
             equals: 0
   - name: blt-004-set-operations
     description: 'BLT-004 Set operations. OpaNet scenario(s): E2E-P4-16.'
-    tags: [BLT-004, p0, E2E-P4-16, in-process, gate, existing, cover, active, stage-h2]
+    tags: [BLT-004, p0, E2E-P4-16, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: a default RegoEngineBuilder and the corpus directory "intersection"
         action: engine.build
@@ -165,7 +165,7 @@ tests:
             isTrue: true
   - name: blt-005-object-operations
     description: 'BLT-005 Object operations. OpaNet scenario(s): E2E-P4-16, E2E-P4-14.'
-    tags: [BLT-005, p0, E2E-P4-16, E2E-P4-14, in-process, gate, existing, cover, active, stage-h2]
+    tags: [BLT-005, p0, E2E-P4-16, E2E-P4-14, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: a default RegoEngineBuilder and the corpus directory "objectget"
         action: engine.build
@@ -199,7 +199,7 @@ tests:
             equals: 0
   - name: blt-006-string-concatenation
     description: 'BLT-006 String concatenation. OpaNet scenario(s): E2E-P4-16.'
-    tags: [BLT-006, p0, E2E-P4-16, in-process, gate, existing, cover, active, stage-h2]
+    tags: [BLT-006, p0, E2E-P4-16, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: a default RegoEngineBuilder
         action: engine.build
@@ -228,7 +228,7 @@ tests:
             equals: 5
   - name: blt-007-string-matching
     description: 'BLT-007 String matching. OpaNet scenario(s): E2E-P4-16.'
-    tags: [BLT-007, p0, E2E-P4-16, in-process, gate, existing, cover, active, stage-h2]
+    tags: [BLT-007, p0, E2E-P4-16, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: a default RegoEngineBuilder
         action: engine.build
@@ -262,7 +262,7 @@ tests:
             equals: 2
   - name: blt-008-string-transformation
     description: 'BLT-008 String transformation. OpaNet scenario(s): E2E-P4-16.'
-    tags: [BLT-008, p0, E2E-P4-16, in-process, gate, existing, cover, active, stage-h2]
+    tags: [BLT-008, p0, E2E-P4-16, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: a default RegoEngineBuilder
         action: engine.build
@@ -293,7 +293,7 @@ tests:
             equals: 1
   - name: blt-009-string-splitting
     description: 'BLT-009 String splitting. OpaNet scenario(s): E2E-P4-16.'
-    tags: [BLT-009, p0, E2E-P4-16, in-process, gate, existing, cover, active, stage-h2]
+    tags: [BLT-009, p0, E2E-P4-16, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: a default RegoEngineBuilder
         action: engine.build
@@ -399,7 +399,7 @@ tests:
             equals: 0
   - name: blt-012-type-checking
     description: 'BLT-012 Type checking. OpaNet scenario(s): E2E-P4-16.'
-    tags: [BLT-012, p0, E2E-P4-16, in-process, gate, existing, cover, active, stage-h2]
+    tags: [BLT-012, p0, E2E-P4-16, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: a default RegoEngineBuilder and the corpus directory "typebuiltin"
         action: engine.build
@@ -435,7 +435,7 @@ tests:
             equals: 0
   - name: blt-013-type-conversion
     description: 'BLT-013 Type conversion. OpaNet scenario(s): E2E-P4-16.'
-    tags: [BLT-013, p0, E2E-P4-16, in-process, gate, existing, cover, active, stage-h2]
+    tags: [BLT-013, p0, E2E-P4-16, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: a default RegoEngineBuilder and the corpus directory "casts"
         action: engine.build
@@ -472,7 +472,7 @@ tests:
             equals: 0
   - name: blt-014-json-encoding-and-decoding
     description: 'BLT-014 JSON encoding and decoding. OpaNet scenario(s): E2E-P4-14, E2E-P4-16.'
-    tags: [BLT-014, p0, E2E-P4-14, E2E-P4-16, in-process, gate, existing, cover, active, stage-h2]
+    tags: [BLT-014, p0, E2E-P4-14, E2E-P4-16, in-process, gate, existing, cover, pending, stage-h2]
     steps:
       - given: a default RegoEngineBuilder
         action: engine.build

@@ -149,7 +149,7 @@ public static class LedgerRules
             var item = testCase.TagsSpan.Items[index];
             if (string.Equals(item.Value, TagSet.Pending, StringComparison.Ordinal))
             {
-                edits.Add((item.Start, item.End, TagSet.Active));
+                edits.Add((item.Start, item.End, InQuotesOf(suite.Text, item, TagSet.Active)));
             }
         }
 
@@ -185,11 +185,19 @@ public static class LedgerRules
             var item = testCase.TagsSpan.Items[index];
             if (string.Equals(item.Value, TagSet.Active, StringComparison.Ordinal))
             {
-                edits.Add((item.Start, item.End, TagSet.Pending));
+                edits.Add((item.Start, item.End, InQuotesOf(suite.Text, item, TagSet.Pending)));
             }
         }
 
         return ApplyEdits(suite.Text, edits);
+    }
+
+    // The switch tag's replacement keeps the token's quoting ('active', "active" or plain), so a reopen followed by an
+    // activation returns the suite byte for byte.
+    private static string InQuotesOf(string text, FlowItem item, string value)
+    {
+        var quote = text[item.Start];
+        return quote is '\'' or '"' ? $"{quote}{value}{quote}" : value;
     }
 
     private static string ApplyEdits(string original, List<(int Start, int End, string Replacement)> edits)
