@@ -25,7 +25,9 @@ public sealed partial class ProductBridgeHost
     public CliOutcome RunCli(CliSpec spec)
     {
         ArgumentNullException.ThrowIfNull(spec);
-        var console = new StringConsole();
+        var shared = spec.Console;
+        var owned = shared is null ? new StringConsole() : null;
+        IConsole console = shared is null ? owned! : new SynchronizedConsoleAdapter(shared);
         IFileSystemView files = spec.WorkingDirectory is { } directory
             ? new PhysicalFileSystemView(directory)
             : new InMemoryFileSystemView(spec.MemoryFiles);
@@ -56,7 +58,9 @@ public sealed partial class ProductBridgeHost
         };
 
         var exitCode = CliApp.Run(args, context);
-        return new CliOutcome(exitCode, console.StdOut, console.StdErr);
+        return owned is not null
+            ? new CliOutcome(exitCode, owned.StdOut, owned.StdErr)
+            : new CliOutcome(exitCode, shared!.Stdout, shared.Stderr);
     }
 
     /// <summary>
@@ -134,6 +138,14 @@ public sealed partial class ProductBridgeHost
         }
 
         return (rewritten, new CapabilitiesOverlay(files, json));
+    }
+
+    /// <summary>The product's <see cref="IConsole"/> over the harness's thread-safe console (<c>cli.start</c>).</summary>
+    private sealed class SynchronizedConsoleAdapter(SynchronizedConsole console) : IConsole
+    {
+        public TextWriter Out => console.Out;
+
+        public TextWriter Error => console.Error;
     }
 
     /// <summary>A file view that also serves the declared capabilities file; every other path goes to the case's view.</summary>
