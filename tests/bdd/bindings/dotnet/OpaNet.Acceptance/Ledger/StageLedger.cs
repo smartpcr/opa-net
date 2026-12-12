@@ -301,6 +301,55 @@ public sealed class StageLedger
         return text;
     }
 
+    /// <summary>
+    /// Returns the text with stage <paramref name="stageId"/> reopened, the inverse of <see cref="WithClosed"/>: its
+    /// <c>status: closed</c> becomes <c>status: open</c> and its <c>closedIn: pr-&lt;n&gt;</c> becomes <c>closedIn: null</c>;
+    /// every other byte is unchanged. A stage already open is returned unchanged.
+    /// </summary>
+    /// <param name="stageId">The stage to reopen.</param>
+    /// <returns>The rewritten text.</returns>
+    /// <exception cref="InvalidOperationException">The stage is unknown.</exception>
+    /// <exception cref="FormatException">The stage has no plain <c>status: closed</c> or <c>closedIn: pr-&lt;n&gt;</c> to rewrite.</exception>
+    public string WithReopened(string stageId)
+    {
+        ArgumentNullException.ThrowIfNull(stageId);
+        var index = -1;
+        for (var i = 0; i < this.Stages.Count && index < 0; i++)
+        {
+            index = string.Equals(this.Stages[i].Id, stageId, StringComparison.Ordinal) ? i : -1;
+        }
+
+        if (index < 0)
+        {
+            throw new InvalidOperationException($"stage '{stageId}' has no entry in stages.yaml");
+        }
+
+        var stage = this.Stages[index];
+        if (!stage.IsClosed)
+        {
+            return this.Text;
+        }
+
+        if (!IsClosedInValue(stage.ClosedIn))
+        {
+            throw new FormatException($"stages.yaml: stage '{stageId}' is closed but its closedIn '{stage.ClosedIn ?? "null"}' is not pr-<number>");
+        }
+
+        var (_, statusStart, closedInStart) = this.offsets[index];
+        var text = this.Text;
+        var statusEnd = PlainScalarEnd(text, statusStart, stageId, "status", "closed");
+        var closedInEnd = PlainScalarEnd(text, closedInStart, stageId, "closedIn", stage.ClosedIn!);
+
+        // Replace the later scalar first so the earlier offset stays valid.
+        foreach (var (start, end, value) in new[] { (statusStart, statusEnd, "open"), (closedInStart, closedInEnd, "null") }
+            .OrderByDescending(e => e.Item1))
+        {
+            text = string.Concat(text.AsSpan(0, start), value, text.AsSpan(end));
+        }
+
+        return text;
+    }
+
     private static int Offset(SuiteDocument document, List<int> lineStarts, string pointer) =>
         document.TryAt(pointer, out var position)
             ? lineStarts[position.Value.Line - 1] + position.Value.Column - 1

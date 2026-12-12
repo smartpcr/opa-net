@@ -33,6 +33,11 @@ public static class LedgerCommand
                                                in stages.yaml; refused (exit 1, nothing written) when the HC-26 preflight
                                                or 'ledger check' of the result reports anything; a rerun with the same
                                                --closed-in is allowed, a different one is refused
+          apply --reopen <stage-id> [--dry-run]
+                                               the inverse of --activate (tech-spec section 9): return the stage's
+                                               cases to 'pending' and set it open with closedIn null; refused (exit 1,
+                                               nothing written) while another closed stage needs it or has an active
+                                               case using an action it provides
           check                                check tag sets, stage tags, 'active' switches and 'owes' (exit 1 on error)
           report [--stage <id> [--assume-closed]]
                                                print the per-suite / per-stage table; with --stage, the HC-26 preflight
@@ -88,13 +93,14 @@ public static class LedgerCommand
 
         try
         {
-            if (args[0] != "apply" && (options.Activate is not null || options.ClosedIn is not null))
+            if (args[0] != "apply" && (options.Activate is not null || options.ClosedIn is not null || options.Reopen is not null))
             {
-                throw new UsageException("--activate and --closed-in apply to 'apply' only");
+                throw new UsageException("--activate, --closed-in and --reopen apply to 'apply' only");
             }
 
             return args[0] switch
             {
+                "apply" when options.Reopen is not null => Reopen(options, output, error),
                 "apply" when options.Activate is not null || options.ClosedIn is not null => Activate(options, output, error, implemented),
                 "apply" => Apply(options, output, error),
                 "check" => Check(options, output, error),
@@ -297,6 +303,156 @@ public static class LedgerCommand
         return Success;
     }
 
+    // apply --reopen: refuse while a dependent stage is closed, then switch off and reopen in memory, then
+    // 'ledger check' the result, then write (tech-spec section 9).
+    private static int Reopen(Options options, TextWriter output, TextWriter error)
+    {
+        var stageId = options.Reopen!;
+        if (options.Activate is not null)
+        {
+            throw new UsageException("--reopen cannot be combined with --activate");
+        }
+
+        if (options.ClosedIn is not null)
+        {
+            throw new UsageException($"--reopen takes no --closed-in ({options.ClosedIn}): a reopened stage has closedIn null");
+        }
+
+        if (options.Files.Count > 0)
+        {
+            throw new UsageException($"--reopen takes no suite files ({string.Join(", ", options.Files)}): it returns the stage's cases to pending in every suite");
+        }
+
+        if (options.Stage is not null || options.AssumeClosed)
+        {
+            throw new UsageException("--reopen cannot be combined with --stage or --assume-closed");
+        }
+
+        var ledger = StageLedger.Load(options.StagesPath);
+        var stage = ledger.Find(stageId) ?? throw new UsageException($"stage '{stageId}' has no entry in {Path.GetFileName(options.StagesPath)}");
+        if (!stage.IsClosed)
+        {
+            output.WriteLine($"ledger apply --reopen {stageId}: 0 case(s) returned to pending, stage already open");
+            return Success;
+        }
+
+        var paths = SuiteFiles(options.SuitesDirectory);
+        var suites = paths.Select(LedgerSuite.Load).ToArray();
+
+        // (1) The dependent closure must be {stageId}: no other closed stage may need it or run an active case on its actions.
+        var edges = DependentEdges(suites, ledger, stage);
+        if (edges.Count > 0)
+        {
+            error.WriteLine($"ledger apply --reopen {stageId}: the dependent closure must be reopened first (tech-spec section 9):");
+            foreach (var edge in edges)
+            {
+                error.WriteLine($"  {edge}");
+            }
+
+            error.WriteLine($"ledger apply --reopen {stageId}: {edges.Count} dependent edge(s); nothing written");
+            return Violations;
+        }
+
+        // (2) Switch off and reopen, in memory.
+        var errors = new List<string>();
+        var reopenedSuites = new LedgerSuite[suites.Length];
+        var returned = new List<string>();
+        for (var i = 0; i < suites.Length; i++)
+        {
+            var text = LedgerRules.Reopen(suites[i], stageId, errors);
+            reopenedSuites[i] = string.Equals(text, suites[i].Text, StringComparison.Ordinal)
+                ? suites[i]
+                : LedgerSuite.Parse(suites[i].Name, text);
+            for (var c = 0; c < suites[i].Cases.Count; c++)
+            {
+                if (suites[i].Cases[c].Tags.Switches.Contains(TagSet.Active, StringComparer.Ordinal)
+                    && reopenedSuites[i].Cases[c].Tags.Switches.Contains(TagSet.Pending, StringComparer.Ordinal))
+                {
+                    var testCase = reopenedSuites[i].Cases[c];
+                    returned.Add($"{testCase.Tags.CatalogId} ({testCase.Suite}/{testCase.Name})");
+                }
+            }
+        }
+
+        if (errors.Count > 0)
+        {
+            errors.ForEach(error.WriteLine);
+            error.WriteLine($"ledger apply --reopen {stageId}: {errors.Count} error(s); nothing written");
+            return Violations;
+        }
+
+        var stagesText = ledger.WithReopened(stageId);
+
+        // (3) The result must pass 'ledger check'.
+        var problems = LedgerReport.Check(reopenedSuites, StageLedger.Parse(stagesText));
+        if (problems.Count > 0)
+        {
+            foreach (var problem in problems)
+            {
+                error.WriteLine(problem);
+            }
+
+            error.WriteLine($"ledger apply --reopen {stageId}: 'ledger check' of the result reports {problems.Count} error(s); nothing written");
+            return Violations;
+        }
+
+        // (4) Write only what changed, or with --dry-run only say what would change.
+        foreach (var entry in returned)
+        {
+            output.WriteLine($"{(options.DryRun ? "would return" : "returned")} {entry} to pending");
+        }
+
+        for (var i = 0; i < suites.Length; i++)
+        {
+            if (!ReferenceEquals(reopenedSuites[i], suites[i]))
+            {
+                output.WriteLine($"{(options.DryRun ? "would rewrite" : "rewrote")} {Path.GetFileName(paths[i])}");
+                if (!options.DryRun)
+                {
+                    WriteText(paths[i], reopenedSuites[i].Text);
+                }
+            }
+        }
+
+        output.WriteLine($"{(options.DryRun ? "would reopen" : "reopened")} {stageId} in {Path.GetFileName(options.StagesPath)}");
+        if (!options.DryRun)
+        {
+            WriteText(options.StagesPath, stagesText);
+        }
+
+        output.WriteLine(
+            $"ledger apply --reopen {stageId}: {returned.Count} case(s) returned to pending, stage reopened"
+            + (options.DryRun ? " (dry run, nothing written)" : string.Empty));
+        return Success;
+    }
+
+    // The edges of tech-spec section 9 that would pull another closed stage into the dependent closure of target.
+    private static List<string> DependentEdges(IReadOnlyList<LedgerSuite> suites, StageLedger ledger, StageEntry target)
+    {
+        var edges = new List<string>();
+        foreach (var other in ledger.Stages.Where(s => s.IsClosed && !string.Equals(s.Id, target.Id, StringComparison.Ordinal)))
+        {
+            if (other.Needs.Contains(target.Id, StringComparer.Ordinal))
+            {
+                edges.Add($"{other.Id} is closed and needs {target.Id} (needs edge)");
+            }
+
+            foreach (var testCase in suites.SelectMany(s => s.Cases)
+                .Where(c => c.Tags.Stages.Contains(other.Id, StringComparer.Ordinal)
+                    && c.Tags.Switches.Contains(TagSet.Active, StringComparer.Ordinal)))
+            {
+                foreach (var action in testCase.AllActions.Distinct(StringComparer.Ordinal).Where(target.ProvidesAction))
+                {
+                    edges.Add(
+                        $"{other.Id} is closed and its active case {testCase.Tags.CatalogId} ({testCase.Suite}/{testCase.Name}) "
+                        + $"uses '{action}', which {target.Id} provides (provider edge)");
+                }
+            }
+        }
+
+        return edges;
+    }
+
     private static int Check(Options options, TextWriter output, TextWriter error)
     {
         var ledger = StageLedger.Load(options.StagesPath);
@@ -361,11 +517,12 @@ public static class LedgerCommand
         bool AssumeClosed,
         bool DryRun,
         string? Activate,
-        string? ClosedIn)
+        string? ClosedIn,
+        string? Reopen)
     {
         public static Options Parse(IReadOnlyList<string> args)
         {
-            string? repo = null, suites = null, stages = null, stage = null, activate = null, closedIn = null;
+            string? repo = null, suites = null, stages = null, stage = null, activate = null, closedIn = null, reopen = null;
             bool assumeClosed = false, dryRun = false;
             var files = new List<string>();
             for (var i = 0; i < args.Count; i++)
@@ -396,6 +553,9 @@ public static class LedgerCommand
                     case "--closed-in":
                         closedIn = Value(args, ref i);
                         break;
+                    case "--reopen":
+                        reopen = Value(args, ref i);
+                        break;
                     case var flag when flag.StartsWith("--", StringComparison.Ordinal):
                         throw new ArgumentException($"unknown option '{flag}'");
                     default:
@@ -417,7 +577,8 @@ public static class LedgerCommand
                 assumeClosed,
                 dryRun,
                 activate,
-                closedIn);
+                closedIn,
+                reopen);
         }
 
         private static string Value(IReadOnlyList<string> args, ref int i)

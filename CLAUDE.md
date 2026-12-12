@@ -90,6 +90,7 @@ $suiterun ledger check                                                  # tags, 
 $suiterun ledger report --stage stage-h1 --assume-closed                # HC-26 preflight of a closing candidate
 $suiterun ledger apply --activate stage-h1 --closed-in pr-123 --dry-run # preview the switch-on, writes nothing
 $suiterun ledger apply --activate stage-h1 --closed-in pr-123           # pending -> active for the stage, close it
+$suiterun ledger apply --reopen stage-h1                                # inverse (tech-spec 9): active -> pending, stage open; refused while a closed stage depends on it
 ```
 `ledger apply --activate <stage-id> --closed-in pr-<number>` is the only way a closing candidate flips its cases from `pending` to `active` (harness and `stage-pg-NN` stages alike); it refuses, writing nothing, when the preflight or `ledger check` of the result fails. See `tests/bdd/README.md`.
 

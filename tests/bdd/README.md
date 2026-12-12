@@ -107,6 +107,7 @@ $suiterun = 'tests/bdd/bindings/dotnet/OpaNet.Acceptance.Cli/bin/Debug/net10.0/s
 & $suiterun ledger report --stage stage-h4                  # the full HC-26 check against the committed stages.yaml
 & $suiterun ledger apply --activate stage-h4 --closed-in pr-123 --dry-run  # switch-on preview: nothing written
 & $suiterun ledger apply --activate stage-h4 --closed-in pr-123            # switch on the stage's cases, close it
+& $suiterun ledger apply --reopen stage-h4                                 # the inverse: cases back to pending, stage open
 ```
 
 A Cover/Merge case's stage is the product stage that lists its catalog id; otherwise the latest provider stage of the
@@ -136,6 +137,21 @@ product (`stage-pg-NN`) stages alike and runs in this order:
 candidate) is allowed: it switches on any case of the stage that is still `pending`, writes only files whose text
 changed, and prints `0 case(s) activated, stage already closed in pr-<number>` when nothing changed. A
 `--closed-in` that differs from the stage's recorded `closedIn` exits 1 with nothing written.
+
+**Reopening a stage.** `suiterun ledger apply --reopen <stage-id>` is the inverse of `--activate`, for the recoveries of
+tech-spec section 9 that return a closed stage's cases to `pending` "via `suiterun ledger`" (for example a failed
+post-merge `main` run, D-35 (b)). It first refuses, with exit 1 and nothing written, while the stage's dependent closure
+is larger than the stage itself: another `closed` stage lists `<stage-id>` in `needs` (a `needs` edge), or has an
+`active` case using an action that `<stage-id>` `provides` (a handler-provider edge). The refusal names the stage and
+the edge (and, for a provider edge, the case and the action); reopen that dependent stage first. Otherwise, in memory,
+every case tagged `<stage-id>` has `active` replaced by `pending` in its `tags` span (every other case and byte is
+kept), and the stage's `status: closed` and `closedIn: pr-<n>` become `open` and `null`. `ledger check` runs on the
+result (any error: exit 1, nothing written), then the changed files are written (`--dry-run` only prints them). The
+output lists each case returned and ends with `ledger apply --reopen <stage-id>: <n> case(s) returned to pending, stage
+reopened`. A stage already `open` prints `0 case(s) returned to pending, stage already open` and exits 0. `--reopen`
+takes no `--closed-in`, no suite files, no `--activate` and no `--stage`/`--assume-closed`, and a stage missing from
+`stages.yaml` is a usage error (exit 2). A recovery PR reopens and closes the stage again with `--activate` under its
+own `closedIn`, so its net ledger diff is that `closedIn` line.
 
 | Suite | Cases | Steps | cover | defer | merge | out | n/a (not cases) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
