@@ -10,12 +10,14 @@ using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Formats.Tar;
 using System.IO.Compression;
+using System.Runtime.Loader;
 using Bdd.Suite.Actions;
 using Bdd.Suite.Model;
 using FluentAssertions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using OpaNet.Acceptance.Drivers;
 using OpaNet.Acceptance.Hosting;
+using OpaNet.Acceptance.Product;
 using OpaNet.Acceptance.Support;
 using OpaNet.TestFixtures;
 
@@ -665,6 +667,32 @@ public sealed class EngineDriverTests
 
         LeftBehindProbe.ParkedEvaluationWorkers().Should().BeGreaterThan(0, "the burst's workers park in the product's evaluator");
         ((long)disposed.Value("threadDelta")!).Should().BeLessThanOrEqualTo(0L, "a parked worker runs no evaluation");
+    }
+
+    [TestMethod]
+    public void ParkedWorkerCounter_ResolvesInTheProductEvaluator()
+    {
+        // Guards LeftBehindProbe's by-name read of a private product counter (CON-014, SDK-017, REL-024): a moved
+        // assembly would read as 0 parked workers and a renamed or retyped counter would throw mid-scenario.
+        var (run, _) = Begin();
+        Step(run, "engine.build", Allow);
+        Step(run, "engine.eval", "query: data.p.allow\ninput: { x: 1 }");
+
+        var evaluators = AssemblyLoadContext.All.SelectMany(c => c.Assemblies)
+            .Where(a => a.GetName().Name == LeftBehindProbe.EvaluatorAssemblyName && a.GetType(LeftBehindProbe.EvaluatorTypeName) is not null)
+            .ToList();
+
+        evaluators.Should().Contain(
+            a => AssemblyLoadContext.GetLoadContext(a) == ProductLoadContext.Shared,
+            $"the product's {LeftBehindProbe.EvaluatorTypeName} must load from {LeftBehindProbe.EvaluatorAssemblyName}; " +
+            $"if it moved, update {nameof(LeftBehindProbe)}.{nameof(LeftBehindProbe.EvaluatorAssemblyName)}/{nameof(LeftBehindProbe.EvaluatorTypeName)}");
+        foreach (var evaluator in evaluators)
+        {
+            var resolve = () => LeftBehindProbe.ParkedWorkerCounter(evaluator);
+            resolve.Should().NotThrow("LeftBehindProbe reads the evaluator's parked-worker counter by name");
+        }
+
+        LeftBehindProbe.ParkedEvaluationWorkers().Should().BeGreaterThan(0, "the evaluation just run parks its worker");
     }
 
     private static (AcceptanceRun Run, AcceptanceCase Case) Begin()
