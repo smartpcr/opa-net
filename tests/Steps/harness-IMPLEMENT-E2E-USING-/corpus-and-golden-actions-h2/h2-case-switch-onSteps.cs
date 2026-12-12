@@ -767,9 +767,18 @@ public sealed class H2CaseSwitchOnSteps
 
             return new GateRun(root, worktree, results, steps, ParseLastJsonObject(steps[GateSteps[3]].StdOut)?.AsObject(), FindTrx(results, $"{MsTestProject}.dll"));
         }
-        catch
+        catch (Exception original)
         {
-            RemoveReplay(root, worktree);
+            try
+            {
+                RemoveReplay(root, worktree);
+            }
+            catch (Exception cleanup)
+            {
+                // A failed cleanup must not replace the replay failure that caused it.
+                throw new AggregateException("The gate replay failed and its cleanup failed too.", original, cleanup);
+            }
+
             throw;
         }
     }
