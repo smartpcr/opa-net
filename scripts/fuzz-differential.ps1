@@ -13,15 +13,16 @@ Off-gate developer procedure (cross-platform PowerShell 7.4+). The gate never ru
 `differential` target of `fuzz.run` (FuzzDriver) runs it for FUZ-019, and scripts/tests/fuzz-differential.Tests.ps1
 checks it against fake opa and opanet scripts.
 
-Refuses to run (exit 2, no program run, nothing written) unless `opa version` reports exactly -RequiredVersion, the
-guard of regen-goldens.ps1, and unless -Opanet and -ProgramsDir exist.
+Refuses to run (exit 2, no program run, nothing written) unless `opa version` reports exactly 1.23.0, the guard of
+regen-goldens.ps1 (pinned: no parameter overrides it), and unless -Opanet and -ProgramsDir exist.
 
 A program is a `<name>.rego` file directly under -ProgramsDir, with an optional `<name>.input.json` beside it. In
 ordinal name order, each runs from -ProgramsDir as
     opa    eval --format json -d <name>.rego [-i <name>.input.json] <Query>
     opanet eval --format json -d <name>.rego [-i <name>.input.json] <Query>
 and the two are compared by exit code and by JSON-normalised stdout (object keys in ordinal order, insignificant
-whitespace dropped, numbers compared by value; stdout that is not JSON is compared as text with LF line ends).
+whitespace dropped, numbers compared by exact value with no rounding, so 1, 1.0 and 1e0 are equal and any two different
+values are not; stdout that is not JSON is compared as text with LF line ends).
 
 A program where opanet exits 2 naming `opanet_missing_builtins` is counted in `missingBuiltins` and not compared. A
 program where opanet exits with a code other than 0, 1 or 2, or outlives -TimeoutSec, is a crash. Every crash and
@@ -54,14 +55,15 @@ param(
 
     [string] $Query = 'data',
 
-    [string] $RequiredVersion = '1.23.0',
-
     [ValidateRange(1, 3600)]
     [int] $TimeoutSec = 60
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+
+# Pinned, not a parameter: FUZ-019 compares against exactly this opa, the regen-goldens.ps1 guard.
+$RequiredVersion = '1.23.0'
 
 $Utf8 = [System.Text.UTF8Encoding]::new($false)
 
@@ -134,6 +136,35 @@ function ConvertTo-JsonStringLiteral {
     return '"' + $escaped + '"'
 }
 
+# The exact value of a JSON number literal as `<sign><significant digits>e<exponent>`, with no rounding: 1, 1.0, 1e0
+# and 10e-1 all give `1e0`; 1e29 and 100000000000000000000000000000 give `1e29`; any two different values differ.
+# Zero (any spelling, either sign) is `0`.
+function ConvertTo-CanonicalNumber {
+    param([string] $Raw)
+
+    $m = [regex]::Match($Raw, '^(?<sign>-?)(?<int>\d+)(?:\.(?<frac>\d+))?(?:[eE](?<exp>[+-]?\d+))?$')
+    if (-not $m.Success) {
+        return $Raw
+    }
+
+    $digits = $m.Groups['int'].Value + $m.Groups['frac'].Value
+    $exponent = [System.Numerics.BigInteger]::Zero
+    if ($m.Groups['exp'].Success) {
+        $exponent = [System.Numerics.BigInteger]::Parse($m.Groups['exp'].Value, [System.Globalization.CultureInfo]::InvariantCulture)
+    }
+
+    # Value = 0.<digits> scaled: digits * 10^(exponent - fractionLength).
+    $exponent -= $m.Groups['frac'].Value.Length
+    $significant = $digits.TrimStart('0')
+    if ($significant.Length -eq 0) {
+        return '0'
+    }
+
+    $trimmed = $significant.TrimEnd('0')
+    $exponent += $significant.Length - $trimmed.Length
+    return $m.Groups['sign'].Value + $trimmed + 'e' + $exponent.ToString([System.Globalization.CultureInfo]::InvariantCulture)
+}
+
 function Add-NormalJson {
     param([System.Text.Json.JsonElement] $Element, [System.Text.StringBuilder] $Text)
 
@@ -163,18 +194,7 @@ function Add-NormalJson {
             $null = $Text.Append(']')
         }
         'String' { $null = $Text.Append((ConvertTo-JsonStringLiteral $Element.GetString())) }
-        'Number' {
-            # By value: 1, 1.0 and 1e0 are one number. A value decimal cannot hold exactly stays as written.
-            $raw = $Element.GetRawText()
-            $number = [decimal]::Zero
-            $parsed = [decimal]::TryParse($raw, [System.Globalization.NumberStyles]::Float, [System.Globalization.CultureInfo]::InvariantCulture, [ref] $number)
-            if ($parsed -and ($number -ne [decimal]::Zero -or $raw -notmatch '[1-9]')) {
-                $null = $Text.Append($number.ToString('G29', [System.Globalization.CultureInfo]::InvariantCulture))
-            }
-            else {
-                $null = $Text.Append($raw)
-            }
-        }
+        'Number' { $null = $Text.Append((ConvertTo-CanonicalNumber $Element.GetRawText())) }
         default { $null = $Text.Append($Element.GetRawText()) }
     }
 }

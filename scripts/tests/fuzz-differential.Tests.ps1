@@ -4,9 +4,10 @@
 # </copyright>
 # -----------------------------------------------------------------------
 
-# Regression tests for scripts/fuzz-differential.ps1 (Pester 5, Stage 6.5): equal outputs, one mismatch saved as a
-# candidate fixture, a missing-builtin exit counted apart, a crash, and the exact-1.23.0 refusal, against fake `opa` and
-# `opanet` scripts under TestDrive: (no real opa, no network). Runs on the gate (build.yml).
+# Regression tests for scripts/fuzz-differential.ps1 (Pester 5, Stage 6.5): equal outputs, exact numeric comparison,
+# one mismatch saved as a candidate fixture, a missing-builtin exit counted apart, a crash, and the pinned exact-1.23.0
+# refusal, against fake `opa` and `opanet` scripts under TestDrive: (no real opa, no network). Runs on the gate
+# (build.yml).
 #   pwsh -c "Invoke-Pester scripts/tests/fuzz-differential.Tests.ps1 -Output Detailed"
 
 BeforeAll {
@@ -76,10 +77,10 @@ BeforeAll {
     }
 
     function Invoke-Diff {
-        param([string] $Opa, [string] $Opanet, [string] $ProgramsDir, [string] $OutDir)
+        param([string] $Opa, [string] $Opanet, [string] $ProgramsDir, [string] $OutDir, [string[]] $Extra = @())
 
         $stderrFile = Join-Path $TestDrive "stderr-$([guid]::NewGuid().ToString('N')).txt"
-        $stdout = & pwsh -NoProfile -NonInteractive -File $script:DiffScript -ProgramsDir $ProgramsDir -Opanet $Opanet -Opa $Opa -OutDir $OutDir 2> $stderrFile
+        $stdout = & pwsh -NoProfile -NonInteractive -File $script:DiffScript -ProgramsDir $ProgramsDir -Opanet $Opanet -Opa $Opa -OutDir $OutDir @Extra 2> $stderrFile
         $exitCode = $LASTEXITCODE
         $lines = @($stdout | Where-Object { $_ -and $_.Trim() })
         return [pscustomobject]@{
@@ -182,6 +183,35 @@ Describe 'fuzz-differential.ps1' {
         Join-Path $outDir 'p1' 'p1.input.json' | Should -Exist
     }
 
+    It 'compares numbers by exact value: equal spellings pass' {
+        # Beyond decimal's 28-29 digits: 1e29 is 100000000000000000000000000000, and 5e-1 is 0.5.
+        Set-Response -Tool $opa -Program 'p2' -Stdout '{"result":[100000000000000000000000000000,0.5,-0.0,1.000000000000000000000000000010]}'
+        Set-Response -Tool $opanet -Program 'p2' -Stdout '{"result":[1e29,5E-1,0,100000000000000000000000000001e-29]}'
+
+        $r = Invoke-Diff -Opa $opa -Opanet $opanet -ProgramsDir $programs -OutDir $outDir
+
+        $r.ExitCode | Should -Be 0 -Because $r.Stderr
+        @($r.Summary.findings).Count | Should -Be 0
+    }
+
+    It 'compares numbers by exact value: <OpaNumber> and <OpanetNumber> differ' -ForEach @(
+        @{ OpaNumber = '1.00000000000000000000000000001'; OpanetNumber = '1.00000000000000000000000000002' }
+        @{ OpaNumber = '1.00000000000000000000000000001'; OpanetNumber = '1000000000000000000000000000001e-30' }
+        @{ OpaNumber = '100000000000000000000000000000'; OpanetNumber = '100000000000000000000000000001' }
+        @{ OpaNumber = '1e400'; OpanetNumber = '1e401' }
+    ) {
+        Set-Response -Tool $opa -Program 'p2' -Stdout "{`"result`":$OpaNumber}"
+        Set-Response -Tool $opanet -Program 'p2' -Stdout "{`"result`":$OpanetNumber}"
+
+        $r = Invoke-Diff -Opa $opa -Opanet $opanet -ProgramsDir $programs -OutDir $outDir
+
+        $r.ExitCode | Should -Be 1 -Because $r.Stderr
+        $findings = @($r.Summary.findings)
+        $findings.Count | Should -Be 1
+        $findings[0].program | Should -Be 'p2.rego'
+        $findings[0].reason | Should -Be 'stdout'
+    }
+
     It 'refuses opa <version> before running any program' -ForEach @(@{ Version = '1.22.0' }, @{ Version = '1.23.1' }) {
         $wrongOpa = New-FakeTool -Name 'opa' -Version $Version
 
@@ -189,6 +219,18 @@ Describe 'fuzz-differential.ps1' {
 
         $r.ExitCode | Should -Not -Be 0
         $r.Stderr | Should -Match "requires opa 1\.23\.0, but .* reports version $([regex]::Escape($Version))\. No program was run\."
+        $r.Stdout.Count | Should -Be 0
+        Get-Calls $wrongOpa | Should -BeNullOrEmpty
+        Get-Calls $opanet | Should -BeNullOrEmpty
+        $outDir | Should -Not -Exist
+    }
+
+    It 'cannot be told to accept another opa version' {
+        $wrongOpa = New-FakeTool -Name 'opa' -Version '1.22.0'
+
+        $r = Invoke-Diff -Opa $wrongOpa -Opanet $opanet -ProgramsDir $programs -OutDir $outDir -Extra @('-RequiredVersion', '1.22.0')
+
+        $r.ExitCode | Should -Not -Be 0
         $r.Stdout.Count | Should -Be 0
         Get-Calls $wrongOpa | Should -BeNullOrEmpty
         Get-Calls $opanet | Should -BeNullOrEmpty
