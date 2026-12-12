@@ -51,7 +51,11 @@ public sealed record CliRunContext(IConsole Console, IFileSystemView Files)
     /// <summary>Gets the clock of the run (default <see cref="TimeProvider.System"/>).</summary>
     public TimeProvider TimeProvider { get; init; } = TimeProvider.System;
 
-    /// <summary>Gets the token that cancels the run.</summary>
+    /// <summary>
+    /// Gets the token that cancels the run. A command observes it before it starts, between the files it reads or
+    /// writes and during evaluation; a cancelled run writes <c>error: cancelled</c> to standard error and exits with
+    /// <see cref="ExitCodes.Cancelled"/>. Output written before the cancellation is kept.
+    /// </summary>
     public CancellationToken Cancellation { get; init; }
 
     /// <summary>Returns the builtin services of the run's engines: <see cref="Services"/>, else the defaults on <see cref="TimeProvider"/>.</summary>
