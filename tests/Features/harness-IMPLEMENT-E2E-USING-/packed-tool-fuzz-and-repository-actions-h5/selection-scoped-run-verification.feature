@@ -14,8 +14,10 @@ Feature: packed_tool_fuzz_and_repository_actions_h5_selection_scoped_run_verific
     "Suite_<nn>.<catalog id>" names the case of tests/bdd/suites/<nn>-*.yml carrying that id, its suite and its
     generated class Suite_<PascalCase suite>. The wrapper runs against a scratch repository root with a `dotnet` shim
     first on the child's PATH that logs each call and writes no build output. GITHUB_* variables are set or removed on
-    each child's environment only, never on this process. The expected-verb scenario runs the built suiterun.dll of this
-    configuration over the read-only checkout. Nothing skips: a missing pwsh or build output fails.
+    each child's environment only, never on this process. The expected-verb scenarios run the built suiterun.dll of this
+    configuration over the read-only checkout: off-gate proves the inactive cases are excluded (no off-gate case is
+    active before Stage 6.9), and gate, whose active cases exist today, proves a non-empty projection of the built
+    assembly. Nothing skips: a missing pwsh or build output fails.
 
     @gate @service-local-fs
     Scenario: Non-empty ci-only selection verifies
@@ -103,4 +105,15 @@ Feature: packed_tool_fuzz_and_repository_actions_h5_selection_scoped_run_verific
         And the expectedTrxTests of "m.json" equal the generated methods of the built assembly carrying "active" and "off-gate"
         And no generated method carrying "off-gate" without "active" is in "m.json", and the built assembly has at least one "off-gate" method
         And the ledgerCases of "m.json" equal its distinct suite and catalog id pairs
+        And the checked-out suites are unchanged
+
+    @gate @service-local-fs
+    Scenario: expected verb projects the active gate cases of the built assembly
+        Given the built "OpaNet.Acceptance.MsTest.dll" and "suiterun.dll" of this configuration and the checked-out suites
+        When "suiterun expected --selection gate --out g.json" runs as a child process with GITHUB_EVENT_NAME, GITHUB_EVENT_PATH and GITHUB_SHA removed from its environment
+        Then it exits 0 and "g.json" has schema "opanet-acceptance-expected/v1" and selection "gate"
+        And the expectedTrxTests of "g.json" are not empty and equal the generated methods of the built assembly carrying "active" and "gate"
+        And no generated method carrying "gate" without "active" is in "g.json", and the built assembly has at least one "gate" method
+        And the ledgerCases of "g.json" are positive and equal its distinct suite and catalog id pairs
+        And the expectedCaseRows of "g.json" are as many as its expectedTrxTests
         And the checked-out suites are unchanged

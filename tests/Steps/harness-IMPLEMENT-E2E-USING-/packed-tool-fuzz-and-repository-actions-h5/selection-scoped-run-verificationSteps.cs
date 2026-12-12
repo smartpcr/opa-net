@@ -26,7 +26,7 @@ using Reqnroll;
 /// <c>scripts/verify-acceptance-run.ps1</c> and <c>scripts/run-acceptance-selection.ps1</c> run under <c>pwsh</c> as
 /// child processes over files in a <see cref="TempDirFixture"/>; the wrapper runs against a scratch repository root with
 /// a logging <c>dotnet</c> shim first on the child's PATH; the built <c>suiterun.dll</c> of this configuration writes the
-/// off-gate manifest over the read-only checkout. GITHUB_* variables are set or removed on each child's environment
+/// off-gate and gate manifests over the read-only checkout. GITHUB_* variables are set or removed on each child's environment
 /// only. Nothing is skipped: a missing <c>pwsh</c> or build output fails.
 /// </summary>
 [Binding]
@@ -502,15 +502,19 @@ public sealed class SelectionScopedRunVerificationSteps
         ((string?)this.Manifest()["headSha"]).Should().Be(head, "{0} is stamped with the D-12 workstation head", file);
     }
 
+    // With no active off-gate case before Stage 6.9 both sides are empty; once one activates, an empty manifest fails here.
     [Then("the expectedTrxTests of {string} equal the generated methods of the built assembly carrying {string} and {string}")]
-    public void ThenTheTestsEqualTheGeneratedMethods(string file, string active, string selection)
+    public void ThenTheTestsEqualTheGeneratedMethods(string file, string active, string selection) =>
+        this.ManifestTests().Order(StringComparer.Ordinal)
+            .Should().Equal(SelectedMethods(active, selection), "{0} lists exactly the generated {1} {2} methods", file, active, selection);
+
+    [Then("the expectedTrxTests of {string} are not empty and equal the generated methods of the built assembly carrying {string} and {string}")]
+    public void ThenTheTestsAreNonEmptyGeneratedMethods(string file, string active, string selection)
     {
-        var expected = GeneratedMethods()
-            .Where(m => m.Categories.Contains(active) && m.Categories.Contains(selection))
-            .Select(m => $"{m.TestClass}::{m.DisplayName}")
-            .Order(StringComparer.Ordinal)
-            .ToList();
-        this.ManifestTests().Order(StringComparer.Ordinal).Should().Equal(expected, "{0} lists exactly the generated {1} {2} methods", file, active, selection);
+        var expected = SelectedMethods(active, selection);
+        expected.Should().NotBeEmpty("the built assembly generates {0} {1} methods, so the projection is observable", active, selection);
+        this.ManifestTests().Order(StringComparer.Ordinal)
+            .Should().Equal(expected, "{0} lists exactly the generated {1} {2} methods", file, active, selection);
     }
 
     [Then("no generated method carrying {string} without {string} is in {string}, and the built assembly has at least one {string} method")]
@@ -524,15 +528,20 @@ public sealed class SelectionScopedRunVerificationSteps
     }
 
     [Then("the ledgerCases of {string} equal its distinct suite and catalog id pairs")]
-    public void ThenLedgerCasesMatchRows(string file)
+    public void ThenLedgerCasesMatchRows(string file) =>
+        ((int?)this.Manifest()["ledgerCases"]).Should().Be(this.DistinctCasePairs(), file);
+
+    [Then("the ledgerCases of {string} are positive and equal its distinct suite and catalog id pairs")]
+    public void ThenLedgerCasesArePositiveAndMatchRows(string file)
     {
-        var manifest = this.Manifest();
-        var pairs = manifest["expectedCaseRows"]!.AsArray()
-            .Select(r => $"{(string?)r!["suite"]}/{(string?)r["catalogId"]}")
-            .Distinct(StringComparer.Ordinal)
-            .Count();
-        ((int?)manifest["ledgerCases"]).Should().Be(pairs, file);
+        var ledgerCases = (int?)this.Manifest()["ledgerCases"];
+        ledgerCases.Should().BePositive("{0} selects at least one active ledger case", file);
+        ledgerCases.Should().Be(this.DistinctCasePairs(), file);
     }
+
+    [Then("the expectedCaseRows of {string} are as many as its expectedTrxTests")]
+    public void ThenRowsMatchTests(string file) =>
+        this.Manifest()["expectedCaseRows"]!.AsArray().Should().HaveCount(this.ManifestTests().Count, "each expanded row of {0} is one generated method", file);
 
     [Then("the checked-out suites are unchanged")]
     public void ThenTheSuitesAreUnchanged() => HashSuites().Should().Be(this.suitesHash, "suiterun expected reads the checkout only");
@@ -680,6 +689,13 @@ public sealed class SelectionScopedRunVerificationSteps
             context.Unload();
         }
     }
+
+    private static List<string> SelectedMethods(string active, string selection) =>
+        GeneratedMethods()
+            .Where(m => m.Categories.Contains(active) && m.Categories.Contains(selection))
+            .Select(m => $"{m.TestClass}::{m.DisplayName}")
+            .Order(StringComparer.Ordinal)
+            .ToList();
 
     private static string GeneratedAssemblyPath() =>
         RepoPath($"{BindingsDirectory}/OpaNet.Acceptance.MsTest/bin/{BuildConfiguration}/{TargetFramework}/{AcceptanceDll}");
@@ -829,6 +845,12 @@ public sealed class SelectionScopedRunVerificationSteps
         File.Exists(this.expectedOut).Should().BeTrue(this.expectedRun?.Describe());
         return JsonNode.Parse(File.ReadAllText(this.expectedOut!))!.AsObject();
     }
+
+    private int DistinctCasePairs() =>
+        this.Manifest()["expectedCaseRows"]!.AsArray()
+            .Select(r => $"{(string?)r!["suite"]}/{(string?)r["catalogId"]}")
+            .Distinct(StringComparer.Ordinal)
+            .Count();
 
     private List<string> ManifestTests() =>
         this.Manifest()["expectedTrxTests"]!.AsArray()
