@@ -1,0 +1,429 @@
+// -----------------------------------------------------------------------
+// <copyright file="HostDriver.cs" company="Microsoft Corp.">
+//     Copyright (c) Microsoft Corp. All rights reserved.
+// </copyright>
+// -----------------------------------------------------------------------
+
+namespace OpaNet.Acceptance.Drivers;
+
+using System.Diagnostics;
+using System.Globalization;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using Bdd.Suite.Actions;
+using Bdd.Suite.Model;
+using OpaNet.Acceptance.Hosting;
+using OpaNet.Acceptance.Product;
+using OpaNet.Acceptance.Support;
+
+/// <summary>
+/// The driver behind <c>host.start</c>, <c>host.request</c>, <c>host.lsp</c> and <c>host.stop</c> (Stage 5.4,
+/// <c>service:designer-host</c>). <c>mode: testServer</c> starts the designer host in memory through
+/// <see cref="IProductHost.StartDesignerHost"/> (no socket); <c>mode: process</c> runs the published
+/// <c>OpaNet.Designer.Host.dll</c> from <see cref="AcceptanceRun.DesignerHostDir"/> on <c>127.0.0.1:0</c> and reads its
+/// address from the <c>Now listening on:</c> line, failing before any process starts when the host is not published.
+/// A case runs one host, kept in <see cref="AcceptanceCase.Items"/> under <see cref="ItemKey"/> and registered on the
+/// case's <see cref="ResourceStack"/>, so <c>case.end</c> closes its LSP sessions and stops it.
+/// </summary>
+public sealed class HostDriver : AcceptanceDriver
+{
+    /// <summary>The <see cref="AcceptanceCase.Items"/> key of the case's designer host.</summary>
+    public const string ItemKey = "host:designer";
+
+    /// <summary>The published host's entry assembly.</summary>
+    public const string HostAssembly = "OpaNet.Designer.Host.dll";
+
+    private static readonly TimeSpan GracefulStopBudget = TimeSpan.FromSeconds(30);
+
+    private readonly IProductHost product;
+    private readonly string designerHostDir;
+
+    /// <summary>Initializes a new instance of the <see cref="HostDriver"/> class.</summary>
+    /// <param name="context">The case.</param>
+    /// <param name="seams">The deterministic services; <c>host.start</c> builds its own from <c>services</c>.</param>
+    /// <param name="designerHostDir">The folder holding the published <see cref="HostAssembly"/>.</param>
+    /// <param name="product">The product; <see cref="ProductLoadContext.Host"/> when <see langword="null"/>.</param>
+    public HostDriver(AcceptanceCase context, ServiceSeams seams, string designerHostDir, IProductHost? product = null)
+        : base(context, seams)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(designerHostDir);
+        this.designerHostDir = designerHostDir;
+        this.product = product ?? ProductLoadContext.Host;
+    }
+
+    /// <summary>Returns the driver for the case <paramref name="request"/>'s step belongs to.</summary>
+    /// <exception cref="ActionException">The case has not begun.</exception>
+    public static HostDriver For(ActionRequest request)
+    {
+        var run = AcceptanceRun.Of(request);
+        return new HostDriver(run.For(request), ServiceSeams.Default(), run.DesignerHostDir);
+    }
+
+    /// <summary>
+    /// <c>host.start</c>: starts the host and captures <c>{ started, baseUrl, workspaceRoot?, pid? }</c>, or
+    /// <c>{ started: false, error }</c> when the product reports that the host did not start.
+    /// </summary>
+    public OrderedMap Start(StepReader step)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        var mode = step.Text("mode")!;
+        var settings = ReadOptions(step);
+        var environment = CliDriver.ReadEnvironment(step);
+        var workspaceRoot = step.Text("workspaceRoot") is { } root ? this.ResolvePath(step, "workspaceRoot", root) : this.Case.Workspace;
+        if (workspaceRoot is not null)
+        {
+            settings["Workspace:Root"] = workspaceRoot;
+        }
+
+        if (this.Case.Items.ContainsKey(ItemKey))
+        {
+            throw step.Fail("a designer host is already running in this case; host.stop it first");
+        }
+
+        var entry = mode == "process"
+            ? this.StartProcess(step, settings, environment, workspaceRoot, out var failure)
+            : this.StartTestServer(step, settings, environment, workspaceRoot, out failure);
+        if (entry is null)
+        {
+            return Capture(step, ("started", false), ("error", failure));
+        }
+
+        var added = false;
+        try
+        {
+            if (!this.Case.Items.TryAdd(ItemKey, entry))
+            {
+                throw step.Fail("a designer host is already running in this case; host.stop it first");
+            }
+
+            added = true;
+            this.Case.Resources.Push("designer host", entry, () => entry.StillRunning);
+        }
+        catch
+        {
+            if (added)
+            {
+                this.Case.Items.TryRemove(new KeyValuePair<string, object>(ItemKey, entry));
+            }
+
+            entry.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            throw;
+        }
+
+        return Capture(
+            step,
+            ("started", true),
+            ("baseUrl", entry.BaseAddress.GetLeftPart(UriPartial.Authority)),
+            ("workspaceRoot", workspaceRoot),
+            ("pid", entry.Process is { } process ? (long)process.Pid : null));
+    }
+
+    /// <summary>
+    /// <c>host.request</c>: sends one request and captures <c>{ status, headers, body, json, durationMs }</c>;
+    /// <c>json</c> is the parsed body when it is JSON and <see langword="null"/> otherwise. A request
+    /// <c>cancelAfterMs</c> aborted captures <c>{ cancelled: true, durationMs }</c>.
+    /// </summary>
+    public OrderedMap Request(StepReader step)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        var entry = this.Running(step);
+        var path = step.RequiredText("path");
+        if (!path.StartsWith('/'))
+        {
+            throw step.Fail($"parameter 'path' is '{path}'; it must start with '/'");
+        }
+
+        if (step.Has("body") && step.Has("json"))
+        {
+            throw step.Fail("give 'body' or 'json', not both");
+        }
+
+        using var message = new HttpRequestMessage(new HttpMethod(step.Text("method")!.ToUpperInvariant()), path.TrimStart('/'));
+        if (step.Text("body") is { } body)
+        {
+            message.Content = new StringContent(body, Encoding.UTF8);
+        }
+        else if (step.Json("json") is { } json)
+        {
+            using (json)
+            {
+                message.Content = new StringContent(json.RootElement.GetRawText(), Encoding.UTF8, "application/json");
+            }
+        }
+
+        var requestHeaders = ReadHeaders(step);
+        foreach (var (name, value) in requestHeaders)
+        {
+            if (!message.Headers.TryAddWithoutValidation(name, value))
+            {
+                message.Content ??= new ByteArrayContent([]);
+                message.Content.Headers.Remove(name);
+                message.Content.Headers.TryAddWithoutValidation(name, value);
+            }
+        }
+
+        using var abort = CancellationTokenSource.CreateLinkedTokenSource(step.Request.Cancellation);
+        if (step.Integer("cancelAfterMs") is { } cancelAfter)
+        {
+            abort.CancelAfter(TimeSpan.FromMilliseconds(cancelAfter >= 0 ? cancelAfter : throw step.Fail("parameter 'cancelAfterMs' must not be negative")));
+        }
+
+        using var client = entry.CreateClient();
+        var traceparent = requestHeaders.Where(h => string.Equals(h.Name, "traceparent", StringComparison.OrdinalIgnoreCase)).Select(h => h.Value).FirstOrDefault();
+        using var trace = this.Case.TraceRequest(step.Action, traceparent);
+        var clock = Stopwatch.StartNew();
+        try
+        {
+            using var response = client.SendAsync(message, abort.Token).GetAwaiter().GetResult();
+            var text = response.Content.ReadAsStringAsync(abort.Token).GetAwaiter().GetResult();
+            var headers = new OrderedMap();
+            foreach (var (name, values) in response.Headers.Concat(response.Content.Headers))
+            {
+                headers.Set(name.ToLowerInvariant(), string.Join(", ", values));
+            }
+
+            return Capture(
+                step,
+                ("status", (long)(int)response.StatusCode),
+                ("headers", headers),
+                ("body", text),
+                ("json", ParseJson(response.Content.Headers.ContentType, text)),
+                ("durationMs", clock.Elapsed.TotalMilliseconds));
+        }
+        catch (OperationCanceledException) when (step.Request.Cancellation.IsCancellationRequested)
+        {
+            throw HandlerErrors.TimedOut(step.Request, $"host.request {message.Method} {path}");
+        }
+        catch (OperationCanceledException)
+        {
+            return Capture(step, ("cancelled", true), ("durationMs", clock.Elapsed.TotalMilliseconds));
+        }
+        catch (HttpRequestException e)
+        {
+            throw step.Fail($"{message.Method} {path} did not reach the designer host: {e.Message}");
+        }
+    }
+
+    /// <summary>
+    /// <c>host.lsp</c>: sends a JSON-RPC request (or a notification) on the session, opening it on first use, and
+    /// captures <c>{ result, error?, notifications, closeCode? }</c>. After <c>shutdown</c> it sends <c>exit</c>; after
+    /// <c>exit</c> it waits for the host to close the socket and captures its close code.
+    /// </summary>
+    public OrderedMap Lsp(StepReader step)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        var entry = this.Running(step);
+        var name = step.Text("session")!;
+        var method = step.RequiredText("method");
+        var cancellation = step.Request.Cancellation;
+        try
+        {
+            if (!entry.Sessions.TryGetValue(name, out var session))
+            {
+                session = new LspSession(name, entry.ConnectLspAsync(cancellation).GetAwaiter().GetResult());
+                if (!entry.Sessions.TryAdd(name, session))
+                {
+                    session.DisposeAsync().AsTask().GetAwaiter().GetResult();
+                    throw step.Fail($"LSP session '{name}' was opened by another step at the same time");
+                }
+            }
+
+            var notification = step.Bool("notification") ?? false;
+            object? parameters;
+            using (var json = step.Json("params"))
+            {
+                parameters = json is null ? null : JsonText.Read(json.RootElement.GetRawText());
+            }
+
+            var (response, notifications) = session.SendAsync(method, parameters, notification, step.Text("waitForNotification"), cancellation)
+                .GetAwaiter().GetResult();
+            if (!notification && response is null && !session.Ended)
+            {
+                throw step.Fail($"LSP session '{name}' ended without a response to '{method}'");
+            }
+
+            if (method == "shutdown" && response is not null && !response.Has("error"))
+            {
+                // The host closes the socket on 'exit', after a 'shutdown' (LanguageServer lifecycle).
+                session.SendAsync("exit", null, notification: true, null, cancellation).GetAwaiter().GetResult();
+                session.WaitClosedAsync(cancellation).GetAwaiter().GetResult();
+            }
+            else if (method == "exit")
+            {
+                session.WaitClosedAsync(cancellation).GetAwaiter().GetResult();
+            }
+
+            if (session.Ended && entry.Sessions.TryRemove(new KeyValuePair<string, LspSession>(name, session)))
+            {
+                session.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            }
+
+            return Capture(
+                step,
+                ("result", response?.Value("result")),
+                ("error", response?.Value("error")),
+                ("notifications", notifications),
+                ("closeCode", session.CloseCode is { } code ? (long)code : null));
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            throw HandlerErrors.TimedOut(step.Request, $"host.lsp {name} {method}");
+        }
+        catch (Exception e) when (e is System.Net.WebSockets.WebSocketException or HttpRequestException or InvalidOperationException)
+        {
+            throw step.Fail($"LSP session '{name}' failed on '{method}': {e.Message}");
+        }
+    }
+
+    /// <summary><c>host.stop</c>: stops the host (<c>mode: graceful</c> or <c>kill</c>) and captures <c>{ exitCode, durationMs }</c>.</summary>
+    public OrderedMap Stop(StepReader step)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        var mode = step.Text("mode")!;
+        var entry = this.Running(step);
+        var clock = Stopwatch.StartNew();
+        var exitCode = entry.StopAsync(mode == "kill", GracefulStopBudget).GetAwaiter().GetResult();
+        this.Case.Resources.Remove(entry);
+        this.Case.Items.TryRemove(new KeyValuePair<string, object>(ItemKey, entry));
+        return CaptureBuilder.For(step.Spec)
+            .Set("exitCode", (long)exitCode)
+            .Set("durationMs", clock.Elapsed.TotalMilliseconds)
+            .Build();
+    }
+
+    // The catalog's open shapes: a key that does not apply (pid on TestServer, error on success) is left out, so a step
+    // guarded by 'ifCapture' skips, rather than set to null.
+    private static OrderedMap Capture(StepReader step, params (string Key, object? Value)[] values)
+    {
+        var present = values.Where(v => v.Value is not null || v.Key is "result" or "json").ToArray();
+        var capture = new CaptureBuilder(step.Spec.Name, present.Select(v => v.Key).Where(step.Spec.CaptureKeys.Contains), step.Spec.CapturesClosed);
+        foreach (var (key, value) in present)
+        {
+            capture.Set(key, value);
+        }
+
+        return capture.Build();
+    }
+
+    // Designer:* and Workspace:* settings, as configuration text (true -> "true").
+    private static Dictionary<string, string?> ReadOptions(StepReader step)
+    {
+        var settings = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        if (step.Map("options") is { } options)
+        {
+            foreach (var key in options.Keys)
+            {
+                settings[key] = options.Value(key) switch
+                {
+                    string text => text,
+                    bool flag => flag ? "true" : "false",
+                    long or int or double or decimal => Convert.ToString(options.Value(key), CultureInfo.InvariantCulture),
+                    var other => throw step.Fail($"parameter 'options.{key}' is {other?.GetType().Name ?? "null"}; expected a string, number or boolean"),
+                };
+            }
+        }
+
+        return settings;
+    }
+
+    private static List<(string Name, string Value)> ReadHeaders(StepReader step)
+    {
+        var headers = new List<(string, string)>();
+        if (step.Map("headers") is { } map)
+        {
+            foreach (var name in map.Keys)
+            {
+                headers.Add((name, map.Value(name) as string ?? throw step.Fail($"parameter 'headers.{name}' must be a string")));
+            }
+        }
+
+        return headers;
+    }
+
+    private static object? ParseJson(MediaTypeHeaderValue? contentType, string text)
+    {
+        if (string.IsNullOrWhiteSpace(text) || contentType?.MediaType?.Contains("json", StringComparison.OrdinalIgnoreCase) != true)
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonText.Read(text);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private HostEntry? StartTestServer(
+        StepReader step, Dictionary<string, string?> settings, Dictionary<string, string> environment, string? workspaceRoot, out string? failure)
+    {
+        // TestServer runs in this process, so 'env' is configuration: ASPNETCORE_X__Y and X__Y become X:Y.
+        foreach (var (name, value) in environment)
+        {
+            var key = name.StartsWith("ASPNETCORE_", StringComparison.OrdinalIgnoreCase) ? name["ASPNETCORE_".Length..] : name;
+            settings.TryAdd(key.Replace("__", ":", StringComparison.Ordinal), value);
+        }
+
+        var seams = ServiceSeams.From(
+            ServicesSpec.Parse(step.Map("services"), $"{step.Action}.services"),
+            stub => HttpStubDriver.ClientHandler(this.Case, stub));
+        try
+        {
+            failure = null;
+            return new HostEntry(this.product.StartDesignerHost(new DesignerHostSpec(settings, seams)), workspaceRoot);
+        }
+        catch (InvalidOperationException e)
+        {
+            failure = e.Message;
+            return null;
+        }
+    }
+
+    private HostEntry? StartProcess(
+        StepReader step, Dictionary<string, string?> settings, Dictionary<string, string> environment, string? workspaceRoot, out string? failure)
+    {
+        if (step.Has("services"))
+        {
+            throw step.Fail("parameter 'services' is for mode: testServer only; a host process uses its real clock and network");
+        }
+
+        var hostDll = Path.Combine(this.designerHostDir, HostAssembly);
+        if (!File.Exists(hostDll))
+        {
+            throw step.Fail(
+                $"host.start mode: process needs the published designer host, and '{hostDll}' does not exist; run " +
+                "'dotnet publish src/OpaNet.Designer.Host -c Release -p:BuildDesigner=true -o artifacts/designer-host' " +
+                $"or set {AcceptanceRun.DesignerHostDirVariable} to the publish folder");
+        }
+
+        var args = settings.Select(s => $"--{s.Key}={s.Value}");
+        var process = DesignerHostProcess.Start(hostDll, args, environment);
+        try
+        {
+            var address = process.Listening.WaitAsync(step.Request.Cancellation).GetAwaiter().GetResult();
+            failure = null;
+            return new HostEntry(process, address, workspaceRoot);
+        }
+        catch (InvalidOperationException e)
+        {
+            process.StopAsync(kill: true, TimeSpan.Zero).GetAwaiter().GetResult();
+            failure = $"{e.Message}: {process.Output.Trim()}";
+            return null;
+        }
+        catch (OperationCanceledException)
+        {
+            var output = process.Output.Trim();
+            process.StopAsync(kill: true, TimeSpan.Zero).GetAwaiter().GetResult();
+            throw HandlerErrors.TimedOut(step.Request, $"the designer host did not print 'Now listening on:'; output: {output}");
+        }
+    }
+
+    private HostEntry Running(StepReader step) =>
+        this.Case.Items.TryGetValue(ItemKey, out var item) && item is HostEntry entry
+            ? entry
+            : throw step.Fail("no designer host is running in this case; host.start it first");
+}

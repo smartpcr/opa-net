@@ -253,5 +253,7 @@ public sealed class ConformanceDriverTests
         public BundleReadOutcome ReadBundle(BundleReadSpec spec) => throw new NotSupportedException();
 
         public IProductStore CreateStore(string dataJson) => throw new NotSupportedException();
+
+        public IProductDesignerHost StartDesignerHost(DesignerHostSpec spec) => throw new NotSupportedException();
     }
 }

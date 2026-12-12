@@ -1,0 +1,253 @@
+// -----------------------------------------------------------------------
+// <copyright file="HostDriverTests.cs" company="Microsoft Corp.">
+//     Copyright (c) Microsoft Corp. All rights reserved.
+// </copyright>
+// -----------------------------------------------------------------------
+
+namespace OpaNet.Acceptance.UnitTest;
+
+using Bdd.Suite.Actions;
+using Bdd.Suite.Model;
+using FluentAssertions;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Moq;
+using OpaNet.Acceptance.Cli.Ledger;
+using OpaNet.Acceptance.Drivers;
+using OpaNet.Acceptance.Hosting;
+using OpaNet.Acceptance.Product;
+using OpaNet.Acceptance.Suites;
+using OpaNet.Acceptance.Support;
+using OpaNet.TestFixtures;
+
+/// <summary>
+/// Stage 5.4: <see cref="HostDriver"/> through the <c>host.*</c> handlers on the in-memory designer host
+/// (<c>service:designer-host</c>) - parameters, error results, the catalog's capture shape, an LSP session, disposal
+/// through <c>case.end</c>, process mode failing fast without a published host, and the designer fixture shipping only
+/// on the product side.
+/// </summary>
+[TestClass]
+public sealed class HostDriverTests
+{
+    private static readonly Dictionary<string, Func<ActionRequest, object?>> Handlers = new(StringComparer.Ordinal)
+    {
+        ["case.begin"] = OpaNetActions.CaseBegin,
+        ["case.end"] = OpaNetActions.CaseEnd,
+        ["fixture.workspace"] = OpaNetActions.FixtureWorkspace,
+        ["host.start"] = OpaNetActions.HostStart,
+        ["host.request"] = OpaNetActions.HostRequest,
+        ["host.lsp"] = OpaNetActions.HostLsp,
+        ["host.stop"] = OpaNetActions.HostStop,
+    };
+
+    private TempDirFixture root = null!;
+    private AcceptanceRun run = null!;
+
+    [TestInitialize]
+    public void Initialize()
+    {
+        this.root = new TempDirFixture();
+        var missingHost = Path.Combine(this.root.Path, "no-published-host");
+        this.run = new AcceptanceRun(AppContext.BaseDirectory, Path.Combine(AppContext.BaseDirectory, "packages"), this.root.Path, designerHostDir: missingHost);
+    }
+
+    [TestCleanup]
+    public void Cleanup()
+    {
+        if (!this.run.Cases.IsEmpty)
+        {
+            this.Step("case.end");
+        }
+
+        this.root.Dispose();
+    }
+
+    [TestMethod]
+    public void Request_Healthz_OnTheInMemoryHost_CapturesStatusHeadersAndJson()
+    {
+        this.Step("case.begin");
+        var workspace = (string)this.Step("fixture.workspace").Value("path")!;
+        File.WriteAllText(Path.Combine(workspace, "policy.rego"), "package p\n\nallow := true\n");
+
+        var started = this.Step("host.start", "mode: testServer");
+        started.Value("started").Should().Be(true);
+        started.Value("workspaceRoot").Should().Be(workspace);
+        started.Has("pid").Should().BeFalse("an in-memory host has no process");
+        started.Has("error").Should().BeFalse();
+        new Uri((string)started.Value("baseUrl")!).IsAbsoluteUri.Should().BeTrue();
+
+        var health = this.Step("host.request", "path: /healthz");
+
+        health.Value("status").Should().Be(200L);
+        ((OrderedMap)health.Value("headers")!).Value("content-type").Should().BeOfType<string>().Which.Should().Contain("application/json");
+        health.Value("body").Should().BeOfType<string>().Which.Should().Contain("\"status\"");
+        var json = (OrderedMap)health.Value("json")!;
+        json.Value("status").Should().Be("ok");
+        json.Value("version").Should().BeOfType<string>().Which.Should().NotBeEmpty();
+        json.Value("opaCapabilities").Should().BeOfType<string>().Which.Should().NotBeEmpty();
+        health.Value("durationMs").Should().BeOfType<double>().Which.Should().BeGreaterThanOrEqualTo(0);
+
+        var missing = this.Step("host.request", "method: get\npath: /no/such/route");
+        missing.Value("status").Should().Be(404L);
+        missing.Value("json").Should().BeNull();
+        const string TraceId = "4bf92f3577b34da6a3ce929d0e0e4736";
+        this.Step("host.request", $"path: /healthz\nheaders: {{ traceparent: '00-{TraceId}-00f067aa0ba902b7-01' }}").Value("status").Should().Be(200L);
+        this.run.Cases.Values.Single().TraceIds.Select(t => t.ToHexString()).Should().Contain(TraceId, "a caller-supplied traceparent is adopted");
+
+        var end = this.Step("case.end");
+        end.Value("disposed").Should().Be(2L, "the host and the workspace");
+        ((List<object?>)end.Value("leaks")!).Should().BeEmpty();
+    }
+
+    [TestMethod]
+    public void Lsp_InitializeThenShutdown_CapturesCapabilitiesAndTheCloseCode_AndCaseEndReportsNoLeak()
+    {
+        this.Step("case.begin");
+        this.Step("host.start");
+
+        var initialized = this.Step("host.lsp", "method: initialize\nparams: { processId: null, rootUri: null, capabilities: {} }");
+
+        var result = (OrderedMap)initialized.Value("result")!;
+        result.Value("capabilities").Should().BeOfType<OrderedMap>().Which.Keys.Should().NotBeEmpty();
+        initialized.Has("error").Should().BeFalse();
+        initialized.Has("closeCode").Should().BeFalse("the session is still open");
+        initialized.Value("notifications").Should().BeOfType<List<object?>>();
+        this.Step("host.lsp", "method: initialized\nnotification: true\nparams: {}").Value("result").Should().BeNull();
+
+        var shutdown = this.Step("host.lsp", "method: shutdown");
+
+        shutdown.Value("closeCode").Should().Be(1000L, "the host closes the socket normally after shutdown and exit");
+        this.Entry().Sessions.Should().BeEmpty("a closed session is released");
+        var end = this.Step("case.end");
+        ((List<object?>)end.Value("leaks")!).Should().BeEmpty();
+    }
+
+    [TestMethod]
+    public void Lsp_SessionLeftOpen_IsClosedByCaseEnd()
+    {
+        this.Step("case.begin");
+        this.Step("host.start");
+        this.Step("host.lsp", "session: left\nmethod: initialize\nparams: { capabilities: {} }");
+        var session = this.Entry().Sessions["left"];
+
+        var end = this.Step("case.end");
+
+        ((List<object?>)end.Value("leaks")!).Should().BeEmpty();
+        session.Ended.Should().BeTrue();
+    }
+
+    [TestMethod]
+    public void Stop_DisposesTheHost_CapturesTheClosedShape_AndLaterStepsFail()
+    {
+        this.Step("case.begin");
+        this.Step("host.start", "options: { 'Designer:EvalEnabled': false }\nenv: { ASPNETCORE_Designer__MaxModules: '4' }");
+        var entry = this.Entry();
+
+        var stopped = this.Step("host.stop", "mode: kill");
+
+        stopped.Keys.Should().Equal("exitCode", "durationMs");
+        stopped.Value("exitCode").Should().Be(0L);
+        entry.StillRunning.Should().BeFalse();
+        this.Failing("host.request", "path: /healthz").Message.Should().Contain("no designer host is running");
+        this.Failing("host.lsp", "method: initialize").Message.Should().Contain("no designer host is running");
+        this.Failing("host.stop", string.Empty).Message.Should().Contain("no designer host is running");
+        var end = this.Step("case.end");
+        end.Value("disposed").Should().Be(0L, "host.stop already released the host");
+    }
+
+    [TestMethod]
+    public void Start_RejectsBadParameters_AndASecondHost()
+    {
+        this.Step("case.begin");
+        this.Failing("host.start", "mode: docker").Message.Should().Contain("expected one of testServer, process");
+        this.Failing("host.start", "options: { 'Designer:X': [1] }").Message.Should().Contain("options.Designer:X");
+        this.Failing("host.start", "env: { X: 1 }").Message.Should().Contain("env.X");
+        this.Failing("host.start", "mode: process\nservices: { timeProvider: fake }").Message.Should().Contain("testServer only");
+        this.Step("host.start");
+
+        this.Failing("host.start", string.Empty).Message.Should().Contain("already running");
+        this.Failing("host.request", "path: healthz").Message.Should().Contain("must start with '/'");
+        this.Failing("host.request", "path: /x\nbody: a\njson: { a: 1 }").Message.Should().Contain("not both");
+        this.Failing("host.stop", "mode: later").Message.Should().Contain("expected one of graceful, kill");
+    }
+
+    [TestMethod]
+    public void Start_ProcessMode_WithoutAPublishedHost_FailsFast_NamingThePath_AndStartsNothing()
+    {
+        this.Step("case.begin");
+        var expected = Path.Combine(this.root.Path, "no-published-host", HostDriver.HostAssembly);
+
+        var failure = this.Failing("host.start", "mode: process");
+
+        failure.Message.Should().Contain(expected).And.Contain(AcceptanceRun.DesignerHostDirVariable);
+        this.run.Cases.Values.Single().Items.Should().NotContainKey(HostDriver.ItemKey, "no child process was started");
+        var end = this.Step("case.end");
+        end.Value("disposed").Should().Be(0L);
+        ((List<object?>)end.Value("leaks")!).Should().BeEmpty();
+    }
+
+    [TestMethod]
+    public void Start_WhenTheProductCannotStartTheHost_CapturesStartedFalseWithTheError()
+    {
+        var request = FakeActionRequest.For("host.start", "mode: testServer", this.run);
+        this.Step("case.begin");
+        var product = new Mock<IProductHost>(MockBehavior.Strict);
+        product.Setup(p => p.StartDesignerHost(It.IsAny<DesignerHostSpec>()))
+            .Throws(new InvalidOperationException("the designer host did not start: port in use"));
+        var driver = new HostDriver(this.run.For(request), ServiceSeams.Default(), this.run.DesignerHostDir, product.Object);
+
+        var capture = driver.Start(StepReader.For(request));
+
+        capture.Value("started").Should().Be(false);
+        capture.Value("error").Should().Be("the designer host did not start: port in use");
+        capture.Has("baseUrl").Should().BeFalse();
+        AssertShape("host.start", capture);
+        this.run.Cases.Values.Single().Items.Should().NotContainKey(HostDriver.ItemKey);
+    }
+
+    // The designer fixture and the host ship only on the product side (D-33): AcceptanceProduct.targets copies them to
+    // product\, puts the host's deps.json and the MvcTesting manifest at the output root, and no harness assembly
+    // references either.
+    [TestMethod]
+    public void DesignerFixture_ShipsOnlyOnTheProductSide()
+    {
+        var output = AppContext.BaseDirectory;
+
+        File.Exists(Path.Combine(output, "product", "OpaNet.TestFixtures.Designer.dll")).Should().BeTrue();
+        File.Exists(Path.Combine(output, "product", "OpaNet.Designer.Host.dll")).Should().BeTrue();
+        File.Exists(Path.Combine(output, "OpaNet.Designer.Host.deps.json")).Should().BeTrue();
+        File.Exists(Path.Combine(output, "MvcTestingAppManifest.json")).Should().BeTrue();
+        File.Exists(Path.Combine(output, "OpaNet.TestFixtures.Designer.dll")).Should().BeFalse("the fixture loads only from product\\");
+        var roots = new[]
+        {
+            typeof(OpaNetActions).Assembly,
+            typeof(IProductHost).Assembly,
+            typeof(Suite_RegoLanguage).Assembly,
+            typeof(AcceptanceExpected).Assembly,
+            typeof(HostDriverTests).Assembly,
+        };
+        roots.SelectMany(a => a.GetReferencedAssemblies()).Select(n => n.Name)
+            .Should().NotContain(["OpaNet.TestFixtures.Designer", "OpaNet.Designer.Host"]);
+    }
+
+    // Keys a capture leaves out by design (pid on TestServer, error on success) are not shape problems.
+    private static void AssertShape(string action, OrderedMap capture) =>
+        CatalogShape.Check(action, capture).Where(p => !p.Contains("missing key", StringComparison.Ordinal)).Should().BeEmpty();
+
+    private HostEntry Entry() => (HostEntry)this.run.Cases.Values.Single().Items[HostDriver.ItemKey];
+
+    private OrderedMap Step(string action, string yaml = "")
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        var capture = (OrderedMap)Handlers[action](FakeActionRequest.For(action, yaml, this.run, cancellation: timeout.Token))!;
+        AssertShape(action, capture);
+        return capture;
+    }
+
+    private ActionException Failing(string action, string yaml)
+    {
+        var act = () => Handlers[action](FakeActionRequest.For(action, yaml, this.run));
+        var failure = act.Should().Throw<ActionException>().Which;
+        failure.Reason.Should().Be("action");
+        return failure;
+    }
+}

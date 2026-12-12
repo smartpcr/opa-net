@@ -214,5 +214,7 @@ public sealed class SyntaxDriverTests
         public IProductStore CreateStore(string dataJson) => throw new InvalidOperationException("store broke");
 
         public ConformanceRunOutcome RunConformance(ConformanceRunSpec spec) => throw new InvalidOperationException("conformance broke");
+
+        public IProductDesignerHost StartDesignerHost(DesignerHostSpec spec) => throw new InvalidOperationException("designer host broke");
     }
 }

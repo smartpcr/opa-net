@@ -33,6 +33,10 @@
     <ProjectReference Include="..\..\..\..\OpaNet.Conformance.Core\OpaNet.Conformance.Core.csproj" />
     <!-- bench.run (BenchDriver) loads the [Benchmark] classes from the product folder (implementation plan Stage 6.6). -->
     <ProjectReference Include="..\..\..\..\OpaNet.Benchmarks\OpaNet.Benchmarks.csproj" />
+    <!-- host.start mode: testServer (Stage 5.4, D-33 (d)): the designer host on TestServer. Product-side like Core: no
+         harness project references it. Mvc.Testing writes OpaNet.Designer.Host.deps.json and MvcTestingAppManifest.json
+         here; AcceptanceProduct.targets also places them in the harness output, where WebApplicationFactory looks. -->
+    <ProjectReference Include="..\..\..\..\OpaNet.TestFixtures.Designer\OpaNet.TestFixtures.Designer.csproj" />
     <!-- The contracts and ServiceSeams; resolved from the harness's load context, never copied here. -->
     <ProjectReference Include="..\OpaNet.Acceptance\OpaNet.Acceptance.csproj" Private="false" />
   </ItemGroup>
@@ -41,6 +45,11 @@
     <!-- Direct references so the product's versions win over BddSuite's ranges in this graph. -->
     <PackageReference Include="JsonSchema.Net" />
     <PackageReference Include="YamlDotNet" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
 </Project>
