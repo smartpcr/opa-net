@@ -1,0 +1,5 @@
+{
+  "fixedIn": "#202",
+  "expectedOutcome": "error:opanet_invalid_bundle",
+  "source": "BundleTests.Read_DataYamlUnclosedFlowCollection_IsRejectedNotCrashed: found by the yaml target's seeded run; YamlDotNet's InvalidOperationException escaped BundleReader. Fixed in YamlData.Parse by PR #202 (harness Stage 6.4)."
+}

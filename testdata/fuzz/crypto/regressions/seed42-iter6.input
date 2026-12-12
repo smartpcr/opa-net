@@ -1,0 +1,1 @@
+{"builtin": "crypto.hmac.sha256", "args": [{"name": 1.5e3, "user": "abc"}, "-----END RSA PRIVATE KEY-----\n-----BEGIN CERTIFICATE-----\n"]}
