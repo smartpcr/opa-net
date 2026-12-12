@@ -138,6 +138,32 @@ public sealed class IntelliSenseFeaturesSteps : IAsyncDisposable
             string.Join("; ", this.syntax.Diagnostics.Select(d => $"{d.Code} '{d.Message}' {d.Range.Start.Line}:{d.Range.Start.Character}")));
     }
 
+    [Given(@"^the compile debounce elapses and the compile publishDiagnostics for the document has arrived$")]
+    public async Task GivenCompilePublished()
+    {
+        // didOpen schedules the compile before its syntax publish, so one compile is pending once that publish arrived.
+        this.syntax.Should().NotBeNull("the document's syntax publishDiagnostics must have arrived before the compile's");
+        this.Current.Scheduler.Pending.Should().Be(1, "opening {0} schedules one debounced compile", this.Uri);
+        this.Current.Scheduler.Advance(LanguageServerOptions.DefaultCompileDebounce);
+        this.Current.Scheduler.Pending.Should().Be(0);
+
+        PublishDiagnosticsParams compiled;
+        try
+        {
+            compiled = await this.Current.NextForAsync(this.Uri);
+        }
+        catch (TimeoutException ex)
+        {
+            throw new TimeoutException($"No compile textDocument/publishDiagnostics for {this.Uri} arrived within {MessageTimeout}.", ex);
+        }
+
+        compiled.Uri.Should().Be(this.Uri);
+        compiled.Version.Should().Be(this.syntax!.Version, "the compile publishes for the open version of {0}", this.Uri);
+        this.Current.Logs.Should().BeEmpty("the compile of {0} must not fail", this.Uri);
+        this.output.WriteLine(
+            $"compile publishDiagnostics {compiled.Uri} v{compiled.Version}: [{string.Join("; ", compiled.Diagnostics.Select(d => $"{d.Code} '{d.Message}' {d.Range.Start.Line}:{d.Range.Start.Character}"))}]");
+    }
+
     [Given(@"^every ""\.rego"" file of the IntelliSense fixture workspace is open$")]
     public async Task GivenEveryFixtureFileOpen()
     {
