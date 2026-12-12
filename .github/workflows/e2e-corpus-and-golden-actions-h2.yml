@@ -18,22 +18,17 @@
 # this step's NuGet credentials), runs `suiterun ledger check` and LedgerTests over the checkout and over the closing
 # candidate's parent read with git, and reads origin/main and fa7a754^ from the git history (fetch-depth: 0). Stage 3.6
 # H2 Gate Recovery runs `suiterun ledger apply --reopen` and `--activate` over TempDirFixture ledgers (synthetic, and
-# #167's merge f7f1c42 read with git show, fetch-depth: 0), replays the same build-and-test steps and then build.yml's
-# e2e "Test E2E suite" step narrowed to the PG-13 scenario, in a detached worktree of HEAD, restoring offline from the
-# runner's global packages folder (nuget.offline.config in a TempDirFixture as -p:RestoreConfigFile on the restore and
-# the build, -p:NuGetAudit=false, -p:DisableImplicitLibraryPacksFolder=true), and runs
-# scripts/verify-gate-legs.ps1 against shimmed gh runs. No scenario skips.
+# #167's merge f7f1c42 read with git show, fetch-depth: 0); replays the same build-and-test steps and then build.yml's
+# e2e "Test E2E suite" step narrowed to the PG-13 scenario in a fresh clone of HEAD, restoring offline from the
+# runner's global packages folder, with no gh token and gh shimmed to a logger; replays, with no gh, the committed
+# record of the build.yml push run on Stage 3.7's merge commit (scripts/verify-gate-legs.ps1 -Event push -FromRecord,
+# found in the git history, fetch-depth: 0); and runs scripts/tests/verify-gate-legs.Tests.ps1. No job reads a hosted
+# run (D-37 (b)). No scenario skips.
 # GitHub-hosted runners only, nothing here publishes packages.
 # The only secret is the job's own GITHUB_TOKEN (permissions: packages: read), passed to NuGet as the credentials of
 # the GitHub Packages source in NuGet.config, which answers 401 to anonymous restores.
 #   - e2e: the Reqnroll scenarios of tests/Features/harness-IMPLEMENT-E2E-USING-/corpus-and-golden-actions-h2 on both
 #          OSes, Debug and Release.
-#   - gate-legs: the post-run verifier of Stage 3.6 "The gate and the E2E legs are green again". It runs once each
-#          pull_request run of build.yml completes (workflow_run), outside that run, so nothing waits on itself, and
-#          checks that run's head: all four build-and-test and all four e2e legs concluded success, none cancelled,
-#          and each e2e-results TRX has "The environment read check waits in PG-13" Passed and no failure. Its
-#          GITHUB_TOKEN reads the run and its artifacts only (actions: read). workflow_run takes effect from the
-#          default branch's copy of this file.
 # The plain solution gate runs once, in the build-and-test job of build.yml (Setup "CI runner"); this workflow does not
 # run it again. The build.yml "Test verify-packages script" step itself runs only on build.yml's ubuntu-latest Release
 # leg, but the scenario "The gate runs the replay's Pester file" re-runs that step's run block (all four Pester files:
@@ -47,9 +42,6 @@ on:
     branches: [ main ]
   pull_request:
   workflow_dispatch:
-  workflow_run:
-    workflows: ["Build, Test, and Publish Package"]
-    types: [completed]
 
 permissions:
   contents: read
@@ -58,7 +50,6 @@ permissions:
 jobs:
   e2e:
     name: e2e (${{ matrix.os }}, ${{ matrix.configuration }})
-    if: github.event_name != 'workflow_run'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -87,20 +78,3 @@ jobs:
         with:
           name: e2e-corpus-and-golden-actions-h2-${{ matrix.os }}-${{ matrix.configuration }}
           path: TestResults/*.trx
-
-  gate-legs:
-    name: gate-legs
-    if: github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      actions: read
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Verify the eight legs and the e2e TRX of the build.yml run
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: pwsh scripts/verify-gate-legs.ps1 -Repo ${{ github.repository }} -HeadSha ${{ github.event.workflow_run.head_sha }} -RunId ${{ github.event.workflow_run.id }} -RequiredE2ETest 'The environment read check waits in PG-13'
