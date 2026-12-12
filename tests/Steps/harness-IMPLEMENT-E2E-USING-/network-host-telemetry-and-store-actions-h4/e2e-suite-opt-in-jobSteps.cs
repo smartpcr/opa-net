@@ -40,6 +40,7 @@ public sealed class E2eSuiteOptInJobSteps
     private const string GateEnd = "<!-- gate-evidence:end -->";
     private const string H0Namespace = "OpaNet.E2E.Tests.Features.Harness_IMPLEMENT_E2E_USING_.Harness_Foundation_H0";
     private const string H1Steps = "tests/Steps/harness-IMPLEMENT-E2E-USING-/engine-and-fixture-actions-h1/h1-case-switch-onSteps.cs";
+    private const string H2GateSteps = "tests/Steps/harness-IMPLEMENT-E2E-USING-/corpus-and-golden-actions-h2/h2-gate-recoverySteps.cs";
     private const string H1Feature = "tests/Features/harness-IMPLEMENT-E2E-USING-/engine-and-fixture-actions-h1/h1-case-switch-on.feature";
 
     // Built by concatenation so this file is neither a direct run of the E2E project nor an environment opt-in itself.
@@ -618,12 +619,17 @@ public sealed class E2eSuiteOptInJobSteps
         this.commands.ForEach(c => this.output.WriteLine($"{c.File}: {c.Command}"));
     }
 
-    [Then("the scan finds {int} commands under {string} and {int} child in {string}")]
+    [Then("the scan finds {int} commands under {string} and {int} child in each of {string}")]
     public void ThenTheScanFinds(int e2e, string folder, int children, string steps)
     {
         this.commands.Count(c => c.File.StartsWith(folder, StringComparison.Ordinal)).Should().Be(e2e);
-        this.commands.Where(c => c.File.StartsWith("tests/Steps/", StringComparison.Ordinal)).Select(c => Path.GetFileName(c.File))
-            .Should().HaveCount(children).And.OnlyContain(f => f == steps);
+        var named = steps.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var hits = this.commands.Where(c => c.File.StartsWith("tests/Steps/", StringComparison.Ordinal)).Select(c => Path.GetFileName(c.File)).ToList();
+        hits.Should().OnlyContain(f => named.Contains(f), "only {0} run the E2E project", steps);
+        foreach (var file in named)
+        {
+            hits.Count(f => f == file).Should().Be(children, "{0} runs the E2E project {1} time(s)", file, children);
+        }
     }
 
     [Then("each of them passes {string} with a {string}")]
@@ -637,6 +643,10 @@ public sealed class E2eSuiteOptInJobSteps
         var child = MethodSource(File.ReadAllText(RepoPath(H1Steps)), "WhenTheH0FeaturesRun");
         child.Should().Contain($"info.ArgumentList.Add(\"{optIn}\");").And.Contain("filter);");
         MethodSource(File.ReadAllText(RepoPath(H1Steps)), "TestStartInfo").Should().Contain($"info.ArgumentList.Add(\"{filter}\");");
+
+        // The H2 gate-recovery replay runs build.yml's E2E step, which must opt in, narrowed by its own filter.
+        MethodSource(File.ReadAllText(RepoPath(H2GateSteps)), "WhenTheE2EJobReplays")
+            .Should().Contain($"Contain(\"{optIn}\")").And.Contain($"[\"{filter}\", filter]");
     }
 
     [Then("no file under {string}, {string} or {string} sets {string} as an environment variable")]

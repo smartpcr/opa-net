@@ -109,7 +109,7 @@ Feature: network_host_telemetry_and_store_actions_h4_e2e_suite_opt_in_job
     Scenario: Every direct run of the E2E project opts in, and only by property
         Given the committed files under "tests/", "scripts/" and ".github/workflows/" listed by "git ls-files"
         When every "tests/e2e/**" script and every "tests/Steps/**/*.cs" file is scanned for a "dotnet test" of "tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj"
-        Then the scan finds 11 commands under "tests/e2e/" and 1 child in "h1-case-switch-onSteps.cs"
+        Then the scan finds 11 commands under "tests/e2e/" and 1 child in each of "h1-case-switch-onSteps.cs, h2-gate-recoverySteps.cs"
         And each of them passes "-p:OpaNetRunE2E=true" with a "--filter"
         And no file under "tests/", "scripts/" or ".github/workflows/" sets "OpaNetRunE2E" as an environment variable
         And the scan started no child process other than "git"
