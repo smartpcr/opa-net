@@ -125,6 +125,7 @@ public sealed class H2GateRecoverySteps
     private static readonly TimeSpan CommandTimeout = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan VerifierTimeout = TimeSpan.FromMinutes(10);
 
+    private static readonly string[] FileCommandVariables = ["GITHUB_ENV", "GITHUB_OUTPUT", "GITHUB_PATH", "GITHUB_STATE", "GITHUB_STEP_SUMMARY"];
     private static readonly string[] TokenVariables = ["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"];
 
     // Each copy of the committed push record, changed in one place.
@@ -996,6 +997,16 @@ public sealed class H2GateRecoverySteps
         info.WorkingDirectory = this.checkout!;
         StripRunnerEnvironment(info);
         info.Environment.Remove(AcceptanceBinding.FsRootVariable);
+
+        // Each replayed step gets its own empty file-command files, as a runner step does: a nested write (NB.GV's
+        // cloudBuild.setVersionVariables appends to GITHUB_ENV) lands in the replay fixture, never in the e2e job's own.
+        var fileCommands = Directory.CreateDirectory(this.replayRoot!.Combine($"file-commands-{this.replayed.Count + 1}")).FullName;
+        foreach (var variable in FileCommandVariables)
+        {
+            var file = Path.Combine(fileCommands, variable.ToLowerInvariant());
+            File.WriteAllBytes(file, []);
+            info.Environment[variable] = file;
+        }
         foreach (var (key, value) in step.Env)
         {
             // A github.* or secrets.* value (the restore's NuGet credentials) is the runner's: the replay has no token.
@@ -1126,10 +1137,12 @@ public sealed class H2GateRecoverySteps
     };
 
     // OpaNetRunE2E as an environment variable would become an MSBuild property of every child (D-28 (8) (c)); the outer
-    // test host's MSBuild and VSTest variables, and the ci-only, capture and journal switches, are not the job's.
+    // test host's MSBuild and VSTest variables, and the ci-only, capture and journal switches, are not the job's. The
+    // runner's file-command files (D-37 (c)) belong to the outer step: a child appending to them fails that step.
     private static void StripRunnerEnvironment(ProcessStartInfo info)
     {
         foreach (var name in info.Environment.Keys.Where(key =>
+                     FileCommandVariables.Contains(key, StringComparer.OrdinalIgnoreCase) ||
                      key.StartsWith("MSBuild", StringComparison.OrdinalIgnoreCase) || key.StartsWith("VSTEST", StringComparison.OrdinalIgnoreCase) ||
                      key.Equals("OPANET_ACCEPTANCE_PROCESS", StringComparison.OrdinalIgnoreCase) || key.Equals("OPANET_CAPTURE_BASELINES", StringComparison.OrdinalIgnoreCase) ||
                      key.Equals("OPANET_ACCEPTANCE_JOURNAL", StringComparison.OrdinalIgnoreCase) || key.Equals("OpaNetRunE2E", StringComparison.OrdinalIgnoreCase)).ToList())
