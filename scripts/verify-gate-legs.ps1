@@ -14,6 +14,7 @@
     with gh and never waits for it (no `gh run watch`), so a test that runs this script inside the run it checks gets
     "pending" instead of waiting on itself.
 
+    -Event is exactly 'push' or 'pull_request' (case-sensitive); any other value fails at parameter binding.
     The run is -RunId, or else the latest -Event run of build.yml on -HeadSha. Checks, every one named on failure:
       - the run's headSha is -HeadSha and its status is completed;
       - each of 'build-and-test (<os>, <configuration>)' and 'e2e (<os>, <configuration>)', for ubuntu-latest and
@@ -55,6 +56,8 @@ param(
 
     [string] $Workflow = 'build.yml',
 
+    # Case-sensitive so 'Push' fails here instead of silently taking the pull_request path.
+    [ValidateSet('push', 'pull_request', IgnoreCase = $false)]
     [string] $Event = 'pull_request',
 
     [long] $RunId = 0,

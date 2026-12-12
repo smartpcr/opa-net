@@ -191,6 +191,21 @@ Describe 'verify-gate-legs.ps1 -Event push' {
     }
 }
 
+Describe 'verify-gate-legs.ps1 -Event validation' {
+    It 'rejects -Event <Event> at the parameter with no gh call and no record' -ForEach @(
+        @{ Event = 'Push' }
+        @{ Event = 'workflow_dispatch' }
+    ) {
+        $state = New-Scenario
+        $record = Join-Path $state 'record'
+        $result = Invoke-Verify $state ((Get-RecordArguments $record -Event $Event) + @('-PullRequest', '42'))
+        $result.ExitCode | Should -Not -Be 0 -Because $result.Output
+        $result.Output | Should -Match "Cannot validate argument on parameter 'Event'"
+        (Get-GhCalls $state).Count | Should -Be 0
+        Test-Path -LiteralPath $record | Should -BeFalse
+    }
+}
+
 Describe 'verify-gate-legs.ps1 -Event pull_request' {
     It 'still requires -PullRequest with -RecordDirectory' {
         $state = New-Scenario -Event 'pull_request' -Branch 'ws/x'
