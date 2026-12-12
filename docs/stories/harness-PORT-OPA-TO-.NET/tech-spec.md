@@ -56,7 +56,7 @@ The story is done when all of the following are true on the gate (`dotnet test O
 | G3 | Every corpus file that imports `rego.v2` passes; v1 vs v2 `not` on identical text differs as upstream specifies | Conformance runner + paired unit tests | A3 |
 | G4 | Every corpus case passes, is in `exclusions.json` with reason and owner, or is auto-classified `unsupported_builtin`; the three counts are logged as `conformance.pass_count`, `.excluded_count`, `.unsupported_count` | `tests/OpaNet.Conformance` | A4, A5 |
 | G5 | `RegoEngineBuilder -> RegoEngine -> PreparedQuery -> ResultSet` evaluates a v2 policy in-process (S1) | Facade tests | A5, A8 |
-| G6 | `opanet eval`, `fmt`, `check`, `parse`, `build` work with OPA-shaped output and exit codes 0/1/2 | CLI tests (in-memory and temp-dir) | A12a, A12b |
+| G6 | `opanet eval`, `fmt`, `check`, `parse`, `build` work with OPA-shaped output and exit codes 0/1/2 (and 130 when cancelled) | CLI tests (in-memory and temp-dir) | A12a, A12b |
 | G7 | The designer host serves Monaco + canvas over `/lsp`; diagnostics, completion, hover, signature help, formatting, document symbols work on broken and valid files | LSP session tests over in-memory pipes; `TestServer` host tests | A13, A15a |
 | G8 | All six drag-and-drop interactions of the brief produce text edits via `rego/applyBlockEdit` only; bytes outside the edited range are unchanged; scope-rule drops are rejected with a reason | Seeded property tests + Vitest | A14, A16 |
 | G9 | Run panel evaluates with input and overlays the trace on the canvas | Host eval tests + Vitest | A15a, A16 |
@@ -596,7 +596,7 @@ One `Diagnostic { code, message, location?, severity }` flows end to end (`archi
 
 Evaluation-time errors (`eval_*` other than `eval_cancel_error`) are policy outcomes, not request failures: `/api/v1/eval` returns `200 { results: [], error: Diagnostic }` so the run panel can show them next to the trace. This keeps the `/api/v1/eval` "non-policy error rate" SLI in `architecture.md` 6.2 meaningful. `architecture.md` 4.5 lists only `200/422/408/400`; the `200 { error }`, `404`, `412`, `413` and `503` rows above are additive and flagged for alignment in the Iteration Summary.
 
-CLI exit codes (`architecture.md` 2.9): `0` success, `1` policy, compile or eval error (and, as in OPA, `eval --fail` with an undefined result or `eval --fail-defined` with a defined result), `2` usage or configuration error.
+CLI exit codes (`architecture.md` 2.9): `0` success, `1` policy, compile or eval error (and, as in OPA, `eval --fail` with an undefined result or `eval --fail-defined` with a defined result), `2` usage or configuration error, `130` cancelled (128 + SIGINT: the run was cancelled through `CliRunContext.Cancellation`; standard error reads `error: cancelled`, output written before the cancellation is kept, and `build` writes no archive).
 
 ### 7.2 `BlockEdit` payload schema per `op`
 
