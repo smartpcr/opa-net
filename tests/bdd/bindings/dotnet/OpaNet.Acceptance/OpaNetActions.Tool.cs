@@ -9,6 +9,9 @@
 namespace OpaNet.Acceptance;
 
 using Bdd.Suite.Actions;
+using OpaNet.Acceptance.Drivers;
+using OpaNet.Acceptance.Hosting;
+using OpaNet.Acceptance.Support;
 
 /// <summary>The packed opanet .NET tool, installed offline and run as a process.</summary>
 public static partial class OpaNetActions
@@ -26,9 +29,7 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
-    public static object? ToolInstall(ActionRequest request) =>
-        throw new NotImplementedException("tool.install: not implemented in the C# binding yet (tests/bdd/README.md)");
+    public static object? ToolInstall(ActionRequest request) => Invoke(request, () => ToolDriverOf(request).Install(StepReader.For(request)));
 
     /// <summary>Runs the installed opanet tool as its own process and records exit code, stdout and stderr.</summary>
     /// <remarks>
@@ -45,9 +46,7 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
-    public static object? ToolRun(ActionRequest request) =>
-        throw new NotImplementedException("tool.run: not implemented in the C# binding yet (tests/bdd/README.md)");
+    public static object? ToolRun(ActionRequest request) => Invoke(request, () => ToolDriverOf(request).Run(StepReader.For(request)));
 
     /// <summary>Uninstalls the opanet tool from a tool path.</summary>
     /// <remarks>
@@ -60,7 +59,11 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
-    public static object? ToolUninstall(ActionRequest request) =>
-        throw new NotImplementedException("tool.uninstall: not implemented in the C# binding yet (tests/bdd/README.md)");
+    public static object? ToolUninstall(ActionRequest request) => Invoke(request, () => ToolDriverOf(request).Uninstall(StepReader.For(request)));
+
+    private static ToolDriver ToolDriverOf(ActionRequest request)
+    {
+        var run = AcceptanceRun.Of(request);
+        return new ToolDriver(run, run.For(request), ServiceSeams.Default());
+    }
 }
