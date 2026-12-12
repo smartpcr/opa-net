@@ -80,6 +80,8 @@ public sealed class RegoJsonTests
     [DataRow("[1,]")]
     [DataRow("1 2")]
     [DataRow("1e99999999999999")]
+    [DataRow("\"\\ud800\"")]
+    [DataRow("{\"\\udc00\": 1}")]
     public void Parse_RejectsInvalidOrTruncatedInput(string json)
     {
         var act = () => RegoJson.Parse(json);
@@ -148,6 +150,20 @@ public sealed class RegoJsonTests
 
         fromElement.Should().Be(RegoJson.Parse(Json));
         Write(fromElement).Should().Be("{\"a\":{\"c\":null},\"b\":[1e400,\"x\"]}");
+    }
+
+    [TestMethod]
+    [DataRow("\"\\ud800\"")]
+    [DataRow("[\"a\\udc00b\"]")]
+    [DataRow("{\"\\ud800\": 1}")]
+    [DataRow("{\"k\": {\"\\udc00\": null}}")]
+    public void FromJsonElement_LoneSurrogateEscape_ThrowsJsonException(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+
+        var act = () => RegoValue.FromJson(document.RootElement);
+
+        act.Should().Throw<JsonException>();
     }
 
     private static string Write(RegoValue value)

@@ -49,6 +49,7 @@ public static partial class OpaNetActions
         "fs.list",
         "fs.mutate",
         "fs.read",
+        "fuzz.run",
         "golden.compare",
         "host.lsp",
         "host.request",
