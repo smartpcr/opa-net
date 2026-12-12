@@ -341,6 +341,23 @@ step fails; a non-zero `dotnet test` exit is excused only when the manifest's `e
 shows a clean run whose filter matched no test (VSTest's "No test matches the given testcase filter", nothing counted,
 errored or aborted), so a crashed or aborted test process always fails.
 
+The off-gate FUZ-019 case (differential testing, `fuzz.run target: differential`) needs `pwsh`, `opa` exactly 1.23.0
+on `PATH` and `./packages` (it runs `tool.install`); `FuzzDriver` fails the step before starting anything, naming each
+one that is absent (HC-9). It writes `budget` programs of the seeded Rego program generator to `<workspace>/programs`
+and runs `scripts/fuzz-differential.ps1`, which evaluates each with `opa eval --format json` and the installed
+`opanet eval --format json` and compares the exit codes and JSON-normalised stdout. Every mismatch is saved as a
+candidate fixture (the program, its input, `opa.json` and `opanet.json`) under
+`<workspace>/TestResults/fuzz/differential/`; programs where `opanet` exits 2 with `opanet_missing_builtins` are
+counted in `missingBuiltins`, not as findings. The script also runs on its own:
+
+```powershell
+pwsh scripts/fuzz-differential.ps1 -ProgramsDir ./programs -Opanet ~/.dotnet/tools/opanet -OutDir ./TestResults/fuzz/differential [-Opa ~/bin/opa-1.23.0]
+```
+
+It refuses (exit 2, nothing run) unless `opa version` is exactly 1.23.0, prints the JSON summary
+(`iterations`, `crashes`, `findings`, `missingBuiltins`) and exits 1 on any finding. Its Pester tests
+(`scripts/tests/fuzz-differential.Tests.ps1`, fake `opa` and `opanet` scripts) run on the gate.
+
 ## Authoring in VS Code
 
 1. Install the **Suite Authoring** extension at release 0.8.1 (the version of `Smartpcr.BddSuite` in
@@ -468,8 +485,14 @@ Every suite runs `case.begin` in `beforeEach` and `case.end` in `afterEach` (the
   checkout, and any other `from` read-only from the repository through `RepoPath`. A folder copy creates its
   destination even when the source is empty, and may target the workspace root (`to: .`).
 - `fixture.generate` (`FixtureGenerator`) draws from its own `System.Random(seed)`, so a seed gives the same bytes on
-  every OS. It generates kinds `json`/`input` (one of `depth`, `count`, `size`; shape `arrays`, `root`) and `module`
-  (`count`; shape `package`, `rule`, `guard` with a `<value>` placeholder, `include`, `distinctValues`); any other
+  every OS. It generates kinds `json`/`input` (one of `depth`, `count`, `size`; shape `arrays`, `root`, `reverse`, or
+  `count` with one record layout: `{ array, element }` whose templates are `index` or strings with `<index>` and
+  `<index mod N>`, `{ wrapIn, keys: 0..n, value: role, adminEvery }` as an array indexed by key, or
+  `{ field, keys: a..b, distinct }` with integer keys), `module`
+  (`count`; shape `package`, `rule`, `guard` with a `<value>` placeholder, `include`, `distinctValues`), `policySet`
+  (shape `source: benchmark`) and `bundle` (a seeded one-root `.tar.gz` at `path`, with tar times, owners and modes
+  fixed and the gzip header's OS byte set to `0xFF`, "unknown", rather than the build platform, so its SHA-256 is
+  pinned in `FileSystemDriverTests`); any other
   kind or shape key fails the step until a stage implements it, and so does a `package`, `rule` or `guard` that is not
   a non-empty string.
 - `fs.list` returns paths with `/`, sorted ordinally, on both OSes (folders or `.tar.gz` entries; a missing path lists
@@ -540,9 +563,16 @@ Every suite runs `case.begin` in `beforeEach` and `case.end` in `afterEach` (the
   `cancelAfterMs` that fires captures `{ cancelled: true, durationMs }`; any other cancellation (`HttpClient.Timeout`,
   a handler's) fails the step, and the step's own timeout times it out.
 - `host.lsp` opens the session `session` on first use (a WebSocket to `/lsp`, one JSON-RPC message per frame) and
-  captures `{ result, error, notifications, closeCode }`, leaving out `error` on success and `closeCode` while the
+  captures `{ result, error, notifications, waited, closeCode }`, leaving out `error` on success, `waited` without
+  `waitForNotification` and `closeCode` while the
   session is open. A request from the server is answered with a null result. `waitForNotification` before the
   session's `initialize` fails the step at once (the server drops messages until then, so it would never arrive).
+  `waitForNotificationCount` (default 1, needs `waitForNotification`) waits for that many of them, counted from the
+  send: a `didOpen` publishes its syntax diagnostics at once and its compile diagnostics in a second publish, so a
+  case asserting a compile error (PAR-007's unsafe `y`) waits for 2 and reads `waited.1`. `notifications` holds
+  every notification the step read, including ones queued before the send and ones of other methods
+  (`window/logMessage`), so a position in it is not stable; `waited` holds only the `waitForNotification` ones read
+  after the send.
   After a successful `shutdown` it sends
   `exit` and waits for the host's close (1000); the closed session is released.
 
@@ -652,6 +682,9 @@ query once per engine through `IProductEngine.Prepare` (bridge `BridgeQuery`) an
   members each come from one of the two versions, and from both) and `errorCodes`, plus `seed`, `swapAt`,
   `cancelPoints` and `values` (result multiset: value JSON, `undefined` or `error:<code>` with counts); with `swapTo`
   also `versionsSeen` (how many of the two expected values were returned, BND-032).
+- `resultsDigest` is the SHA-256 of the sorted distinct `canonical input JSON, tab, outcome` lines (canonical JSON
+  sorts object members), so runs agree exactly when each input got the same results, whatever the input order,
+  parallelism or repeats (HA-010 compares a sequential, a parallel and a reversed-input run).
 
 `TelemetryDriver` (`Drivers/TelemetryDriver.cs`, `TelemetryEntry.cs`, `OtlpDecoder.cs`) backs `telemetry.listen` and
 `telemetry.collect` (Stage 5.5, AD-12, R-13):

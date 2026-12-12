@@ -80,11 +80,12 @@ public static class HandlerErrors
 /// <param name="Row">The 1-based row, if known.</param>
 /// <param name="Col">The 1-based column, if known.</param>
 /// <param name="Details">The detail lines OPA prints under the message (a type error's <c>left  : number</c>); none when empty.</param>
-public sealed record ProductError(string Code, string Message, string? File = null, int? Row = null, int? Col = null, IReadOnlyList<string>? Details = null)
+/// <param name="Type">The name of the exception type the caller observed, such as <c>RegoEvalException</c>, when known.</param>
+public sealed record ProductError(string Code, string Message, string? File = null, int? Row = null, int? Col = null, IReadOnlyList<string>? Details = null, string? Type = null)
 {
     /// <summary>
-    /// Returns <c>{ code, message, location: { file, row, col }, details: [...] }</c>; <c>location</c> only when one is
-    /// known, <c>details</c> only when there are any.
+    /// Returns <c>{ code, message, location: { file, row, col }, details: [...], type }</c>; <c>location</c> only when one
+    /// is known, <c>details</c> only when there are any, <c>type</c> only when known.
     /// </summary>
     public OrderedMap ToMap()
     {
@@ -103,6 +104,11 @@ public sealed record ProductError(string Code, string Message, string? File = nu
         if (this.Details is { Count: > 0 } details)
         {
             map.Set("details", details.Cast<object?>().ToList());
+        }
+
+        if (this.Type is not null)
+        {
+            map.Set("type", this.Type);
         }
 
         return map;

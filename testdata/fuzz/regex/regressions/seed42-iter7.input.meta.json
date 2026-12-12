@@ -1,0 +1,5 @@
+{
+  "fixedIn": "#202",
+  "expectedOutcome": "error:rego_type_error",
+  "source": "Not a defect: added by PR #202 (harness Stage 6.4) as the observed outcome of a seeded run, reviewed in its PR. fuzz.run target: regex seed: 42, iteration 7 (the first generator output after the seeds). The regex.* builtins are not registered yet (PG-06), so the module fails to type-check; when PG-06 registers them this outcome changes and the meta is updated in that PR."
+}

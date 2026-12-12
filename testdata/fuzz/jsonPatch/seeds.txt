@@ -1,0 +1,5 @@
+"{\"builtin\": \"json.patch\", \"args\": [{\"a\": [1]}, [{\"op\": \"add\", \"path\": \"/a/-\", \"value\": 2}]]}"
+"{\"builtin\": \"json.patch\", \"args\": [{}, [{\"op\": \"remove\", \"path\": \"/x\"}]]}"
+"{\"builtin\": \"json.patch\", \"args\": [{\"a\": 1}, [{\"op\": \"move\", \"from\": \"/a\", \"path\": \"/a/b\"}]]}"
+"{\"builtin\": \"json.patch\", \"args\": [[], [{\"op\": \"bogus\", \"path\": \"\"}]]}"
+"{\"builtin\": \"json.patch\", \"args\": [{\"~\": 1}, [{\"op\": \"test\", \"path\": \"/~0\", \"value\": 1}]]}"

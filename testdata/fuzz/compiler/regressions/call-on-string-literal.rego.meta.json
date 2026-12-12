@@ -1,0 +1,5 @@
+{
+  "fixedIn": "#197 (9f23b7c)",
+  "expectedOutcome": "error:rego_parse_error",
+  "source": "AstLowererTests.Lower_CallOnALiteral_IsAParseErrorNotACrash: a call on a string literal in a rule body crashed lowering before compilation."
+}

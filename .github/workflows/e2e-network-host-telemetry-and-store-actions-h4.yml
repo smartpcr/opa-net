@@ -17,13 +17,18 @@
 # the built OpaNet.Acceptance.UnitTest output's product\ folder, publishes src/OpaNet.Designer.Host --no-build into a
 # TempDirFixture folder and runs the ci-only HostDriverProcessIntegrationTests as a child `dotnet test --no-build` run on
 # it (the child host binds 127.0.0.1:0).
+# Stage 5.6 H4 Case Switch On runs, once per test run, each acceptance project's default gate filter as a child
+# `dotnet test --no-build` run (TRX logger, journal and OPANET_E2E_FS_ROOT in a TempDirFixture), then
+# scripts/verify-acceptance-run.ps1 under pwsh over those results; it also runs the real httpstub.* and host.* handlers
+# in-process with steps read from the committed suites, and the built suiterun and GuardRules over the checkout, read-only.
 # GitHub-hosted runners only, nothing here publishes packages.
 # The only secret is the job's own GITHUB_TOKEN (permissions: packages: read), passed to NuGet as the credentials of
 # the GitHub Packages source in NuGet.config, which answers 401 to anonymous restores.
 #   - e2e: the Reqnroll scenarios of tests/Features/harness-IMPLEMENT-E2E-USING-/network-host-telemetry-and-store-actions-h4
 #          on both OSes, Debug and Release.
 # The plain solution gate (HttpStubDriverTests and LoopbackHttpFixtureTests included) runs once, in the build-and-test
-# job of build.yml (Setup "CI runner"), so this workflow does not run the gate a second time.
+# job of build.yml (Setup "CI runner"); this workflow runs it again only as the Stage 5.6 scenarios' evidence, never as
+# a gating step of its own.
 name: E2E - Network Host Telemetry and Store Actions H4
 
 on:

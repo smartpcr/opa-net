@@ -183,6 +183,11 @@ public sealed class FileSystemDriver : AcceptanceDriver
                     total += content.Length;
                 }
             }
+            else if (generated.Archive is { } archive)
+            {
+                WriteBytes(path, archive);
+                total = archive.Length;
+            }
             else
             {
                 WriteBytes(path, bytes);

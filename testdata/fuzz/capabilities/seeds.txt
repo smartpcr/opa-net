@@ -1,0 +1,7 @@
+"{\"builtins\": [{\"name\": \"count\", \"decl\": {\"type\": \"function\", \"args\": [{\"type\": \"any\"}], \"result\": {\"type\": \"number\"}}}, {\"name\": \"concat\", \"decl\": {\"type\": \"function\", \"args\": [{\"type\": \"string\"}, {\"type\": \"any\"}], \"result\": {\"type\": \"string\"}}}, {\"name\": \"startswith\", \"decl\": {\"type\": \"function\", \"args\": [{\"type\": \"string\"}, {\"type\": \"string\"}], \"result\": {\"type\": \"boolean\"}}}], \"features\": [\"rego_v1\"]}"
+"{\"builtins\": []}"
+"{\"builtins\": [{\"name\": \"nosuch.builtin\", \"decl\": {\"type\": \"function\", \"args\": [], \"result\": {\"type\": \"any\"}}}]}"
+"{\"builtins\": [{\"name\": \"abs\", \"decl\": {\"type\": \"function\", \"args\": [{\"type\": \"nosuch\"}], \"result\": {\"type\": \"any\"}}}]}"
+"{\"builtins\": [{\"name\": \"abs\"}]}"
+"{}"
+"[]"

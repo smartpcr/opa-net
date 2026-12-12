@@ -20,7 +20,7 @@ tests:
       CON-001 Parallel policy evaluation. OpaNet scenario(s): PAR-CON-03, E2E-P4-05. The echo and allow workers run as two
       concurrent batches of 16 tasks one after the other; each result is checked against the caller's own id by the query
       itself.
-    tags: [CON-001, p0, PAR-CON-03, E2E-P4-05, in-process, gate, new, cover, pending, stage-h4]
+    tags: [CON-001, p0, PAR-CON-03, E2E-P4-05, in-process, gate, new, cover, active, stage-h4]
     steps:
       - given: 'one RegoEngine with data.roles for ids 0 to 999 and module "echo := {\"id\": input.id, \"role\": data.roles[input.id]}"'
         action: fixture.workspace
@@ -108,7 +108,7 @@ tests:
     description: >-
       CON-002 Parallel prepared-query evaluation. OpaNet scenario(s): E2E-P4-05. The expected value null stands for an undefined
       result.
-    tags: [CON-002, p0, E2E-P4-05, in-process, gate, existing, cover, pending, stage-h4]
+    tags: [CON-002, p0, E2E-P4-05, in-process, gate, existing, cover, active, stage-h4]
     steps:
       - given: one PreparedQuery for "data.authz.allow"
         action: engine.build
@@ -181,7 +181,7 @@ tests:
     description: >-
       CON-005 Policy update during evaluation. OpaNet scenario(s): PAR-CON-04. engine.evalMany swaps once, half-way; swapping
       every 200 evaluations needs the proposed swapEvery parameter.
-    tags: [CON-005, p0, PAR-CON-04, in-process, gate, new, merge, pending, stage-h4]
+    tags: [CON-005, p0, PAR-CON-04, in-process, gate, new, merge, active, stage-h4]
     steps:
       - given: engines E1 and E2p that differ only in the policy and 32 workers evaluating through a shared engine reference
         action: engine.build
@@ -242,7 +242,7 @@ tests:
     description: >-
       CON-006 Data update during evaluation. OpaNet scenario(s): PAR-CON-04, E2E-P1-14. A 5 ms test builtin keeps evaluations
       in flight across the swap; engine.evalMany swaps once, half-way (proposal swapEvery).
-    tags: [CON-006, p0, PAR-CON-04, E2E-P1-14, in-process, gate, new, merge, pending, stage-h4]
+    tags: [CON-006, p0, PAR-CON-04, E2E-P1-14, in-process, gate, new, merge, active, stage-h4]
     steps:
       - given: engines E1 and E2d that differ only in data.meta.rev and 32 workers evaluating through a shared engine reference
         action: engine.build
@@ -261,6 +261,7 @@ tests:
               result: boolean
             behavior: sleepMs
             sleepMs: 5
+            returns: true
         data:
           meta:
             rev: r1
@@ -285,6 +286,7 @@ tests:
               result: boolean
             behavior: sleepMs
             sleepMs: 5
+            returns: true
         data:
           meta:
             rev: r2
@@ -317,7 +319,7 @@ tests:
             equals: 4000
   - name: con-007-bundle-activation-during-evaluation
     description: 'CON-007 Bundle activation during evaluation. OpaNet scenario(s): PAR-CON-04.'
-    tags: [CON-007, p0, PAR-CON-04, in-process, gate, new, merge, pending, stage-h4]
+    tags: [CON-007, p0, PAR-CON-04, in-process, gate, new, merge, active, stage-h4]
     steps:
       - given: bundles r1 and r2 whose policy and data both name their revision, built into engines E1 and E2 with AddBundle
         action: fixture.workspace
@@ -572,7 +574,7 @@ tests:
         action: core.noop
   - name: con-011-transaction-lock-contention
     description: 'CON-011 Transaction lock contention. OpaNet scenario(s): PAR-CON-06.'
-    tags: [CON-011, p0, PAR-CON-06, in-process, gate, new, merge, pending, stage-h4]
+    tags: [CON-011, p0, PAR-CON-06, in-process, gate, new, merge, active, stage-h4]
     steps:
       - given: an InMemoryStore with {"counter" 0}
         action: store.create
@@ -620,7 +622,7 @@ tests:
             equals: 16
   - name: con-012-deadlock-detection
     description: 'CON-012 Deadlock detection. OpaNet scenario(s): PAR-CON-06.'
-    tags: [CON-012, p0, PAR-CON-06, in-process, gate, new, merge, pending, stage-h4]
+    tags: [CON-012, p0, PAR-CON-06, in-process, gate, new, merge, active, stage-h4]
     steps:
       - given: an InMemoryStore
         action: store.create
@@ -668,7 +670,7 @@ tests:
         transaction: fresh
   - name: con-014-goroutine-leak-detection
     description: 'CON-014 Goroutine leak detection. OpaNet scenario(s): PAR-CON-07.'
-    tags: [CON-014, p1, PAR-CON-07, in-process, gate, new, merge, pending, stage-h4]
+    tags: [CON-014, p1, PAR-CON-07, in-process, gate, new, merge, active, stage-h4]
     steps:
       - given: a prepared query calling the cancellation-aware test builtin test.block() and a baseline thread count
         action: engine.build

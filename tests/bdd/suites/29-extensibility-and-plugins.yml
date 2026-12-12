@@ -551,7 +551,7 @@ tests:
     description: >-
       PLG-017 Custom built-in cancellation. OpaNet scenario(s): E2E-P4-11. caps.json declares the test-only builtin test.block
       on top of the supported profile.
-    tags: [PLG-017, p0, E2E-P4-11, in-process, gate, existing, cover, pending, stage-h4]
+    tags: [PLG-017, p0, E2E-P4-11, in-process, gate, existing, cover, pending, stage-pg-20]
     setup:
       - action: fixture.workspace
       - action: cli.run

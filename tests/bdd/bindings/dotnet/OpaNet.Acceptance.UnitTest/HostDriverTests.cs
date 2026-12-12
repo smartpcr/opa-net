@@ -240,6 +240,39 @@ public sealed class HostDriverTests
     }
 
     [TestMethod]
+    public void Lsp_WaitForNotificationCount_WaitsForTheCompilePublishAfterTheSyntaxOne()
+    {
+        // PAR-007: didOpen publishes syntax diagnostics at once and the unsafe-variable error only after the compile.
+        this.Step("case.begin");
+        this.Step("host.start");
+        this.Step("host.lsp", "method: initialize\nparams: { capabilities: {} }");
+        this.Failing("host.lsp", "method: initialized\nnotification: true\nwaitForNotificationCount: 2")
+            .Message.Should().Contain("'waitForNotificationCount' needs 'waitForNotification'");
+        this.Step("host.lsp", "method: initialized\nnotification: true\nparams: {}");
+
+        var opened = this.Step(
+            "host.lsp",
+            "method: textDocument/didOpen\nnotification: true\nwaitForNotification: textDocument/publishDiagnostics\nwaitForNotificationCount: 2\n"
+            + "params: { textDocument: { uri: 'file:///w/p.rego', languageId: rego, version: 1, text: \"package p\\n\\nx := y\\n\" } }");
+
+        var published = ((List<object?>)opened.Value("notifications")!).OfType<OrderedMap>()
+            .Where(n => (string?)n.Value("method") == "textDocument/publishDiagnostics")
+            .Select(n => (List<object?>)((OrderedMap)n.Value("params")!).Value("diagnostics")!)
+            .ToList();
+        published.Should().HaveCount(2);
+        published[0].Should().BeEmpty("the document parses");
+        published[1].Should().NotBeEmpty("the compile reports the unsafe variable y");
+
+        // A suite cannot filter by method, so it indexes into `waited`, which holds only the waited-for publishes.
+        var waited = ((List<object?>)opened.Value("waited")!).Cast<OrderedMap>().ToList();
+        waited.Select(n => (string?)n.Value("method")).Should().AllBe("textDocument/publishDiagnostics");
+        waited.Select(n => (List<object?>)((OrderedMap)n.Value("params")!).Value("diagnostics")!)
+            .Should().BeEquivalentTo(published, o => o.WithStrictOrdering());
+        this.Step("host.lsp", "method: shutdown").Has("waited")
+            .Should().BeFalse("without waitForNotification there is nothing waited for");
+    }
+
+    [TestMethod]
     public void Lsp_SessionLeftOpen_IsClosedByCaseEnd()
     {
         this.Step("case.begin");
@@ -343,6 +376,31 @@ public sealed class HostDriverTests
         this.Failing("host.start", "services: { bogus: 1 }").Message.Should().Contain("host.start.services.bogus");
         this.Failing("host.start", "mode: process\nservices: { timeProvider: fake, autoAdvanceMs: 100 }").Message.Should().Contain("testServer only");
         this.run.Cases.Values.Single().Items.Should().NotContainKey(HostDriver.ItemKey);
+    }
+
+    // D-46 (b): a CPU-bound evaluation reads no time, so AutoAdvanceAmount alone never fires EvalEndpoints' fake-time
+    // deadline; host.request advances the auto-advancing host's clock while the request is in flight. The control host
+    // (fake time, no autoAdvanceMs) advances nothing: the same query there is cut only by the step's own cancelAfterMs.
+    [TestMethod]
+    public void Request_OnAnAutoAdvancingHost_AdvancesFakeTimeWhileInFlight_SoTheDeadlineFires()
+    {
+        const string Cpu = "method: POST\npath: /api/v1/eval\njson: { query: 'count([1 | some i in numbers.range(1, 10000); some j in numbers.range(1, 10000)])', timeoutMs: 100 }";
+        this.Step("case.begin");
+        this.Step("host.start", "services: { timeProvider: fake, autoAdvanceMs: 100 }");
+        this.Entry().AdvancingClock.Should().NotBeNull();
+        this.Entry().AdvanceStep.Should().Be(TimeSpan.FromMilliseconds(100));
+
+        var cpu = this.Step("host.request", Cpu);
+
+        cpu.Value("status").Should().Be(408L, (string?)cpu.Value("body"));
+        cpu.Value("body").Should().BeOfType<string>().Which.Should().Contain("eval_cancel_error");
+        this.Step("host.stop");
+
+        this.Step("host.start", "services: { timeProvider: fake }");
+        this.Entry().AdvancingClock.Should().BeNull("a host without autoAdvanceMs advances nothing");
+        var control = this.Step("host.request", Cpu + "\ncancelAfterMs: 300");
+
+        control.Value("cancelled").Should().Be(true, "fake time that never moves never fires the deadline");
     }
 
     [TestMethod]

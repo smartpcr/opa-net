@@ -17,7 +17,7 @@ tests:
     description: >-
       POL-001 Create new policy. OpaNet scenario(s): E2E-P7-11, PAR-DES-01. Split under ID-10: the OPA server policies API
       part (PAR-SRV-04) is the out case pol-001-create-new-policy-scope-gated.
-    tags: [POL-001, p0, E2E-P7-11, PAR-DES-01, designer-host, local-fs, gate, new, cover, pending, stage-h4]
+    tags: [POL-001, p0, E2E-P7-11, PAR-DES-01, designer-host, local-fs, gate, new, cover, active, stage-h4]
     steps:
       - given: DesignerHostFactory with default options and an empty HostWorkspace "{ws}"
         action: fixture.workspace
@@ -98,7 +98,7 @@ tests:
     description: >-
       POL-002 Retrieve policy by ID. OpaNet scenario(s): PAR-DES-01. Split under ID-10: the OPA server policies API part
       (PAR-SRV-04) is the out case pol-002-retrieve-policy-by-id-scope-gated.
-    tags: [POL-002, p0, PAR-DES-01, designer-host, local-fs, gate, new, cover, pending, stage-h4]
+    tags: [POL-002, p0, PAR-DES-01, designer-host, local-fs, gate, new, cover, active, stage-h4]
     steps:
       - given: '"example.rego" was saved in workspace "{ws}" with S1 and etag E1'
         action: fixture.workspace
@@ -180,7 +180,7 @@ tests:
     description: >-
       POL-004 Update existing policy. OpaNet scenario(s): E2E-P7-11, PAR-DES-01. Split under ID-10: the OPA server policies
       API part (PAR-SRV-04) is the out case pol-004-update-existing-policy-scope-gated.
-    tags: [POL-004, p0, E2E-P7-11, PAR-DES-01, designer-host, local-fs, gate, new, cover, pending, stage-h4]
+    tags: [POL-004, p0, E2E-P7-11, PAR-DES-01, designer-host, local-fs, gate, new, cover, active, stage-h4]
     steps:
       - given: '"example.rego" was saved in workspace "{ws}" with S1 and etag E1'
         action: fixture.workspace
@@ -280,7 +280,7 @@ tests:
     description: >-
       POL-005 Delete policy. OpaNet scenario(s): E2E-P7-13, PAR-DES-01. Split under ID-10: the OPA server policies API part
       (PAR-SRV-04) is the out case pol-005-delete-policy-scope-gated.
-    tags: [POL-005, p0, E2E-P7-13, PAR-DES-01, designer-host, local-fs, gate, new, cover, pending, stage-h4]
+    tags: [POL-005, p0, E2E-P7-13, PAR-DES-01, designer-host, local-fs, gate, new, cover, active, stage-h4]
     steps:
       - given: '"example.rego" with S1 and "lib.rego" with "package lib" and "ok := true" are saved in workspace "{ws}"'
         action: fixture.workspace
@@ -609,7 +609,7 @@ tests:
     description: >-
       POL-010 Delete nonexistent policy. OpaNet scenario(s): PAR-DES-01. Split under ID-10: the OPA server policies API part
       (PAR-SRV-04) is the out case pol-010-delete-nonexistent-policy-scope-gated.
-    tags: [POL-010, p1, PAR-DES-01, designer-host, local-fs, gate, new, cover, pending, stage-h4]
+    tags: [POL-010, p1, PAR-DES-01, designer-host, local-fs, gate, new, cover, active, stage-h4]
     steps:
       - given: an empty HostWorkspace "{ws}"
         action: fixture.workspace
@@ -663,7 +663,7 @@ tests:
       (gaps recorded in 06.proposals.md). Split under ID-10 (tech-spec section 3.3): the concurrent designer load needs
       load.run, which stays an out-of-scope stub under NG-8, and is the out case
       pol-011-update-policy-while-queries-are-running-scope-gated.
-    tags: [POL-011, p0, E2E-P4-05, PAR-CON-01, in-process, designer-host, gate, new, merge, pending, stage-h4]
+    tags: [POL-011, p0, E2E-P4-05, PAR-CON-01, in-process, designer-host, gate, new, merge, active, stage-h4]
     steps:
       - given: 'engine A from "package d" with "decision := {\"rev\": \"r1\", \"v\": data.cfg.v}" and data {"cfg": {"v": "r1"}}'
         action: engine.build

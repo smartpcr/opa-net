@@ -138,7 +138,7 @@ tests:
         action: core.noop
   - name: sec-009-rest-api-authorization
     description: 'SEC-009 REST API authorization. OpaNet scenario(s): PAR-SEC-02.'
-    tags: [SEC-009, p0, PAR-SEC-02, designer-host, gate, new, cover, pending, stage-h4]
+    tags: [SEC-009, p0, PAR-SEC-02, designer-host, gate, new, cover, active, stage-h4]
     steps:
       - given: the designer host with default configuration and workspace "{ws}" holding "authz.rego" = "package authz\n"
           with etag "E1"
@@ -896,7 +896,7 @@ tests:
             equals: 3
   - name: sec-021-restrict-unavailable-built-ins
     description: 'SEC-021 Restrict unavailable built-ins. OpaNet scenario(s): E2E-P3-02, E2E-P7-09.'
-    tags: [SEC-021, p0, E2E-P3-02, E2E-P7-09, in-process, gate, existing, cover, pending, stage-h4]
+    tags: [SEC-021, p0, E2E-P3-02, E2E-P7-09, in-process, gate, existing, cover, active, stage-h4]
     steps:
       - given: the default supported capabilities, which do not include "crypto.sha256" in this release
         action: engine.build
@@ -1027,7 +1027,7 @@ tests:
             isFalse: true
   - name: sec-023-untrusted-input-cannot-change-policy-semantics
     description: 'SEC-023 Untrusted input cannot change policy semantics. OpaNet scenario(s): PAR-SEC-05.'
-    tags: [SEC-023, p0, PAR-SEC-05, in-process, gate, new, cover, pending, stage-h4]
+    tags: [SEC-023, p0, PAR-SEC-05, in-process, gate, new, cover, active, stage-h4]
     examples:
       - input: '{"user": {"role": "user\" }\nallow if { true"}}'
       - input: '{"user": {"role": "user"}, "data": {"admins": ["mallory"]}}'
@@ -1095,7 +1095,7 @@ tests:
       E2E-P7-09, E2E-P7-10. The /healthz probe is sent after the cancelled evaluation, not while it runs: the catalog has
       no action that holds one request in flight while another is sent (proposal host.request background).
     tags: [SEC-024, p0, PAR-SEC-06, E2E-P4-11, E2E-P2-08, E2E-P4-12, E2E-P7-07, E2E-P7-09, E2E-P7-10, designer-host, gate,
-      new, cover, pending, stage-h4]
+      new, cover, active, stage-h4]
     steps:
       - given: the designer host with a FakeTimeProvider
         action: host.start
@@ -1407,7 +1407,7 @@ tests:
       SEC-028 Tenant data isolation in hosting architecture. OpaNet scenario(s): PAR-SEC-08, E2E-P7-12. The three evaluation
       mixes run as three concurrent batches one after another rather than interleaved in one batch: engine.evalMany drives
       one engine per call (proposal engine.evalMany engines).
-    tags: [SEC-028, p0, PAR-SEC-08, E2E-P7-12, designer-host, gate, new, cover, pending, stage-h4]
+    tags: [SEC-028, p0, PAR-SEC-08, E2E-P7-12, designer-host, gate, new, cover, active, stage-h4]
     steps:
       - given: engines A and B built from "package t\nsecret := data.tenant.secret" with secrets "sa" and "sb"
         action: engine.build

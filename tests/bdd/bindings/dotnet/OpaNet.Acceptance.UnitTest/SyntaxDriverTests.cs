@@ -218,5 +218,9 @@ public sealed class SyntaxDriverTests
         public IProductDesignerHost StartDesignerHost(DesignerHostSpec spec) => throw new InvalidOperationException("designer host broke");
 
         public FuzzRunOutcome RunFuzz(FuzzRunSpec spec) => throw new NotSupportedException();
+
+        public IReadOnlyList<string> FuzzTargetNames => throw new NotSupportedException();
+
+        public IReadOnlyList<FuzzProgram> GenerateFuzzPrograms(int seed, int count) => throw new NotSupportedException();
     }
 }

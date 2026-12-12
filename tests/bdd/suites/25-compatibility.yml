@@ -1025,7 +1025,7 @@ tests:
   - name: cpt-018-utf-8-and-unicode-interoperability
     description: >-
       CPT-018 UTF-8 and Unicode interoperability. OpaNet scenario(s): E2E-P1-13, E2E-P2-09, E2E-P4-14, E2E-P4-18, E2E-P2-10.
-    tags: [CPT-018, p1, E2E-P1-13, E2E-P2-09, E2E-P4-14, E2E-P4-18, E2E-P2-10, in-process, gate, existing, cover, pending, stage-h4]
+    tags: [CPT-018, p1, E2E-P1-13, E2E-P2-09, E2E-P4-14, E2E-P4-18, E2E-P2-10, in-process, gate, existing, cover, pending, stage-pg-18]
     setup:
       - action: fixture.workspace
       - action: fixture.copy

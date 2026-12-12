@@ -287,7 +287,7 @@ tests:
     description: >-
       SDK-007 Reuse prepared query with different inputs. OpaNet scenario(s): E2E-P4-05. An expected value of null in engine.evalMany
       expect stands for an undefined result.
-    tags: [SDK-007, p0, E2E-P4-05, in-process, gate, existing, cover, pending, stage-h4]
+    tags: [SDK-007, p0, E2E-P4-05, in-process, gate, existing, cover, active, stage-h4]
     steps:
       - given: one PreparedQuery for "data.authz.allow"
         action: engine.build
@@ -332,7 +332,7 @@ tests:
     description: >-
       SDK-008 Execute prepared query concurrently. OpaNet scenario(s): E2E-P4-05. An expected value of null in engine.evalMany
       expect stands for an undefined result.
-    tags: [SDK-008, p0, E2E-P4-05, in-process, gate, existing, cover, pending, stage-h4]
+    tags: [SDK-008, p0, E2E-P4-05, in-process, gate, existing, cover, active, stage-h4]
     steps:
       - given: one PreparedQuery for "data.authz.allow"
         action: engine.build
@@ -377,7 +377,7 @@ tests:
             equals: 0
   - name: sdk-009-cancel-evaluation-using-go-context
     description: 'SDK-009 Cancel evaluation using Go context. OpaNet scenario(s): E2E-P4-11, PAR-EMB-04.'
-    tags: [SDK-009, p0, E2E-P4-11, PAR-EMB-04, in-process, gate, new, cover, pending, stage-h4]
+    tags: [SDK-009, p0, E2E-P4-11, PAR-EMB-04, in-process, gate, new, cover, active, stage-h4]
     steps:
       - given: the test-only builtin "test.block()" that waits on BuiltinContext.CancellationToken, declared through a custom
           capabilities file
@@ -458,7 +458,7 @@ tests:
             equals: cancelled
   - name: sdk-010-configure-evaluation-timeout
     description: 'SDK-010 Configure evaluation timeout. OpaNet scenario(s): E2E-P4-11.'
-    tags: [SDK-010, p0, E2E-P4-11, in-process, gate, existing, cover, pending, stage-h4]
+    tags: [SDK-010, p0, E2E-P4-11, in-process, gate, existing, cover, active, stage-h4]
     steps:
       - given: the test-only builtin "test.block()" and EvalOptions.Timeout = 100 ms driven by a fake TimeProvider
         action: engine.build
@@ -677,7 +677,7 @@ tests:
     description: >-
       SDK-015 Initialize multiple isolated instances. OpaNet scenario(s): PAR-EMB-10. An expected value of null in engine.evalMany
       expect stands for an undefined result.
-    tags: [SDK-015, p0, PAR-EMB-10, in-process, gate, new, merge, pending, stage-h4]
+    tags: [SDK-015, p0, PAR-EMB-10, in-process, gate, new, merge, active, stage-h4]
     steps:
       - given: engine A (default v2, "negation.rego", data mode "a")
         action: engine.build
@@ -871,7 +871,7 @@ tests:
             equals: 0
   - name: sdk-017-verify-goroutine-cleanup
     description: 'SDK-017 Verify goroutine cleanup. OpaNet scenario(s): PAR-EMB-11.'
-    tags: [SDK-017, p1, PAR-EMB-11, in-process, gate, new, cover, pending, stage-h4]
+    tags: [SDK-017, p1, PAR-EMB-11, in-process, gate, new, cover, active, stage-h4]
     steps:
       - given: an ActivityListener on "OpaNet.Rego"
         action: telemetry.listen
@@ -939,7 +939,7 @@ tests:
   - name: sdk-018-verify-resource-cleanup-after-initialization-failure
     description: >-
       SDK-018 Verify resource cleanup after initialization failure. OpaNet scenario(s): PAR-REL-04.
-    tags: [SDK-018, p1, PAR-REL-04, local-fs, gate, new, cover, pending, stage-h4]
+    tags: [SDK-018, p1, PAR-REL-04, local-fs, gate, new, cover, active, stage-h4]
     steps:
       - given: a TempDirFixture with "corrupt.tar.gz" holding the ASCII bytes "not a gzip" and a bundle directory "bad/" with
           an unparsable "p.rego"
@@ -1019,7 +1019,7 @@ tests:
   - name: sdk-019-propagate-metrics-and-tracing
     description: >-
       SDK-019 Propagate metrics and tracing. OpaNet scenario(s): E2E-P4-19, E2E-P7-15, E2E-P7-08.
-    tags: [SDK-019, p1, E2E-P4-19, E2E-P7-15, E2E-P7-08, in-process, designer-host, gate, existing, cover, pending, stage-h4]
+    tags: [SDK-019, p1, E2E-P4-19, E2E-P7-15, E2E-P7-08, in-process, designer-host, gate, existing, cover, active, stage-h4]
     steps:
       - given: an ActivityListener and a MeterListener subscribed to "OpaNet.Rego"
         action: telemetry.listen
