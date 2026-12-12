@@ -27,8 +27,10 @@
 # AmbientRunnerFileCommands.Isolate, round-trips `suiterun ledger apply --reopen`/`--activate stage-h2` over #170's merge
 # 77a0033 read with git show (fetch-depth: 0), runs the H2 case-switch feature as a child `dotnet test --no-build` with
 # GITHUB_ENV naming a sentinel, scans tests/e2e and tests/Steps with git only, runs verify-gate-legs.Tests.ps1 in a child
-# pwsh, and checks the TRX of a child full E2E run (all scenarios but its own; .forge/e2e-full/e2e-full.trx when a local
-# run left a fresh one, D-41 (e)), which adds a full E2E run's time to every leg. No job reads a hosted run (D-37 (b)).
+# pwsh, and checks that no test of the suite is the removed record scenario; the full-run TRX check reads
+# .forge/e2e-full/e2e-full.trx, which only the stage's local full run writes (D-41 (e)), so a hosted leg, with no .forge
+# folder, leaves that TRX's outcomes to the stage agent and its own TRX to verify-gate-legs.ps1. No step starts a full
+# E2E run. No job reads a hosted run (D-37 (b)).
 # No scenario skips.
 # GitHub-hosted runners only, nothing here publishes packages.
 # The only secret is the job's own GITHUB_TOKEN (permissions: packages: read), passed to NuGet as the credentials of
