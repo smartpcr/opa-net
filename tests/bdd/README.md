@@ -490,7 +490,9 @@ Every suite runs `case.begin` in `beforeEach` and `case.end` in `afterEach` (the
   `<index mod N>`, `{ wrapIn, keys: 0..n, value: role, adminEvery }` as an array indexed by key, or
   `{ field, keys: a..b, distinct }` with integer keys), `module`
   (`count`; shape `package`, `rule`, `guard` with a `<value>` placeholder, `include`, `distinctValues`), `policySet`
-  (shape `source: benchmark`) and `bundle` (a seeded one-root `.tar.gz` at `path`); any other
+  (shape `source: benchmark`) and `bundle` (a seeded one-root `.tar.gz` at `path`, with tar times, owners and modes
+  fixed and the gzip header's OS byte set to `0xFF`, "unknown", rather than the build platform, so its SHA-256 is
+  pinned in `FileSystemDriverTests`); any other
   kind or shape key fails the step until a stage implements it, and so does a `package`, `rule` or `guard` that is not
   a non-empty string.
 - `fs.list` returns paths with `/`, sorted ordinally, on both OSes (folders or `.tar.gz` entries; a missing path lists

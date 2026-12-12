@@ -6,6 +6,8 @@
 
 namespace OpaNet.Acceptance.UnitTest;
 
+using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Text;
 using Bdd.Suite.Actions;
 using Bdd.Suite.Model;
@@ -23,6 +25,9 @@ using OpaNet.TestFixtures;
 [TestClass]
 public sealed class FileSystemDriverTests
 {
+    private const string BundleTarSha256 = "e9f70fbc90cef719e8e6bbeb7de70d870d93b76ed4a13d169ccf23d5bb81af16";
+    private const string BundleArchiveSha256 = "283d4f824719bcbd2f84815d69129449a0adf46fdeca97d728bedab1e42bede2";
+
     private static readonly Dictionary<string, Func<ActionRequest, object?>> Handlers = new(StringComparer.Ordinal)
     {
         ["case.begin"] = OpaNetActions.CaseBegin,
@@ -182,17 +187,32 @@ public sealed class FileSystemDriverTests
     {
         this.Step("case.begin");
         var hashes = new List<string>();
+        var path = string.Empty;
         for (var i = 0; i < 2; i++)
         {
             this.Step("fixture.workspace");
             var bundle = this.Step("fixture.generate", "kind: bundle\nseed: 42\npath: b.tar.gz");
+            path = bundle.Text("path")!;
             ((List<object?>)bundle.Value("value")!).Should().Equal(".manifest", "generated/data.json", "generated/policy.rego");
-            bundle.Value("bytes").Should().Be(new FileInfo(bundle.Text("path")!).Length);
+            bundle.Value("bytes").Should().Be(new FileInfo(path).Length);
             hashes.Add(this.Step("fs.read", "path: b.tar.gz").Text("sha256")!);
         }
 
         hashes[0].Should().Be(hashes[1]);
         ((List<object?>)this.Step("fs.list", "path: b.tar.gz").Value("entries")!).Should().Equal(".manifest", "generated/data.json", "generated/policy.rego");
+
+        // Pinned so the Windows and Linux legs prove the same bytes: the gzip header carries no time and OS 0xFF
+        // ("unknown") rather than the build platform, and the tar inside and the whole archive hash to fixed values.
+        var archive = File.ReadAllBytes(path);
+        archive.Take(10).Should().Equal(new byte[] { 0x1F, 0x8B, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF });
+        using var tar = new MemoryStream();
+        using (var gzip = new GZipStream(new MemoryStream(archive), CompressionMode.Decompress))
+        {
+            gzip.CopyTo(tar);
+        }
+
+        Convert.ToHexStringLower(SHA256.HashData(tar.ToArray())).Should().Be(BundleTarSha256);
+        hashes[0].Should().Be(BundleArchiveSha256);
     }
 
     [TestMethod]

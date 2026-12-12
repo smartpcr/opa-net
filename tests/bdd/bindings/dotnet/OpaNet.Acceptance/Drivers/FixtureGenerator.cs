@@ -40,6 +40,8 @@ public sealed partial class FixtureGenerator
     private const string TokenAlphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
     private const int PaddingTokenLength = 64;
     private const int MaxKeys = 1_000_000;
+    private const int GzipOsByteOffset = 9;
+    private const byte GzipOsUnknown = 0xFF;
 
     private static readonly string[] LayoutKeys = ["array", "element", "wrapIn", "keys", "value", "adminEvery", "field", "distinct"];
 
@@ -252,7 +254,8 @@ public sealed partial class FixtureGenerator
     }
 
     // A one-root bundle whose rules read input.id, input.name and input.score (the default json items) and a seeded
-    // threshold from its data; written in BundleWriter's archive format, so the same seed gives the same bytes.
+    // threshold from its data; written in BundleWriter's archive format with fixed tar metadata and a fixed gzip OS
+    // byte, so the same seed gives the same bytes.
     private GeneratedFixture Bundle()
     {
         this.Shape();
@@ -296,7 +299,11 @@ public sealed partial class FixtureGenerator
             }
         }
 
-        return new GeneratedFixture(string.Empty, entries.Select(e => (object?)e.Key).ToList(), Archive: archive.ToArray());
+        // GZipStream writes the build platform into the gzip header's OS byte (0x0A on Windows, 0x03 on Linux); pin it
+        // to 0xFF, "unknown" in RFC 1952, so the archive is the same on every OS.
+        var bytes = archive.ToArray();
+        bytes[GzipOsByteOffset] = GzipOsUnknown;
+        return new GeneratedFixture(string.Empty, entries.Select(e => (object?)e.Key).ToList(), Archive: bytes);
     }
 
     // The record layouts of kinds json and input, sized by count only.
