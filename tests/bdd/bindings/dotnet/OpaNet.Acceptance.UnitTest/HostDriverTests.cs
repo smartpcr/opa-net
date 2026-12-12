@@ -120,6 +120,18 @@ public sealed class HostDriverTests
     }
 
     [TestMethod]
+    public void Request_JsonBody_DeeperThanAJsonDocumentsDefault_ReachesTheHost()
+    {
+        this.Step("case.begin");
+        this.Step("host.start");
+        var nested = new string('[', 100) + new string(']', 100);
+
+        var response = this.Step("host.request", $"method: POST\npath: /api/v1/eval\njson: {{ query: 'true', input: {nested} }}");
+
+        response.Value("status").Should().Be(200L, (string?)response.Value("body"));
+    }
+
+    [TestMethod]
     public async Task ProcessHost_AfterDisposal_KeepsItsExitState_AndStopsOnlyOnce()
     {
         // Regression: disposal released the Process, then HostEntry.StillRunning (ResourceStack's running check) and a
@@ -209,9 +221,82 @@ public sealed class HostDriverTests
         entry.StillRunning.Should().BeFalse();
         this.Failing("host.request", "path: /healthz").Message.Should().Contain("no designer host is running");
         this.Failing("host.lsp", "method: initialize").Message.Should().Contain("no designer host is running");
-        this.Failing("host.stop", string.Empty).Message.Should().Contain("no designer host is running");
         var end = this.Step("case.end");
         end.Value("disposed").Should().Be(0L, "host.stop already released the host");
+    }
+
+    // D-44 (d): stop, start, stop, stop - the restart gets a new host, the last stop is a cleanup no-op, and host.stop
+    // in a case that never started a host fails.
+    [TestMethod]
+    public void Stop_AllowsARestart_AndACleanupStop_ButFailsInACaseThatStartedNoHost()
+    {
+        this.Step("case.begin");
+        this.Step("host.start");
+        var first = this.Entry();
+        this.Step("host.stop").Value("exitCode").Should().Be(0L);
+
+        var restarted = this.Step("host.start");
+
+        restarted.Value("started").Should().Be(true);
+        var second = this.Entry();
+        second.Should().NotBeSameAs(first);
+        this.Step("host.request", "path: /healthz").Value("status").Should().Be(200L);
+        var stopped = this.Step("host.stop", "mode: graceful");
+        stopped.Value("exitCode").Should().Be(0L);
+        second.StillRunning.Should().BeFalse();
+
+        var cleanup = this.Step("host.stop");
+
+        cleanup.Keys.Should().Equal("exitCode", "durationMs");
+        cleanup.Value("exitCode").Should().Be(stopped.Value("exitCode"));
+        cleanup.Value("durationMs").Should().Be(0L);
+        var end = this.Step("case.end");
+        end.Value("disposed").Should().Be(0L, "both hosts were stopped by host.stop");
+        ((List<object?>)end.Value("leaks")!).Should().BeEmpty();
+
+        this.Step("case.begin");
+        this.Failing("host.stop", string.Empty).Message.Should().Contain("no designer host was started in this case");
+    }
+
+    // D-44 (c): services.customBuiltins registers test.ok in the host's engines, and services.autoAdvanceMs advances
+    // the fake TimeProvider on each read, so EvalEndpoints' GetTimestamp/GetElapsedTime sees whole steps of it.
+    [TestMethod]
+    public void Start_ServicesCustomBuiltinsAndAutoAdvance_ReachTheHostsEvaluations()
+    {
+        const string TestOk = "[{ name: test.ok, decl: { args: [], result: boolean }, behavior: return, returns: true }]";
+        const string Eval = "method: POST\npath: /api/v1/eval\njson: { query: data.t.ok, modules: [{ path: t.rego, text: \"package t\\n\\nok := test.ok()\\n\" }] }";
+        this.Step("case.begin");
+        this.Step("host.start", $"services: {{ timeProvider: fake, autoAdvanceMs: 100, customBuiltins: {TestOk} }}");
+        this.Entry().Probe!.Names.Should().Equal("test.ok");
+
+        var advanced = this.Step("host.request", Eval);
+
+        advanced.Value("status").Should().Be(200L, (string?)advanced.Value("body"));
+        var json = (OrderedMap)advanced.Value("json")!;
+        ((IList<object?>)json.Value("results")!).Should().Equal(true);
+        var durationMs = Convert.ToDouble(json.Value("durationMs"), System.Globalization.CultureInfo.InvariantCulture);
+        durationMs.Should().BeGreaterThanOrEqualTo(100);
+        (durationMs % 100).Should().Be(0, "every fake-time read advances by exactly autoAdvanceMs");
+        this.Step("host.stop");
+
+        this.Step("host.start", $"services: {{ timeProvider: fake, customBuiltins: {TestOk} }}");
+        var control = this.Step("host.request", Eval);
+
+        control.Value("status").Should().Be(200L, (string?)control.Value("body"));
+        var controlJson = (OrderedMap)control.Value("json")!;
+        ((IList<object?>)controlJson.Value("results")!).Should().Equal(true);
+        Convert.ToDouble(controlJson.Value("durationMs"), System.Globalization.CultureInfo.InvariantCulture).Should().Be(0, "fake time that never advances");
+        this.Step("host.stop");
+
+        this.Failing("host.start", "services: { autoAdvanceMs: 100 }").Message.Should().Contain("services.autoAdvanceMs").And.Contain("timeProvider: fake");
+        this.Failing("host.start", "services: { advanceTimeMs: 5, autoAdvanceMs: 100 }").Message.Should().Contain("services.autoAdvanceMs");
+        this.Failing("host.start", "services: { timeProvider: fake, autoAdvanceMs: -1 }").Message.Should().Contain("services.autoAdvanceMs");
+        this.Failing("host.start", "services: { customBuiltins: test.ok }").Message.Should().Contain("services.customBuiltins");
+        this.Failing("host.start", "services: { customBuiltins: [{ name: test.ok, decl: { args: [], result: boolean } }] }")
+            .Message.Should().Contain("services.customBuiltins[0].behavior");
+        this.Failing("host.start", "services: { bogus: 1 }").Message.Should().Contain("host.start.services.bogus");
+        this.Failing("host.start", "mode: process\nservices: { timeProvider: fake, autoAdvanceMs: 100 }").Message.Should().Contain("testServer only");
+        this.run.Cases.Values.Single().Items.Should().NotContainKey(HostDriver.ItemKey);
     }
 
     [TestMethod]

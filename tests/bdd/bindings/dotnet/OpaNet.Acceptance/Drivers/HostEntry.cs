@@ -24,11 +24,15 @@ public sealed class HostEntry : IAsyncDisposable
     private int stopped;
 
     /// <summary>Initializes a new instance of the <see cref="HostEntry"/> class over an in-memory host.</summary>
-    public HostEntry(IProductDesignerHost server, string? workspaceRoot)
+    /// <param name="server">The host.</param>
+    /// <param name="workspaceRoot">The workspace root the host was given, if any.</param>
+    /// <param name="probe">The probe of the host's <c>services.customBuiltins</c>, disposed with the host.</param>
+    public HostEntry(IProductDesignerHost server, string? workspaceRoot, TestBuiltinProbe? probe = null)
     {
         this.Server = server ?? throw new ArgumentNullException(nameof(server));
         this.BaseAddress = server.BaseAddress;
         this.WorkspaceRoot = workspaceRoot;
+        this.Probe = probe;
     }
 
     /// <summary>Initializes a new instance of the <see cref="HostEntry"/> class over a listening host process.</summary>
@@ -50,6 +54,9 @@ public sealed class HostEntry : IAsyncDisposable
 
     /// <summary>Gets the workspace root the host was given, if any.</summary>
     public string? WorkspaceRoot { get; }
+
+    /// <summary>Gets the probe of the host's test builtins, or <see langword="null"/>.</summary>
+    public TestBuiltinProbe? Probe { get; }
 
     /// <summary>Gets the open <c>host.lsp</c> sessions by name.</summary>
     public ConcurrentDictionary<string, LspSession> Sessions { get; } = new(StringComparer.Ordinal);
@@ -108,6 +115,7 @@ public sealed class HostEntry : IAsyncDisposable
         }
 
         await this.Server!.DisposeAsync().ConfigureAwait(false);
+        this.Probe?.Dispose();
         return 0;
     }
 

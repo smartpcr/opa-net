@@ -93,12 +93,22 @@ public interface IProductDesignerHost : IAsyncDisposable
 
 /// <summary>A <c>host.start</c> <c>mode: testServer</c> request.</summary>
 /// <param name="Settings">In-memory configuration overrides, such as <c>Workspace:Root</c> and <c>Designer:*</c>.</param>
-/// <param name="Seams">The builtin services the host's evaluation engines get, and the fake <c>TimeProvider</c>.</param>
+/// <param name="Seams">
+/// The builtin services the host's evaluation engines get, and the fake <c>TimeProvider</c> (with any
+/// <c>services.autoAdvanceMs</c> already set as its <c>AutoAdvanceAmount</c>, D-44 (c)).
+/// </param>
 /// <param name="WebRootPath">The static-file root, or <see langword="null"/> for the host project's <c>wwwroot</c>.</param>
+/// <param name="TestBuiltins">
+/// <c>services.customBuiltins</c> (D-17 (b), D-44 (c)): registered and declared in every evaluation engine the host
+/// builds, through an <c>EvalEngineCustomization</c>.
+/// </param>
+/// <param name="Probe">Records test builtin entries; required when <paramref name="TestBuiltins"/> is non-empty.</param>
 public sealed record DesignerHostSpec(
     IReadOnlyDictionary<string, string?> Settings,
     ServiceSeams Seams,
-    string? WebRootPath = null);
+    string? WebRootPath = null,
+    IReadOnlyList<TestBuiltinSpec>? TestBuiltins = null,
+    Drivers.TestBuiltinProbe? Probe = null);
 
 /// <summary>
 /// A built engine (<c>RegoEngine</c>) on the product side. <see cref="IDisposable.Dispose"/> drops the bridge's

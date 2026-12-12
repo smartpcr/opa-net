@@ -6,6 +6,7 @@
 
 namespace OpaNet.Acceptance.Drivers;
 
+using System.Collections;
 using System.Diagnostics;
 using System.Globalization;
 using System.Net.Http.Headers;
@@ -31,8 +32,14 @@ public sealed class HostDriver : AcceptanceDriver
     /// <summary>The <see cref="AcceptanceCase.Items"/> key of the case's designer host.</summary>
     public const string ItemKey = "host:designer";
 
+    /// <summary>The <see cref="AcceptanceCase.Items"/> key of the last stopped host's exit code (a <see cref="long"/>).</summary>
+    public const string LastExitCodeKey = "host:designer:lastExitCode";
+
     /// <summary>The published host's entry assembly.</summary>
     public const string HostAssembly = "OpaNet.Designer.Host.dll";
+
+    private const string CustomBuiltinsKey = "customBuiltins";
+    private const string AutoAdvanceKey = "autoAdvanceMs";
 
     private static readonly TimeSpan GracefulStopBudget = TimeSpan.FromSeconds(30);
 
@@ -144,12 +151,12 @@ public sealed class HostDriver : AcceptanceDriver
         {
             message.Content = new StringContent(body, Encoding.UTF8);
         }
-        else if (step.Json("json") is { } json)
+        else if (step.Has("json"))
         {
-            using (json)
-            {
-                message.Content = new StringContent(json.RootElement.GetRawText(), Encoding.UTF8, "application/json");
-            }
+            // Written straight from the step value: a JsonDocument round trip would cap the body at 64 levels, below
+            // the designer host's own nesting limit (SEC-024 posts 256 and 257 levels).
+            var json = JsonText.Write(step.Request.Step!.Value("json"), $"{step.Action}.json");
+            message.Content = new StringContent(json, Encoding.UTF8, "application/json");
         }
 
         var requestHeaders = ReadHeaders(step);
@@ -285,16 +292,28 @@ public sealed class HostDriver : AcceptanceDriver
         }
     }
 
-    /// <summary><c>host.stop</c>: stops the host (<c>mode: graceful</c> or <c>kill</c>) and captures <c>{ exitCode, durationMs }</c>.</summary>
+    /// <summary>
+    /// <c>host.stop</c>: stops the host (<c>mode: graceful</c> or <c>kill</c>) and captures <c>{ exitCode, durationMs }</c>,
+    /// then removes it from the case so a later <c>host.start</c> starts a new one (D-44 (d)). With no host running in a
+    /// case that started one, it is a cleanup no-op capturing the last stopped host's <c>exitCode</c> and
+    /// <c>durationMs: 0</c>; in a case that never started a host it fails the step.
+    /// </summary>
     public OrderedMap Stop(StepReader step)
     {
         ArgumentNullException.ThrowIfNull(step);
         var mode = step.Text("mode")!;
-        var entry = this.Running(step);
+        if (!this.Case.Items.TryGetValue(ItemKey, out var item) || item is not HostEntry entry)
+        {
+            return this.Case.Items.TryGetValue(LastExitCodeKey, out var last) && last is long lastExitCode
+                ? CaptureBuilder.For(step.Spec).Set("exitCode", lastExitCode).Set("durationMs", 0L).Build()
+                : throw step.Fail("no designer host was started in this case; host.start it first");
+        }
+
         var clock = Stopwatch.StartNew();
         var exitCode = entry.StopAsync(mode == "kill", GracefulStopBudget).GetAwaiter().GetResult();
         this.Case.Resources.Remove(entry);
         this.Case.Items.TryRemove(new KeyValuePair<string, object>(ItemKey, entry));
+        this.Case.Items[LastExitCodeKey] = (long)exitCode;
         return CaptureBuilder.For(step.Spec)
             .Set("exitCode", (long)exitCode)
             .Set("durationMs", clock.Elapsed.TotalMilliseconds)
@@ -378,18 +397,71 @@ public sealed class HostDriver : AcceptanceDriver
         }
 
         var seams = ServiceSeams.From(
-            ServicesSpec.Parse(step.Map("services"), $"{step.Action}.services"),
+            ReadHostServices(step, out var testBuiltins, out var autoAdvanceMs),
             stub => HttpStubDriver.ClientHandler(this.Case, stub));
+        if (autoAdvanceMs is { } advance)
+        {
+            seams.TimeProvider.AutoAdvanceAmount = TimeSpan.FromMilliseconds(advance);
+        }
+
+        var probe = testBuiltins.Count > 0
+            ? new TestBuiltinProbe(testBuiltins.Select(b => b.Name), testBuiltins.Where(b => b.Behavior == TestBuiltinSpec.Block).Select(b => b.Name))
+            : null;
         try
         {
             failure = null;
-            return new HostEntry(this.product.StartDesignerHost(new DesignerHostSpec(settings, seams)), workspaceRoot);
+            var server = this.product.StartDesignerHost(new DesignerHostSpec(settings, seams, TestBuiltins: testBuiltins, Probe: probe));
+            return new HostEntry(server, workspaceRoot, probe);
         }
         catch (InvalidOperationException e)
         {
+            probe?.Dispose();
             failure = e.Message;
             return null;
         }
+        catch
+        {
+            probe?.Dispose();
+            throw;
+        }
+    }
+
+    // services: the ServicesSpec keys, plus the two testServer-only keys read here first (D-44 (c)): customBuiltins
+    // (the engine.build vocabulary, D-17 (b)) and autoAdvanceMs (the fake TimeProvider's AutoAdvanceAmount).
+    private static ServicesSpec ReadHostServices(StepReader step, out IReadOnlyList<TestBuiltinSpec> testBuiltins, out long? autoAdvanceMs)
+    {
+        var raw = step.Map("services");
+        testBuiltins = [];
+        autoAdvanceMs = null;
+        if (raw is null || !(raw.Has(CustomBuiltinsKey) || raw.Has(AutoAdvanceKey)))
+        {
+            return ServicesSpec.Parse(raw, $"{step.Action}.services");
+        }
+
+        var rest = new OrderedMap();
+        foreach (var key in raw.Keys.Where(k => k is not (CustomBuiltinsKey or AutoAdvanceKey)))
+        {
+            rest.Set(key, raw.Value(key));
+        }
+
+        testBuiltins = TestBuiltinSpec.Read(step, $"services.{CustomBuiltinsKey}", raw.Value(CustomBuiltinsKey) switch
+        {
+            null => null,
+            IList list => list.Cast<object?>().ToArray(),
+            var other => throw step.Fail($"parameter 'services.{CustomBuiltinsKey}' is {other.GetType().Name}; expected a list of test builtins"),
+        });
+        autoAdvanceMs = raw.Value(AutoAdvanceKey) switch
+        {
+            null => null,
+            long ms and >= 0 => ms,
+            var other => throw step.Fail($"parameter 'services.{AutoAdvanceKey}' is '{other}'; expected a non-negative integer"),
+        };
+        if (autoAdvanceMs is not null && rest.Value("timeProvider") as string != "fake")
+        {
+            throw step.Fail($"parameter 'services.{AutoAdvanceKey}' advances the fake TimeProvider and needs 'services.timeProvider: fake'");
+        }
+
+        return ServicesSpec.Parse(rest, $"{step.Action}.services");
     }
 
     private HostEntry? StartProcess(
