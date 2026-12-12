@@ -55,6 +55,26 @@ public sealed class FuzzRunnerTests
     }
 
     [TestMethod]
+    public void ATargetThatIgnoresTheWatchdogIsATimeoutWithItsInputAndStopsTheRun()
+    {
+        using var stuck = new StuckTarget();
+
+        var report = FuzzRunner.Run(stuck, seed: 1, budget: 3, corpus: ["a", "stuck", "never"]);
+
+        report.Iterations.Should().Be(2, "the run stops after abandoning the worker");
+        report.Timeouts.Should().Be(1);
+        report.Crashes.Should().Be(0);
+        report.Outcomes.Should().Equal(FuzzResult.Ok, FuzzRunner.Abandoned);
+        var finding = report.Findings.Should().ContainSingle().Subject;
+        finding.Kind.Should().Be(FuzzOutcomeKind.Timeout);
+        finding.Iteration.Should().Be(1);
+        finding.Input.Should().Be("stuck");
+        finding.InputBytes.Should().Equal(Encoding.UTF8.GetBytes("stuck"));
+        finding.ExceptionType.Should().BeNull();
+        stuck.Executed.Should().Equal("a", "stuck");
+    }
+
+    [TestMethod]
     public void CancellingTheRunPropagatesInsteadOfCountingTimeouts()
     {
         using var cancel = new CancellationTokenSource();
@@ -169,5 +189,36 @@ public sealed class FuzzRunnerTests
             cancellationToken.ThrowIfCancellationRequested();
             return FuzzResult.Ok;
         }
+    }
+
+    /// <summary>Blocks on "stuck" without looking at the token, like a looping parser; disposing releases the worker.</summary>
+    private sealed class StuckTarget : IFuzzTarget, IDisposable
+    {
+        private readonly ManualResetEventSlim release = new();
+
+        public string Name => "stuck";
+
+        public TimeSpan Watchdog => TimeSpan.FromMilliseconds(50);
+
+        public List<string> Executed { get; } = [];
+
+        public string Generate(Random random, int iteration) => "x";
+
+        public FuzzResult Execute(string input, CancellationToken cancellationToken)
+        {
+            lock (this.Executed)
+            {
+                this.Executed.Add(input);
+            }
+
+            if (input == "stuck")
+            {
+                this.release.Wait(CancellationToken.None);
+            }
+
+            return FuzzResult.Ok;
+        }
+
+        public void Dispose() => this.release.Set();
     }
 }
