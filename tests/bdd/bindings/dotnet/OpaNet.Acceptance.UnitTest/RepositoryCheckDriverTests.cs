@@ -372,8 +372,10 @@ public sealed class RepositoryCheckDriverTests
     public void ApiBaseline_SnapshotMode_FailsNamingPg40()
     {
         var act = () => Handler("check: apiBaseline\nargs: { snapshots: testdata/api, simulate: removeMember }");
+        var noArgs = () => Handler("check: apiBaseline");
 
         act.Should().Throw<ActionException>().Which.Message.Should().Contain(RepositoryCheckDriver.SnapshotModeMessage);
+        noArgs.Should().Throw<ActionException>().Which.Message.Should().Contain(RepositoryCheckDriver.SnapshotModeMessage);
     }
 
     [TestMethod]

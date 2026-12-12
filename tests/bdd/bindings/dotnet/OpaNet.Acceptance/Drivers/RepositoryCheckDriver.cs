@@ -392,10 +392,12 @@ public sealed partial class RepositoryCheckDriver : AcceptanceDriver
     }
 
     // apiBaseline reflection mode (SDK-016): each type must not be assignable to any interface of mustNotImplement;
-    // a name that resolves in none of the assemblies is a finding too. The snapshot mode belongs to PG-40.
+    // a name that resolves in none of the assemblies is a finding too. The snapshot mode (snapshot args, or neither
+    // types nor mustNotImplement, as CPT-012 calls it) belongs to PG-40.
     private List<OrderedMap> ApiBaseline(StepReader step, OrderedMap args)
     {
-        if (SnapshotArgs.Any(k => args.Value(k) is not null))
+        if (SnapshotArgs.Any(k => args.Value(k) is not null)
+            || (args.Value("types") is null && args.Value("mustNotImplement") is null))
         {
             throw ActionException.Failed(SnapshotModeMessage);
         }
