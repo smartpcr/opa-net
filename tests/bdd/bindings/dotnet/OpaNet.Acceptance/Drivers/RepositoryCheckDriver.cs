@@ -23,13 +23,17 @@ using OpaNet.TestFixtures;
 /// <see cref="RepoPath"/> and never written. Every check reports its findings as data (<c>ok</c> is
 /// <c>findingCount == 0</c>); a check or argument the harness does not implement fails the step instead of passing it.
 /// </summary>
-public sealed class RepositoryCheckDriver : AcceptanceDriver
+public sealed partial class RepositoryCheckDriver : AcceptanceDriver
 {
     /// <summary>The committed exclusions file (architecture 2.11, A5).</summary>
     public const string ExclusionsPath = "testdata/opa-1.23.0/exclusions.json";
 
-    /// <summary>The folder of the workflows <c>workflowGuard</c> reads.</summary>
-    public const string WorkflowsPath = ".github/workflows";
+    /// <summary>
+    /// The <c>testHygiene</c> rule CPT-001 names: a test must not skip (<c>Assert.Inconclusive</c>, <c>Assert.Skip</c>,
+    /// <c>[Ignore]</c>) because docker, <c>opa</c>, the network or another external dependency is missing; a missing
+    /// dependency fails the test instead.
+    /// </summary>
+    public const string NoSkipForMissingDependency = "no-skip-for-missing-dependency";
 
     /// <summary>The message of the <c>apiBaseline</c> snapshot mode, which PG-40 owns.</summary>
     public const string SnapshotModeMessage = "repo.check apiBaseline: snapshot mode not supported by the harness yet (PG-40)";
@@ -46,6 +50,18 @@ public sealed class RepositoryCheckDriver : AcceptanceDriver
     };
 
     private static readonly Regex FollowUp = new(@"\b\d+\.\d+-FU-\d+\b", RegexOptions.CultureInvariant);
+
+    // A runtime skip, matched over the code view so one named in a comment or literal does not count.
+    private static readonly Regex SkipCall = new(@"\bAssert\s*\.\s*(?:Inconclusive|Skip)\s*\(|\[\s*Ignore\b", RegexOptions.CultureInvariant);
+
+    // What a skip for a missing dependency names, on its line or the three before it (its condition and message).
+    private static readonly Regex DependencyProbe = new(
+        @"\b(?:docker|podman|internet|network|offline|not\s+installed|not\s+found|unavailable|not\s+available|on\s+PATH)\b"
+        + @"|\bopa(?:\.exe)?\b(?!-)|\b(?:GetEnvironmentVariable|File\s*\.\s*Exists|Directory\s*\.\s*Exists|Process\s*\.\s*Start)\b",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+
+    // A test class the gate filters out (scope: gate).
+    private static readonly Regex OffGateCategory = new(@"\[\s*TestCategory\s*\(\s*""(?:ci-only|off-gate)""\s*\)\s*\]", RegexOptions.CultureInvariant);
 
     private readonly string root;
     private readonly Func<IReadOnlyList<Assembly>> apiAssemblies;
@@ -92,6 +108,8 @@ public sealed class RepositoryCheckDriver : AcceptanceDriver
             "exclusions" => this.Exclusions(step, args),
             "workflowGuard" => this.WorkflowGuardCheck(step, args),
             "apiBaseline" => this.ApiBaseline(step, args),
+            "parityMap" => this.ParityMap(step, args),
+            "packages" => this.Packages(step, args),
             _ => throw step.Fail($"check '{check}' is not implemented by the harness yet"),
         };
 
@@ -147,29 +165,44 @@ public sealed class RepositoryCheckDriver : AcceptanceDriver
 
     private static string Relative(string root, string path) => Path.GetRelativePath(root, path).Replace('\\', '/');
 
-    // testHygiene: the C-43 scan (HygieneScanner) against the committed allow-list, optionally narrowed to one rule;
-    // test: the named test class exists in a scanned project; requireMeta: each matching input has a sibling .meta.json.
+    // testHygiene: the C-43 scan (HygieneScanner) against the committed allow-list plus the no-skip-for-missing-dependency
+    // rule, optionally narrowed to one rule; scope: gate leaves out the classes the gate filters off (ci-only, off-gate);
+    // test: the named test class is declared in a scanned project; requireMeta: each matching input has a sibling .meta.json.
     private List<OrderedMap> TestHygiene(StepReader step, OrderedMap args)
     {
-        OnlyArgs(step, "testHygiene", args, "rule", "test", "requireMeta");
-        var findings = new List<OrderedMap>();
-        var allowPath = RepoPath.Resolve(this.root, HygieneScanner.AllowListPath);
-        var allow = File.Exists(allowPath) ? HygieneScanner.ParseAllowList(File.ReadAllText(allowPath)) : [];
-        IEnumerable<HygieneFinding> scan = HygieneScanner.Scan(this.root, new HygieneOptions { Allow = allow });
-        if (ArgText(step, args, "rule") is { } rule)
+        OnlyArgs(step, "testHygiene", args, "rule", "scope", "test", "requireMeta");
+        var scope = ArgText(step, args, "scope") ?? "tests";
+        if (scope is not ("tests" or "gate"))
         {
-            var rules = RuleAliases.TryGetValue(rule, out var alias) ? alias
-                : HygieneRules.All.Contains(rule, StringComparer.Ordinal) ? [rule]
-                : throw step.Fail($"check 'testHygiene': unknown rule '{rule}'; expected one of {string.Join(", ", HygieneRules.All.Concat(RuleAliases.Keys))}");
-            scan = scan.Where(f => rules.Contains(f.Rule, StringComparer.Ordinal));
+            throw step.Fail($"check 'testHygiene': unknown scope '{scope}'; expected tests or gate");
         }
 
-        findings.AddRange(scan.Select(f => Finding(("file", f.Path), ("line", (long)f.Line), ("rule", f.Rule), ("text", f.Text))));
+        string[]? rules = null;
+        if (ArgText(step, args, "rule") is { } rule)
+        {
+            rules = RuleAliases.TryGetValue(rule, out var alias) ? alias
+                : HygieneRules.All.Contains(rule, StringComparer.Ordinal) || rule == NoSkipForMissingDependency ? [rule]
+                : throw step.Fail($"check 'testHygiene': unknown rule '{rule}'; expected one of {string.Join(", ", HygieneRules.All.Append(NoSkipForMissingDependency).Concat(RuleAliases.Keys))}");
+        }
+
+        var sources = HygieneScanner.SourceFiles(this.root)
+            .Select(file => (Path: file, Text: File.ReadAllText(RepoPath.Resolve(this.root, file))))
+            .Where(source => scope == "tests" || !OffGateCategory.IsMatch(source.Text))
+            .ToList();
+        var allowPath = RepoPath.Resolve(this.root, HygieneScanner.AllowListPath);
+        var allow = File.Exists(allowPath) ? HygieneScanner.ParseAllowList(File.ReadAllText(allowPath)) : [];
+        var scan = HygieneScanner.ScanSources(sources, new HygieneOptions { Allow = allow })
+            .Select(f => (f.Path, f.Line, f.Rule, f.Text))
+            .Concat(sources.SelectMany(source => SkipsForMissingDependency(source.Path, source.Text)))
+            .Where(f => rules is null || rules.Contains(f.Rule, StringComparer.Ordinal))
+            .OrderBy(f => f.Path, StringComparer.Ordinal).ThenBy(f => f.Line);
+        var findings = scan.Select(f => Finding(("file", f.Path), ("line", (long)f.Line), ("rule", f.Rule), ("text", f.Text))).ToList();
 
         if (ArgText(step, args, "test") is { } test)
         {
-            var declaration = new Regex(@"\bclass\s+" + Regex.Escape(test) + @"\b", RegexOptions.CultureInvariant);
-            if (!HygieneScanner.SourceFiles(this.root).Any(file => declaration.IsMatch(File.ReadAllText(RepoPath.Resolve(this.root, file)))))
+            // Over the code view, so a name in a comment or string literal is no declaration.
+            var declaration = new Regex(@"\b(?:class|record)\s+" + Regex.Escape(test) + @"\b", RegexOptions.CultureInvariant);
+            if (!sources.Any(source => declaration.IsMatch(HygieneScanner.CodeView(source.Text))))
             {
                 findings.Add(Finding(("class", test), ("rule", "test-exists"), ("message", $"no scanned test project declares class '{test}'")));
             }
@@ -181,6 +214,21 @@ public sealed class RepositoryCheckDriver : AcceptanceDriver
         }
 
         return findings;
+    }
+
+    private static IEnumerable<(string Path, int Line, string Rule, string Text)> SkipsForMissingDependency(string path, string text)
+    {
+        var code = HygieneScanner.CodeView(text);
+        var lines = text.Split('\n');
+        foreach (Match skip in SkipCall.Matches(code))
+        {
+            var line = code.AsSpan(0, skip.Index).Count('\n');
+            var window = string.Join('\n', lines[Math.Max(0, line - 3)..(line + 1)]);
+            if (DependencyProbe.IsMatch(window))
+            {
+                yield return (path, line + 1, NoSkipForMissingDependency, lines[line].Trim());
+            }
+        }
     }
 
     private IEnumerable<OrderedMap> MissingMeta(string glob)
@@ -199,7 +247,7 @@ public sealed class RepositoryCheckDriver : AcceptanceDriver
         {
             var relative = Relative(this.root, file);
             var name = Path.GetFileName(file);
-            if (!pattern.IsMatch(relative) || name.StartsWith('.') || name.EndsWith(".meta.json", StringComparison.Ordinal))
+            if (!pattern.IsMatch(relative) || name.EndsWith(".meta.json", StringComparison.Ordinal))
             {
                 continue;
             }
@@ -281,70 +329,6 @@ public sealed class RepositoryCheckDriver : AcceptanceDriver
             entry.ValueKind == JsonValueKind.Object && entry.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
                 ? value.GetString()!.Trim()
                 : string.Empty;
-    }
-
-    // workflowGuard: the WorkflowGuard rules over each workflow (or the one args.workflow names); with args.os and
-    // args.configurations, the gate job's matrix also runs that OS in each configuration.
-    private List<OrderedMap> WorkflowGuardCheck(StepReader step, OrderedMap args)
-    {
-        OnlyArgs(step, "workflowGuard", args, "workflow", "os", "configurations");
-        var directory = RepoPath.Resolve(this.root, WorkflowsPath);
-        var names = ArgText(step, args, "workflow") is { } workflow
-            ? [workflow]
-            : Directory.Exists(directory) ? Directory.EnumerateFiles(directory, "*.yml").Select(Path.GetFileName).Order(StringComparer.Ordinal).ToList()! : new List<string>();
-        var findings = new List<OrderedMap>();
-        foreach (var name in names)
-        {
-            var file = WorkflowsPath + "/" + name;
-            var path = RepoPath.Resolve(this.root, file);
-            if (!File.Exists(path))
-            {
-                findings.Add(Finding(("workflow", file), ("message", "the workflow is missing")));
-                continue;
-            }
-
-            var text = File.ReadAllText(path);
-            var messages = new List<string>(WorkflowGuard.CaptureBaselinesFindings(text));
-            messages.AddRange(WorkflowGuard.DirectE2ERunFindings(text).Findings);
-            if (name is "build.yml" or "release.yml")
-            {
-                messages.AddRange(WorkflowGuard.PublishGateFindings(text));
-                messages.AddRange(WorkflowGuard.PackSetFindings(text));
-            }
-
-            if (name == "build.yml")
-            {
-                messages.AddRange(WorkflowGuard.GateIdentityFindings(text));
-                messages.AddRange(WorkflowGuard.E2EJobFindings(text));
-                messages.AddRange(MatrixFindings(text, ArgText(step, args, "os"), ArgList(step, args, "configurations") ?? []));
-            }
-            else if (args.Value("os") is not null || args.Value("configurations") is not null)
-            {
-                throw step.Fail($"check 'workflowGuard': args.os and args.configurations apply to build.yml, not {name}");
-            }
-
-            findings.AddRange(messages.Select(m => Finding(("workflow", file), ("message", m))));
-        }
-
-        return findings;
-    }
-
-    private static IEnumerable<string> MatrixFindings(string yaml, string? os, IReadOnlyList<string> configurations)
-    {
-        var job = WorkflowGuard.JobBlock(yaml, WorkflowGuard.GateJob) ?? [];
-        IReadOnlyList<string> Axis(string key) => job.Select(l => l.Trim())
-            .FirstOrDefault(l => l.StartsWith(key + ":", StringComparison.Ordinal)) is { } line
-                ? line[(key.Length + 1)..].Trim().Trim('[', ']').Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                : [];
-        if (os is not null && !Axis("os").Contains(os, StringComparer.Ordinal))
-        {
-            yield return $"the '{WorkflowGuard.GateJob}' matrix has no os '{os}' (rule: leg)";
-        }
-
-        foreach (var configuration in configurations.Where(c => !Axis("configuration").Contains(c, StringComparer.Ordinal)))
-        {
-            yield return $"the '{WorkflowGuard.GateJob}' matrix has no configuration '{configuration}' (rule: leg)";
-        }
     }
 
     // apiBaseline reflection mode (SDK-016): each type must not be assignable to any interface of mustNotImplement;
