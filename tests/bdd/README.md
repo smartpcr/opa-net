@@ -341,6 +341,23 @@ step fails; a non-zero `dotnet test` exit is excused only when the manifest's `e
 shows a clean run whose filter matched no test (VSTest's "No test matches the given testcase filter", nothing counted,
 errored or aborted), so a crashed or aborted test process always fails.
 
+The off-gate FUZ-019 case (differential testing, `fuzz.run target: differential`) needs `pwsh`, `opa` exactly 1.23.0
+on `PATH` and `./packages` (it runs `tool.install`); `FuzzDriver` fails the step before starting anything, naming each
+one that is absent (HC-9). It writes `budget` programs of the seeded Rego program generator to `<workspace>/programs`
+and runs `scripts/fuzz-differential.ps1`, which evaluates each with `opa eval --format json` and the installed
+`opanet eval --format json` and compares the exit codes and JSON-normalised stdout. Every mismatch is saved as a
+candidate fixture (the program, its input, `opa.json` and `opanet.json`) under
+`<workspace>/TestResults/fuzz/differential/`; programs where `opanet` exits 2 with `opanet_missing_builtins` are
+counted in `missingBuiltins`, not as findings. The script also runs on its own:
+
+```powershell
+pwsh scripts/fuzz-differential.ps1 -ProgramsDir ./programs -Opanet ~/.dotnet/tools/opanet -OutDir ./TestResults/fuzz/differential [-Opa ~/bin/opa-1.23.0]
+```
+
+It refuses (exit 2, nothing run) unless `opa version` is exactly 1.23.0, prints the JSON summary
+(`iterations`, `crashes`, `findings`, `missingBuiltins`) and exits 1 on any finding. Its Pester tests
+(`scripts/tests/fuzz-differential.Tests.ps1`, fake `opa` and `opanet` scripts) run on the gate.
+
 ## Authoring in VS Code
 
 1. Install the **Suite Authoring** extension at release 0.8.1 (the version of `Smartpcr.BddSuite` in
