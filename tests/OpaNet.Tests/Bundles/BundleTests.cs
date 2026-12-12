@@ -327,6 +327,22 @@ public sealed class BundleTests
         RegoJson.ToJsonString(BundleReader.Read(source).Data).Should().Be("""{"a":[1,2,3],"b":[[1,2,3],[1,2,3],[1,2,3]]}""");
     }
 
+    // 100,000 distinct keys sharing one anchored scalar: 200,001 values from 100,002 nodes, far within the 10x ratio.
+    [TestMethod]
+    public void Read_DataYamlManyKeysAliasingOneScalar_Loads()
+    {
+        var yaml = new System.Text.StringBuilder("k0: &v 1\n");
+        for (var i = 1; i < 100_000; i++)
+        {
+            yaml.Append(System.Globalization.CultureInfo.InvariantCulture, $"k{i}: *v\n");
+        }
+
+        var data = (RegoObject)BundleReader.Read(Files(("data.yaml", yaml.ToString()))).Data;
+
+        data.Count.Should().Be(100_000);
+        RegoJson.ToJsonString(data.Get("k99999")!).Should().Be("1");
+    }
+
     [TestMethod]
     public void ResolveInside_AcceptsDescendantsOfVolumeAndDirectoryRoots()
     {

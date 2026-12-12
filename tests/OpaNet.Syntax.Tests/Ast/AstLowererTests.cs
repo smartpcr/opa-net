@@ -88,34 +88,6 @@ public sealed class AstLowererTests
         diagnostics.Should().Contain(d => d.Severity == DiagnosticSeverity.Error);
     }
 
-    // rego_v1.go checkRegoV1Rule, run by parser_ext.go parseModule on each rule and each else of its chain.
-    [TestMethod]
-    [DataRow("p { true }\n", "3:1 `if` keyword is required before rule body")]
-    [DataRow("deny[msg] { msg := \"x\" }\n",
-             "3:1 `if` keyword is required before rule body|3:1 `contains` keyword is required for partial set rules")]
-    [DataRow("deny[msg]\n", "3:1 `contains` keyword is required for partial set rules")]
-    [DataRow("q[k] = v { k := 1; v := 2 }\n", "3:1 `if` keyword is required before rule body")]
-    [DataRow("f(x) = 1 { x > 0 }\n", "3:1 `if` keyword is required before function body")]
-    [DataRow("p := 1 if { false } else := 2 { true }\n", "3:21 `if` keyword is required before rule body")]
-    [DataRow("p := 1 if { false } { true }\n", "")]
-    [DataRow("p contains x if { x := 1 }\n", "")]
-    [DataRow("default p := false\n", "")]
-    public void Lower_RuleWithoutV1Keywords_ReportsTheUpstreamParseErrors(string rule, string expected)
-    {
-        var (_, diagnostics) = AstLowerer.Lower(Parse("package p\n\n" + rule));
-
-        diagnostics.Select(d => (d.Code, d.Severity)).Distinct().Should().BeSubsetOf([(DiagnosticCodes.ParseError, DiagnosticSeverity.Error)]);
-        string.Join("|", diagnostics.Select(d => $"{d.Location!.Row}:{d.Location.Col} {d.Message}")).Should().Be(expected);
-    }
-
-    [TestMethod]
-    public void Lower_SyntaxErrors_SuppressTheV1KeywordChecks()
-    {
-        var (_, diagnostics) = AstLowerer.Lower(Parse("package p\n\np { true }\n\nr if { x := }\n"));
-
-        diagnostics.Should().NotBeEmpty().And.NotContain(d => d.Message.Contains("keyword is required", StringComparison.Ordinal));
-    }
-
     // Expected values are `opa parse --format json --json-include locations` output of opa 1.23.0 (row:col:text).
     [TestMethod]
     [DataRow("package p.q\n", "package/path/0", "1:9:p")]

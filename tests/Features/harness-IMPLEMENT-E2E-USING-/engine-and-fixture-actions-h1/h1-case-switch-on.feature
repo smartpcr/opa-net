@@ -33,14 +33,14 @@ Feature: engine_and_fixture_actions_h1_h1_case_switch_on
         And no workspace remains under that root afterwards
 
     @service:vstest-trx @gate
-    # Since the H2 closing candidate (Stage 3.5) the active set is the cases of every closed harness stage (D-19).
+    # Since the H2 closing candidate (Stage 3.5) the active set is the cases of every closed harness stage (D-19); H3 joins it in Stage 4.4.
     Scenario: Gate executed exactly the H1 set
         Given the checked-out "tests/bdd/stages.yaml" has "stage-h1" closed with a closedIn matching "^pr-[0-9]+$" and owes 30
-        And every case tagged "active" carries one of "stage-h1, stage-h2"
+        And every case tagged "active" carries one of "stage-h1, stage-h2, stage-h3"
         When the gate runs the acceptance projects on this leg
         And "scripts/verify-acceptance-run.ps1" verifies the gate's results directory
         Then the verifier exits 0 with no violation
-        And the verifier's "ledgerCases" equals the number of "gate"-tagged "stage-h1, stage-h2" cases, which is the "stage-h1, stage-h2" owes
+        And the verifier's "ledgerCases" equals the number of "gate"-tagged "stage-h1, stage-h2, stage-h3" cases, which is the "stage-h1, stage-h2, stage-h3" owes
         And the verifier's "missing", "unexpected", "duplicates" and "failed" lists are all empty
 
     @service:repo-tree @gate
@@ -107,8 +107,8 @@ Feature: engine_and_fixture_actions_h1_h1_case_switch_on
     Scenario: Generated H1 tests start their cases
         Given the generated OpaNet.Acceptance.MsTest project built in this configuration
         When the gate runs the acceptance projects on this leg
-        # Since Stage 3.5 the gate runs the cumulative active set of the closed stages (D-19).
-        Then every test in the "OpaNet.Acceptance.MsTest.dll" TRX belongs to an "active" case of "stage-h1, stage-h2"
+        # Since Stage 3.5 the gate runs the cumulative active set of the closed stages (D-19), H3 included since Stage 4.4.
+        Then every test in the "OpaNet.Acceptance.MsTest.dll" TRX belongs to an "active" case of "stage-h1, stage-h2, stage-h3"
         And the TRX holds no test that failed at "case.begin"
         And the journal holds one distinct CaseKey per expanded test of that TRX
 

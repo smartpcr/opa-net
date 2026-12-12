@@ -85,7 +85,6 @@ public static partial class AstLowerer
             var imports = new List<Import>();
             var rules = new List<Rule>();
             var statements = new List<(SyntaxNode Node, AstNode? Lowered)>();
-            var regoV1 = new List<(SyntaxElement At, string Message)>();
             var first = true;
             foreach (var node in tree.Root.ChildNodes())
             {
@@ -121,7 +120,6 @@ public static partial class AstLowerer
                         statements.Add((node, import));
                         break;
                     case SyntaxKind.Rule when this.TryLower(node, this.LowerRule) is { } lowered:
-                        regoV1.AddRange(RegoV1RuleErrors(node, lowered));
                         rules.AddRange(lowered);
                         foreach (var rule in lowered)
                         {
@@ -129,15 +127,6 @@ public static partial class AstLowerer
                         }
 
                         break;
-                }
-            }
-
-            // parser_ext.go parseModule runs CheckRegoV1 on every rule only once the statements parsed without error.
-            if (tree.Diagnostics.Count == 0)
-            {
-                foreach (var (at, message) in regoV1)
-                {
-                    this.Report(at, message);
                 }
             }
 

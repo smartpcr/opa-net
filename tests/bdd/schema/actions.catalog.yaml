@@ -493,7 +493,7 @@ actions:
     params:
       - { name: kind, type: string, required: true, enum: [parse, fmt, eval, cli, check, build, inspect, deps, capabilities, trace, test, coverage, plan, partial, lsp, bundle, differential, error] }
       - { name: name, type: string, required: true, description: 'The golden''s name within its kind.' }
-      - { name: actual, type: any, required: true, description: 'Usually ${capture.<step>.stdout} or a captured value. A whole cli.run capture against a golden in the exit/stdout/stderr layout is compared in that layout.' }
+      - { name: actual, type: any, required: true, description: 'Usually ${capture.<step>.stdout} or a captured value.' }
       - { name: normalize, type: array, items: { type: string, enum: [paths, newlines, timings, versions, generatedVars, order] } }
     captures:
       type: object

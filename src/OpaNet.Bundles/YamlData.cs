@@ -69,8 +69,7 @@ internal static partial class YamlData
             return node switch
             {
                 YamlMappingNode mapping => new RegoObject(mapping.Children.Select(e => KeyValuePair.Create<RegoValue, RegoValue>(
-                    new RegoString(e.Key is YamlScalarNode { Value: { } key } ? key : throw new InvalidDataException($"non-scalar key at {e.Key.Start}")),
-                    ToValue(e.Value, expansion))).ToArray()),
+                    ToKey(e.Key, expansion), ToValue(e.Value, expansion))).ToArray()),
                 _ => new RegoArray(((YamlSequenceNode)node).Children.Select(c => ToValue(c, expansion)).ToArray()),
             };
         }
@@ -78,6 +77,13 @@ internal static partial class YamlData
         {
             expansion.Active.Remove(node);
         }
+    }
+
+    // A mapping key is a value the document produces from its own node, counted like any other.
+    private static RegoString ToKey(YamlNode node, Expansion expansion)
+    {
+        expansion.Count(node);
+        return new RegoString(node is YamlScalarNode { Value: { } key } ? key : throw new InvalidDataException($"non-scalar key at {node.Start}"));
     }
 
     private static RegoValue ToScalar(YamlScalarNode scalar)

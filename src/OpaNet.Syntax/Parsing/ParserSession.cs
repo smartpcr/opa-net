@@ -308,12 +308,14 @@ internal sealed partial class ParserSession
             items.Add(this.Take());
         }
 
-        items.Add(this.ParseRuleHead(isDefault));
+        var head = this.ParseRuleHead(isDefault);
+        items.Add(head);
         if (isDefault)
         {
             return new GreenNode(SyntaxKind.Rule, items);
         }
 
+        var bracedBody = false;
         if (this.Kind == SyntaxKind.IfKeyword && !this.IsRefKeyword())
         {
             items.Add(new GreenNode(SyntaxKind.RuleBody, [this.Take(), this.ParseIfBody()]));
@@ -321,7 +323,11 @@ internal sealed partial class ParserSession
         else if (this.Kind == SyntaxKind.OpenBraceToken)
         {
             items.Add(new GreenNode(SyntaxKind.RuleBody, [this.ParseBracedBody()]));
+            bracedBody = true;
         }
+
+        // Without `if`, a two-term head ref is a partial set's (rule's) key.
+        var partialSet = (bracedBody || items.Count == 1) && IsPartialSetHead(head);
 
         // An `else` directly followed by `.`/`[` starts the next (ref head) rule (parser.go parseRules).
         while ((this.Kind == SyntaxKind.ElseKeyword && !this.IsRefKeyword()) || this.Kind == SyntaxKind.OpenBraceToken)
@@ -331,8 +337,35 @@ internal sealed partial class ParserSession
                 : new GreenNode(SyntaxKind.RuleBody, [this.ParseBracedBody()]));
         }
 
-        return new GreenNode(SyntaxKind.Rule, items);
+        var rule = new GreenNode(SyntaxKind.Rule, items);
+        return rule.ContainsErrors ? rule : WithRegoV1RuleErrors(rule, head, bracedBody, partialSet);
     }
+
+    // rego_v1.go checkRegoV1Rule (RequireIfKeyword, RequireContainsKeyword), which parser_ext.go parseModule runs at
+    // every rego.v1 baseline (opanet has no other): errors at the rule's start, the `if` one first. Only the
+    // statement's first rule is checked; its `else` and extra `{ ... }` bodies are left as they are.
+    private static GreenNode WithRegoV1RuleErrors(GreenNode rule, GreenNode head, bool bracedBody, bool partialSet)
+    {
+        var errors = new List<GreenDiagnostic>();
+        var offset = rule.LeadingTriviaWidth;
+        if (bracedBody)
+        {
+            var kind = head.Children.Any(c => c.Kind == SyntaxKind.RuleArguments) ? "function" : "rule";
+            errors.Add(GreenDiagnostic.ParseError($"`if` keyword is required before {kind} body", offset));
+        }
+
+        if (partialSet)
+        {
+            errors.Add(GreenDiagnostic.ParseError("`contains` keyword is required for partial set rules", offset));
+        }
+
+        return errors.Count == 0 ? rule : new GreenNode(SyntaxKind.Rule, rule.Children, errors);
+    }
+
+    // parser.go parseRules: a head `name[term]` (or `name.word`) with no arguments, value or `contains`, and no `if`,
+    // is a partial set rule (Head.Key set, Head.Value nil).
+    private static bool IsPartialSetHead(GreenNode head) =>
+        head.Children.Count == 1 && head.Children[0] is { Kind: SyntaxKind.Ref } reference && reference.Children.Count == 2;
 
     private GreenNode ParseRuleHead(bool isDefault)
     {

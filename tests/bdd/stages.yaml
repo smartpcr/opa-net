@@ -41,7 +41,7 @@ stages:
   - id: stage-h3
     kind: harness
     status: closed
-    closedIn: pr-172
+    closedIn: pr-175
     needs: [stage-h1]
     owes: 36
     provides: [cli.run, bundle.write, bundle.read, bundle.sign, bundle.applyDelta, fixture.keys, fixture.certificates,

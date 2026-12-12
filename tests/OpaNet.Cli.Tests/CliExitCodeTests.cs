@@ -367,10 +367,14 @@ public sealed class CliExitCodeTests
         error.GetProperty("details").GetProperty("idx").GetInt32().Should().Be(0);
     }
 
+    // The PAR-014 shapes, as the goldens cli/parse-v1-{bare-body,partial-set,partial-object}.json.stderr report them.
     [TestMethod]
-    public void Parse_JsonFormat_ReportsTheV1KeywordChecksWithoutDetails()
+    [DataRow("p { true }", "`if` keyword is required before rule body")]
+    [DataRow("deny[msg] { msg := \"x\" }", "`if` keyword is required before rule body|`contains` keyword is required for partial set rules")]
+    [DataRow("q[k] = v { k := \"a\"; v := 1 }", "`if` keyword is required before rule body")]
+    public void Parse_JsonFormat_ReportsTheV1KeywordChecksWithoutDetails(string rule, string expected)
     {
-        var files = new InMemoryFileSystemView(new Dictionary<string, string> { ["p.rego"] = "package p\n\ndeny[msg] { msg := \"x\" }\n" });
+        var files = new InMemoryFileSystemView(new Dictionary<string, string> { ["p.rego"] = $"package p\n\n{rule}\n" });
         var console = new StringConsole();
 
         var exit = CliApp.Run(["parse", "--format", "json", "--rego-version", "1", "p.rego"], console, files);
@@ -379,10 +383,10 @@ public sealed class CliExitCodeTests
         console.StdOut.Should().BeEmpty();
         using var report = System.Text.Json.JsonDocument.Parse(console.StdErr);
         var errors = report.RootElement.GetProperty("errors").EnumerateArray().ToList();
-        errors.Select(e => e.GetProperty("message").GetString()).Should().Equal(
-            "`if` keyword is required before rule body", "`contains` keyword is required for partial set rules");
-        errors.Select(e => e.GetProperty("location").GetProperty("row").GetInt32()).Should().Equal(3, 3);
-        errors.Select(e => e.TryGetProperty("details", out var details)).Should().Equal(false, false);
+        string.Join("|", errors.Select(e => e.GetProperty("message").GetString())).Should().Be(expected);
+        errors.Select(e => (e.GetProperty("location").GetProperty("row").GetInt32(), e.GetProperty("location").GetProperty("col").GetInt32()))
+            .Should().AllBeEquivalentTo((3, 1));
+        errors.Select(e => e.TryGetProperty("details", out var details)).Should().AllBeEquivalentTo(false);
     }
 
     [TestMethod]

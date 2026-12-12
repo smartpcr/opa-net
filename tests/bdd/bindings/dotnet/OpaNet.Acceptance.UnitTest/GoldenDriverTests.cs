@@ -74,19 +74,6 @@ public sealed class GoldenDriverTests
         capture.Value("diff").Should().Be(string.Empty);
     }
 
-    // A whole cli.run capture against a golden in opa's exit/stdout/stderr layout is compared in that layout (EVA-010).
-    [TestMethod]
-    [DataRow(2, true)]
-    [DataRow(1, false)]
-    public void Compare_CliCaptureAgainstAnExitStdoutStderrGolden_IsComparedInThatLayout(int exitCode, bool match)
-    {
-        var actual = $"{{ exitCode: {exitCode}, stdout: '', stderr: \"unable to parse input: yaml: line 1: did not find expected node content\\n\", json: null }}";
-
-        var capture = Compare($"kind: cli\nname: eval-bad-input.error.txt\nactual: {actual}");
-
-        capture.Value("match").Should().Be(match);
-    }
-
     [TestMethod]
     public void Compare_StructuredActualThatDiffers_NamesTheFirstDifferingJsonPointer()
     {

@@ -49,17 +49,17 @@ Feature: harness_foundation_h0_process_rules_and_h0_closure
             | .github/PULL_REQUEST_TEMPLATE.md |
             | CLAUDE.md                        |
 
-    # stage-h3 is used since the H2 closing candidate (Stage 3.5; stage-h2 from Stage 2.4 until then): reopening a closed
+    # stage-h4 is used since the H3 closing candidate (Stage 4.4; stage-h3 from Stage 3.5, stage-h2 from Stage 2.4): reopening a closed
     # stage in memory also breaks HC-26 for its active cases and the needs on it, so the closedIn rule is exercised on an
     # open stage that no closed stage needs.
     @in-process @gate @ES-1.23
     Scenario: closedIn must match closure
         Given the committed guard documents that AcceptanceGuardTests evaluates, in which GuardRules finds no violation
-        And an in-memory copy of the committed stages.yaml where "stage-h3" is "open" but closedIn is "pr-12"
+        And an in-memory copy of the committed stages.yaml where "stage-h4" is "open" but closedIn is "pr-12"
         When GuardRules evaluates the committed guard documents with the in-memory stages.yaml
         Then it reports exactly 1 violation
-        And the violation reads "stages.yaml: stage-h3 is open but closedIn is 'pr-12'; only a closed stage has one"
-        When the in-memory stages.yaml sets "stage-h3" to "open" with closedIn "null"
+        And the violation reads "stages.yaml: stage-h4 is open but closedIn is 'pr-12'; only a closed stage has one"
+        When the in-memory stages.yaml sets "stage-h4" to "open" with closedIn "null"
         And GuardRules evaluates the committed guard documents with the in-memory stages.yaml
         Then it reports no violation
 

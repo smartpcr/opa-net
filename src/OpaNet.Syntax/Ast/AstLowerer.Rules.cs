@@ -330,56 +330,6 @@ public static partial class AstLowerer
             return new Rule { Head = head.ToHead(), Body = TrueBody(bodyLocation), Location = ruleLocation };
         }
 
-        // rego_v1.go checkRegoV1Rule (RequireIfKeyword, RequireContainsKeyword) over the rules one statement lowered
-        // to, in parseModule's order: each rule, then its else chain. `lowered` is LowerRule's result for `node`.
-        private static IEnumerable<(SyntaxElement At, string Message)> RegoV1RuleErrors(SyntaxNode node, List<Rule> lowered)
-        {
-            if (node.ChildTokens().Any(t => t.Kind == SyntaxKind.DefaultKeyword))
-            {
-                yield break;
-            }
-
-            var children = node.ChildNodes().ToList();
-            var usesContains = children[0].ChildTokens().Any(t => t.Kind == SyntaxKind.ContainsKeyword);
-            var bodyNode = children.Count > 1 && children[1].Kind == SyntaxKind.RuleBody ? children[1] : null;
-            var hasIf = HasIf(bodyNode);
-
-            // The statement's rule and its chained `{ ... }` bodies share the head's keywords (parser.go parseRules);
-            // an else clause starts without them (Head.Copy).
-            var chained = children.Skip(2).Where(c => c.Kind == SyntaxKind.RuleBody).ToList();
-            for (var i = 0; i < lowered.Count; i++)
-            {
-                var rule = lowered[i];
-                SyntaxElement at = i == 0 ? node : chained[i - 1];
-                var kind = rule.Head.Args.Count > 0 ? "function" : "rule";
-                if (bodyNode is not null && !hasIf)
-                {
-                    yield return (at, $"`if` keyword is required before {kind} body");
-                }
-
-                if (rule.Head.Value is null && rule.Head.Key is not null && !usesContains)
-                {
-                    yield return (at, "`contains` keyword is required for partial set rules");
-                }
-
-                if (i > 0)
-                {
-                    continue;
-                }
-
-                foreach (var clause in children.Skip(2).Where(c => c.Kind == SyntaxKind.ElseClause))
-                {
-                    var elseBody = clause.ChildNodes().LastOrDefault(n => n.Kind == SyntaxKind.RuleBody);
-                    if (elseBody is not null && !HasIf(elseBody))
-                    {
-                        yield return (clause, $"`if` keyword is required before {kind} body");
-                    }
-                }
-            }
-
-            static bool HasIf(SyntaxNode? body) => body?.ChildTokens().Any(t => t.Kind == SyntaxKind.IfKeyword) == true;
-        }
-
         private static bool IsGround(AstValue value) => value switch
         {
             Var => false,

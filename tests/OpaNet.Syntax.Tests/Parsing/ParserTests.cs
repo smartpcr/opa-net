@@ -197,6 +197,45 @@ public sealed class ParserTests
         tree.ToFullString().Should().Be(source);
     }
 
+    // rego_v1.go checkRegoV1Rule at both baselines: the PAR-014 shapes (goldens cli/parse-v1-*.json.stderr) fail at the
+    // rule's start (3:1), and the rule still parses as before.
+    [DataTestMethod]
+    [DataRow("p { true }", RegoVersion.V1, "`if` keyword is required before rule body")]
+    [DataRow("p { true }", RegoVersion.V2, "`if` keyword is required before rule body")]
+    [DataRow("deny[msg] { msg := \"x\" }", RegoVersion.V1, "`if` keyword is required before rule body|`contains` keyword is required for partial set rules")]
+    [DataRow("deny[msg] { msg := \"x\" }", RegoVersion.V2, "`if` keyword is required before rule body|`contains` keyword is required for partial set rules")]
+    [DataRow("q[k] = v { k := \"a\"; v := 1 }", RegoVersion.V1, "`if` keyword is required before rule body")]
+    [DataRow("q[k] = v { k := \"a\"; v := 1 }", RegoVersion.V2, "`if` keyword is required before rule body")]
+    [DataRow("f(x) = 1 { x > 0 }", RegoVersion.V1, "`if` keyword is required before function body")]
+    [DataRow("deny[msg]", RegoVersion.V1, "`contains` keyword is required for partial set rules")]
+    [DataRow("p if { true }", RegoVersion.V1, "")]
+    [DataRow("p if { true }", RegoVersion.V2, "")]
+    [DataRow("deny contains msg if { msg := \"x\" }", RegoVersion.V1, "")]
+    [DataRow("deny contains msg if { msg := \"x\" }", RegoVersion.V2, "")]
+    [DataRow("q[k] := 1 if { k := \"a\" }", RegoVersion.V1, "")]
+    [DataRow("p := 1 if { false } else := 2 { true }", RegoVersion.V1, "")]
+    [DataRow("p := 1 if { false } { true }", RegoVersion.V1, "")]
+    [DataRow("default p := false", RegoVersion.V1, "")]
+    public void RuleWithoutV1Keywords_ReportsTheUpstreamParseErrors(string rule, RegoVersion baseline, string expected)
+    {
+        var source = $"package p\n\n{rule}\n";
+        var tree = Parser.Instance.Parse(SourceText.From(source), new ParserOptions(baseline));
+
+        tree.Diagnostics.Where(d => d.Code != DiagnosticCodes.ParseError || d.Severity != DiagnosticSeverity.Error).Should().BeEmpty();
+        string.Join("|", tree.Diagnostics.Select(d => d.Message)).Should().Be(expected);
+        tree.Diagnostics.Select(d => (d.Location!.Row, d.Location.Col)).Should().AllBeEquivalentTo((3, 1));
+        tree.ContainsErrors.Should().Be(expected.Length > 0);
+        tree.ToFullString().Should().Be(source);
+    }
+
+    [TestMethod]
+    public void RuleWithSyntaxErrors_GetsNoV1KeywordCheck()
+    {
+        var tree = Parser.ParseText("package p\n\np { x := }\n");
+
+        tree.Diagnostics.Should().NotBeEmpty().And.NotContain(d => d.Message.Contains("keyword is required", StringComparison.Ordinal));
+    }
+
     [DataTestMethod]
     [DataRow("import rego.v9", RegoVersion.V1, "rego.v9", "invalid import `rego.v9`, must be one of: `rego.v1`, `rego.v2`")]
     [DataRow("import rego.v2 as r", RegoVersion.V1, "r", "`rego` imports cannot be aliased")]
