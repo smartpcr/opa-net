@@ -48,7 +48,18 @@ public sealed partial record TestBuiltinSpec(string Name, string DeclJson, strin
     public static IReadOnlyList<TestBuiltinSpec> Read(StepReader step, string parameter)
     {
         ArgumentNullException.ThrowIfNull(step);
-        var list = step.List(parameter);
+        return Read(step, parameter, step.List(parameter));
+    }
+
+    /// <summary>Reads <paramref name="list"/>, the value at <paramref name="parameter"/>, such as <c>services.customBuiltins</c> of <c>host.start</c>.</summary>
+    /// <param name="step">The step, for its failures.</param>
+    /// <param name="parameter">Names the list in messages.</param>
+    /// <param name="list">The list, or <see langword="null"/> when absent.</param>
+    /// <returns>The specs in list order, or an empty list when <paramref name="list"/> is <see langword="null"/>.</returns>
+    /// <exception cref="Bdd.Suite.Actions.ActionException">A spec uses a key, form or behavior outside the vocabulary.</exception>
+    public static IReadOnlyList<TestBuiltinSpec> Read(StepReader step, string parameter, IReadOnlyList<object?>? list)
+    {
+        ArgumentNullException.ThrowIfNull(step);
         if (list is null)
         {
             return [];

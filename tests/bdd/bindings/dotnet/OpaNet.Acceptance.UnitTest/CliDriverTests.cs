@@ -332,5 +332,7 @@ public sealed class CliDriverTests
         public IProductStore CreateStore(string dataJson) => throw new NotSupportedException();
 
         public ConformanceRunOutcome RunConformance(ConformanceRunSpec spec) => throw new NotSupportedException();
+
+        public IProductDesignerHost StartDesignerHost(DesignerHostSpec spec) => throw new NotSupportedException();
     }
 }
