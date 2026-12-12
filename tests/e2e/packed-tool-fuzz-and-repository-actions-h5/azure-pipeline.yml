@@ -12,9 +12,12 @@
 # directories (empty, or OpaNet.Cli packed --no-build from this leg), and ToolDriverIntegrationTests offline. Stage 6.3
 # Fuzz Harness and Seeds: the real fuzz.run, fixture.copy and host.start mode: testServer handlers in-process over the
 # checkout's committed testdata/fuzz seeds (read-only) and the in-memory designer host, and FuzzRunner over a test-only
-# planted target. Stage 6.5 Differential Fuzz Script: the committed scripts/fuzz-differential.ps1 under pwsh over fake
-# opa/opanet shims in a TempDirFixture, the matching Pester 5 test of scripts/tests/fuzz-differential.Tests.ps1 in a
-# child pwsh, and the real FuzzDriver in-process with an empty search path (no real opa).
+# planted target. Stage 6.4 Fuzz Replay Targets and Regression Corpus: the real fuzz.run replay: true handler over the
+# checkout's committed testdata/fuzz/*/regressions/ (read-only) for all 15 targets, and the FuzzRegressionTests and
+# FuzzFixtureReferenceTests checks in-process over the checkout and TempDirFixture trees. Stage 6.5 Differential Fuzz
+# Script: the committed scripts/fuzz-differential.ps1 under pwsh over fake opa/opanet shims in a TempDirFixture, the
+# matching Pester 5 test of scripts/tests/fuzz-differential.Tests.ps1 in a child pwsh, and the real FuzzDriver
+# in-process with an empty search path (no real opa).
 # Microsoft-hosted agents only: no lab pool, Key Vault, variable group or secret is needed, and no job runs docker
 # (docs/stories/harness-IMPLEMENT-E2E-USING/implementation-plan.md, Phase 6 Setup).
 trigger:

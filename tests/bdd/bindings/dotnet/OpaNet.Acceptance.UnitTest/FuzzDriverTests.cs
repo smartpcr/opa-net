@@ -63,7 +63,6 @@ public sealed class FuzzDriverTests
     {
         this.Step("case.begin");
         this.Failing("target: nosuch\nbudget: 10").Message.Should().Contain("'nosuch'");
-
         // differential is no IFuzzTarget: it runs the script, so without a tool.install it names the missing tool instead.
         var failure = this.Failing("target: differential\nbudget: 10");
         failure.Message.Should().Contain("target 'differential' needs pwsh, opa 1.23.0 and the installed opanet tool")
