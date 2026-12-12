@@ -1,0 +1,46 @@
+// -----------------------------------------------------------------------
+// <copyright file="ToolProcessRunnerIntegrationTests.cs" company="Microsoft Corp.">
+//     Copyright (c) Microsoft Corp. All rights reserved.
+// </copyright>
+// -----------------------------------------------------------------------
+
+namespace OpaNet.Acceptance.UnitTest;
+
+using System.Diagnostics;
+using FluentAssertions;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using OpaNet.Acceptance.Drivers;
+
+/// <summary>
+/// Stage 6.2: the real <see cref="ToolProcessRunner"/> against a real process tree. ci-only: it starts processes, so the
+/// project filter keeps it off the gate and <c>acceptance-process</c> runs it on <c>ubuntu-latest</c> and
+/// <c>windows-latest</c>.
+/// </summary>
+[TestClass]
+[TestCategory("ci-only")]
+public sealed class ToolProcessRunnerIntegrationTests
+{
+    [TestMethod]
+    public void Cancelled_WhileAChildIgnoresALargeStdin_KillsTheWholeTree_AndReturnsPromptly()
+    {
+        // A shell that never reads stdin and starts a long-lived child holding stdout: the stdin write blocks once the
+        // pipe is full, and stdout is drained only when the grandchild is dead too.
+        var spec = new ToolProcessSpec(
+            OperatingSystem.IsWindows() ? Environment.GetEnvironmentVariable("ComSpec") ?? "cmd.exe" : "/bin/sh",
+            OperatingSystem.IsWindows() ? ["/d", "/c", "echo started&& ping -n 300 127.0.0.1"] : ["-c", "echo started; sleep 300"],
+            Path.GetTempPath(),
+            ToolDriver.LaunchEnvironment(Environment.GetEnvironmentVariables()),
+            new string('x', 16 * 1024 * 1024));
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        var elapsed = Stopwatch.StartNew();
+
+        var result = ToolProcessRunner.Instance.Run(spec, cancellation.Token);
+
+        elapsed.Stop();
+        result.Cancelled.Should().BeTrue();
+        elapsed.Elapsed.Should().BeLessThan(
+            TimeSpan.FromSeconds(3) + (2 * ToolProcessRunner.ReapGrace),
+            "cancellation ends the stdin write, the wait and the drain, each bounded by the reap grace");
+        result.Stdout.Should().StartWith("started", "stdout reached its end, so no process of the tree still holds it");
+    }
+}

@@ -61,11 +61,18 @@ public sealed class ToolDriver : AcceptanceDriver
 
     private static readonly Regex HostPort = new(@"^(?<host>\[[^\]]*\]|[^\s:/\\=\[\]]*):[0-9]{1,5}$", RegexOptions.CultureInvariant);
 
+    // The options whose value is a listen or server address (OPA's run flags among them).
+    private static readonly HashSet<string> AddressOptions = new(StringComparer.Ordinal)
+    {
+        "-a", "--addr", "--address", "--diagnostic-addr", "--bind", "--listen", "--host",
+    };
+
     private static readonly Regex DottedQuad = new(@"^[0-9]{1,3}(?:\.[0-9]{1,3}){3}$", RegexOptions.CultureInvariant);
 
     private readonly AcceptanceRun run;
     private readonly IToolProcessRunner runner;
     private readonly IReadOnlyDictionary<string, string> launch;
+    private readonly TimeSpan? uninstallBudget;
 
     /// <summary>Initializes a new instance of the <see cref="ToolDriver"/> class.</summary>
     /// <param name="run">The run; its <see cref="AcceptanceRun.PackagesDir"/> is the default packages folder.</param>
@@ -75,18 +82,23 @@ public sealed class ToolDriver : AcceptanceDriver
     /// <param name="launchEnvironment">
     /// The environment every child starts from; <see cref="LaunchEnvironment"/> of this process when <see langword="null"/>.
     /// </param>
+    /// <param name="uninstallBudget">
+    /// How long an install's <c>dotnet tool uninstall</c> may run; <see cref="ToolInstall.UninstallBudget"/> when <see langword="null"/>.
+    /// </param>
     public ToolDriver(
         AcceptanceRun run,
         AcceptanceCase context,
         ServiceSeams seams,
         IToolProcessRunner? runner = null,
-        IReadOnlyDictionary<string, string>? launchEnvironment = null)
+        IReadOnlyDictionary<string, string>? launchEnvironment = null,
+        TimeSpan? uninstallBudget = null)
         : base(context, seams)
     {
         ArgumentNullException.ThrowIfNull(run);
         this.run = run;
         this.runner = runner ?? ToolProcessRunner.Instance;
         this.launch = launchEnvironment ?? LaunchEnvironment(Environment.GetEnvironmentVariables());
+        this.uninstallBudget = uninstallBudget;
     }
 
     /// <summary>Runs <c>tool.install</c>.</summary>
@@ -299,28 +311,30 @@ public sealed class ToolDriver : AcceptanceDriver
     }
 
     /// <summary>
-    /// The first argument naming a non-loopback address: an <c>http(s)</c>, <c>ws(s)</c>, <c>grpc(s)</c> or <c>tcp</c> URL
-    /// whose host is not <c>localhost</c> or a loopback IP, or a <c>host:port</c> (alone or after <c>=</c>) whose host is
-    /// empty (every interface), a non-loopback IP or a dotted DNS name.
+    /// The first argument naming a non-loopback address. Every <c>http(s)</c>, <c>ws(s)</c>, <c>grpc(s)</c> or <c>tcp</c>
+    /// URL, the value of an address option (<c>-a</c>, <c>--addr</c>, <c>--address</c>, <c>--diagnostic-addr</c>,
+    /// <c>--bind</c>, <c>--listen</c>, <c>--host</c>; as <c>--addr=v</c> or <c>--addr v</c>), and a
+    /// <c>host:port</c> option value (<c>--x=host:port</c>) must name <c>localhost</c> or a loopback IP. A bare
+    /// <c>host:port</c> argument is an address unless its host is a word (<c>x:1</c> is a Rego expression, not an
+    /// address), so an empty host (every interface) or an IP or dotted name must be loopback too.
     /// </summary>
     /// <param name="args">The arguments.</param>
     /// <returns>The argument, or <see langword="null"/> when every one stays on loopback.</returns>
     public static string? NonLoopbackArgument(IEnumerable<string> args)
     {
         ArgumentNullException.ThrowIfNull(args);
+        string? previous = null;
         foreach (var arg in args)
         {
             var urls = NetworkUrl.Matches(arg);
-            if (urls.Any(url => !IsLoopbackHost(UrlHost(url.Groups["authority"].Value), strict: true)))
+            if (urls.Count > 0
+                ? urls.Any(url => !IsLoopbackHost(UrlHost(url.Groups["authority"].Value)))
+                : !StaysOnLoopback(arg, previous))
             {
                 return arg;
             }
 
-            var value = urls.Count > 0 ? null : arg[(arg.IndexOf('=', StringComparison.Ordinal) + 1)..];
-            if (value is not null && HostPort.Match(value) is { Success: true } address && !IsLoopbackHost(address.Groups["host"].Value, strict: false))
-            {
-                return arg;
-            }
+            previous = arg;
         }
 
         return null;
@@ -372,26 +386,43 @@ public sealed class ToolDriver : AcceptanceDriver
         return colon < 0 ? host : host[..colon];
     }
 
-    // strict (a URL host): only localhost or a loopback IP. Otherwise (a host:port argument) a bare word is not an
-    // address either way, but an empty host, a non-loopback IP or a dotted DNS name is.
-    private static bool IsLoopbackHost(string host, bool strict)
+    private static bool StaysOnLoopback(string arg, string? previous)
+    {
+        var equals = arg.StartsWith('-') ? arg.IndexOf('=', StringComparison.Ordinal) : -1;
+        if (equals > 0)
+        {
+            var value = arg[(equals + 1)..];
+            return AddressOptions.Contains(arg[..equals])
+                ? IsLoopbackAddress(value)
+                : HostPort.Match(value) is not { Success: true } option || IsLoopbackHost(option.Groups["host"].Value);
+        }
+
+        if (previous is not null && AddressOptions.Contains(previous))
+        {
+            return IsLoopbackAddress(arg);
+        }
+
+        return HostPort.Match(arg) is not { Success: true } bare || IsWord(bare.Groups["host"].Value) || IsLoopbackHost(bare.Groups["host"].Value);
+    }
+
+    // An address option's value: host:port, :port, [v6]:port or a host alone.
+    private static bool IsLoopbackAddress(string value) =>
+        IsLoopbackHost(HostPort.Match(value) is { Success: true } address ? address.Groups["host"].Value : value);
+
+    // A Rego-ish identifier: starts with a letter or underscore and has no dot. 0, 10 or db.internal are not words.
+    private static bool IsWord(string host) =>
+        host.Length > 0 && (char.IsAsciiLetter(host[0]) || host[0] == '_') && !host.Contains('.', StringComparison.Ordinal);
+
+    // Only localhost, a dotted-quad loopback IPv4 or a bracketed loopback IPv6.
+    private static bool IsLoopbackHost(string host)
     {
         if (host.StartsWith('[') && host.EndsWith(']'))
         {
             return IPAddress.TryParse(host[1..^1], out var v6) && IPAddress.IsLoopback(v6);
         }
 
-        if (string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-
-        if (DottedQuad.IsMatch(host))
-        {
-            return IPAddress.TryParse(host, out var v4) && IPAddress.IsLoopback(v4);
-        }
-
-        return !strict && host.Length > 0 && !host.Contains('.', StringComparison.Ordinal);
+        return string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)
+            || (DottedQuad.IsMatch(host) && IPAddress.TryParse(host, out var v4) && IPAddress.IsLoopback(v4));
     }
 
     private static string SelectVersion(StepReader step, string packages, string? requested)
@@ -492,7 +523,7 @@ public sealed class ToolDriver : AcceptanceDriver
     // A reinstall into a registered tool path (an in-place update) keeps the one registration.
     private void Register(StepReader step, string toolPath)
     {
-        var install = new ToolInstall(toolPath, UninstallSpec(toolPath, this.Case.Workspace, this.launch), this.runner);
+        var install = new ToolInstall(toolPath, UninstallSpec(toolPath, this.Case.Workspace, this.launch), this.runner, this.uninstallBudget);
         if (!this.Case.Items.TryAdd(ItemPrefix + toolPath, install))
         {
             return;
@@ -504,27 +535,57 @@ public sealed class ToolDriver : AcceptanceDriver
         }
         catch (InvalidOperationException refused)
         {
+            // The stack did not take it, so nothing else will uninstall it: roll the install back here, bounded.
             this.Case.Items.TryRemove(new KeyValuePair<string, object>(ItemPrefix + toolPath, install));
-            throw step.Fail($"the install at {toolPath} cannot be a case resource ({refused.Message}); it was left installed");
+            string rollback;
+            try
+            {
+                install.Uninstall();
+                rollback = "the install was rolled back";
+            }
+            catch (Exception error) when (error is TimeoutException or InvalidOperationException)
+            {
+                rollback = $"rolling the install back failed, so it is still there: {error.Message}";
+            }
+
+            throw step.Fail($"the install at {toolPath} cannot be a case resource ({refused.Message}); {rollback}");
         }
     }
 }
 
-/// <summary>An installed opanet tool, a case resource: disposing it runs <c>dotnet tool uninstall</c>.</summary>
+
+/// <summary>
+/// An installed opanet tool, a case resource: disposing it runs <c>dotnet tool uninstall</c> off the caller's thread,
+/// killed when it outlasts <see cref="UninstallBudget"/>, so <c>case.end</c> never blocks on it.
+/// </summary>
 public sealed class ToolInstall : IAsyncDisposable
 {
-    /// <summary>How long <c>case.end</c> gives the uninstall.</summary>
+    /// <summary>How long <c>case.end</c> gives the uninstall (<see cref="UninstallBudget"/> plus the runner's reap).</summary>
     public static readonly TimeSpan StopBudget = TimeSpan.FromSeconds(90);
+
+    /// <summary>How long a <c>dotnet tool uninstall</c> may run before its process tree is killed.</summary>
+    public static readonly TimeSpan UninstallBudget = TimeSpan.FromSeconds(60);
 
     private readonly ToolProcessSpec uninstall;
     private readonly IToolProcessRunner runner;
+    private readonly TimeSpan budget;
 
     /// <summary>Initializes a new instance of the <see cref="ToolInstall"/> class.</summary>
     /// <param name="toolPath">The tool path.</param>
     /// <param name="uninstall">The <c>dotnet tool uninstall</c> process.</param>
     /// <param name="runner">Starts it.</param>
-    public ToolInstall(string toolPath, ToolProcessSpec uninstall, IToolProcessRunner runner)
+    /// <param name="uninstallBudget">How long it may run; <see cref="UninstallBudget"/> when <see langword="null"/>.</param>
+    public ToolInstall(string toolPath, ToolProcessSpec uninstall, IToolProcessRunner runner, TimeSpan? uninstallBudget = null)
     {
+        ArgumentException.ThrowIfNullOrEmpty(toolPath);
+        ArgumentNullException.ThrowIfNull(uninstall);
+        ArgumentNullException.ThrowIfNull(runner);
+        this.budget = uninstallBudget ?? UninstallBudget;
+        if (this.budget <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(uninstallBudget), this.budget, "An uninstall budget is positive.");
+        }
+
         this.ToolPath = toolPath;
         this.uninstall = uninstall;
         this.runner = runner;
@@ -534,13 +595,38 @@ public sealed class ToolInstall : IAsyncDisposable
     public string ToolPath { get; }
 
     /// <inheritdoc/>
-    /// <exception cref="InvalidOperationException">The uninstall exited non-zero: the case reports the install as leaked.</exception>
-    public ValueTask DisposeAsync()
+    /// <exception cref="TimeoutException">The uninstall outlasted its budget and was killed: the case reports a leak.</exception>
+    /// <exception cref="InvalidOperationException">The uninstall exited non-zero or did not start: the case reports a leak.</exception>
+    public async ValueTask DisposeAsync() =>
+        await Task.Run(this.Uninstall, CancellationToken.None).ConfigureAwait(false);
+
+    /// <summary>Runs <c>dotnet tool uninstall</c> on the calling thread, killed after the uninstall budget.</summary>
+    /// <exception cref="TimeoutException">The uninstall outlasted its budget and was killed.</exception>
+    /// <exception cref="InvalidOperationException">The uninstall exited non-zero or did not start.</exception>
+    public void Uninstall()
     {
-        var result = this.runner.Run(this.uninstall, CancellationToken.None);
-        return result.ExitCode == 0
-            ? ValueTask.CompletedTask
-            : throw new InvalidOperationException(
-                $"dotnet tool uninstall {ToolDriver.PackageId} --tool-path {this.ToolPath} exited {result.ExitCode}: {result.Stderr.Trim()}");
+        var command = $"dotnet tool uninstall {ToolDriver.PackageId} --tool-path {this.ToolPath}";
+        ToolProcessResult result;
+        using (var deadline = new CancellationTokenSource(this.budget))
+        {
+            try
+            {
+                result = this.runner.Run(this.uninstall, deadline.Token);
+            }
+            catch (Win32Exception error)
+            {
+                throw new InvalidOperationException($"{command} did not start: {error.Message}", error);
+            }
+        }
+
+        if (result.Cancelled)
+        {
+            throw new TimeoutException($"{command} did not finish within {this.budget.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture)}s; its process tree was killed");
+        }
+
+        if (result.ExitCode != 0)
+        {
+            throw new InvalidOperationException($"{command} exited {result.ExitCode}: {result.Stderr.Trim()}");
+        }
     }
 }

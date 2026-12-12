@@ -538,18 +538,23 @@ certificate it validates needs an explicit window spanning the run, as suites 18
   `<clear />` and one source, the packages folder (E2E-P9-10), and runs `dotnet tool install OpaNet.Cli --tool-path
   <toolPath> --version <v> --add-source <packages> --configfile <config>` with its own `NUGET_PACKAGES`. `toolPath`
   defaults to `<workspace>/tools`; the case gets a workspace if it has none. An install that exits 0 is registered on
-  the case's `ResourceStack` as `tool <toolPath>` (`case.end` uninstalls it); a reinstall into the same path keeps the
-  one registration. A non-zero exit code is capture data.
+  the case's `ResourceStack` as `tool <toolPath>` (`case.end` uninstalls it off its thread, the child killed after 60 s
+  and reported as a leak, inside the 90 s stop budget); a reinstall into the same path keeps the one registration. An
+  install the stack refuses (cleanup began) is uninstalled at once and the step fails saying whether that rollback
+  worked. A non-zero exit code is capture data.
 - `tool.run` starts `<toolPath>/opanet` (`toolPath`, or the case's one install) in the workspace or `cwd`, with
   `stdin` and an explicit environment: `PATH`, the home, temp and Windows system folders and `DOTNET_*` of the test
   host (never `MSBuild*`, `VSTEST_*` or `OPANET_*`), then the step's `env`. An argument naming a non-loopback address
-  (a network URL whose host is not loopback, or `host:port` with an empty, non-loopback IP or dotted DNS host) fails
-  the step before the process starts. `json`/`stderrJson` are stdout/stderr parsed when each is one JSON document.
+  fails the step before the process starts: a network URL, the value of an address option (`-a`, `--addr`,
+  `--address`, `--diagnostic-addr`, `--bind`, `--listen`, `--host`, as `--addr=v` or `--addr v`) and a `--x=host:port`
+  value must name `localhost` or a loopback IP; a bare `host:port` must too unless its host is a word (`x:1` is Rego). `json`/`stderrJson` are stdout/stderr parsed when each is one JSON document.
 - `tool.uninstall` runs `dotnet tool uninstall OpaNet.Cli --tool-path <toolPath>`; `removed` is whether it exited 0,
   and a removed install is taken off the case's resources.
+- Cancelling a child (step timeout, uninstall budget) kills its whole tree, which also ends a stdin write it never
+  reads and a drain a descendant holds open; the run then returns `Cancelled` within twice `ToolProcessRunner.ReapGrace`.
 - `ToolDriverTests` (gate) replace the process runner; `ToolDriverIntegrationTests` (`ci-only`, `acceptance-process`)
   install the packed tool, run `eval "1 + 1" --format json` and check `dotnet tool list --tool-path` (D-43 (c): no
-  `opanet --version`).
+  `opanet --version`); `ToolProcessRunnerIntegrationTests` (`ci-only`) cancel a real shell that ignores a 16 MB stdin.
 
 `StoreDriver` (`Drivers/StoreDriver.cs`) backs `store.create`, `store.transact` and `store.contend` (Stage 5.5) over the
 product's `InMemoryStore` through `IStore` and `IStoreTransaction` (bridge `BridgeStore`, harness contract

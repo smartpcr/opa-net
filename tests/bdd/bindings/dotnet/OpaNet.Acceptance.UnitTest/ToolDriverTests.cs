@@ -188,6 +188,12 @@ public sealed class ToolDriverTests
     [DataRow("opa.example.com:443")]
     [DataRow("http://example.com/v1/data")]
     [DataRow("--server=https://10.1.2.3/")]
+    [DataRow("--addr=buildserver:8181")]
+    [DataRow("--addr=0:8181")]
+    [DataRow("--addr=:8181")]
+    [DataRow("--diagnostic-addr=10.1.2.3")]
+    [DataRow("--bind=db:5432")]
+    [DataRow("0:8181")]
     public void Run_NonLoopbackArgument_FailsBeforeStartingTheTool(string argument)
     {
         using var packages = Packages("1.0.0");
@@ -207,6 +213,16 @@ public sealed class ToolDriverTests
         string[] args = ["eval", "1 + 1", "data.p.allow", "x:1", "--addr=localhost:0", "127.0.0.1:0", "http://[::1]:0/v1", "file:///tmp/x", @"C:\policies"];
 
         ToolDriver.NonLoopbackArgument(args).Should().BeNull();
+    }
+
+    [TestMethod]
+    public void NonLoopbackArgument_TheValueAfterAnAddressOption_MustBeLoopback()
+    {
+        ToolDriver.NonLoopbackArgument(["run", "--addr", "buildserver:8181"]).Should().Be("buildserver:8181");
+        ToolDriver.NonLoopbackArgument(["run", "-a", "0:8181"]).Should().Be("0:8181");
+        ToolDriver.NonLoopbackArgument(["run", "--host", "buildserver"]).Should().Be("buildserver");
+        ToolDriver.NonLoopbackArgument(["run", "--addr", "localhost:0", "-a", "[::1]:0", "--listen", "127.0.0.1:0"]).Should().BeNull();
+        ToolDriver.NonLoopbackArgument(["eval", "--format", "x:1", "-d", "buildserver:8181"]).Should().BeNull("only an address option's value is an address");
     }
 
     [TestMethod]
@@ -266,6 +282,67 @@ public sealed class ToolDriverTests
         runner.Calls.Clear();
         (await run.EndAsync(context.Key)).Leaks.Should().BeEmpty();
         runner.Calls.Select(spec => spec.Arguments[^1]).Should().Equal(second);
+    }
+
+    [TestMethod]
+    public async Task CaseEnd_StalledUninstall_IsKilledAtItsBudget_AndReportedAsALeak_WithoutBlockingDisposal()
+    {
+        using var packages = Packages("1.0.0");
+        using var fs = new TempDirFixture();
+        var (run, context) = Begin(packages.Path, fs.Path);
+        using var stalled = new StallingUninstallRunner();
+        var driver = new ToolDriver(run, context, ServiceSeams.Default(), stalled, Launch, uninstallBudget: TimeSpan.FromMilliseconds(200));
+        var toolPath = (string)driver.Install(Reader(run, "tool.install", string.Empty)).Value("toolPath")!;
+        var install = context.Items.Values.OfType<ToolInstall>().Should().ContainSingle().Which;
+
+        var disposal = install.DisposeAsync();
+
+        disposal.IsCompleted.Should().BeFalse("the uninstall runs off the caller's thread, so a stop budget can still interrupt it");
+        var stop = async () => await disposal;
+        (await stop.Should().ThrowAsync<TimeoutException>()).Which.Message.Should().Contain(toolPath).And.Contain("0.2s").And.Contain("killed");
+        stalled.SawCancellation.Should().BeTrue("the runner is cancelled at the budget, which kills the uninstall's tree");
+
+        var leak = (await run.EndAsync(context.Key)).Leaks.Should().ContainSingle().Which;
+        leak.Name.Should().Be($"tool {toolPath}");
+        leak.Reason.Should().Contain("TimeoutException").And.Contain("did not finish within");
+    }
+
+    [TestMethod]
+    public async Task Install_AfterCleanupBegan_RollsTheInstallBack_AndFails()
+    {
+        using var packages = Packages("1.0.0");
+        using var fs = new TempDirFixture();
+        var (run, context) = Begin(packages.Path, fs.Path);
+        run.CreateWorkspace(context);
+        await context.Resources.DisposeAllAsync();
+        var runner = new RecordingRunner();
+        var toolPath = Path.Combine(fs.Path, "outside");
+
+        var install = () => Driver(run, context, runner).Install(Reader(run, "tool.install", $"toolPath: '{toolPath}'"));
+
+        install.Should().Throw<ActionException>().Which.Message.Should().Contain(toolPath).And.Contain("cannot be a case resource")
+            .And.Contain("the install was rolled back");
+        runner.Calls.Select(spec => spec.Arguments[1]).Should().Equal("install", "uninstall");
+        runner.Calls[^1].Arguments.Should().Equal("tool", "uninstall", "OpaNet.Cli", "--tool-path", toolPath);
+        context.Items.Keys.Should().NotContain(ToolDriver.ItemPrefix + toolPath);
+    }
+
+    [TestMethod]
+    public async Task Install_AfterCleanupBegan_ReportsAFailedRollback()
+    {
+        using var packages = Packages("1.0.0");
+        using var fs = new TempDirFixture();
+        var (run, context) = Begin(packages.Path, fs.Path);
+        run.CreateWorkspace(context);
+        await context.Resources.DisposeAllAsync();
+        var runner = new RecordingRunner();
+        runner.Results.Enqueue(new ToolProcessResult(0, string.Empty, string.Empty));
+        runner.Results.Enqueue(new ToolProcessResult(1, string.Empty, "tool is in use"));
+
+        var install = () => Driver(run, context, runner).Install(Reader(run, "tool.install", "toolPath: outside"));
+
+        install.Should().Throw<ActionException>().Which.Message.Should().Contain("rolling the install back failed, so it is still there")
+            .And.Contain("exited 1: tool is in use");
     }
 
     [TestMethod]
@@ -338,10 +415,42 @@ public sealed class ToolDriverTests
 
         public ToolProcessResult Result { get; set; } = new(0, string.Empty, string.Empty);
 
+        // Returned in order before Result.
+        public Queue<ToolProcessResult> Results { get; } = new();
+
         public ToolProcessResult Run(ToolProcessSpec spec, CancellationToken cancellation)
         {
             this.Calls.Add(spec);
-            return this.Result;
+            return this.Results.TryDequeue(out var next) ? next : this.Result;
         }
+    }
+
+    // Installs at once; an uninstall blocks until its token is cancelled, as a hung dotnet tool uninstall would.
+    private sealed class StallingUninstallRunner : IToolProcessRunner, IDisposable
+    {
+        private readonly ManualResetEventSlim never = new();
+
+        public bool SawCancellation { get; private set; }
+
+        public ToolProcessResult Run(ToolProcessSpec spec, CancellationToken cancellation)
+        {
+            if (spec.Arguments[1] != "uninstall")
+            {
+                return new ToolProcessResult(0, string.Empty, string.Empty);
+            }
+
+            try
+            {
+                this.never.Wait(TimeSpan.FromMinutes(1), cancellation);
+            }
+            catch (OperationCanceledException)
+            {
+                this.SawCancellation = true;
+            }
+
+            return new ToolProcessResult(-1, string.Empty, string.Empty, Cancelled: true);
+        }
+
+        public void Dispose() => this.never.Dispose();
     }
 }
