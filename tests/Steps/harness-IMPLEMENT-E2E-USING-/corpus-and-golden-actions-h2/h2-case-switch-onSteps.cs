@@ -104,7 +104,7 @@ public sealed class H2CaseSwitchOnSteps
     {
         if (gate.IsValueCreated && gate.Value.IsCompletedSuccessfully)
         {
-            RemoveReplay(gate.Value.Result.Root, gate.Value.Result.Checkout);
+            RemoveReplay(gate.Value.Result.Root, gate.Value.Result.Worktree);
         }
 
         gate = NewGate();
@@ -690,7 +690,7 @@ public sealed class H2CaseSwitchOnSteps
     private static async Task<GateRun> RunGateAsync()
     {
         var root = new TempDirFixture();
-        string? checkout = null;
+        ReplayWorktree? worktree = null;
         try
         {
             // The job builds its checkout's commit. The replay checks HEAD out into a detached worktree of its own, so its
@@ -703,9 +703,9 @@ public sealed class H2CaseSwitchOnSteps
                 Console.WriteLine($"build-and-test replay: builds HEAD {head}; uncommitted changes in the checkout are not part of it:\n{dirty.StdOut}");
             }
 
-            checkout = root.Combine("s");
-            var add = await Git("worktree", "add", "--detach", checkout, head);
-            add.ExitCode.Should().Be(0, add.Describe());
+            // core.longpaths: the replay's build output under the OS temp dir passes 260 characters on Windows (D-37 (c)).
+            worktree = ReplayWorktree.Add(RepoRoot, root.Combine("s"), head);
+            var checkout = worktree.Path;
             var results = root.Combine("TestResults");
             results.Should().NotContainAny([" ", "\t", "'", "\""], "the replay substitutes the folder into the steps' command lines unquoted");
             var job = WorkflowJob(File.ReadAllText(Path.Combine(checkout, ".github", "workflows", "build.yml")), GateJob);
@@ -765,24 +765,26 @@ public sealed class H2CaseSwitchOnSteps
                 steps[name] = await RunAsync(info, ProcessTimeout);
             }
 
-            return new GateRun(root, checkout, results, steps, ParseLastJsonObject(steps[GateSteps[3]].StdOut)?.AsObject(), FindTrx(results, $"{MsTestProject}.dll"));
+            return new GateRun(root, worktree, results, steps, ParseLastJsonObject(steps[GateSteps[3]].StdOut)?.AsObject(), FindTrx(results, $"{MsTestProject}.dll"));
         }
         catch
         {
-            RemoveReplay(root, checkout);
+            RemoveReplay(root, worktree);
             throw;
         }
     }
 
-    private static void RemoveReplay(TempDirFixture root, string? checkout)
+    // ReplayWorktree.Remove falls back to deleting the directory and pruning, and throws while git still lists it.
+    private static void RemoveReplay(TempDirFixture root, ReplayWorktree? worktree)
     {
-        if (checkout is not null && Directory.Exists(checkout))
+        try
         {
-            var remove = Git("worktree", "remove", "--force", checkout).GetAwaiter().GetResult();
-            remove.ExitCode.Should().Be(0, remove.Describe());
+            worktree?.Remove();
         }
-
-        root.Dispose();
+        finally
+        {
+            root.Dispose();
+        }
     }
 
     // The block of a top-level job of a workflow, line endings normalized.
@@ -1199,7 +1201,7 @@ public sealed class H2CaseSwitchOnSteps
 
     private sealed record StageInfo(bool IsClosed, string? ClosedIn, int Owes, List<string> Cases);
 
-    private sealed record GateRun(TempDirFixture Root, string Checkout, string Results, IReadOnlyDictionary<string, ProcessRun> Steps, JsonObject? Verification, XDocument MsTestTrx);
+    private sealed record GateRun(TempDirFixture Root, ReplayWorktree Worktree, string Results, IReadOnlyDictionary<string, ProcessRun> Steps, JsonObject? Verification, XDocument MsTestTrx);
 
     private sealed record ProcessRun(string Command, int ExitCode, string StdOut, string StdErr)
     {

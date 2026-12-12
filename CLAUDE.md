@@ -40,6 +40,10 @@ dotnet test OpaNet.sln --no-build --verbosity normal
 dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj -p:OpaNetRunE2E=true
 ```
 Pass `-p:OpaNetRunE2E=true` on the command line only, never as an environment variable.
+The E2E assembly's module initializer (`AmbientTelemetryIsolation`) runs `AmbientRunnerFileCommands.IsolateProcess()`
+(`tests/OpaNet.TestFixtures`), which points `GITHUB_ENV`, `GITHUB_OUTPUT`, `GITHUB_PATH`, `GITHUB_STATE` and
+`GITHUB_STEP_SUMMARY` at empty per-process files under the OS temp dir, so no child process the suite starts (such as a
+nested build's Nerdbank.GitVersioning) writes the runner's file commands.
 
 ### Pack NuGet packages
 ```bash
