@@ -12,6 +12,7 @@
 
 BeforeAll {
     $script:Wrapper = Join-Path $PSScriptRoot '..' 'run-acceptance-selection.ps1'
+    $script:Verifier = Join-Path $PSScriptRoot '..' 'verify-acceptance-run.ps1'
 
     # The shim body, run as dotnet.ps1 (resolved by PowerShell) or through an executable `dotnet` on Linux and macOS.
     $script:ShimBody = @'
@@ -29,8 +30,13 @@ Add-Content -LiteralPath $env:DOTNET_SHIM_LOG -Value ($entry | ConvertTo-Json -C
 if ($argv[0] -eq 'run' -and $argv -contains 'expected') {
     $out = $argv[[array]::IndexOf($argv, '--out') + 1]
     $selection = $argv[[array]::IndexOf($argv, '--selection') + 1]
+    # As HeadSha.FromProcess() off GitHub: GITHUB_SHA, else git rev-parse HEAD of the checkout the CLI runs in.
+    $headSha = $env:GITHUB_SHA
+    if ([string]::IsNullOrWhiteSpace($headSha)) {
+        $headSha = @(& git rev-parse HEAD 2>$null) | Select-Object -First 1
+    }
     $manifest = [ordered]@{
-        schema = 'opanet-acceptance-expected/v1'; selection = $selection; headSha = $env:GITHUB_SHA
+        schema = 'opanet-acceptance-expected/v1'; selection = $selection; headSha = $headSha
         ledgerCases = 0; expectedCaseRows = @(); expectedTrxTests = @()
     }
     Set-Content -LiteralPath $out -Value ($manifest | ConvertTo-Json -Depth 5)
@@ -63,6 +69,9 @@ Describe 'run-acceptance-selection.ps1' {
         $script:Bin = Join-Path $script:Root 'shim-bin'
         New-Item -ItemType Directory -Path $script:Bin | Out-Null
         Set-Content -LiteralPath (Join-Path $script:Bin 'dotnet.ps1') -Value $script:ShimBody
+        # The wrapper runs the verifier of -RepositoryRoot, the checkout under test.
+        New-Item -ItemType Directory -Path (Join-Path $script:Root 'scripts') | Out-Null
+        Copy-Item -LiteralPath $script:Verifier -Destination (Join-Path $script:Root 'scripts')
         if (-not $IsWindows) {
             $launcher = Join-Path $script:Bin 'dotnet'
             Set-Content -LiteralPath $launcher -Value "#!/bin/sh`nexec pwsh -NoProfile -File `"`$(dirname `"`$0`")/dotnet.ps1`" `"`$@`"`n"
@@ -122,6 +131,33 @@ Describe 'run-acceptance-selection.ps1' {
         }
         $env:OPANET_ACCEPTANCE_JOURNAL | Should -BeNullOrEmpty
         $output -join "`n" | Should -Match 'verified'
+    }
+
+    It 'checks the manifest against the HEAD of -RepositoryRoot, not of the script checkout, with GITHUB_SHA unset (D-12)' {
+        $env:GITHUB_EVENT_NAME = $null
+        $env:GITHUB_SHA = $null
+        & git -C $script:Root init --quiet
+        & git -C $script:Root -c user.name=shim -c user.email=shim@example.invalid commit --quiet --allow-empty -m 'scratch checkout'
+        $rootHead = "$(& git -C $script:Root rev-parse HEAD)".Trim()
+        $scriptHead = "$(& git -C $PSScriptRoot rev-parse HEAD 2>$null)".Trim()
+        $rootHead | Should -Match '^[0-9a-f]{40}$'
+        $rootHead | Should -Not -Be $scriptHead
+
+        $output = @(& pwsh -NoProfile -File $script:Wrapper -Selection off-gate -RepositoryRoot $script:Root 2>&1 | ForEach-Object { "$_" })
+        $text = $output -join "`n"
+
+        $LASTEXITCODE | Should -Be 0 -Because $text
+        $text | Should -Match ('"expectedHeadSha":\s*"' + $rootHead + '"')
+        $text | Should -Match ('"headSha":\s*"' + $rootHead + '"')
+    }
+
+    It 'fails before verifying when -RepositoryRoot has no scripts/verify-acceptance-run.ps1' {
+        Remove-Item -LiteralPath (Join-Path $script:Root 'scripts') -Recurse -Force
+
+        $output = @(& pwsh -NoProfile -File $script:Wrapper -Selection off-gate -RepositoryRoot $script:Root 2>&1 | ForEach-Object { "$_" })
+
+        $LASTEXITCODE | Should -Be 1
+        $output -join "`n" | Should -Match 'verify-acceptance-run\.ps1'' does not exist'
     }
 
     It 'fails when a step fails and runs nothing after it' {

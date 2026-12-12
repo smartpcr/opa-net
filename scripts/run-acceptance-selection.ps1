@@ -20,7 +20,9 @@
       4. dotnet test tests/bdd/bindings/dotnet/OpaNet.Acceptance.MsTest -c <Configuration> --no-build
          --filter "TestCategory=active&TestCategory=<selection>" --logger trx --results-directory TestResults/<selection>,
          with OPANET_ACCEPTANCE_JOURNAL=TestResults/<selection>/acceptance-executed.jsonl for that child process only;
-      5. verify-acceptance-run.ps1 -Selection <selection> -ResultsDirectory TestResults/<selection>.
+      5. <RepositoryRoot>/scripts/verify-acceptance-run.ps1 -Selection <selection> -ResultsDirectory TestResults/<selection>:
+         the verifier of the checkout under test, so its code and its D-12 `git rev-parse HEAD` fallback (no GITHUB_*
+         event) describe the same commit `suiterun expected` stamped, not the checkout this script runs from.
     Exits 1 when any step fails. A non-zero `dotnet test` exit is excused only when the manifest's expectedTrxTests is
     empty and the one acceptance TRX shows a clean run whose filter matched no test (no counted, errored or aborted
     result, and VSTest's "No test matches the given testcase filter" message); a crash, abort or any other failure of
@@ -35,7 +37,8 @@
     --assembly path, so the manifest comes from the assembly the test call runs.
 
 .PARAMETER RepositoryRoot
-    The checkout to build and test in; TestResults/<selection> is created under it.
+    The checkout to build, test and verify in; TestResults/<selection> is created under it, and its
+    scripts/verify-acceptance-run.ps1 checks the run.
 
 .EXAMPLE
     pwsh scripts/run-acceptance-selection.ps1 -Selection off-gate
@@ -167,9 +170,15 @@ try {
         }
     }
 
-    # 5. Identity: the journal and the TRX hold exactly the manifest's sets, all passed.
-    Write-Step "verify-acceptance-run.ps1 -Selection $Selection -ResultsDirectory $ResultsDirectory"
-    & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'verify-acceptance-run.ps1') -Selection $Selection -ResultsDirectory $ResultsDirectory
+    # 5. Identity: the journal and the TRX hold exactly the manifest's sets, all passed. The verifier of -RepositoryRoot,
+    # so its D-12 git HEAD fallback reads the commit `suiterun expected` stamped, and its code is that commit's.
+    $verifier = Join-Path (Get-Location).Path 'scripts/verify-acceptance-run.ps1'
+    if (-not (Test-Path -LiteralPath $verifier -PathType Leaf)) {
+        Fail "'$verifier' does not exist: -RepositoryRoot must be a checkout with scripts/verify-acceptance-run.ps1"
+    }
+
+    Write-Step "$verifier -Selection $Selection -ResultsDirectory $ResultsDirectory"
+    & pwsh -NoProfile -File $verifier -Selection $Selection -ResultsDirectory $ResultsDirectory
     if ($LASTEXITCODE -ne 0) {
         Write-Host "::error::run-acceptance-selection [$Selection]: verify-acceptance-run.ps1 exited $LASTEXITCODE"
         $failed = $true
