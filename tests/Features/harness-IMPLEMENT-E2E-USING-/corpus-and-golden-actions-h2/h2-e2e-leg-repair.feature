@@ -14,10 +14,11 @@ Feature: corpus_and_golden_actions_h2_h2_e2e_leg_repair
     there. The repo-tree scenarios read the checkout, and the opt-in scan also reads ddfd7b7's tree with git. Nested runs
     of this project are narrow: --no-build in this configuration with -p:OpaNetRunE2E=true on the command line, a
     --filter and their own results folder. The full-run TRX (service:vstest-trx) is .forge/e2e-full/e2e-full.trx, written
-    only by the stage's local full run (D-41 (e)); no step starts a full run. A missing file fails the scenario, except
-    inside that run, which writes the TRX only when it ends, and on a hosted leg, which has no .forge folder; there the
-    scenario applies the same outcome checks to every scenario this test process has already finished, recorded as the
-    TRX would record it, and still checks that no test of this assembly has the record scenario's name. Nothing skips.
+    only by the stage's local full run (D-41 (e)); no step starts a full run, and outcomes are read only from that file.
+    Inside the full run the file is still the previous full run's, which vstest overwrites when the run ends; the stage
+    agent then checks the new one. A missing file fails the scenario, except on a hosted leg, which has no .forge folder
+    and reports the scenario Inconclusive, never Passed; verify-gate-legs.ps1 checks that leg's own TRX after the run
+    (D-13, D-38 (b)). Nothing else skips.
 
     @service:local-fs @gate
     Scenario: A replay worktree on a long path is removed and unlisted
