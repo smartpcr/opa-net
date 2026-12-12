@@ -1,7 +1,7 @@
 @story-harness:IMPLEMENT-E2E-USING- @phase-corpus-and-golden-actions-h2 @stage-h2-e2e-leg-repair @setup-compose @e2e
 Feature: corpus_and_golden_actions_h2_h2_e2e_leg_repair
     H2 E2E Leg Repair, Stage 3.7 of Phase "Corpus and Golden Actions H2" (story harness:IMPLEMENT-E2E-USING-, D-37 (c),
-    D-39, D-41). A replay checkout is a ReplayWorktree that is added and removed with core.longpaths=true and is gone and
+    D-39, D-41, D-45). A replay checkout is a ReplayWorktree that is added and removed with core.longpaths=true and is gone and
     unlisted after its removal; the runner's file commands (GITHUB_ENV, GITHUB_OUTPUT, GITHUB_PATH, GITHUB_STATE,
     GITHUB_STEP_SUMMARY) are isolated by AmbientRunnerFileCommands, in a child's environment and, through the E2E
     assembly's module initializer, in this test process, so no process the suite starts writes the runner's files; the
@@ -14,11 +14,13 @@ Feature: corpus_and_golden_actions_h2_h2_e2e_leg_repair
     there. The repo-tree scenarios read the checkout, and the opt-in scan also reads ddfd7b7's tree with git. Nested runs
     of this project are narrow: --no-build in this configuration with -p:OpaNetRunE2E=true on the command line, a
     --filter and their own results folder. The full-run TRX (service:vstest-trx) is .forge/e2e-full/e2e-full.trx, written
-    only by the stage's local full run (D-41 (e)); no step starts a full run, and outcomes are read only from that file.
-    Inside the full run the file is still the previous full run's, which vstest overwrites when the run ends; the stage
-    agent then checks the new one. A missing file fails the scenario, except on a hosted leg, which has no .forge folder
-    and reports the scenario Inconclusive, never Passed; verify-gate-legs.ps1 checks that leg's own TRX after the run
-    (D-13, D-38 (b)). Nothing else skips.
+    only by the stage's local full run (D-41 (e)), which keeps the previous file in place (D-45 (b)); no step starts a
+    full run, and outcomes are read only from that file. The stage agent records the time just before its full run and,
+    after it, requires the TRX's TestRun/Times/@start at or after that time and reads every result, this scenario's
+    included. Inside the full run the file is still the previous full run's, which vstest overwrites when the run ends,
+    so the in-suite binding reads that completed run and leaves its own result out of the every-result check. A missing
+    file fails the scenario, except on a hosted leg, which has no .forge folder and reports the scenario Inconclusive,
+    never Passed; verify-gate-legs.ps1 checks that leg's own TRX after the run (D-13, D-38 (b)). Nothing else skips.
 
     @service:local-fs @gate
     Scenario: A replay worktree on a long path is removed and unlisted
@@ -63,15 +65,15 @@ Feature: corpus_and_golden_actions_h2_h2_e2e_leg_repair
         Then the run exits 0, every scenario it ran is "Passed"
         And the sentinel is byte-unchanged
 
-    # D-39 (b) counts 11 commands under tests/e2e/ as of ddfd7b7. #181 (9e88a8f) then added
-    # tests/e2e/packed-tool-fuzz-and-repository-actions-h5/azure-pipeline.yml, so the 11 are counted in ddfd7b7's tree and
-    # the branch's commands are those 11 plus that one, every one opted in by property.
+    # D-45 (a): the count is 12, the 11 of ddfd7b7's tree (D-39 (b)) and
+    # tests/e2e/packed-tool-fuzz-and-repository-actions-h5/azure-pipeline.yml, added by #181 (9e88a8f). A PR that adds or
+    # removes a dotnet test of the E2E project under tests/e2e/ changes this count in the same PR.
     @service:repo-tree @gate
     Scenario: The opt-in scan accepts exactly the two Steps files that run the E2E project
         Given the committed files of this branch, which contains "ddfd7b7"
         When every "tests/e2e/" script and every "tests/Steps/" C# file is scanned for a "dotnet test" of the E2E project
-        Then the scan finds 11 commands under "tests/e2e/" in "ddfd7b7"'s tree and exactly 1 child in each of "h1-case-switch-onSteps.cs, h2-gate-recoverySteps.cs"
-        And this branch's commands under "tests/e2e/" are those and one more in each of "tests/e2e/packed-tool-fuzz-and-repository-actions-h5/azure-pipeline.yml", added after "ddfd7b7"
+        Then the scan finds 12 commands under "tests/e2e/" and exactly 1 child in each of "h1-case-switch-onSteps.cs, h2-gate-recoverySteps.cs"
+        And the 12 are the 11 of "ddfd7b7"'s tree and the 1 of "tests/e2e/packed-tool-fuzz-and-repository-actions-h5/azure-pipeline.yml", added by "9e88a8f"
         And each of them passes "-p:OpaNetRunE2E=true" with a "--filter"
         And no other Steps file has a hit
         And the scan started no child process other than "git"
@@ -85,10 +87,10 @@ Feature: corpus_and_golden_actions_h2_h2_e2e_leg_repair
     @service:vstest-trx @gate
     Scenario: No gating scenario replays a record of a run that contains it
         Given this branch's "h2-gate-recovery.feature" and the full local E2E run's ".forge/e2e-full/e2e-full.trx"
-        When the stage agent reads them
+        When they are read after that full run, whose TRX "TestRun/Times/@start" the stage agent checks is at or after the time it recorded just before the run
         Then the feature has no scenario "The recorded push run on Stage 3.7's merge commit has every leg green" and no step reading "tests/e2e/corpus-and-golden-actions-h2/evidence"
         And the TRX has no result named "The recorded push run on Stage 3.7's merge commit has every leg green"
-        And counting each UnitTestResult outcome, every result is "Passed" except that these may each be "NotExecuted" with a message starting "Assert.Inconclusive failed. No matching step definition found for one or more steps."
+        And counting each UnitTestResult outcome other than this scenario's own, every result is "Passed" except that these may each be "NotExecuted" with a message starting "Assert.Inconclusive failed. No matching step definition found for one or more steps."
             | scenario                                                        |
             | completion on broken file                                       |
             | M0 NotReadyTarget reports zero passing without failing the gate |

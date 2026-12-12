@@ -23,7 +23,7 @@ using Reqnroll;
 
 /// <summary>
 /// Step definitions for <c>h2-e2e-leg-repair.feature</c> (story harness:IMPLEMENT-E2E-USING-, Phase "Corpus and Golden
-/// Actions H2", Stage 3.7 H2 E2E Leg Repair, D-37 (c), D-39, D-41). The fixture scenarios drive
+/// Actions H2", Stage 3.7 H2 E2E Leg Repair, D-37 (c), D-39, D-41, D-45). The fixture scenarios drive
 /// <see cref="ReplayWorktree"/> and <see cref="AmbientRunnerFileCommands"/> against <see cref="TempDirFixture"/> folders;
 /// the round trip runs the built <c>suiterun</c> with <c>--repo</c> over #170's merged ledger read by <c>git show</c>; the
 /// nested runs start this project with <c>--no-build</c>, <c>-p:OpaNetRunE2E=true</c> and their own results folder; the
@@ -89,6 +89,7 @@ public sealed class H2E2ELegRepairSteps
 
     // The full-run TRX.
     private readonly TestContext testContext;
+    private readonly ScenarioContext scenarioContext;
     private string? recoveryFeature;
     private string? trxPath;
     private List<TrxResult> trxResults = [];
@@ -98,10 +99,11 @@ public sealed class H2E2ELegRepairSteps
     private string? goldenSteps;
     private string? scenarioTest;
 
-    public H2E2ELegRepairSteps(IReqnrollOutputHelper output, TestContext testContext)
+    public H2E2ELegRepairSteps(IReqnrollOutputHelper output, TestContext testContext, ScenarioContext scenarioContext)
     {
         this.output = output;
         this.testContext = testContext;
+        this.scenarioContext = scenarioContext;
     }
 
     private static string BuildConfiguration { get; } =
@@ -479,11 +481,10 @@ public sealed class H2E2ELegRepairSteps
         this.baseHits.ForEach(h => this.output.WriteLine($"{this.scanBase}: {h.File}: {h.Line}"));
     }
 
-    [Then("the scan finds {int} commands under {string} in {string}'s tree and exactly {int} child in each of {string}")]
-    public void ThenTheScanFinds(int commands, string folder, string commit, int children, string steps)
+    [Then("the scan finds {int} commands under {string} and exactly {int} child in each of {string}")]
+    public void ThenTheScanFinds(int commands, string folder, int children, string steps)
     {
-        commit.Should().Be(this.scanBase);
-        this.baseHits.Count(h => h.File.StartsWith(folder, StringComparison.Ordinal)).Should().Be(commands, "D-39 (b) counts {0} commands under {1} in {2}", commands, folder, commit);
+        this.hits.Count(h => h.File.StartsWith(folder, StringComparison.Ordinal)).Should().Be(commands, "D-45 (a) counts {0} commands under {1} on this branch", commands, folder);
         foreach (var file in SplitList(steps))
         {
             this.hits.Count(h => h.File.StartsWith("tests/Steps/", StringComparison.Ordinal) && Path.GetFileName(h.File) == file)
@@ -491,23 +492,29 @@ public sealed class H2E2ELegRepairSteps
         }
     }
 
-    [Then("this branch's commands under {string} are those and one more in each of {string}, added after {string}")]
-    public async Task ThenTheBranchAddsOnly(string folder, string added, string commit)
+    [Then("the {int} are the {int} of {string}'s tree and the {int} of {string}, added by {string}")]
+    public async Task ThenTheBranchAddsOnly(int total, int baseCount, string commit, int addedCount, string added, string addedBy)
     {
-        var addedFiles = SplitList(added);
-        foreach (var file in addedFiles)
-        {
-            var exists = await this.Git("cat-file", "-e", $"{commit}:{file}");
-            exists.ExitCode.Should().NotBe(0, "{0} is not in {1}'s tree", file, commit);
-        }
+        commit.Should().Be(this.scanBase);
+        const string folder = "tests/e2e/";
+        this.baseHits.Count(h => h.File.StartsWith(folder, StringComparison.Ordinal)).Should().Be(baseCount, "D-39 (b) counts {0} commands under {1} in {2}", baseCount, folder, commit);
+        var before = await this.Git("cat-file", "-e", $"{commit}:{added}");
+        before.ExitCode.Should().NotBe(0, "{0} is not in {1}'s tree", added, commit);
+        var introduced = await this.Git("cat-file", "-e", $"{addedBy}^:{added}");
+        introduced.ExitCode.Should().NotBe(0, "{0} is not in the tree of {1}'s parent", added, addedBy);
+        var after = await this.Git("cat-file", "-e", $"{addedBy}:{added}");
+        after.ExitCode.Should().Be(0, "{0} adds {1}: {2}", addedBy, added, after.Describe());
+        var contained = await this.Git("merge-base", "--is-ancestor", addedBy, "HEAD");
+        contained.ExitCode.Should().Be(0, "this branch contains {0}", addedBy);
 
         static Dictionary<string, int> PerFile(IEnumerable<(string File, string Line)> hits, string folder) =>
             hits.Where(h => h.File.StartsWith(folder, StringComparison.Ordinal)).GroupBy(h => h.File, StringComparer.Ordinal)
                 .ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
 
         var expected = PerFile(this.baseHits, folder);
-        addedFiles.ForEach(f => expected[f] = 1);
-        PerFile(this.hits, folder).Should().BeEquivalentTo(expected, "the branch's commands under {0} are {1}'s and those of {2}", folder, commit, added);
+        expected[added] = addedCount;
+        expected.Values.Sum().Should().Be(total);
+        PerFile(this.hits, folder).Should().BeEquivalentTo(expected, "D-45 (a): the branch's commands under {0} are {1}'s and those of {2}", folder, commit, added);
     }
 
     [Then("each of them passes {string} with a {string}")]
@@ -608,11 +615,12 @@ public sealed class H2E2ELegRepairSteps
         trx.Should().Be(FullRunTrx, "D-41 (e) fixes the full run's TRX path");
         this.recoveryFeature = ReadText($"tests/Features/harness-IMPLEMENT-E2E-USING-/corpus-and-golden-actions-h2/{feature}");
 
-        // D-41 (e): only the stage's local full run writes .forge/e2e-full/e2e-full.trx; nothing here starts a run, and the
-        // outcomes are only ever those of a complete full run read from that file. Inside the full run the file is the
-        // previous full run's until vstest overwrites it at the end; the stage agent then checks the new one. A hosted leg
-        // has no .forge folder: it cannot prove this here, so it reports Inconclusive (never Passed), and its own TRX is
-        // checked after the run by verify-gate-legs.ps1 (D-13, D-38 (b)). Anywhere else a missing file fails.
+        // D-41 (e), D-45 (b): only the stage's local full run writes .forge/e2e-full/e2e-full.trx, keeping the previous file
+        // in place; nothing here starts a run, and the outcomes are only ever those of a complete full run read from that
+        // file. Inside the full run the file is the previous full run's until vstest overwrites it at the end; the stage
+        // agent then checks the new one's start and every result. A hosted leg has no .forge folder: it cannot prove this
+        // here, so it reports Inconclusive (never Passed), and its own TRX is checked after the run by verify-gate-legs.ps1
+        // (D-13, D-38 (b)). Anywhere else a missing file fails.
         var path = RepoPath(FullRunTrx);
         if (!File.Exists(path) && HostedLeg is { } host)
         {
@@ -624,12 +632,22 @@ public sealed class H2E2ELegRepairSteps
             FullRunTrx,
             E2EProjectPath);
         this.trxPath = path;
-        this.output.WriteLine($"reading {FullRunTrx}: run started {RunStart(path):o}; this run's results: {this.testContext.TestRunDirectory}");
+        this.output.WriteLine($"reading {FullRunTrx}; this run's results: {this.testContext.TestRunDirectory}");
     }
 
-    [When("the stage agent reads them")]
-    public void WhenTheStageAgentReads()
+    [When("they are read after that full run, whose TRX {string} the stage agent checks is at or after the time it recorded just before the run")]
+    public void WhenTheStageAgentReads(string startAttribute)
     {
+        startAttribute.Should().Be("TestRun/Times/@start");
+
+        // vstest writes the TRX when a run ends, so the file read here is a completed run's: it started before this test
+        // process did. The stage agent's own post-run read compares that start with the time it recorded (D-45 (b)).
+        var runStart = RunStart(this.trxPath!);
+        var processStart = Process.GetCurrentProcess().StartTime.ToUniversalTime();
+        runStart.Should().NotBe(DateTime.MinValue, "{0} records {1}", FullRunTrx, startAttribute);
+        runStart.Should().BeBefore(processStart, "{0} is a completed full run's, written before this process started", FullRunTrx);
+        this.output.WriteLine($"{FullRunTrx}: {startAttribute} {runStart:o}; this process started {processStart:o}");
+
         this.trxResults = TrxResults(this.trxPath!);
         this.trxResults.Should().NotBeEmpty("{0} holds the full run's results", this.trxPath);
 
@@ -667,17 +685,24 @@ public sealed class H2E2ELegRepairSteps
         this.trxResults.Should().NotContain(r => r.Name == scenario);
     }
 
-    [Then("counting each UnitTestResult outcome, every result is {string} except that these may each be {string} with a message starting {string}")]
+    [Then("counting each UnitTestResult outcome other than this scenario's own, every result is {string} except that these may each be {string} with a message starting {string}")]
     public void ThenEveryResultPassed(string passed, string notExecuted, string message, DataTable exempt)
     {
         var allowed = exempt.Rows.Select(r => r["scenario"]).ToHashSet(StringComparer.Ordinal);
         allowed.Should().HaveCount(3);
         allowed.Where(name => GeneratedTests(name).Count != 1).Should().BeEmpty("each exempt row names one scenario of the E2E assembly (D-41 (c))");
-        var violations = this.trxResults.Where(r => r.Outcome != passed
+
+        // D-45 (b): a run cannot judge itself, and a once-failed self-result would fail every later run; the stage agent's
+        // post-run read of the new TRX covers this scenario's result.
+        var own = this.scenarioContext.ScenarioInfo.Title;
+        GeneratedTests(own).Should().ContainSingle("this scenario is one test of the E2E assembly");
+        var judged = this.trxResults.Where(r => r.Name != own).ToList();
+        this.output.WriteLine($"leaving out {this.trxResults.Count - judged.Count} result(s) of \"{own}\"");
+        var violations = judged.Where(r => r.Outcome != passed
                 && !(allowed.Contains(r.Name) && r.Outcome == notExecuted && r.Message.StartsWith(message, StringComparison.Ordinal)))
             .Select(r => $"{r.Name}: {r.Outcome}: {FirstLine(r.Message)}").ToList();
         violations.Should().BeEmpty("D-39 (d), D-41 (c): every result in {0} is {1} except the three exempt ones", this.trxPath, passed);
-        var skipped = this.trxResults.Where(r => r.Outcome == notExecuted).ToList();
+        var skipped = judged.Where(r => r.Outcome == notExecuted).ToList();
         skipped.Should().HaveCountLessThanOrEqualTo(allowed.Count).And.OnlyHaveUniqueItems(r => r.Name);
     }
 
