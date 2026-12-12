@@ -8,6 +8,8 @@
 "{\"method\": \"POST\", \"path\": \"/api/v1/eval\", \"body\": \"{\\\"query\\\": \\\"x := 1\\\", \\\"timeoutMs\\\": 999999999}\"}"
 "{\"method\": \"POST\", \"path\": \"/api/v1/eval\", \"body\": \"{\\\"query\\\": \\\"x := 1\\\", \\\"regoVersion\\\": 0}\"}"
 "{\"method\": \"POST\", \"path\": \"/api/v1/eval\", \"bodyBase64\": \"e//+fQ==\"}"
+"{\"method\": \"POST\", \"path\": \"/api/v1/eval\", \"body\": \"{\\\"query\\\": \\\"x := input\\\", \\\"input\\\": \\\"\\\\ud800\\\"}\"}"
+"{\"method\": \"POST\", \"path\": \"/api/v1/eval\", \"body\": \"{\\\"query\\\": \\\"x := data.a\\\", \\\"data\\\": {\\\"a\\\": \\\"\\\\udc00\\\"}}\"}"
 "{\"method\": \"POST\", \"path\": \"/api/v1/eval\", \"body\": \"{\\\"query\\\": \\\"x := 1\\\"}\", \"contentType\": \"text/plain\"}"
 "{\"method\": \"POST\", \"path\": \"/api/v1/eval\", \"body\": \"a\", \"repeat\": 2097152}"
 "{\"method\": \"PUT\", \"path\": \"/api/v1/workspaces/w1/files/../x.rego\", \"body\": \"package x\\n\"}"

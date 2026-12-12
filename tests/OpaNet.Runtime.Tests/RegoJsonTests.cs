@@ -152,6 +152,20 @@ public sealed class RegoJsonTests
         Write(fromElement).Should().Be("{\"a\":{\"c\":null},\"b\":[1e400,\"x\"]}");
     }
 
+    [TestMethod]
+    [DataRow("\"\\ud800\"")]
+    [DataRow("[\"a\\udc00b\"]")]
+    [DataRow("{\"\\ud800\": 1}")]
+    [DataRow("{\"k\": {\"\\udc00\": null}}")]
+    public void FromJsonElement_LoneSurrogateEscape_ThrowsJsonException(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+
+        var act = () => RegoValue.FromJson(document.RootElement);
+
+        act.Should().Throw<JsonException>();
+    }
+
     private static string Write(RegoValue value)
     {
         var buffer = new ArrayBufferWriter<byte>();

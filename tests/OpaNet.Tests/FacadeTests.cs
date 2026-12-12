@@ -116,6 +116,16 @@ public sealed class FacadeTests
     }
 
     [TestMethod]
+    public async Task JsonDocumentOverloads_LoneSurrogateEscape_ThrowJsonException()
+    {
+        using var document = JsonDocument.Parse("{\"a\": \"\\ud800\", \"\\udc00\": 1}");
+        var query = new RegoEngineBuilder().AddModule("authz.rego", AuthzPolicy).Build().Prepare("data.authz.allow");
+
+        new RegoEngineBuilder().Invoking(b => b.AddData(document)).Should().Throw<JsonException>();
+        await query.Invoking(q => q.EvaluateAsync(document)).Should().ThrowAsync<JsonException>();
+    }
+
+    [TestMethod]
     public async Task EvaluateAsync_Cancelled_ThrowsEvalCancelError()
     {
         var query = new RegoEngineBuilder().AddModule("authz.rego", AuthzPolicy).Build().Prepare("data.authz.allow");

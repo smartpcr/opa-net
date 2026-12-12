@@ -151,7 +151,18 @@ internal static class EvalEndpoints
 
                 if (request.Data is not null)
                 {
-                    builder.AddData(request.Data);
+                    try
+                    {
+                        builder.AddData(request.Data);
+                    }
+                    catch (JsonException ex)
+                    {
+                        // A lone-surrogate escape ("\ud800") passes JsonDocument but not the Rego value conversion.
+                        return ApiResults.Error(
+                            StatusCodes.Status400BadRequest,
+                            ApiResults.InvalidRequestCode,
+                            $"'data' is not valid JSON: {ex.Message}");
+                    }
                 }
 
                 prepared = builder.Build().Prepare(request.Query);
