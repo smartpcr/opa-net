@@ -639,7 +639,7 @@ tests:
         action: core.noop
   - name: bnd-011-activate-updated-bundle-atomically
     description: 'BND-011 Activate updated bundle atomically. OpaNet scenario(s): PAR-CON-02.'
-    tags: [BND-011, p0, PAR-CON-02, in-process, gate, new, cover, pending, stage-h4]
+    tags: [BND-011, p0, PAR-CON-02, in-process, gate, new, cover, active, stage-h4]
     steps:
       - given: 'bundle r1 with revision "r1", "decision := {\"rev\": \"r1\", \"v\": data.app.v}" and data {"app": {"v": "r1"}}'
         action: fixture.workspace
@@ -1692,7 +1692,7 @@ tests:
       BND-032 Bundle activation during continuous queries. OpaNet scenario(s): PAR-CON-02. evalMany swaps half-way rather
       than after exactly 2,000 evaluations; "both revisions observed" reads the versionsSeen count the evalMany binding reports
       (09.proposals.md).
-    tags: [BND-032, p0, PAR-CON-02, in-process, gate, new, cover, pending, stage-h4]
+    tags: [BND-032, p0, PAR-CON-02, in-process, gate, new, cover, active, stage-h4]
     steps:
       - given: 8 tasks evaluating "data.app.decision" continuously through a shared reference to the r1 engine
         action: engine.build

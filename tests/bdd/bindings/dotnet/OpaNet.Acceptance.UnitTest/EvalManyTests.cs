@@ -144,6 +144,24 @@ public sealed class EvalManyTests
         other.Value("resultsDigest").Should().NotBe(sequential.Value("resultsDigest"), "engine c returns another v and no allow");
     }
 
+    // The product accepts inputs nested up to 512 levels; JsonDocument's default of 64 must not fail the step afterwards.
+    [TestMethod]
+    public void EvalMany_InputAndResultDeeperThanSixtyFourLevels_DigestsAndComparesWithoutFailingTheStep()
+    {
+        var run = Begin();
+        Step(run, "engine.build", V1);
+        var deep = new string('[', 200) + "true" + new string(']', 200);
+
+        var plain = Step(run, "engine.evalMany", $"query: input\ninputs: [{deep}]\niterations: 2");
+        var compared = Step(run, "engine.evalMany", $"query: input\ninputs: [{deep}]\nexpect: [{deep}]\niterations: 2");
+
+        plain.Value("ok").Should().Be(2L);
+        plain.Value("errors").Should().Be(0L);
+        plain.Value("resultsDigest").Should().BeOfType<string>().Which.Should().MatchRegex("^[0-9a-f]{64}$");
+        compared.Value("mismatches").Should().Be(0L);
+        compared.Value("resultsDigest").Should().Be(plain.Value("resultsDigest"));
+    }
+
     [TestMethod]
     [DataRow("query: data.p.v\niterations: 0", "'iterations' must be at least 1")]
     [DataRow("query: data.p.v\ncancelRatio: 1.5", "'cancelRatio'")]

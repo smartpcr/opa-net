@@ -6,6 +6,7 @@
 
 namespace OpaNet.Acceptance.Drivers;
 
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Bdd.Suite.Model;
 using OpaNet.Acceptance.Product;
@@ -16,6 +17,10 @@ public sealed partial class EngineDriver
 {
     /// <summary>The code the product raises for a cancelled evaluation.</summary>
     public const string CancelCode = "eval_cancel_error";
+
+    // The bridge accepts inputs up to RegoJson.DefaultMaxDepth (512) levels and writes results with Utf8JsonWriter's
+    // default of 1000, so reading them back must not fall to JsonDocument's default of 64.
+    private static readonly JsonDocumentOptions DeepJson = new() { MaxDepth = 1000 };
 
     /// <summary>
     /// Runs <c>engine.evalMany</c>: <c>iterations</c> evaluations through <see cref="Parallel.ForEachAsync{TSource}(IEnumerable{TSource}, ParallelOptions, Func{TSource, CancellationToken, ValueTask})"/>
@@ -76,7 +81,7 @@ public sealed partial class EngineDriver
             throw step.Fail("parameter 'inputs' must hold at least one input");
         }
 
-        var expect = step.List("expect")?.Select((v, i) => JsonNode.Parse(JsonText.Write(v, $"{step.Action}.expect[{i}]"))).ToArray();
+        var expect = step.List("expect")?.Select((v, i) => JsonNode.Parse(JsonText.Write(v, $"{step.Action}.expect[{i}]"), documentOptions: DeepJson)).ToArray();
         if (expect is not null && (swap is null ? expect.Length != 1 && expect.Length != inputs.Length : expect.Length != 2))
         {
             throw step.Fail(swap is null
@@ -175,7 +180,7 @@ public sealed partial class EngineDriver
         return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Concat(lines))));
     }
 
-    private static string Canonical(string json) => Sorted(JsonNode.Parse(json))?.ToJsonString() ?? "null";
+    private static string Canonical(string json) => Sorted(JsonNode.Parse(json, documentOptions: DeepJson))?.ToJsonString() ?? "null";
 
     private static JsonNode? Sorted(JsonNode? node) => node switch
     {
@@ -222,7 +227,7 @@ public sealed partial class EngineDriver
             JsonNode? actual = null;
             if (outcome.ValueJson is { } json && !parsed.TryGetValue(json, out actual))
             {
-                actual = JsonNode.Parse(json);
+                actual = JsonNode.Parse(json, documentOptions: DeepJson);
                 parsed[json] = actual;
             }
 

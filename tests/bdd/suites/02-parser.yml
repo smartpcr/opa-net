@@ -410,7 +410,7 @@ tests:
       PAR-007 Parse Unicode strings. OpaNet scenario(s): PAR-007, E2E-P2-10, E2E-P2-09, E2E-P1-13. The LSP check opens package
       p with the line on row 1. opa reports an unsafe var at its expression's start (compilecases safety/unsafe-var), so
       the expression y, after the non-ASCII literal, is reported at line 1, character 11 by the compile's second publish.
-    tags: [PAR-007, p1, E2E-P2-10, E2E-P2-09, E2E-P1-13, golden, gate, existing, cover, pending, stage-h4]
+    tags: [PAR-007, p1, E2E-P2-10, E2E-P2-09, E2E-P1-13, golden, gate, existing, cover, active, stage-h4]
     setup:
       - action: host.start
         mode: testServer

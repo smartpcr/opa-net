@@ -212,7 +212,7 @@ tests:
     description: >-
       HA-010 Compare decisions across replicas. OpaNet scenario(s): PAR-BND-13, E2E-P4-05. Byte identity is checked through
       the canonical-JSON digest each evalMany run reports over its inputs in input order (proposal engine.evalMany resultsDigest).
-    tags: [HA-010, p0, PAR-BND-13, E2E-P4-05, in-process, gate, new, cover, pending, stage-h4]
+    tags: [HA-010, p0, PAR-BND-13, E2E-P4-05, in-process, gate, new, cover, active, stage-h4]
     steps:
       - given: three engines built independently from the same "b.tar.gz" and 200 inputs generated from seed 42
         action: fixture.workspace
@@ -287,7 +287,7 @@ tests:
             equals: ${capture.seq.resultsDigest}
   - name: ha-011-rolling-upgrade-under-load
     description: 'HA-011 Rolling upgrade under load. OpaNet scenario(s): PAR-EMB-12.'
-    tags: [HA-011, p0, PAR-EMB-12, in-process, gate, new, cover, pending, stage-h4]
+    tags: [HA-011, p0, PAR-EMB-12, in-process, gate, new, cover, active, stage-h4]
     steps:
       - given: 'engine E1 whose data.p.decision is {"rev": "r1", "allow": true} for {"level": 1}, and engine E2 where it is
           {"rev": "r2", "allow": false}'
@@ -374,7 +374,7 @@ tests:
             equals: 4000
   - name: ha-012-rollback-under-load
     description: 'HA-012 Rollback under load. OpaNet scenario(s): PAR-EMB-12.'
-    tags: [HA-012, p0, PAR-EMB-12, in-process, gate, new, cover, pending, stage-h4]
+    tags: [HA-012, p0, PAR-EMB-12, in-process, gate, new, cover, active, stage-h4]
     steps:
       - given: the load of HA-011 running on E2 after the upgrade
         action: engine.build

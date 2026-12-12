@@ -561,7 +561,7 @@ tests:
             matches: bad\.json.*\d+
   - name: eva-011-evaluate-large-input-document
     description: 'EVA-011 Evaluate large input document. OpaNet scenario(s): PAR-ENG-07, E2E-P7-09.'
-    tags: [EVA-011, p1, PAR-ENG-07, E2E-P7-09, in-process, gate, new, cover, pending, stage-h4]
+    tags: [EVA-011, p1, PAR-ENG-07, E2E-P7-09, in-process, gate, new, cover, active, stage-h4]
     steps:
       - given: 'module "n := count(input.items)" and an input of 100,000 items {"id": i, "role": "r<i mod 10>"}'
         action: engine.build
@@ -1591,7 +1591,7 @@ tests:
             matches: \(matched 3 rules\)
   - name: eva-019-query-cancellation
     description: 'EVA-019 Query cancellation. OpaNet scenario(s): PAR-EMB-04, E2E-P4-11.'
-    tags: [EVA-019, p0, PAR-EMB-04, E2E-P4-11, in-process, gate, new, cover, pending, stage-h4]
+    tags: [EVA-019, p0, PAR-EMB-04, E2E-P4-11, in-process, gate, new, cover, active, stage-h4]
     steps:
       - given: a test builtin test.block() that waits on BuiltinContext.CancellationToken
         action: telemetry.listen
@@ -1644,7 +1644,7 @@ tests:
             equals: cancelled
   - name: eva-020-query-timeout
     description: 'EVA-020 Query timeout. OpaNet scenario(s): E2E-P4-11, E2E-P7-10, E2E-P7-16.'
-    tags: [EVA-020, p0, E2E-P4-11, E2E-P7-10, E2E-P7-16, in-process, gate, existing, cover, pending, stage-h4]
+    tags: [EVA-020, p0, E2E-P4-11, E2E-P7-10, E2E-P7-16, in-process, gate, existing, cover, active, stage-h4]
     steps:
       - given: test.block() and EvalOptions.Timeout = 100 ms driven by a fake TimeProvider
         why: The fake clock reads T0 until the builtin is entered, then T0 + 100 ms.
@@ -1762,7 +1762,7 @@ tests:
             endsWith: invalid syntax
   - name: eva-022-reuse-prepared-query
     description: 'EVA-022 Reuse prepared query. OpaNet scenario(s): E2E-P4-05, E2E-P4-01.'
-    tags: [EVA-022, p0, E2E-P4-05, E2E-P4-01, in-process, gate, existing, cover, pending, stage-h4]
+    tags: [EVA-022, p0, E2E-P4-05, E2E-P4-01, in-process, gate, existing, cover, active, stage-h4]
     steps:
       - given: one PreparedQuery for "data.authz.allow"
         action: engine.build
@@ -2140,7 +2140,7 @@ tests:
             isNotNull: true
   - name: eva-029-input-isolation-between-concurrent-queries
     description: 'EVA-029 Input isolation between concurrent queries. OpaNet scenario(s): E2E-P4-05.'
-    tags: [EVA-029, p0, E2E-P4-05, in-process, gate, existing, cover, pending, stage-h4]
+    tags: [EVA-029, p0, E2E-P4-05, in-process, gate, existing, cover, active, stage-h4]
     steps:
       - given: one PreparedQuery for "data.authz.allow"
         action: engine.build

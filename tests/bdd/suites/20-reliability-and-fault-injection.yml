@@ -1459,7 +1459,7 @@ tests:
       REL-024 Evaluation cancellation storm. OpaNet scenario(s): PAR-REL-14, E2E-P4-11, E2E-P6-03. The 50 designer requests
       are aborted by the client after 50 ms; the host's active-evaluation gauge is not readable through the catalog (proposal
       host.request of a diagnostics endpoint or host.inspect).
-    tags: [REL-024, p0, PAR-REL-14, E2E-P4-11, E2E-P6-03, in-process, gate, new, cover, pending, stage-h4]
+    tags: [REL-024, p0, PAR-REL-14, E2E-P4-11, E2E-P6-03, in-process, gate, new, cover, active, stage-h4]
     steps:
       - given: a test builtin test.block() that waits on BuiltinContext.CancellationToken and counts active calls
         action: engine.build
