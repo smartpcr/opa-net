@@ -539,7 +539,8 @@ certificate it validates needs an explicit window spanning the run, as suites 18
   <toolPath> --version <v> --add-source <packages> --configfile <config>` with its own `NUGET_PACKAGES`. `toolPath`
   defaults to `<workspace>/tools`; the case gets a workspace if it has none. An install that exits 0 is registered on
   the case's `ResourceStack` as `tool <toolPath>` (`case.end` uninstalls it off its thread, the child killed after 60 s
-  and reported as a leak, inside the 90 s stop budget); a reinstall into the same path keeps the one registration. An
+  and reported as a leak, inside a 105 s stop budget: the 60 s, four `ToolProcessRunner.ReapGrace`
+  waits of 10 s for the killed run to settle, and a 5 s margin); a reinstall into the same path keeps the one registration. An
   install the stack refuses (cleanup began) is uninstalled at once and the step fails saying whether that rollback
   worked. A non-zero exit code is capture data.
 - `tool.run` starts `<toolPath>/opanet` (`toolPath`, or the case's one install) in the workspace or `cwd`, with

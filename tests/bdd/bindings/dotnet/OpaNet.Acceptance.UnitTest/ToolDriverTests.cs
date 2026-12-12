@@ -308,6 +308,21 @@ public sealed class ToolDriverTests
     }
 
     [TestMethod]
+    [DataRow(null)]
+    [DataRow(200)]
+    [DataRow(120_000)]
+    public void StopBudget_OutlastsTheUninstallBudgetPlusTheRunnersWorstCaseReap(int? uninstallMilliseconds)
+    {
+        TimeSpan? budget = uninstallMilliseconds is { } ms ? TimeSpan.FromMilliseconds(ms) : null;
+        var install = new ToolInstall("tools", new ToolProcessSpec("dotnet", [], ".", new Dictionary<string, string>()), new RecordingRunner(), budget);
+
+        // A killed run settles four tasks in turn, each for up to ReapGrace; the stack must not abandon it before that.
+        var worstCase = (budget ?? ToolInstall.UninstallBudget) + (4 * ToolProcessRunner.ReapGrace);
+        install.CaseStopBudget.Should().BeGreaterThan(worstCase, "the uninstall reports its own timeout before the stack gives up on it");
+        ToolInstall.StopBudget.Should().BeGreaterThan(ToolInstall.UninstallBudget + (4 * ToolProcessRunner.ReapGrace));
+    }
+
+    [TestMethod]
     public async Task Install_AfterCleanupBegan_RollsTheInstallBack_AndFails()
     {
         using var packages = Packages("1.0.0");

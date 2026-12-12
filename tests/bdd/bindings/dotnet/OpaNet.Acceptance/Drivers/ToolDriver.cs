@@ -531,7 +531,7 @@ public sealed class ToolDriver : AcceptanceDriver
 
         try
         {
-            this.Case.Resources.Push($"tool {toolPath}", install, stopBudget: ToolInstall.StopBudget);
+            this.Case.Resources.Push($"tool {toolPath}", install, stopBudget: install.CaseStopBudget);
         }
         catch (InvalidOperationException refused)
         {
@@ -560,11 +560,18 @@ public sealed class ToolDriver : AcceptanceDriver
 /// </summary>
 public sealed class ToolInstall : IAsyncDisposable
 {
-    /// <summary>How long <c>case.end</c> gives the uninstall (<see cref="UninstallBudget"/> plus the runner's reap).</summary>
-    public static readonly TimeSpan StopBudget = TimeSpan.FromSeconds(90);
+    // A cancelled ToolProcessRunner run settles four tasks in turn (stdin write, stdin close, exit, drain), each bounded by ReapGrace.
+    private const int ReapWaits = 4;
 
     /// <summary>How long a <c>dotnet tool uninstall</c> may run before its process tree is killed.</summary>
     public static readonly TimeSpan UninstallBudget = TimeSpan.FromSeconds(60);
+
+    /// <summary>Slack on top of the uninstall budget and the runner's reap, for thread-pool and scheduling delays.</summary>
+    public static readonly TimeSpan StopMargin = TimeSpan.FromSeconds(5);
+
+    /// <summary>How long <c>case.end</c> gives an install with the default <see cref="UninstallBudget"/>: 105 s.</summary>
+    /// <remarks>Declared after <see cref="UninstallBudget"/> and <see cref="StopMargin"/>, which it reads.</remarks>
+    public static readonly TimeSpan StopBudget = StopBudgetFor(UninstallBudget);
 
     private readonly ToolProcessSpec uninstall;
     private readonly IToolProcessRunner runner;
@@ -593,6 +600,21 @@ public sealed class ToolInstall : IAsyncDisposable
 
     /// <summary>Gets the full tool path.</summary>
     public string ToolPath { get; }
+
+    /// <summary>
+    /// Gets how long <c>case.end</c> gives this install's disposal: its uninstall budget plus the runner's worst-case
+    /// reap, so a killed uninstall reports its own <see cref="TimeoutException"/> before the stack abandons it.
+    /// </summary>
+    public TimeSpan CaseStopBudget => StopBudgetFor(this.budget);
+
+    /// <summary>
+    /// The stop budget an uninstall budget needs: the budget, <see cref="ToolProcessRunner.ReapGrace"/> for each of the
+    /// four reap waits of a cancelled run, and <see cref="StopMargin"/>.
+    /// </summary>
+    /// <param name="uninstallBudget">How long the uninstall may run.</param>
+    /// <returns>The stop budget.</returns>
+    public static TimeSpan StopBudgetFor(TimeSpan uninstallBudget) =>
+        uninstallBudget + (ReapWaits * ToolProcessRunner.ReapGrace) + StopMargin;
 
     /// <inheritdoc/>
     /// <exception cref="TimeoutException">The uninstall outlasted its budget and was killed: the case reports a leak.</exception>
