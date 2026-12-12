@@ -528,6 +528,44 @@ certificate it validates needs an explicit window spanning the run, as suites 18
   Members an operation does not define are ignored (RFC 6902 section 4); a pointer `~` not followed by `0` or `1`
   fails the step (RFC 6901).
 
+`ToolDriver` (`Drivers/ToolDriver.cs`) backs `tool.install`, `tool.run` and `tool.uninstall` (Stage 6.2) over the packed
+`OpaNet.Cli` tool, each a child process started through `IToolProcessRunner` (`Drivers/ToolProcess.cs`):
+
+- `tool.install` reads `packagesDir` (`./packages` is the run's `PackagesDir`, `--packages-dir` /
+  `BDD_SUITE_OPTION_PACKAGES_DIR`) and fails the step naming that folder and the missing `OpaNet.Cli` package, before
+  any `dotnet` process starts, when the folder or an `OpaNet.Cli.<version>.nupkg` in it is absent (never a skip; ID-3,
+  HC-9). It picks `version` or the newest by SemVer precedence, writes `<workspace>/.opanet-tool/nuget.config` with
+  `<clear />` and one source, the packages folder (E2E-P9-10), and runs `dotnet tool install OpaNet.Cli --tool-path
+  <toolPath> --version <v> --add-source <packages> --configfile <config>` with its own `NUGET_PACKAGES`. `toolPath`
+  defaults to `<workspace>/tools`; the case gets a workspace if it has none. An install that exits 0 is registered on
+  the case's `ResourceStack` as `tool <toolPath>` (`case.end` uninstalls it off its thread, the child killed after 60 s
+  and reported as a leak, inside a 105 s stop budget: the 60 s, four `ToolProcessRunner.ReapGrace`
+  waits of 10 s for the killed run to settle, and a 5 s margin); a reinstall into the same path keeps the one registration. An
+  install the stack refuses (cleanup began) is uninstalled at once and the step fails saying whether that rollback
+  worked. A non-zero exit code is capture data.
+- `tool.run` starts `<toolPath>/opanet` (`toolPath`, or the case's one install) in the workspace or `cwd`, with
+  `stdin` and an explicit environment: `PATH`, the home, temp and Windows system folders and `DOTNET_*` of the test
+  host (never `MSBuild*`, `VSTEST_*` or `OPANET_*`), then the step's `env`. An argument naming a non-loopback address
+  fails the step before the process starts: a network URL, the value of an address option (`-a`, `--addr`,
+  `--address`, `--diagnostic-addr`, `--bind`, `--listen`, `--host`, as `--addr=v` or `--addr v`) and a `--x=host:port`
+  value must name `localhost` or a loopback IP; a bare `host:port` must too unless its host is a word (`x:1` is Rego). `json`/`stderrJson` are stdout/stderr parsed when each is one JSON document.
+- `tool.uninstall` runs `dotnet tool uninstall OpaNet.Cli --tool-path <toolPath>`; `removed` is whether it exited 0,
+  and a removed install is taken off the case's resources.
+- Cancelling a child (step timeout, uninstall budget) kills its whole tree, which also ends a stdin write it never
+  reads and a drain a descendant holds open. The tree is owned before the child runs any code
+  (`Drivers/ProcessTree.cs`, `Drivers/ProcessTree.Windows.cs`): on Windows the child is created suspended
+  (`CreateProcess`, `CREATE_SUSPENDED`, only its three pipe ends inherited), added to a kill-on-close job object and only
+  then resumed; on Linux it is started through `setsid`, so it is a new process group's leader before `exec`. The kill
+  therefore reaches every descendant, including ones that outlived the started process; every wait is also bounded by
+  the token on its own, so the run returns `Cancelled` within a few `ToolProcessRunner.ReapGrace` even when nothing
+  could be killed.
+- `ToolDriverTests` (gate) replace the process runner; `ToolDriverIntegrationTests` (`ci-only`, `acceptance-process`)
+  install the packed tool, run `eval "1 + 1" --format json` and check `dotnet tool list --tool-path` (D-43 (c): no
+  `opanet --version`); `ToolProcessRunnerIntegrationTests` (`ci-only`) cancel a real shell that ignores a 16 MB stdin,
+  and one that exits first, leaving a descendant holding stdin unread and stdout open, which must be dead afterwards.
+  That descendant writes its id to a pidfile in the test's own scratch directory (the test kills nothing else), and the
+  runner's `started` observer holds the launch window open for seconds: on Windows no descendant may appear in it.
+
 `StoreDriver` (`Drivers/StoreDriver.cs`) backs `store.create`, `store.transact` and `store.contend` (Stage 5.5) over the
 product's `InMemoryStore` through `IStore` and `IStoreTransaction` (bridge `BridgeStore`, harness contract
 `IProductStore`):

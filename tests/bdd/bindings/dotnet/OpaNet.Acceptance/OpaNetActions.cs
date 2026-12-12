@@ -61,6 +61,9 @@ public static partial class OpaNetActions
         "syntax.parse",
         "telemetry.collect",
         "telemetry.listen",
+        "tool.install",
+        "tool.run",
+        "tool.uninstall",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
