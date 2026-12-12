@@ -10,7 +10,10 @@
 # git history of the capture commit read from the checkout, fetchDepth: 0), and Stage 5.4 Designer Host Driver (the real
 # host.* handlers in-process on TestServer, the product\ folder of the built OpaNet.Acceptance.UnitTest output, and the
 # ci-only HostDriverProcessIntegrationTests as a child `dotnet test --no-build` run on a --no-build publish of the host
-# into a TempDirFixture folder, its child host on 127.0.0.1:0).
+# into a TempDirFixture folder, its child host on 127.0.0.1:0), and Stage 5.6 H4 Case Switch On (one child
+# `dotnet test --no-build` run per test run of each acceptance project's default gate filter, with the TRX logger and the
+# journal in a TempDirFixture, then scripts/verify-acceptance-run.ps1 under pwsh; the real httpstub.* and host.* handlers
+# in-process with steps read from the committed suites; the built suiterun and GuardRules over the checkout, read-only).
 # Microsoft-hosted agents only: no lab pool, Key Vault, variable group or secret is needed, and no job runs docker
 # (docs/stories/harness-IMPLEMENT-E2E-USING/e2e-scenarios.md, Phase 5 Setup).
 trigger:
