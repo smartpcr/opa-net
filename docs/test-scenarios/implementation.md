@@ -311,13 +311,13 @@ a whole.
 | PG-22 | 1 | H3 | CPT-016 |
 | PG-37 | 3 | H4 | API-031, OBS-004, STS-011 |
 | PG-40 | 3 | H5 | CPT-012, DEP-001, SEC-029 |
-| *PG-25 (scope-gated, split in H0)* | 0 | - | none: DAT-017, OBS-019 and the POL remainders moved to H1, H3 and H4 |
+| *PG-25 (scope-gated, split in H0)* | 0 | - | none: DAT-017, OBS-019 and the POL remainders moved to H1, H3 and H4 (OBS-019 then to PG-18 under HC-23, Stage 4.4) |
 | *PG-28 (scope-gated, split in H0)* | 0 | - | none: the SDK-014 remainder moved to H1 |
 | *PG-29 (scope-gated, split in H0)* | 0 | - | none: BND-010 moved to H3 (then to PG-21 under HC-23, Stage 4.4), DEP-016 to H4, BND-026 and SEC-015 to PG-21 |
-| *PG-32 (scope-gated, split in H0)* | 0 | - | none: CMP-024 moved to H3; WASM-013 had nothing in scope left and is out (ID-10) |
+| *PG-32 (scope-gated, split in H0)* | 0 | - | none: CMP-024 moved to H3 (then to PG-17 under HC-23, Stage 4.4); WASM-013 had nothing in scope left and is out (ID-10) |
 
 Product stages with the most cases waiting: `opanet test` (PG-19, 21 cases), bundle signing (PG-21, 17), caches and
-embedding options (PG-17, 12), CLI flag parity (PG-20, 13), `http.send` (PG-12, 11), JWT (PG-10, 10).
+embedding options (PG-17, 14), CLI flag parity (PG-20, 13), `http.send` (PG-12, 11), JWT (PG-10, 10).
 
 ---
 
