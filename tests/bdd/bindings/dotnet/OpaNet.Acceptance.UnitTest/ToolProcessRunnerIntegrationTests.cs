@@ -47,38 +47,72 @@ public sealed class ToolProcessRunnerIntegrationTests
     [TestMethod]
     public async Task Cancelled_AfterTheChildExited_KillsTheDescendantHoldingStdin_AndReturnsPromptly()
     {
-        // The started shell exits at once, leaving a descendant that holds stdin unread (so the 16 MB write blocks)
-        // and stdout open. Process.Kill(entireProcessTree) finds no live parent to walk from here.
+        // The started shell starts a descendant that writes "ready" and then its own id to a pidfile in a scratch
+        // directory only this test knows, holds stdin unread (so the 16 MB write blocks) and stdout open, and then the
+        // shell exits: Process.Kill(entireProcessTree) finds no live parent to walk from here.
         var scratch = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "opanet-tree-" + Guid.NewGuid().ToString("N")));
         var pidFile = Path.Combine(scratch.FullName, "descendant.pid");
-        var pingsBefore = OperatingSystem.IsWindows() ? PingIds() : [];
+        string fileName;
+        string[] arguments;
+        if (OperatingSystem.IsWindows())
+        {
+            var script = Path.Combine(scratch.FullName, "descendant.cmd");
+            File.WriteAllText(
+                script,
+                "@echo off\r\nstart \"\" /b \"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoLogo -NoProfile -NonInteractive"
+                + " -Command \"[Console]::Out.WriteLine('ready'); [Console]::Out.Flush(); Set-Content -LiteralPath '%~dp0descendant.pid' -Value $PID; Start-Sleep -Seconds 300\"\r\n");
+            fileName = Environment.GetEnvironmentVariable("ComSpec") ?? "cmd.exe";
+            arguments = ["/d", "/c", script];
+        }
+        else
+        {
+            fileName = "/bin/sh";
+            arguments = ["-c", "exec 3<&0; echo ready; sleep 300 <&3 3<&- & echo $! > \"$0\"; exit 0", pidFile];
+        }
+
         var spec = new ToolProcessSpec(
-            OperatingSystem.IsWindows() ? Environment.GetEnvironmentVariable("ComSpec") ?? "cmd.exe" : "/bin/sh",
-            OperatingSystem.IsWindows()
-                ? ["/d", "/c", "start /b ping -n 300 127.0.0.1"]
-                : ["-c", "exec 3<&0; sleep 300 <&3 3<&- & echo $! > \"$0\"; echo started; exit 0", pidFile],
+            fileName,
+            arguments,
             scratch.FullName,
             ToolDriver.LaunchEnvironment(Environment.GetEnvironmentVariables()),
             new string('x', 16 * 1024 * 1024));
+
+        // The launch-order race, held open on purpose: the observer runs between creating the process and adding it to
+        // its job (Windows) and blocks long enough for the descendant to start if the process could already run.
         var parent = 0;
-        var runner = new ToolProcessRunner(pid => Volatile.Write(ref parent, pid));
+        var startedEarly = false;
+        var runner = new ToolProcessRunner(pid =>
+        {
+            Volatile.Write(ref parent, pid);
+            using var pause = new ManualResetEventSlim();
+            var window = Stopwatch.StartNew();
+            while (window.Elapsed < LaunchWindow && !(startedEarly = File.Exists(pidFile)))
+            {
+                pause.Wait(100);
+            }
+        });
         using var cancellation = new CancellationTokenSource();
         var run = Task.Run(() => runner.Run(spec, cancellation.Token));
-        var descendant = 0;
+        Process? descendant = null;
         try
         {
             var waited = Stopwatch.StartNew();
-            while (waited.Elapsed < TimeSpan.FromSeconds(30)
-                && !(Volatile.Read(ref parent) != 0 && !IsAlive(parent) && descendant != 0 && IsAlive(descendant)))
+            while (waited.Elapsed < TimeSpan.FromSeconds(60)
+                && !(Volatile.Read(ref parent) != 0 && !IsAlive(parent) && descendant is not null && !descendant.HasExited))
             {
-                descendant = OperatingSystem.IsWindows() ? NewPing(pingsBefore) : ReadPid(pidFile);
+                descendant ??= OwnedDescendant(pidFile);
                 await Task.Delay(100);
+            }
+
+            if (OperatingSystem.IsWindows())
+            {
+                startedEarly.Should().BeFalse("the process runs no code, so starts no descendant, before it is in its job");
             }
 
             parent.Should().NotBe(0, "the runner reports the process it starts");
             IsAlive(parent).Should().BeFalse("the started process exits before the run is cancelled");
-            descendant.Should().NotBe(0, "the started process leaves a descendant behind");
-            IsAlive(descendant).Should().BeTrue("the descendant outlives the started process");
+            descendant.Should().NotBeNull("the started process leaves a descendant behind, which writes the test's pidfile");
+            descendant!.HasExited.Should().BeFalse("the descendant outlives the started process");
             run.IsCompleted.Should().BeFalse("the descendant holds stdin unread and stdout open");
 
             var elapsed = Stopwatch.StartNew();
@@ -89,38 +123,79 @@ public sealed class ToolProcessRunnerIntegrationTests
             result.Cancelled.Should().BeTrue();
             elapsed.Elapsed.Should().BeLessThan(2 * ToolProcessRunner.ReapGrace, "killing the descendant releases the stdin write and the drain");
             var dying = Stopwatch.StartNew();
-            while (IsAlive(descendant) && dying.Elapsed < TimeSpan.FromSeconds(10))
+            while (!descendant.HasExited && dying.Elapsed < TimeSpan.FromSeconds(10))
             {
                 await Task.Delay(100);
             }
 
-            IsAlive(descendant).Should().BeFalse("the cancelled run kills the descendant that outlived its parent");
-            result.Stdout.Should().Contain(
-                OperatingSystem.IsWindows() ? "127.0.0.1" : "started",
-                "stdout reached its end, so the descendant no longer holds it");
+            descendant.HasExited.Should().BeTrue("the cancelled run kills the descendant that outlived its parent");
+            result.Stdout.Should().Contain("ready", "stdout reached its end, so the descendant no longer holds it");
         }
         finally
         {
             cancellation.Cancel();
-            KillQuietly(descendant);
+            if (descendant is not null)
+            {
+                KillQuietly(descendant);
+                descendant.Dispose();
+            }
+
             await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(30)));
             scratch.Delete(recursive: true);
         }
     }
 
-    private static HashSet<int> PingIds() => Process.GetProcessesByName("ping").Select(Id).ToHashSet();
+    private static TimeSpan LaunchWindow => TimeSpan.FromSeconds(OperatingSystem.IsWindows() ? 8 : 3);
 
-    private static int NewPing(HashSet<int> before) => PingIds().Except(before).FirstOrDefault();
-
-    private static int ReadPid(string pidFile) =>
-        File.Exists(pidFile) && int.TryParse(File.ReadAllText(pidFile).Trim(), out var pid) ? pid : 0;
-
-    private static int Id(Process process)
+    // The process whose id the test's own descendant wrote to the test's own pidfile, opened at once (on Windows the
+    // open handle pins the id) and kept only when it is the program the test started.
+    private static Process? OwnedDescendant(string pidFile)
     {
-        using (process)
+        string text;
+        try
         {
-            return process.Id;
+            text = File.Exists(pidFile) ? File.ReadAllText(pidFile).Trim() : string.Empty;
         }
+        catch (IOException)
+        {
+            return null; // Still being written.
+        }
+
+        if (!int.TryParse(text, out var pid))
+        {
+            return null;
+        }
+
+        Process process;
+        try
+        {
+            process = Process.GetProcessById(pid);
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+
+        var expected = OperatingSystem.IsWindows() ? "powershell" : "sleep";
+        string name;
+        try
+        {
+            _ = process.HasExited; // Opens the process now.
+            name = process.ProcessName;
+        }
+        catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            process.Dispose();
+            return null;
+        }
+
+        if (string.Equals(name, expected, StringComparison.OrdinalIgnoreCase))
+        {
+            return process;
+        }
+
+        process.Dispose();
+        throw new AssertFailedException($"pid {pid} in the test's pidfile is {name}, not the {expected} the test started");
     }
 
     private static bool IsAlive(int pid)
@@ -136,19 +211,16 @@ public sealed class ToolProcessRunnerIntegrationTests
         }
     }
 
-    private static void KillQuietly(int pid)
+    private static void KillQuietly(Process process)
     {
-        if (pid == 0)
-        {
-            return;
-        }
-
         try
         {
-            using var process = Process.GetProcessById(pid);
-            process.Kill(entireProcessTree: true);
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+            }
         }
-        catch (Exception error) when (error is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception)
         {
             // Already gone.
         }

@@ -14,11 +14,13 @@ using Microsoft.Win32.SafeHandles;
 /// <summary>
 /// A started process and everything it spawns, owned so that <see cref="Kill"/> reaches descendants that outlive the
 /// process itself, which <see cref="Process.Kill(bool)"/> cannot do: once the parent has exited there is no tree left to
-/// walk. On Windows the process is assigned to a kill-on-close job object as soon as it starts and its descendants join
-/// the job as they are created; on Linux it is started through <c>setsid</c>, so it leads a new process group that its
-/// descendants inherit and that outlives it. Elsewhere, or when neither is available, only the live tree is reached.
+/// walk. Ownership is in place before the process runs any of its own code, so nothing it spawns escapes it. On Windows
+/// the process is created suspended, assigned to a kill-on-close job object and only then resumed; its descendants join
+/// the job as they are created. On Linux it is started through <c>setsid</c>, which makes it lead a new process group
+/// before it execs the tool; its descendants inherit the group, which outlives it. Elsewhere, or without
+/// <c>setsid</c>, only the live tree is reached.
 /// </summary>
-internal sealed class ProcessTree : IDisposable
+internal sealed partial class ProcessTree : IDisposable
 {
     private const int SigKill = 9;
 
@@ -29,22 +31,42 @@ internal sealed class ProcessTree : IDisposable
     private readonly JobHandle? job;
     private readonly bool ownGroup;
 
-    private ProcessTree(Process process, JobHandle? job, bool ownGroup)
+    private ProcessTree(Process process, JobHandle? job, bool ownGroup, Stream input, StreamReader output, StreamReader error)
     {
         this.Process = process;
         this.job = job;
         this.ownGroup = ownGroup;
+        this.Input = input;
+        this.Output = output;
+        this.Error = error;
     }
 
     /// <summary>Gets the started process.</summary>
     public Process Process { get; }
 
-    /// <summary>Starts <paramref name="info"/> as the root of an owned tree.</summary>
+    /// <summary>Gets its standard input.</summary>
+    public Stream Input { get; }
+
+    /// <summary>Gets its standard output.</summary>
+    public StreamReader Output { get; }
+
+    /// <summary>Gets its standard error.</summary>
+    public StreamReader Error { get; }
+
+    /// <summary>Starts <paramref name="info"/>, with all three streams redirected, as the root of an owned tree.</summary>
     /// <param name="info">The process; on Linux its file name is moved behind <c>setsid</c>.</param>
+    /// <param name="created">
+    /// Told the process id once the process exists; on Windows the process has not run yet and is not yet in its job.
+    /// </param>
     /// <returns>The tree.</returns>
-    public static ProcessTree Start(ProcessStartInfo info)
+    public static ProcessTree Start(ProcessStartInfo info, Action<int>? created = null)
     {
         ArgumentNullException.ThrowIfNull(info);
+        if (OperatingSystem.IsWindows())
+        {
+            return StartContained(info, created);
+        }
+
         var original = info.FileName;
         var ownGroup = Setsid is not null;
         if (ownGroup)
@@ -56,10 +78,8 @@ internal sealed class ProcessTree : IDisposable
         }
 
         var process = Process.Start(info) ?? throw new InvalidOperationException($"{original} did not start");
-
-        // A descendant created between Start and the assignment is outside the job; Kill still walks the live tree.
-        var job = OperatingSystem.IsWindows() ? JobHandle.Own(process) : null;
-        return new ProcessTree(process, job, ownGroup);
+        created?.Invoke(process.Id);
+        return new ProcessTree(process, null, ownGroup, process.StandardInput.BaseStream, process.StandardOutput, process.StandardError);
     }
 
     /// <summary>Kills the process and every descendant still in its job or process group.</summary>
@@ -84,6 +104,9 @@ internal sealed class ProcessTree : IDisposable
     {
         // Closing a kill-on-close job ends anything of the tree still running.
         this.job?.Dispose();
+        this.Input.Dispose();
+        this.Output.Dispose();
+        this.Error.Dispose();
         this.Process.Dispose();
     }
 
@@ -217,23 +240,17 @@ internal sealed class ProcessTree : IDisposable
         {
         }
 
-        // A kill-on-close job holding the process, or null when the job cannot be created or the process assigned
-        // (Kill then reaches only the live tree).
-        public static JobHandle? Own(Process process)
+        // An empty kill-on-close job.
+        public static JobHandle Create()
         {
             var job = NativeMethods.CreateJobObject(IntPtr.Zero, null);
-            if (job.IsInvalid)
-            {
-                job.Dispose();
-                return null;
-            }
-
             var limits = new ExtendedLimitInformation { LimitFlags = NativeMethods.JobObjectLimitKillOnJobClose };
-            if (!NativeMethods.SetInformationJobObject(job, NativeMethods.JobObjectExtendedLimitInformation, ref limits, Marshal.SizeOf<ExtendedLimitInformation>())
-                || !NativeMethods.AssignProcessToJobObject(job, process.Handle))
+            if (job.IsInvalid
+                || !NativeMethods.SetInformationJobObject(job, NativeMethods.JobObjectExtendedLimitInformation, ref limits, Marshal.SizeOf<ExtendedLimitInformation>()))
             {
+                var error = new Win32Exception(Marshal.GetLastWin32Error(), "no kill-on-close job object for the tool process");
                 job.Dispose();
-                return null;
+                throw error;
             }
 
             return job;

@@ -551,14 +551,19 @@ certificate it validates needs an explicit window spanning the run, as suites 18
 - `tool.uninstall` runs `dotnet tool uninstall OpaNet.Cli --tool-path <toolPath>`; `removed` is whether it exited 0,
   and a removed install is taken off the case's resources.
 - Cancelling a child (step timeout, uninstall budget) kills its whole tree, which also ends a stdin write it never
-  reads and a drain a descendant holds open. The tree is owned from the start (`Drivers/ProcessTree.cs`: a kill-on-close
-  job object on Windows, a `setsid` process group on Linux), so the kill reaches descendants that outlived the started
-  process; every wait is also bounded by the token on its own, so the run returns `Cancelled` within a few
-  `ToolProcessRunner.ReapGrace` even when nothing could be killed.
+  reads and a drain a descendant holds open. The tree is owned before the child runs any code
+  (`Drivers/ProcessTree.cs`, `Drivers/ProcessTree.Windows.cs`): on Windows the child is created suspended
+  (`CreateProcess`, `CREATE_SUSPENDED`, only its three pipe ends inherited), added to a kill-on-close job object and only
+  then resumed; on Linux it is started through `setsid`, so it is a new process group's leader before `exec`. The kill
+  therefore reaches every descendant, including ones that outlived the started process; every wait is also bounded by
+  the token on its own, so the run returns `Cancelled` within a few `ToolProcessRunner.ReapGrace` even when nothing
+  could be killed.
 - `ToolDriverTests` (gate) replace the process runner; `ToolDriverIntegrationTests` (`ci-only`, `acceptance-process`)
   install the packed tool, run `eval "1 + 1" --format json` and check `dotnet tool list --tool-path` (D-43 (c): no
   `opanet --version`); `ToolProcessRunnerIntegrationTests` (`ci-only`) cancel a real shell that ignores a 16 MB stdin,
   and one that exits first, leaving a descendant holding stdin unread and stdout open, which must be dead afterwards.
+  That descendant writes its id to a pidfile in the test's own scratch directory (the test kills nothing else), and the
+  runner's `started` observer holds the launch window open for seconds: on Windows no descendant may appear in it.
 
 `StoreDriver` (`Drivers/StoreDriver.cs`) backs `store.create`, `store.transact` and `store.contend` (Stage 5.5) over the
 product's `InMemoryStore` through `IStore` and `IStoreTransaction` (bridge `BridgeStore`, harness contract

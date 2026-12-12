@@ -44,8 +44,9 @@ public interface IToolProcessRunner
 /// byte order mark), the environment cleared and set from <see cref="ToolProcessSpec.Environment"/>, stdout and stderr
 /// drained concurrently so neither pipe fills, and the whole tree killed as soon as the token is cancelled, whether the
 /// run is writing stdin, waiting for the exit or draining the output. The tree is a <see cref="ProcessTree"/> (a job
-/// object on Windows, a <c>setsid</c> process group on Linux), so the kill also reaches descendants that outlived the
-/// started process and still hold its pipes. A cancelled run returns within about four times <see cref="ReapGrace"/>.
+/// object the process joins before it runs on Windows, a <c>setsid</c> process group on Linux), so the kill also
+/// reaches descendants that outlived the started process and still hold its pipes. A cancelled run returns within about
+/// four times <see cref="ReapGrace"/>.
 /// </summary>
 public sealed class ToolProcessRunner : IToolProcessRunner
 {
@@ -57,7 +58,10 @@ public sealed class ToolProcessRunner : IToolProcessRunner
     private readonly Action<int>? started;
 
     /// <summary>Initializes a new instance of the <see cref="ToolProcessRunner"/> class.</summary>
-    /// <param name="started">Told the id of each process this runner starts, before its streams are touched.</param>
+    /// <param name="started">
+    /// Told the id of each process this runner starts once it exists, before its streams are touched; on Windows the
+    /// process is still suspended and not yet in its job, so a slow observer widens the start window a test probes.
+    /// </param>
     public ToolProcessRunner(Action<int>? started = null)
     {
         this.started = started;
@@ -96,11 +100,10 @@ public sealed class ToolProcessRunner : IToolProcessRunner
             info.Environment[name] = value;
         }
 
-        using var tree = ProcessTree.Start(info);
+        using var tree = ProcessTree.Start(info, this.started);
         var process = tree.Process;
-        this.started?.Invoke(process.Id);
-        var stdout = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
-        var stderr = process.StandardError.ReadToEndAsync(CancellationToken.None);
+        var stdout = tree.Output.ReadToEndAsync(CancellationToken.None);
+        var stderr = tree.Error.ReadToEndAsync(CancellationToken.None);
 
         // Every await is bounded by the token on its own, so cancellation returns whichever one is pending even when
         // nothing can be killed (a stdin write blocked by a descendant that escaped the tree). Killing the tree, which
@@ -114,7 +117,7 @@ public sealed class ToolProcessRunner : IToolProcessRunner
         {
             try
             {
-                input = Task.Run(() => WriteStdinAsync(process, spec.Stdin), CancellationToken.None);
+                input = Task.Run(() => WriteStdinAsync(tree.Input, spec.Stdin), CancellationToken.None);
                 await input.WaitAsync(cancellation).ConfigureAwait(false);
                 await process.WaitForExitAsync(cancellation).ConfigureAwait(false);
                 await Task.WhenAll(stdout, stderr).WaitAsync(cancellation).ConfigureAwait(false);
@@ -133,37 +136,37 @@ public sealed class ToolProcessRunner : IToolProcessRunner
 
         _ = tree.Kill();
         await SettleAsync(input).ConfigureAwait(false);
-        await SettleAsync(Task.Run(() => CloseQuietly(process.StandardInput), CancellationToken.None)).ConfigureAwait(false);
+        await SettleAsync(Task.Run(() => CloseQuietly(tree.Input), CancellationToken.None)).ConfigureAwait(false);
         await SettleAsync(process.WaitForExitAsync(CancellationToken.None)).ConfigureAwait(false);
         await SettleAsync(Task.WhenAll(stdout, stderr)).ConfigureAwait(false);
         return new ToolProcessResult(-1, Completed(stdout), Completed(stderr), Cancelled: true);
     }
 
-    // Bytes straight to the pipe, so nothing is left buffered in the writer for a later close to block on.
-    private static async Task WriteStdinAsync(Process process, string? stdin)
+    // Bytes straight to the pipe, so nothing is left buffered in a writer for a later close to block on.
+    private static async Task WriteStdinAsync(Stream input, string? stdin)
     {
         try
         {
             if (stdin is not null)
             {
-                await process.StandardInput.BaseStream.WriteAsync(Utf8.GetBytes(stdin)).ConfigureAwait(false);
-                await process.StandardInput.BaseStream.FlushAsync().ConfigureAwait(false);
+                await input.WriteAsync(Utf8.GetBytes(stdin)).ConfigureAwait(false);
+                await input.FlushAsync().ConfigureAwait(false);
             }
 
-            process.StandardInput.Close();
+            input.Close();
         }
         catch (IOException)
         {
             // The child exited, closed stdin or was killed before reading it all; its exit code and output tell the story.
-            CloseQuietly(process.StandardInput);
+            CloseQuietly(input);
         }
     }
 
-    private static void CloseQuietly(StreamWriter writer)
+    private static void CloseQuietly(Stream input)
     {
         try
         {
-            writer.Close();
+            input.Close();
         }
         catch (Exception error) when (error is IOException or ObjectDisposedException or InvalidOperationException)
         {
