@@ -50,6 +50,7 @@ public sealed class PackagingBenchmarksAndDocsSteps
 
     private static readonly Regex PackedProject = new(@"src/(?<id>[A-Za-z.]+)/\k<id>\.csproj", RegexOptions.CultureInvariant);
     private static readonly Regex ExpectedIds = new(@"-ExpectedPackageId\s+(?<ids>[A-Za-z.,]+)", RegexOptions.CultureInvariant);
+    private static readonly Regex JobHeader = new(@"^  (?<job>[A-Za-z0-9_-]+):\s*$", RegexOptions.CultureInvariant);
 
     private static readonly SemaphoreSlim PackGate = new(1, 1);
     private static TempDirFixture? packFixture;
@@ -220,7 +221,7 @@ public sealed class PackagingBenchmarksAndDocsSteps
     [Given(@"^the pack step of the committed build\.yml$")]
     public void GivenBuildPackStep()
     {
-        this.buildSteps = SplitSteps(ReadEmbedded("workflows/build.yml"));
+        this.buildSteps = GateJobSteps();
         PackStepProjects(this.buildSteps).Should().NotBeEmpty();
     }
 
@@ -255,7 +256,7 @@ public sealed class PackagingBenchmarksAndDocsSteps
     [Then(@"^the release\.yml pack step packs the same projects as the build\.yml pack step$")]
     public void ThenReleaseMatchesBuild()
     {
-        var release = SplitSteps(ReadEmbedded("workflows/release.yml"));
+        var release = PackingJobs(ReadEmbedded("workflows/release.yml")).Should().ContainSingle("release.yml packs in one job").Which.Steps;
         PackStepProjects(release).Should().BeEquivalentTo(PackStepProjects(this.buildSteps!));
         VerifyStepIds(release).Should().BeEquivalentTo(VerifyStepIds(this.buildSteps!));
     }
@@ -264,7 +265,7 @@ public sealed class PackagingBenchmarksAndDocsSteps
     [When(@"^scripts/verify-packages\.ps1 runs over it with the build\.yml expected package ids$")]
     public async Task WhenVerifyRuns()
     {
-        var ids = VerifyStepIds(SplitSteps(ReadEmbedded("workflows/build.yml")));
+        var ids = VerifyStepIds(GateJobSteps());
         this.verifyResult = await RunVerifyAsync(this.PackSet.Directory, ["-ExpectedPackageId", string.Join(',', ids)]);
     }
 
@@ -472,23 +473,31 @@ public sealed class PackagingBenchmarksAndDocsSteps
         }
     }
 
-    [Then(@"^each workflow has exactly one pack step and it packs more than one project$")]
+    [Then(@"^each job that packs, in each workflow, has exactly one pack step and it packs more than one project$")]
     public void ThenOnePackStepMultipleProjects()
     {
-        foreach (var (name, steps) in this.Workflows)
+        foreach (var name in this.Workflows.Keys)
         {
-            steps.Where(s => s.Body.Contains("dotnet pack", StringComparison.Ordinal)).Should().ContainSingle("{0} packs in one step", name);
-            PackStepProjects(steps).Should().HaveCountGreaterThan(1, "{0} must pack more than one project", name);
+            var jobs = PackingJobs(ReadEmbedded(name));
+            jobs.Should().NotBeEmpty("{0} packs the packable set", name);
+            foreach (var (job, steps) in jobs)
+            {
+                steps.Where(s => s.Body.Contains("dotnet pack", StringComparison.Ordinal)).Should().ContainSingle("the '{0}' job of {1} packs in one step", job, name);
+                PackStepProjects(steps).Should().HaveCountGreaterThan(1, "the '{0}' job of {1} must pack more than one project", job, name);
+            }
         }
     }
 
-    [Then(@"^each workflow's pack step packs exactly these projects:$")]
+    [Then(@"^each such job's pack step packs exactly these projects:$")]
     public void ThenPackStepProjects(Table table)
     {
         var expected = table.Rows.Select(r => r["project"]).ToList();
-        foreach (var (name, steps) in this.Workflows)
+        foreach (var name in this.Workflows.Keys)
         {
-            PackStepProjects(steps).Should().BeEquivalentTo(expected, "{0} packs architecture.md 1.2 plus OpaNet.Cli", name);
+            foreach (var (job, steps) in PackingJobs(ReadEmbedded(name)))
+            {
+                PackStepProjects(steps).Should().BeEquivalentTo(expected, "the '{0}' job of {1} packs architecture.md 1.2 plus OpaNet.Cli", job, name);
+            }
         }
     }
 
@@ -635,7 +644,7 @@ public sealed class PackagingBenchmarksAndDocsSteps
             Directory.CreateDirectory(dir);
             var configuration = BuildConfiguration;
 
-            foreach (var project in PackStepProjects(SplitSteps(ReadEmbedded("workflows/build.yml"))))
+            foreach (var project in PackStepProjects(GateJobSteps()))
             {
                 var result = await RunAsync(
                     DotnetCommand(),
@@ -715,6 +724,41 @@ public sealed class PackagingBenchmarksAndDocsSteps
         steps.Where(s => s.Body.Contains("dotnet pack", StringComparison.Ordinal))
             .SelectMany(s => PackedProject.Matches(s.Body).Select(m => m.Groups["id"].Value))
             .ToList();
+
+    // "The build.yml pack step" is the gate job's (Release / ubuntu leg). Since #188 (Stage 6.8) the
+    // acceptance-process job packs the same list too; acceptance-process-ci-job.feature checks that copy.
+    private static List<WorkflowBlock> GateJobSteps() =>
+        Jobs(ReadEmbedded("workflows/build.yml")).Should().ContainSingle(j => j.Job == "build-and-test").Which.Steps;
+
+    private static List<(string Job, List<WorkflowBlock> Steps)> PackingJobs(string yaml) =>
+        Jobs(yaml).Where(j => j.Steps.Any(s => s.Body.Contains("dotnet pack", StringComparison.Ordinal))).ToList();
+
+    // The jobs under the top-level `jobs:` key, each split into its step blocks.
+    private static List<(string Job, List<WorkflowBlock> Steps)> Jobs(string yaml)
+    {
+        var lines = yaml.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+        var start = Array.FindIndex(lines, l => l.TrimEnd() == "jobs:");
+        start.Should().BeGreaterThanOrEqualTo(0, "the workflow has a top-level jobs: key");
+        var jobs = new List<(string Job, List<string> Lines)>();
+        foreach (var line in lines.Skip(start + 1))
+        {
+            var header = JobHeader.Match(line);
+            if (header.Success)
+            {
+                jobs.Add((header.Groups["job"].Value, []));
+            }
+            else if (line.Length > 0 && !char.IsWhiteSpace(line[0]) && line[0] != '#')
+            {
+                break;
+            }
+            else if (jobs.Count > 0)
+            {
+                jobs[^1].Lines.Add(line);
+            }
+        }
+
+        return [.. jobs.Select(j => (j.Job, SplitSteps(string.Join('\n', j.Lines))))];
+    }
 
     private static List<string> VerifyStepIds(IEnumerable<WorkflowBlock> steps)
     {

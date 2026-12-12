@@ -7,7 +7,9 @@ Feature: Packaging, benchmarks and docs (A5, A19, M5)
     TempDirFixture `packages` directory, run scripts/verify-packages.ps1 over it, and install the packed OpaNet.Cli tool
     from that directory alone (`<clear />` plus one local source, and an empty NUGET_PACKAGES cache) before executing
     `opanet eval`. The fixtures live under the OS temp dir. These scenarios run only on the gate (dotnet test); the
-    release-hardening compose runner executes only the Playwright suite. No package is ever pushed.
+    release-hardening compose runner executes only the Playwright suite. No package is ever pushed. "The build.yml pack step"
+    is the build-and-test job's; since #188 the acceptance-process job packs the same list too, so the workflow checks run
+    per packing job.
 
     @E2E-P9-12 @A19 @in-process @gate
     Scenario: benchmark bodies are correct
@@ -65,8 +67,8 @@ Feature: Packaging, benchmarks and docs (A5, A19, M5)
         When each workflow is split into "- name:" step blocks
         Then at least one step runs "dotnet nuget push"
         And every step that runs "dotnet nuget push" has an if: containing "vars.OPANET_PUBLISH_ENABLED == 'true'"
-        And each workflow has exactly one pack step and it packs more than one project
-        And each workflow's pack step packs exactly these projects:
+        And each job that packs, in each workflow, has exactly one pack step and it packs more than one project
+        And each such job's pack step packs exactly these projects:
             | project                    |
             | OpaNet.Syntax              |
             | OpaNet.Compiler            |
