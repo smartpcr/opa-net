@@ -214,7 +214,7 @@ ASP.NET Core minimal APIs on Kestrel. Endpoints in section 4.5. Binds `127.0.0.1
 
 ### 2.9 OpaNet.Cli (`opanet`)
 
-`eval`, `test`, `fmt`, `check`, `build`, `parse` with flags mirroring `opa` where they exist (`--data/-d`, `--input/-i`, `--bundle/-b`, `--format`, `--v1-compatible` is NOT offered; `--rego-version 1|2` default 2, `--capabilities`, `--schema/-s`, `--fail`, `--fail-defined`). Output formats `json` and `pretty`. Exit codes: 0 ok, 1 policy/eval error, 2 usage error.
+`eval`, `test`, `fmt`, `check`, `build`, `parse` with flags mirroring `opa` where they exist (`--data/-d`, `--input/-i`, `--bundle/-b`, `--format`, `--v1-compatible` is NOT offered; `--rego-version 1|2` default 2, `--capabilities`, `--schema/-s`, `--fail`, `--fail-defined`). Output formats `json` and `pretty`. Exit codes: 0 ok, 1 policy/eval error, 2 usage error, 130 cancelled (the run's `CliRunContext.Cancellation` token fired; standard error reads `error: cancelled`, output written before the cancellation is kept, and `build` writes no archive).
 
 ### 2.10 web/designer
 

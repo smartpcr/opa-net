@@ -26,7 +26,8 @@ public static class ExitCodes
 
     /// <summary>
     /// The run was cancelled through <see cref="CliRunContext.Cancellation"/> (128 + SIGINT, as a shell reports an
-    /// interrupted command). Standard error says so; output written before the cancellation is kept.
+    /// interrupted command). Standard error says so; output written before the cancellation is kept, and
+    /// <c>build</c> writes no archive.
     /// </summary>
     public const int Cancelled = 130;
 }
