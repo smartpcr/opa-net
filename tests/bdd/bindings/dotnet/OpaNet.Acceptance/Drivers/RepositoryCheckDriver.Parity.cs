@@ -78,6 +78,12 @@ public sealed partial class RepositoryCheckDriver
             Read(file, file != ParityMapPath, referenced);
         }
 
+        // The cross-page rules need every page: without one, each id it defines or maps would be reported again.
+        if (findings.Any(f => f.Value("rule") is "missing"))
+        {
+            return findings;
+        }
+
         var suites = RepoPath.Resolve(this.root, SuitesPath);
         foreach (var suite in Directory.Exists(suites) ? Directory.EnumerateFiles(suites, "*.yml").Order(StringComparer.Ordinal) : Enumerable.Empty<string>())
         {

@@ -70,12 +70,34 @@ public sealed class BenchDriverTests
     }
 
     [TestMethod]
-    public void NoMatch_IsAnEmptyReport_WithDecisionsNotCorrect()
+    public void NoMatch_FailsTheStep_AndWritesNoCapture()
     {
-        var capture = Run("filter: '*NoSuchBenchmark*'", typeof(Slow));
+        using var folder = new TempDirFixture();
+        var run = FakeActionRequest.NewRun();
+        var request = FakeActionRequest.For("bench.run", "filter: '*ParseLargeModule*'\njob: dry\ncaptureAs: bench", run);
+        run.Begin(CaseKey.From(request));
 
-        Benchmarks(capture).Should().BeEmpty();
-        capture.Value("decisionsCorrect").Should().Be(false);
+        var act = () => OpaNetActions.BenchRun(request);
+
+        act.Should().Throw<ActionException>().Which.Message.Should().Be("bench.run: filter '*ParseLargeModule*' matches no benchmark in OpaNet.Benchmarks");
+        var driver = () => Run("filter: '*NoSuchBenchmark*'", folder.Path, typeof(Slow));
+        driver.Should().Throw<ActionException>().Which.Message.Should().Be(BenchDriver.NoMatchMessage("*NoSuchBenchmark*"));
+        Directory.EnumerateFileSystemEntries(folder.Path).Should().BeEmpty("no report is written for a filter that matches nothing");
+    }
+
+    [TestMethod]
+    public void Dat016_LoadLargeData_ReportsItsThreeLoadPaths()
+    {
+        var run = FakeActionRequest.NewRun();
+        var request = FakeActionRequest.For("bench.run", "filter: '*LoadLargeData*'\njob: dry", run);
+        run.Begin(CaseKey.From(request));
+
+        var capture = (OrderedMap)OpaNetActions.BenchRun(request)!;
+
+        Benchmarks(capture).Select(b => b.Value("method")).Should().BeEquivalentTo(["LoadLargeDataEngine", "LoadLargeDataFile", "LoadLargeDataBundle"]);
+        Benchmarks(capture).Should().OnlyContain(b => (string?)b.Value("decision") == """[100000,"u99999",10000]""");
+        File.Exists((string)capture.Value("reportPath")!).Should().BeTrue();
+        capture.Value("decisionsCorrect").Should().Be(true);
     }
 
     [TestMethod]
@@ -90,10 +112,15 @@ public sealed class BenchDriverTests
     private static OrderedMap Run(string yaml, params Type[] types)
     {
         using var folder = new TempDirFixture();
+        return Run(yaml, folder.Path, types);
+    }
+
+    private static OrderedMap Run(string yaml, string folder, params Type[] types)
+    {
         var run = FakeActionRequest.NewRun();
         var request = FakeActionRequest.For("bench.run", yaml, run);
         var context = run.Begin(CaseKey.From(request));
-        return new BenchDriver(context, ServiceSeams.Default(), folder.Path, () => types).Run(StepReader.For(request));
+        return new BenchDriver(context, ServiceSeams.Default(), folder, () => types).Run(StepReader.For(request));
     }
 
     private static List<OrderedMap> Benchmarks(OrderedMap capture) => ((IList)capture.Value("benchmarks")!).Cast<OrderedMap>().ToList();

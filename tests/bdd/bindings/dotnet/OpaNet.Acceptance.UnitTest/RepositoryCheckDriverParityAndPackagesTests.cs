@@ -11,6 +11,7 @@ using System.Text;
 using FluentAssertions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using OpaNet.Acceptance.Drivers;
+using OpaNet.Acceptance.Hosting;
 using OpaNet.TestFixtures;
 using static OpaNet.Acceptance.UnitTest.RepositoryCheckDriverTests;
 
@@ -19,6 +20,37 @@ using static OpaNet.Acceptance.UnitTest.RepositoryCheckDriverTests;
 public sealed class RepositoryCheckDriverParityAndPackagesTests
 {
     private const string ToolSettings = "<DotNetCliTool Version=\"1\"><Commands><Command Name=\"opanet\" EntryPoint=\"OpaNet.Cli.dll\" Runner=\"dotnet\" /></Commands></DotNetCliTool>";
+
+    [TestMethod]
+    public void ParityMap_CheckoutCopy_PassesUntilAPageIsDeletedOrAnIdDuplicated()
+    {
+        using var tree = new TempDirFixture();
+        foreach (var page in RepositoryCheckDriver.ParityDefinitionPages.Append(RepositoryCheckDriver.ParityMapPath))
+        {
+            tree.WriteFile(page, File.ReadAllText(Path.Combine(RepoPath.Root, page)));
+        }
+
+        foreach (var suite in Directory.EnumerateFiles(Path.Combine(RepoPath.Root, RepositoryCheckDriver.SuitesPath), "*.yml"))
+        {
+            tree.WriteFile($"{RepositoryCheckDriver.SuitesPath}/{Path.GetFileName(suite)}", File.ReadAllText(suite));
+        }
+
+        var unchanged = Check(tree.Path, "check: parityMap");
+        unchanged.Value("findingCount").Should().Be(0L, string.Join("; ", Findings(unchanged).Select(Describe)));
+        File.Exists(Path.Combine(tree.Path, "testdata", "opa-1.23.0", "parity", "upstream-features.json")).Should().BeFalse();
+
+        var map = Path.Combine(tree.Path, RepositoryCheckDriver.ParityMapPath);
+        var mapText = File.ReadAllText(map);
+        File.Delete(map);
+        var deleted = Check(tree.Path, "check: parityMap");
+        Findings(deleted).Select(f => (f.Value("rule"), f.Value("file"))).Should().Equal([("missing", RepositoryCheckDriver.ParityMapPath)]);
+        File.WriteAllText(map, mapText);
+
+        var scenarios = Path.Combine(tree.Path, RepositoryCheckDriver.ParityDefinitionPages[0]);
+        File.AppendAllText(scenarios, "\n#### PAR-CLI-01 duplicated\n");
+        var duplicated = Check(tree.Path, "check: parityMap");
+        Findings(duplicated).Select(f => (f.Value("rule"), f.Value("id"))).Should().Equal([("duplicate", "PAR-CLI-01")]);
+    }
 
     [TestMethod]
     public void ParityMap_ConsistentPages_HaveNoFinding()

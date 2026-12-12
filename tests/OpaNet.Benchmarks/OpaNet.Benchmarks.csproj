@@ -15,6 +15,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\OpaNet\OpaNet.csproj" />
+    <!-- LoadLargeDataBenchmarks runs the data-file and bundle loaders of 'opanet eval -d/-b' in process. -->
+    <ProjectReference Include="..\..\src\OpaNet.Cli\OpaNet.Cli.csproj" />
   </ItemGroup>
 
 </Project>

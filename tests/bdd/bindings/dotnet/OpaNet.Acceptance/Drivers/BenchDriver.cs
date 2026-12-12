@@ -10,6 +10,7 @@ using System.Collections;
 using System.Diagnostics;
 using System.Reflection;
 using System.Text.RegularExpressions;
+using Bdd.Suite.Actions;
 using Bdd.Suite.Model;
 using OpaNet.Acceptance.Hosting;
 using OpaNet.Acceptance.Product;
@@ -20,7 +21,7 @@ using OpaNet.Acceptance.Support;
 /// <c>tests/OpaNet.Benchmarks</c>, loaded in the product context. Each selected class gets its <c>[GlobalSetup]</c>, each
 /// method its warmup and measured invocations (<c>dry</c>: one, no warmup; <c>short</c>: one warmup and three;
 /// <c>default</c>: one warmup and fifteen), and the capture reports the mean per method. Timing is informational: no
-/// value of <c>meanNs</c> fails the step.
+/// value of <c>meanNs</c> fails the step. A filter that selects no method fails the step (<see cref="NoMatchMessage"/>).
 /// </summary>
 public sealed class BenchDriver : AcceptanceDriver
 {
@@ -57,6 +58,14 @@ public sealed class BenchDriver : AcceptanceDriver
     /// <returns>The classes.</returns>
     public static IReadOnlyList<Type> ProductBenchmarkTypes() =>
         ProductLoadContext.Shared.LoadFromAssemblyName(new AssemblyName(BenchmarkAssemblyName)).GetExportedTypes();
+
+    /// <summary>
+    /// Gets the failure of a filter that selects no <c>[Benchmark]</c> method (D-42 (a)): the step fails and writes no
+    /// capture, rather than reporting an empty list that looks like a result.
+    /// </summary>
+    /// <param name="filter">The step's filter.</param>
+    /// <returns>The message.</returns>
+    public static string NoMatchMessage(string filter) => $"bench.run: filter '{filter}' matches no benchmark in {BenchmarkAssemblyName}";
 
     /// <summary>Runs <c>bench.run</c>.</summary>
     /// <param name="step">The step.</param>
@@ -97,6 +106,11 @@ public sealed class BenchDriver : AcceptanceDriver
             InvokeAll(instance, Marked(type, "GlobalCleanupAttribute"));
         }
 
+        if (benchmarks.Count == 0)
+        {
+            throw ActionException.Failed(NoMatchMessage(filter));
+        }
+
         var reportPath = Path.Combine(this.reportFolder, ReportFile.Replace('/', Path.DirectorySeparatorChar));
         Directory.CreateDirectory(Path.GetDirectoryName(reportPath)!);
         var report = new OrderedMap();
@@ -108,7 +122,7 @@ public sealed class BenchDriver : AcceptanceDriver
         return CaptureBuilder.For(step.Action)
             .Set("reportPath", reportPath)
             .Set("benchmarks", benchmarks.Cast<object?>().ToList())
-            .Set("decisionsCorrect", benchmarks.Count > 0 && benchmarks.All(b => b.Value("error") is null && b.Value("stable") is true))
+            .Set("decisionsCorrect", benchmarks.All(b => b.Value("error") is null && b.Value("stable") is true))
             .Build();
     }
 
