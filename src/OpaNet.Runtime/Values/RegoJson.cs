@@ -48,7 +48,7 @@ public static class RegoJson
             case JsonTokenType.False:
                 return RegoBoolean.False;
             case JsonTokenType.String:
-                return new RegoString(reader.GetString()!);
+                return new RegoString(ReadString(ref reader));
             case JsonTokenType.Number:
                 return ReadNumber(ref reader);
             case JsonTokenType.StartArray:
@@ -63,7 +63,7 @@ public static class RegoJson
                 var entries = new List<KeyValuePair<RegoValue, RegoValue>>();
                 for (Advance(ref reader); reader.TokenType != JsonTokenType.EndObject; Advance(ref reader))
                 {
-                    var key = new RegoString(reader.GetString()!);
+                    var key = new RegoString(ReadString(ref reader));
                     entries.Add(KeyValuePair.Create<RegoValue, RegoValue>(key, Read(ref reader)));
                 }
 
@@ -71,6 +71,33 @@ public static class RegoJson
                 return new RegoObject(entries);
             default:
                 throw new JsonException($"Unexpected JSON token {reader.TokenType}.");
+        }
+    }
+
+    // System.Text.Json reads a lone-surrogate escape ("\ud800") as a valid token but throws InvalidOperationException
+    // when decoding it; surface it as the documented JsonException (FUZ-004). JsonElement.GetString and
+    // JsonProperty.Name behave the same way, so FromJsonElement goes through DecodeString.
+    private static string ReadString(ref Utf8JsonReader reader)
+    {
+        try
+        {
+            return reader.GetString()!;
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new JsonException(ex.Message, ex);
+        }
+    }
+
+    private static string DecodeString<T>(T source, Func<T, string> decode)
+    {
+        try
+        {
+            return decode(source);
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new JsonException(ex.Message, ex);
         }
     }
 
@@ -97,16 +124,19 @@ public static class RegoJson
     }
 
     /// <summary>Converts a <see cref="JsonElement"/>, keeping raw number text.</summary>
+    /// <exception cref="JsonException">A string or property name holds a lone-surrogate escape, or a number is out of range.</exception>
     public static RegoValue FromJsonElement(JsonElement element) => element.ValueKind switch
     {
         JsonValueKind.Null => RegoNull.Instance,
         JsonValueKind.True => RegoBoolean.True,
         JsonValueKind.False => RegoBoolean.False,
-        JsonValueKind.String => new RegoString(element.GetString()!),
+        JsonValueKind.String => new RegoString(DecodeString(element, static e => e.GetString()!)),
         JsonValueKind.Number => ParseNumber(element.GetRawText()),
         JsonValueKind.Array => new RegoArray(element.EnumerateArray().Select(FromJsonElement)),
         JsonValueKind.Object => new RegoObject(element.EnumerateObject()
-            .Select(p => KeyValuePair.Create<RegoValue, RegoValue>(new RegoString(p.Name), FromJsonElement(p.Value)))),
+            .Select(p => KeyValuePair.Create<RegoValue, RegoValue>(
+                new RegoString(DecodeString(p, static q => q.Name)),
+                FromJsonElement(p.Value)))),
         _ => throw new ArgumentException($"JSON value kind {element.ValueKind} has no Rego value.", nameof(element)),
     };
 

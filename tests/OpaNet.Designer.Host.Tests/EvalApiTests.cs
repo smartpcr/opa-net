@@ -315,6 +315,12 @@ public sealed class EvalApiTests
     [DataRow("{\"modules\":[]}", "opanet_invalid_request")]
     [DataRow("{\"query\":\"true\",\"trace\":\"loud\"}", "opanet_invalid_request")]
     [DataRow("{\"query\":\"true\",\"regoVersion\":3}", "opanet_invalid_rego_version")]
+    [DataRow("{\"query\":\"x := input\",\"input\":\"\\ud800\"}", "opanet_invalid_request")]
+    [DataRow("{\"query\":\"x := input\",\"input\":{\"\\udc00\":1}}", "opanet_invalid_request")]
+    [DataRow("{\"query\":\"x := \\\"\\ud800\\\"\"}", "opanet_invalid_request")]
+    [DataRow("{\"query\":\"true\",\"workspaceId\":\"\\ud800\"}", "opanet_invalid_request")]
+    [DataRow("{\"query\":\"true\",\"modules\":[{\"path\":\"p.rego\",\"text\":\"\\ud800\"}]}", "opanet_invalid_request")]
+    [DataRow("{\"query\":\"true\",\"data\":{\"a\":\"\\ud800\"}}", "opanet_invalid_request")]
     public async Task Eval_InvalidRequest_Returns400(string json, string code)
     {
         await using var factory = new DesignerHostFactory();

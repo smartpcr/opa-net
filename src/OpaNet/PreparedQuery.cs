@@ -44,6 +44,9 @@ public sealed class PreparedQuery
     /// Evaluation failed, exactly as the evaluator raised it; cancellation and <see cref="EvalOptions.Timeout"/>
     /// surface as <c>eval_cancel_error</c>, never as <see cref="OperationCanceledException"/>.
     /// </exception>
+    /// <exception cref="JsonException">
+    /// <paramref name="input"/> holds a lone-surrogate escape (<c>\ud800</c>) or an out-of-range number; thrown before evaluation starts.
+    /// </exception>
     public Task<ResultSet> EvaluateAsync(JsonDocument? input = null, EvalOptions? options = null,
                                          CancellationToken cancellationToken = default) =>
         this.EvaluateAsync(input is null ? null : RegoValue.FromJson(input.RootElement), options, cancellationToken);

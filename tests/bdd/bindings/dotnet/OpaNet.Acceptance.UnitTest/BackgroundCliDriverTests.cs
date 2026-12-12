@@ -381,5 +381,7 @@ public sealed class BackgroundCliDriverTests
         public ConformanceRunOutcome RunConformance(ConformanceRunSpec spec) => throw new NotSupportedException();
 
         public IProductDesignerHost StartDesignerHost(DesignerHostSpec spec) => throw new NotSupportedException();
+
+        public FuzzRunOutcome RunFuzz(FuzzRunSpec spec) => throw new NotSupportedException();
     }
 }

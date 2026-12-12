@@ -136,6 +136,7 @@ public sealed class RegoEngineBuilder
     /// <param name="path">Where to mount it: <c>a/b</c> mounts at <c>data.a.b</c>; <see langword="null"/> or empty mounts at <c>data</c>, which requires an object.</param>
     /// <returns>This builder.</returns>
     /// <exception cref="ArgumentException">The document is not an object at the root, or it conflicts with data added earlier.</exception>
+    /// <exception cref="JsonException">A string or property name holds a lone-surrogate escape (<c>\ud800</c>), or a number is out of range.</exception>
     public RegoEngineBuilder AddData(JsonDocument data, string? path = null)
     {
         ArgumentNullException.ThrowIfNull(data);

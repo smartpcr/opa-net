@@ -72,6 +72,14 @@ public interface IProductHost
     /// </summary>
     /// <exception cref="InvalidOperationException">The host did not start; the message says why.</exception>
     IProductDesignerHost StartDesignerHost(DesignerHostSpec spec);
+
+    /// <summary>
+    /// Runs the <c>OpaNet.Fuzz</c> target <see cref="FuzzRunSpec.Target"/> through <c>FuzzRunner</c>: a seeded run of
+    /// <see cref="FuzzRunSpec.Budget"/> inputs over the seed corpus, or a replay of the regression inputs. A target with
+    /// no registered <c>IFuzzTarget</c>, or <c>hostApi</c> without a host client, is an outcome with
+    /// <see cref="FuzzRunOutcome.Error"/>, not an exception.
+    /// </summary>
+    FuzzRunOutcome RunFuzz(FuzzRunSpec spec);
 }
 
 /// <summary>
@@ -423,3 +431,49 @@ public sealed record ConformanceRunOutcome(
 /// <c>unsupported</c>; empty otherwise.
 /// </param>
 public sealed record ConformanceCaseResult(string Id, string Kind, string? Message, IReadOnlyList<string> MissingBuiltins);
+
+/// <summary>A <c>fuzz.run</c> request.</summary>
+/// <param name="Target">The fuzz target name (<c>parser</c>, <c>compiler</c>, <c>evaluator</c>, <c>json</c>, <c>hostApi</c>, ...).</param>
+/// <param name="Seed">The seed of the driver-owned <see cref="Random"/>.</param>
+/// <param name="Budget">The number of generated inputs; ignored by a replay.</param>
+/// <param name="SeedsPath">The target's <c>seeds.txt</c>, or <see langword="null"/> for the generator alone.</param>
+/// <param name="Replay">The regression input files to replay in order, or <see langword="null"/> for a seeded run.</param>
+/// <param name="Host">The started designer host's client for <c>hostApi</c>, or <see langword="null"/>.</param>
+/// <param name="Cancellation">Stops the run between two inputs.</param>
+public sealed record FuzzRunSpec(
+    string Target,
+    int Seed,
+    int Budget,
+    string? SeedsPath,
+    IReadOnlyList<string>? Replay,
+    HttpClient? Host,
+    CancellationToken Cancellation);
+
+/// <summary>The outcome of a <see cref="IProductHost.RunFuzz"/>, the <c>FuzzReport</c> counts and findings.</summary>
+/// <param name="Error">Why nothing ran (no registered target, no host for <c>hostApi</c>), or <see langword="null"/>.</param>
+/// <param name="Iterations">The inputs executed.</param>
+/// <param name="Crashes">The inputs that crashed.</param>
+/// <param name="Timeouts">The inputs whose watchdog expired.</param>
+/// <param name="Findings">One per crash or timeout, in iteration order.</param>
+/// <param name="InputSha256">The SHA-256 of the executed input sequence.</param>
+public sealed record FuzzRunOutcome(
+    string? Error,
+    int Iterations,
+    int Crashes,
+    int Timeouts,
+    IReadOnlyList<FuzzRunFinding> Findings,
+    string InputSha256)
+{
+    /// <summary>Returns an outcome where nothing ran.</summary>
+    /// <param name="error">Why.</param>
+    public static FuzzRunOutcome Rejected(string error) => new(error, 0, 0, 0, [], string.Empty);
+}
+
+/// <summary>One <c>FuzzFinding</c>.</summary>
+/// <param name="Iteration">The zero-based iteration that produced it.</param>
+/// <param name="Kind"><c>crash</c> or <c>timeout</c>.</param>
+/// <param name="ExceptionType">The full name of the escaped exception, or <see langword="null"/> for a timeout.</param>
+/// <param name="Message">The exception message, or <see langword="null"/>.</param>
+/// <param name="Input">The input text.</param>
+/// <param name="InputBytes">The input's WTF-8 bytes, lone surrogates kept.</param>
+public sealed record FuzzRunFinding(int Iteration, string Kind, string? ExceptionType, string? Message, string Input, byte[] InputBytes);

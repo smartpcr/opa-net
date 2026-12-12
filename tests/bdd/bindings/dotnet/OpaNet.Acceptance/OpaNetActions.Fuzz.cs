@@ -4,11 +4,12 @@
 // </copyright>
 // -----------------------------------------------------------------------
 
-// Stubs generated from tests/bdd/schema/actions.catalog.yaml (regenerate after a catalog edit; replace a stub when you implement it)
-
 namespace OpaNet.Acceptance;
 
 using Bdd.Suite.Actions;
+using OpaNet.Acceptance.Drivers;
+using OpaNet.Acceptance.Hosting;
+using OpaNet.Acceptance.Support;
 
 /// <summary>Seeded fuzz targets and their regression inputs (PG-35).</summary>
 public static partial class OpaNetActions
@@ -27,7 +28,10 @@ public static partial class OpaNetActions
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
-    public static object? FuzzRun(ActionRequest request) =>
-        throw new NotImplementedException("fuzz.run: not implemented in the C# binding yet (tests/bdd/README.md)");
+    public static object? FuzzRun(ActionRequest request) => Invoke(request, () =>
+    {
+        var step = StepReader.For(request);
+        var run = AcceptanceRun.Of(request);
+        return new FuzzDriver(run.For(request), ServiceSeams.Default(), run.RepoRoot).Run(step);
+    });
 }
