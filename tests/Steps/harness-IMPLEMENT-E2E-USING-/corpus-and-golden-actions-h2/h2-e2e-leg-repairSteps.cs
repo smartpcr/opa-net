@@ -1,4 +1,4 @@
-﻿// -----------------------------------------------------------------------
+// -----------------------------------------------------------------------
 // <copyright file="h2-e2e-leg-repairSteps.cs" company="Microsoft Corp.">
 //     Copyright (c) Microsoft Corp. All rights reserved.
 // </copyright>
@@ -651,12 +651,28 @@ public sealed class H2E2ELegRepairSteps
         this.trxResults = TrxResults(this.trxPath!);
         this.trxResults.Should().NotBeEmpty("{0} holds the full run's results", this.trxPath);
 
-        // A full run of this assembly, not a filtered one: every class with a runnable test has a result in the TRX.
+        // A full run of this assembly, not a filtered one: every class with a runnable test has a result in the TRX. The TRX
+        // is the previous full run's (D-45 (b)), built before any class added or changed since, so a class missing from it
+        // is excused only when a file it is built from (its .feature, else the .cs declaring it) was written at or after
+        // the run's start; the next full run then covers it.
         XNamespace ns = TrxNamespace;
         var ranClasses = XDocument.Load(this.trxPath!).Descendants(ns + "TestMethod")
             .Select(m => (string?)m.Attribute("className")).ToHashSet(StringComparer.Ordinal);
-        TestClasses().Select(t => t.FullName!).Where(c => !ranClasses.Contains(c))
-            .Should().BeEmpty("{0} is the TRX of a full run of {1}, which runs every test class", FullRunTrx, E2EProjectName);
+        var missing = TestClasses().Where(t => !ranClasses.Contains(t.FullName!))
+            .Select(t => (Class: t.FullName!, Sources: ClassSources(t))).ToList();
+        var newer = missing.Where(c => c.Sources.Any(f => File.GetLastWriteTimeUtc(f) >= runStart)).ToList();
+        foreach (var (name, sources) in newer)
+        {
+            this.output.WriteLine($"not in {FullRunTrx}, written since its start: {name} ({string.Join(", ", sources.Select(f => Path.GetRelativePath(AcceptanceBinding.RepoRoot, f)))})");
+        }
+
+        missing.Except(newer).Select(c => c.Class).Should().BeEmpty(
+            "{0} is the TRX of a full run of {1}, which runs every test class; only a class whose .feature or declaring .cs file was written at or after the run's {2} ({3:o}) may be absent, as that run predates it (excused: {4})",
+            FullRunTrx,
+            E2EProjectName,
+            startAttribute,
+            runStart,
+            newer.Count == 0 ? "none" : string.Join(", ", newer.Select(c => c.Class)));
 
         this.output.WriteLine($"{this.trxPath}: {this.trxResults.Count} result(s)");
         foreach (var group in this.trxResults.GroupBy(r => r.Outcome).OrderBy(g => g.Key, StringComparer.Ordinal))
@@ -823,6 +839,29 @@ public sealed class H2E2ELegRepairSteps
         typeof(H2E2ELegRepairSteps).Assembly.GetTypes()
             .Where(t => t.GetCustomAttribute<TestClassAttribute>() is not null && t.GetMethods().Any(m => m.GetCustomAttribute<TestMethodAttribute>() is not null))
             .ToList();
+
+    // The checkout files a test class is built from: a generated class's .feature, found by its FeatureInfo folder (relative
+    // to the project) and title; else the .cs files under tests/Steps and the project, outside bin and obj, that declare it.
+    // None found means nothing excuses the class's absence from a full run.
+    private static List<string> ClassSources(Type type)
+    {
+        if (type.GetField("featureInfo", BindingFlags.NonPublic | BindingFlags.Static)?.GetValue(null) is FeatureInfo info)
+        {
+            var folder = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(E2EProjectFile)!, info.FolderPath));
+            return Directory.Exists(folder)
+                ? Directory.GetFiles(folder, "*.feature")
+                    .Where(f => File.ReadLines(f).Select(l => Regex.Match(l, @"^\s*Feature:\s*(.*?)\s*$")).FirstOrDefault(m => m.Success)?.Groups[1].Value == info.Title)
+                    .ToList()
+                : [];
+        }
+
+        var declaration = new Regex($@"\bclass\s+{Regex.Escape(type.Name)}\b");
+        return new[] { "tests/Steps", $"tests/{E2EProjectName}" }.Select(RepoPath)
+            .SelectMany(d => Directory.GetFiles(d, "*.cs", SearchOption.AllDirectories)
+                .Where(f => !Path.GetRelativePath(d, f).Split(Path.DirectorySeparatorChar).Any(s => s is "bin" or "obj")))
+            .Where(f => declaration.IsMatch(File.ReadAllText(f)))
+            .ToList();
+    }
 
     private static List<string> GeneratedTests(string title) =>
         TestClasses()
