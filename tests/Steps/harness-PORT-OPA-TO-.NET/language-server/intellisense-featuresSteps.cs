@@ -147,16 +147,7 @@ public sealed class IntelliSenseFeaturesSteps : IAsyncDisposable
         this.Current.Scheduler.Advance(LanguageServerOptions.DefaultCompileDebounce);
         this.Current.Scheduler.Pending.Should().Be(0);
 
-        PublishDiagnosticsParams compiled;
-        try
-        {
-            compiled = await this.Current.NextForAsync(this.Uri);
-        }
-        catch (TimeoutException ex)
-        {
-            throw new TimeoutException($"No compile textDocument/publishDiagnostics for {this.Uri} arrived within {MessageTimeout}.", ex);
-        }
-
+        var compiled = await this.Current.NextCompileForAsync(this.Uri);
         compiled.Uri.Should().Be(this.Uri);
         compiled.Version.Should().Be(this.syntax!.Version, "the compile publishes for the open version of {0}", this.Uri);
         this.Current.Logs.Should().BeEmpty("the compile of {0} must not fail", this.Uri);
@@ -468,6 +459,40 @@ public sealed class IntelliSenseFeaturesSteps : IAsyncDisposable
                     throw new TimeoutException($"The compile did not publish diagnostics for [{string.Join(", ", waiting)}] within {MessageTimeout}.");
                 }
             }
+        }
+
+        /// <summary>
+        /// Waits for the fired compile's publish for <paramref name="uri"/>, failing as soon as the server logs a
+        /// compile failure, which it sends instead of publishing.
+        /// </summary>
+        public async Task<PublishDiagnosticsParams> NextCompileForAsync(string uri)
+        {
+            using var overall = new CancellationTokenSource(MessageTimeout);
+            while (this.Logs.IsEmpty)
+            {
+                using var tick = CancellationTokenSource.CreateLinkedTokenSource(overall.Token);
+                tick.CancelAfter(TimeSpan.FromMilliseconds(50));
+                try
+                {
+                    var published = await this.inbox.Reader.ReadAsync(tick.Token);
+                    if (published.Uri == uri)
+                    {
+                        return published;
+                    }
+                }
+                catch (OperationCanceledException) when (!overall.IsCancellationRequested)
+                {
+                    // Poll again so a compile-failure log ends the wait without the full timeout.
+                }
+                catch (OperationCanceledException)
+                {
+                    throw new TimeoutException(
+                        $"No compile textDocument/publishDiagnostics for {uri} arrived within {MessageTimeout}; server logs: [{string.Join(" | ", this.Logs)}]");
+                }
+            }
+
+            throw new InvalidOperationException(
+                $"The compile of {uri} failed before publishing diagnostics; server logs: [{string.Join(" | ", this.Logs)}]");
         }
 
         public Task OpenAsync(string uri, string text) =>
