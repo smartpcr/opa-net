@@ -1,0 +1,167 @@
+// -----------------------------------------------------------------------
+// <copyright file="FuzzRunnerTests.cs" company="Microsoft Corp.">
+//     Copyright (c) Microsoft Corp. All rights reserved.
+// </copyright>
+// -----------------------------------------------------------------------
+
+namespace OpaNet.Fuzz.Tests;
+
+using System.Text;
+using FluentAssertions;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+/// <summary>Stage 6.3: the fuzz runner contract, its determinism and the committed seeds (FUZ-001..FUZ-006).</summary>
+[TestClass]
+public sealed class FuzzRunnerTests
+{
+    [TestMethod]
+    public void SameSeedGivesTheSameCompilerProgramSequence()
+    {
+        var first = FuzzRunner.Run(FuzzTargets.Create("compiler"), seed: 11, budget: 500);
+        var second = FuzzRunner.Run(FuzzTargets.Create("compiler"), seed: 11, budget: 500);
+
+        first.Iterations.Should().Be(500);
+        second.InputSha256.Should().Be(first.InputSha256);
+        second.Outcomes.Should().Equal(first.Outcomes);
+        FuzzRunner.Run(new PlantedTarget(), seed: 11, budget: 500).InputSha256.Should().NotBe(first.InputSha256);
+    }
+
+    [TestMethod]
+    public void APlantedCrashIsReportedWithItsIterationInputAndExceptionType()
+    {
+        var report = FuzzRunner.Run(new PlantedTarget(), seed: 42, budget: 10);
+
+        report.Iterations.Should().Be(10);
+        report.Crashes.Should().Be(1);
+        report.Timeouts.Should().Be(0);
+        var finding = report.Findings.Should().ContainSingle().Subject;
+        finding.Target.Should().Be("planted");
+        finding.Iteration.Should().Be(3);
+        finding.Input.Should().Be("boom");
+        finding.InputBytes.Should().Equal(Encoding.UTF8.GetBytes("boom"));
+        finding.ExceptionType.Should().Be(typeof(InvalidOperationException).FullName);
+        report.Outcomes[3].ToString().Should().Be("crash");
+        report.Outcomes[0].ToString().Should().Be("ok");
+    }
+
+    [TestMethod]
+    public void AWatchdogExpiryIsCountedAsATimeoutNotACrash()
+    {
+        var report = FuzzRunner.Run(new HangingTarget(), seed: 1, budget: 3);
+
+        report.Timeouts.Should().Be(3);
+        report.Crashes.Should().Be(0);
+        report.Findings.Should().OnlyContain(f => f.Kind == FuzzOutcomeKind.Timeout && f.ExceptionType == null);
+    }
+
+    [TestMethod]
+    public void CancellingTheRunPropagatesInsteadOfCountingTimeouts()
+    {
+        using var cancel = new CancellationTokenSource();
+        cancel.Cancel();
+
+        var run = () => FuzzRunner.Run(new HangingTarget(), seed: 1, budget: 3, cancellationToken: cancel.Token);
+
+        run.Should().Throw<OperationCanceledException>();
+    }
+
+    [TestMethod]
+    public void ReplayRunsEachInputOnceAndCorpusSeedsRunFirstVerbatim()
+    {
+        var replay = FuzzRunner.Replay(new PlantedTarget(), ["a", "boom", "b"]);
+        var seeded = FuzzRunner.Run(new PlantedTarget(), seed: 5, budget: 4, corpus: ["boom", "x"]);
+
+        replay.Iterations.Should().Be(3);
+        replay.Findings.Should().ContainSingle().Which.Iteration.Should().Be(1);
+        seeded.Findings.Should().Contain(f => f.Iteration == 0 && f.Input == "boom");
+    }
+
+    [TestMethod]
+    public void FindingBytesKeepALoneSurrogate()
+    {
+        FuzzInput.ToWtf8("a\uD800").Should().Equal(0x61, 0xED, 0xA0, 0x80);
+        FuzzInput.ToWtf8("\U0001F600").Should().Equal(Encoding.UTF8.GetBytes("\U0001F600"));
+    }
+
+    [TestMethod]
+    public void EverySeedFileIsAsciiJsonStringLiteralsAndTheParserSeedsCarryTheEdgeCharacters()
+    {
+        foreach (var target in FuzzTargets.Names)
+        {
+            var path = RepoFile(FuzzSeeds.RelativePath(target));
+            File.ReadAllBytes(path).Should().OnlyContain(b => b < 0x80, $"{target}/seeds.txt is ASCII text");
+            FuzzSeeds.Read(path).Should().NotBeEmpty();
+        }
+
+        var parser = string.Concat(FuzzSeeds.Read(RepoFile("testdata/fuzz/parser/seeds.txt")));
+        parser.Should().Contain("\uFEFF").And.Contain("\u0000").And.Contain("\uD800");
+        FuzzSeeds.DecodeLiteral("\"\\ud800\"").Should().Be("\uD800");
+        FuzzSeeds.DecodeLiteral("not a literal").Should().BeNull();
+        FluentActions.Invoking(() => FuzzSeeds.Parse(["\"ok\"", "bad"])).Should().Throw<FormatException>().WithMessage("line 2 *");
+    }
+
+    [TestMethod]
+    public void ParserSeedsRunWithoutCrashes()
+    {
+        var report = FuzzRunner.Run(FuzzTargets.Create("parser"), seed: 1, budget: 1000, Seeds("parser"));
+
+        report.Iterations.Should().Be(1000);
+        report.Findings.Should().BeEmpty(Describe(report));
+    }
+
+    [TestMethod]
+    [DataRow("compiler", 200)]
+    [DataRow("evaluator", 100)]
+    [DataRow("json", 1000)]
+    public void TargetSeedsRunWithoutFindings(string target, int budget)
+    {
+        var report = FuzzRunner.Run(FuzzTargets.Create(target), seed: 42, budget: budget, Seeds(target));
+
+        report.Iterations.Should().Be(budget);
+        report.Findings.Should().BeEmpty(Describe(report));
+    }
+
+    private static IReadOnlyList<string> Seeds(string target) => FuzzSeeds.Read(RepoFile(FuzzSeeds.RelativePath(target)));
+
+    private static string Describe(FuzzReport report) =>
+        string.Join("; ", report.Findings.Take(5).Select(f => $"#{f.Iteration} {f.Kind} {f.ExceptionType}: {f.Message} <{f.Input}>"));
+
+    private static string RepoFile(string relative)
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "OpaNet.sln")))
+            {
+                return Path.Combine(dir.FullName, relative);
+            }
+        }
+
+        throw new InvalidOperationException("OpaNet.sln not found above the test output");
+    }
+
+    private sealed class PlantedTarget : IFuzzTarget
+    {
+        public string Name => "planted";
+
+        public string Generate(Random random, int iteration) => iteration == 3 ? "boom" : $"in{random.Next(100)}";
+
+        public FuzzResult Execute(string input, CancellationToken cancellationToken) =>
+            input == "boom" ? throw new InvalidOperationException("planted") : FuzzResult.Ok;
+    }
+
+    private sealed class HangingTarget : IFuzzTarget
+    {
+        public string Name => "hanging";
+
+        public TimeSpan Watchdog => TimeSpan.FromMilliseconds(1);
+
+        public string Generate(Random random, int iteration) => "x";
+
+        public FuzzResult Execute(string input, CancellationToken cancellationToken)
+        {
+            cancellationToken.WaitHandle.WaitOne();
+            cancellationToken.ThrowIfCancellationRequested();
+            return FuzzResult.Ok;
+        }
+    }
+}

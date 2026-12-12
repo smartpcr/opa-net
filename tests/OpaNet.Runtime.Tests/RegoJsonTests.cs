@@ -80,6 +80,8 @@ public sealed class RegoJsonTests
     [DataRow("[1,]")]
     [DataRow("1 2")]
     [DataRow("1e99999999999999")]
+    [DataRow("\"\\ud800\"")]
+    [DataRow("{\"\\udc00\": 1}")]
     public void Parse_RejectsInvalidOrTruncatedInput(string json)
     {
         var act = () => RegoJson.Parse(json);

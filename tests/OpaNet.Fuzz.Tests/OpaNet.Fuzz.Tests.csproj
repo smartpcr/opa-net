@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Explicit override: Directory.Build.props would otherwise give Windows legs net462;net10.0 (C-20). -->
+    <TargetFrameworks>net10.0</TargetFrameworks>
+    <RootNamespace>OpaNet.Fuzz.Tests</RootNamespace>
+    <IsTestProject>true</IsTestProject>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The runner and targets; a separate test project because OpaNet.Acceptance.UnitTest must not reference product assemblies. -->
+    <ProjectReference Include="..\OpaNet.Fuzz\OpaNet.Fuzz.csproj" />
+  </ItemGroup>
+
+</Project>

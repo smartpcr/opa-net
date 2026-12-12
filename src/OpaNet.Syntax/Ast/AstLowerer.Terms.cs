@@ -383,6 +383,12 @@ public static partial class AstLowerer
         private Term LowerCall(SyntaxNode node)
         {
             var callee = (SyntaxNode)node.ChildNodesAndTokens[0];
+            if (callee.Kind is not (SyntaxKind.Variable or SyntaxKind.Ref))
+            {
+                // Only a var or a ref names a function; `1(a)` or `[x](a)` is a parse error, never a crash (FUZ-001).
+                throw new LoweringException(callee, $"illegal call: {callee} cannot name a function");
+            }
+
             var op = callee.Kind == SyntaxKind.Variable
                 ? new Term(new Ref([this.LowerVar(callee)])) { Location = callee.Location }
                 : new Term(this.LowerRef(callee)) { Location = callee.Location };

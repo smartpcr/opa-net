@@ -48,7 +48,7 @@ public static class RegoJson
             case JsonTokenType.False:
                 return RegoBoolean.False;
             case JsonTokenType.String:
-                return new RegoString(reader.GetString()!);
+                return new RegoString(ReadString(ref reader));
             case JsonTokenType.Number:
                 return ReadNumber(ref reader);
             case JsonTokenType.StartArray:
@@ -63,7 +63,7 @@ public static class RegoJson
                 var entries = new List<KeyValuePair<RegoValue, RegoValue>>();
                 for (Advance(ref reader); reader.TokenType != JsonTokenType.EndObject; Advance(ref reader))
                 {
-                    var key = new RegoString(reader.GetString()!);
+                    var key = new RegoString(ReadString(ref reader));
                     entries.Add(KeyValuePair.Create<RegoValue, RegoValue>(key, Read(ref reader)));
                 }
 
@@ -71,6 +71,20 @@ public static class RegoJson
                 return new RegoObject(entries);
             default:
                 throw new JsonException($"Unexpected JSON token {reader.TokenType}.");
+        }
+    }
+
+    // System.Text.Json reads a lone-surrogate escape ("\ud800") as a valid token but throws InvalidOperationException
+    // when decoding it; surface it as the documented JsonException (FUZ-004).
+    private static string ReadString(ref Utf8JsonReader reader)
+    {
+        try
+        {
+            return reader.GetString()!;
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new JsonException(ex.Message, ex);
         }
     }
 

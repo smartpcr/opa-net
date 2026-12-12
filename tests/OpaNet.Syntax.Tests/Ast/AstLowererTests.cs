@@ -18,6 +18,19 @@ using OpaNet.Rego.Syntax;
 public sealed class AstLowererTests
 {
     [TestMethod]
+    [DataRow("package p\n\nr := 1(a)\n")]
+    [DataRow("package p\n\nr if { \"s\"(1) }\n")]
+    public void Lower_CallOnALiteral_IsAParseErrorNotACrash(string source)
+    {
+        var (module, diagnostics) = AstLowerer.Lower(Parse(source));
+
+        module.Should().NotBeNull();
+        module!.Rules.Should().BeEmpty();
+        diagnostics.Should().ContainSingle(d => d.Severity == DiagnosticSeverity.Error)
+            .Which.Code.Should().Be(DiagnosticCodes.ParseError);
+    }
+
+    [TestMethod]
     public void Lower_RuleWithSyntaxError_IsDroppedAndItsSiblingsLower()
     {
         const string source = "package p\n\nr1 := 1\n\nr2 if { x := }\n\nr3 := 3\n";
