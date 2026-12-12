@@ -308,7 +308,7 @@ public sealed class E2eSuiteOptInJobSteps
     {
         foreach (var rule in new[] { e2eRule, gateRule })
         {
-            this.guard!.GetMethod(rule, BindingFlags.NonPublic | BindingFlags.Static, [typeof(string)]).Should().NotBeNull(rule);
+            this.Rule(rule).Should().NotBeNull(rule);
         }
     }
 
@@ -704,8 +704,13 @@ public sealed class E2eSuiteOptInJobSteps
     private static string DeleteJob(string text, string job) => text.Replace(JobBlock(text, job)!, string.Empty, StringComparison.Ordinal);
 
     private IReadOnlyList<string> Findings(string text) =>
-        new[] { "E2EJobFindings", "GateIdentityFindings" }.SelectMany(rule => (IReadOnlyList<string>)this.guard!
-            .GetMethod(rule, BindingFlags.NonPublic | BindingFlags.Static, [typeof(string)])!.Invoke(null, [text])!).ToList();
+        new[] { "E2EJobFindings", "GateIdentityFindings" }.SelectMany(rule => (IReadOnlyList<string>)this.Rule(rule)!.Invoke(null, [text])!).ToList();
+
+    // Since #184 (Stage 6.6) WorkflowGuardTests asserts its rules through `using static OpaNet.TestFixtures.WorkflowGuard`.
+    private MethodInfo? Rule(string name) =>
+        this.guard!.GetMethod(name, BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static, [typeof(string)])
+        ?? AssemblyLoadContext.GetLoadContext(this.syntaxTests!)!.LoadFromAssemblyName(new AssemblyName("OpaNet.TestFixtures"))
+            .GetType("OpaNet.TestFixtures.WorkflowGuard")?.GetMethod(name, BindingFlags.Public | BindingFlags.Static, [typeof(string)]);
 
     // The source of one method: from its declaration line to the next line that closes a member ("    }").
     private static string MethodSource(string source, string method)
