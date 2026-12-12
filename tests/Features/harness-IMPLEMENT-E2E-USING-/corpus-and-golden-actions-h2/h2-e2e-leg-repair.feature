@@ -15,9 +15,9 @@ Feature: corpus_and_golden_actions_h2_h2_e2e_leg_repair
     of this project are narrow: --no-build in this configuration with -p:OpaNetRunE2E=true on the command line, a
     --filter and their own results folder. The full-run TRX (service:vstest-trx) is .forge/e2e-full/e2e-full.trx, written
     only by the stage's local full run (D-41 (e)); no step starts a full run. A missing file fails the scenario, except
-    inside that run, which writes the TRX when it ends and whose outcomes the stage agent reads right after it, and on a
-    hosted leg, which has no .forge folder and whose own TRX verify-gate-legs.ps1 checks (D-13, D-38 (b)); there the
-    scenario still checks the feature and that no test of this assembly has the record scenario's name. Nothing skips.
+    inside that run, which writes the TRX only when it ends, and on a hosted leg, which has no .forge folder; there the
+    scenario applies the same outcome checks to every scenario this test process has already finished, recorded as the
+    TRX would record it, and still checks that no test of this assembly has the record scenario's name. Nothing skips.
 
     @service:local-fs @gate
     Scenario: A replay worktree on a long path is removed and unlisted

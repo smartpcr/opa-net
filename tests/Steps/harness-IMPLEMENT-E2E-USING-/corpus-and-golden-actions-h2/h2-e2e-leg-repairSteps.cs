@@ -1,4 +1,4 @@
-// -----------------------------------------------------------------------
+﻿// -----------------------------------------------------------------------
 // <copyright file="h2-e2e-leg-repairSteps.cs" company="Microsoft Corp.">
 //     Copyright (c) Microsoft Corp. All rights reserved.
 // </copyright>
@@ -7,6 +7,7 @@
 namespace Forge.Tests.Stories.harness_IMPLEMENT_E2E_USING_.corpus_and_golden_actions_h2;
 
 using System.Collections;
+using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
@@ -90,7 +91,6 @@ public sealed class H2E2ELegRepairSteps
     private readonly TestContext testContext;
     private string? recoveryFeature;
     private string? trxPath;
-    private TrxSource trxSource;
     private List<TrxResult> trxResults = [];
 
     // The unknown-case row.
@@ -102,13 +102,6 @@ public sealed class H2E2ELegRepairSteps
     {
         this.output = output;
         this.testContext = testContext;
-    }
-
-    private enum TrxSource
-    {
-        FullRunFile,
-        ThisRun,
-        HostedLeg,
     }
 
     private static string BuildConfiguration { get; } =
@@ -615,50 +608,52 @@ public sealed class H2E2ELegRepairSteps
         trx.Should().Be(FullRunTrx, "D-41 (e) fixes the full run's TRX path");
         this.recoveryFeature = ReadText($"tests/Features/harness-IMPLEMENT-E2E-USING-/corpus-and-golden-actions-h2/{feature}");
 
-        // D-41 (e): only the stage's local full run writes .forge/e2e-full/e2e-full.trx, and nothing here starts a run.
-        // That run deletes the folder first and writes the TRX when it ends, so the scenario inside it cannot read it
-        // (D-39 (d)); a hosted leg has no .forge folder and its TRX is checked by verify-gate-legs.ps1 (D-13, D-38 (b)).
-        // Anywhere else a missing TRX fails the check.
+        // D-41 (e): only the stage's local full run writes .forge/e2e-full/e2e-full.trx; nothing here starts a run. Inside
+        // a run that writes its TRX only when it ends (that run, which deleted the folder first, or a hosted leg, which has
+        // no .forge folder) the outcomes are those of every scenario this test process has finished, recorded by
+        // RunOutcomeRecorder, and the same checks apply to them. Anywhere else a missing TRX fails the check.
         var path = RepoPath(FullRunTrx);
         var ownResults = this.testContext.TestRunDirectory ?? string.Empty;
-        this.output.WriteLine($"this run's results: TestRunDirectory={ownResults}, TestResultsDirectory={this.testContext.TestResultsDirectory}");
+        this.output.WriteLine($"this run's results: TestRunDirectory={ownResults}");
         if (File.Exists(path))
         {
-            this.trxSource = TrxSource.FullRunFile;
             this.trxPath = path;
             this.output.WriteLine($"reading {FullRunTrx}: run started {RunStart(path):o}");
+            return;
         }
-        else if (IsUnder(ownResults, Path.GetDirectoryName(path)!))
-        {
-            this.trxSource = TrxSource.ThisRun;
-            this.output.WriteLine($"this run writes {FullRunTrx} when it ends; the stage agent reads its outcomes right after it (D-41 (e))");
-        }
-        else if (HostedLeg is { } host)
-        {
-            this.trxSource = TrxSource.HostedLeg;
-            this.output.WriteLine($"{host} leg: no .forge folder; the leg's own TRX is checked by verify-gate-legs.ps1 (D-13, D-38 (b))");
-        }
-        else
-        {
-            File.Exists(path).Should().BeTrue(
-                "D-41 (e): the stage's local full run writes {0}; run `dotnet test {1} -p:OpaNetRunE2E=true --logger \"trx;LogFileName=e2e-full.trx\" --results-directory .forge/e2e-full` from the worktree root first",
-                FullRunTrx,
-                string.Join('/', "tests", E2EProjectName, $"{E2EProjectName}.csproj"));
-        }
+
+        var inRun = IsUnder(ownResults, Path.GetDirectoryName(path)!) ? $"this run writes {FullRunTrx} when it ends"
+            : HostedLeg is { } host ? $"{host} leg, no .forge folder"
+            : null;
+        inRun.Should().NotBeNull(
+            "D-41 (e): the stage's local full run writes {0}; run `dotnet test {1} -p:OpaNetRunE2E=true --logger \"trx;LogFileName=e2e-full.trx\" --results-directory .forge/e2e-full` from the worktree root first",
+            FullRunTrx,
+            E2EProjectPath);
+        this.output.WriteLine($"{inRun}: reading the outcomes of the scenarios this test process has finished");
     }
 
     [When("the stage agent reads them")]
     public void WhenTheStageAgentReads()
     {
-        if (this.trxSource != TrxSource.FullRunFile)
+        if (this.trxPath is null)
         {
-            return;
+            this.trxResults = RunOutcomeRecorder.Finished();
+            this.trxResults.Should().NotBeEmpty("this test process has finished scenarios before this one");
+        }
+        else
+        {
+            this.trxResults = TrxResults(this.trxPath);
+            this.trxResults.Should().NotBeEmpty("{0} holds the full run's results", this.trxPath);
+
+            // A full run, not a filtered one: every class of this assembly with a runnable test has a result in the TRX.
+            XNamespace ns = TrxNamespace;
+            var ranClasses = XDocument.Load(this.trxPath).Descendants(ns + "TestMethod")
+                .Select(m => (string?)m.Attribute("className")).ToHashSet(StringComparer.Ordinal);
+            TestClasses().Select(t => t.FullName!).Where(c => !ranClasses.Contains(c))
+                .Should().BeEmpty("{0} is the TRX of a full run of {1}, which runs every test class", FullRunTrx, E2EProjectName);
         }
 
-        XNamespace ns = TrxNamespace;
-        var document = XDocument.Load(this.trxPath!);
-        this.trxResults = TrxResults(this.trxPath!);
-        this.trxResults.Should().NotBeEmpty("{0} holds the full run's results", this.trxPath);
+        this.output.WriteLine($"{this.trxPath ?? "this test process"}: {this.trxResults.Count} result(s)");
         foreach (var group in this.trxResults.GroupBy(r => r.Outcome).OrderBy(g => g.Key, StringComparer.Ordinal))
         {
             this.output.WriteLine($"{group.Key}: {group.Count()}");
@@ -668,11 +663,6 @@ public sealed class H2E2ELegRepairSteps
         {
             this.output.WriteLine($"  {result.Name}: {result.Outcome}: {FirstLine(result.Message)}");
         }
-
-        // A full run, not a filtered one: every test class of this assembly has a test in the TRX.
-        var ranClasses = document.Descendants(ns + "TestMethod").Select(m => (string?)m.Attribute("className")).ToHashSet(StringComparer.Ordinal);
-        TestClasses().Select(t => t.FullName!).Where(c => !ranClasses.Contains(c))
-            .Should().BeEmpty("{0} is the TRX of a full run of {1}, which runs every test class", FullRunTrx, E2EProjectName);
     }
 
     [Then("the feature has no scenario {string} and no step reading {string}")]
@@ -686,7 +676,6 @@ public sealed class H2E2ELegRepairSteps
     [Then("the TRX has no result named {string}")]
     public void ThenTheTrxHasNoResultNamed(string scenario)
     {
-        // No generated test of this assembly has that name, so no run of it, this one included, can report it.
         GeneratedTests(scenario).Should().BeEmpty("the E2E assembly has no scenario {0}", scenario);
         this.trxResults.Should().NotContain(r => r.Name == scenario);
     }
@@ -697,16 +686,10 @@ public sealed class H2E2ELegRepairSteps
         var allowed = exempt.Rows.Select(r => r["scenario"]).ToHashSet(StringComparer.Ordinal);
         allowed.Should().HaveCount(3);
         allowed.Where(name => GeneratedTests(name).Count != 1).Should().BeEmpty("each exempt row names one scenario of the E2E assembly (D-41 (c))");
-        if (this.trxSource != TrxSource.FullRunFile)
-        {
-            this.output.WriteLine($"{this.trxSource}: outcomes are read from this run's TRX after it ends, not by a scenario inside it (D-39 (d), D-41 (e))");
-            return;
-        }
-
         var violations = this.trxResults.Where(r => r.Outcome != passed
                 && !(allowed.Contains(r.Name) && r.Outcome == notExecuted && r.Message.StartsWith(message, StringComparison.Ordinal)))
             .Select(r => $"{r.Name}: {r.Outcome}: {FirstLine(r.Message)}").ToList();
-        violations.Should().BeEmpty("D-39 (d), D-41 (c): every result in {0} is {1} except the three exempt ones", this.trxPath, passed);
+        violations.Should().BeEmpty("D-39 (d), D-41 (c): every result in {0} is {1} except the three exempt ones", this.trxPath ?? "this test process", passed);
         var skipped = this.trxResults.Where(r => r.Outcome == notExecuted).ToList();
         skipped.Should().HaveCountLessThanOrEqualTo(allowed.Count).And.OnlyHaveUniqueItems(r => r.Name);
     }
@@ -823,8 +806,11 @@ public sealed class H2E2ELegRepairSteps
     private static string ScenarioTest(string title) =>
         GeneratedTests(title).Should().ContainSingle("one generated test is named {0}", title).Subject;
 
+    // Classes with a runnable test; the generated assembly-hooks class is a [TestClass] with none, so no run reports it.
     private static List<Type> TestClasses() =>
-        typeof(H2E2ELegRepairSteps).Assembly.GetTypes().Where(t => t.GetCustomAttribute<TestClassAttribute>() is not null).ToList();
+        typeof(H2E2ELegRepairSteps).Assembly.GetTypes()
+            .Where(t => t.GetCustomAttribute<TestClassAttribute>() is not null && t.GetMethods().Any(m => m.GetCustomAttribute<TestMethodAttribute>() is not null))
+            .ToList();
 
     private static List<string> GeneratedTests(string title) =>
         TestClasses()
@@ -1110,5 +1096,34 @@ public sealed class H2E2ELegRepairSteps
         public string Key => $"{this.CatalogId} ({this.Suite}/{this.Name})";
     }
 
-    private sealed record TrxResult(string Name, string Outcome, string Message);
+    internal sealed record TrxResult(string Name, string Outcome, string Message);
+}
+
+/// <summary>
+/// Records the outcome of every scenario this test process finishes, in the TRX's terms, so "No gating scenario replays
+/// a record of a run that contains it" applies D-41 (c) inside a run whose TRX is written only when it ends (D-41 (e)).
+/// </summary>
+[Binding]
+public sealed class RunOutcomeRecorder
+{
+    private static readonly ConcurrentQueue<H2E2ELegRepairSteps.TrxResult> Results = new();
+
+    internal static List<H2E2ELegRepairSteps.TrxResult> Finished() => [.. Results];
+
+    [AfterScenario(Order = int.MaxValue)]
+    public static void Record(ScenarioContext scenario)
+    {
+        var error = scenario.TestError;
+        var (outcome, message) = scenario.ScenarioExecutionStatus switch
+        {
+            ScenarioExecutionStatus.OK => ("Passed", string.Empty),
+
+            // The MSTest provider reports these as Assert.Inconclusive, which the TRX records as NotExecuted.
+            ScenarioExecutionStatus.UndefinedStep => ("NotExecuted", "Assert.Inconclusive failed. No matching step definition found for one or more steps."),
+            ScenarioExecutionStatus.StepDefinitionPending => ("NotExecuted", "Assert.Inconclusive failed. One or more step definitions are not implemented yet."),
+            _ when error is AssertInconclusiveException => ("NotExecuted", error.Message),
+            var status => ("Failed", $"{status}: {error?.Message}"),
+        };
+        Results.Enqueue(new H2E2ELegRepairSteps.TrxResult(scenario.ScenarioInfo.Title, outcome, message));
+    }
 }
