@@ -520,7 +520,7 @@ public sealed class H2GateRecoverySteps
 
     // ---------------- the gate replay ----------------
 
-    [Given("this stage's PR head, resolved by suiterun's {string} (never a pull_request run's merge commit), and the checkout's HEAD the replay builds")]
+    [Given("this stage's PR head, resolved by suiterun's {string} never a pull_request run's merge commit, and the checkout's HEAD the replay builds")]
     public async Task GivenThePrHead(string resolver)
     {
         resolver.Should().Be("HeadSha.FromProcess");

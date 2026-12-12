@@ -67,7 +67,7 @@ Feature: corpus_and_golden_actions_h2_h2_gate_recovery
 
     @service:vstest-trx @gate
     Scenario: The gate and the E2E legs are green again
-        Given this stage's PR head, resolved by suiterun's "HeadSha.FromProcess" (never a pull_request run's merge commit), and the checkout's HEAD the replay builds
+        Given this stage's PR head, resolved by suiterun's "HeadSha.FromProcess" never a pull_request run's merge commit, and the checkout's HEAD the replay builds
         And the "build-and-test" and "e2e" jobs of ".github/workflows/build.yml" run on "ubuntu-latest, windows-latest" in "Debug, Release" and neither sets continue-on-error
         And the e2e workflow ".github/workflows/e2e-corpus-and-golden-actions-h2.yml" runs this scenario on "ubuntu-latest, windows-latest" in "Debug, Release"
         And its "gate-legs" job runs "scripts/verify-gate-legs.ps1" on the head of each completed pull_request run of build.yml, requiring "The environment read check waits in PG-13"
