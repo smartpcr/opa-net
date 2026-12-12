@@ -20,10 +20,11 @@ Feature: network_host_telemetry_and_store_actions_h4_h4_case_switch_on
 
     @service:loopback-http @gate
     # No owed stage-h4 case reaches httpstub.*: every suite case that starts a stub is pending in a product stage
-    # (stage-pg-12, -13, -14, -17) or is defer/out. So the scenario proves the selection is exactly that, passes every
-    # selected case in the gate, and starts the routes of a committed suite step through the real handler on this leg.
+    # (stage-pg-12, -13, -14, -17) or is defer/out. So the scenario declares the selection empty and fails if any active
+    # stage-h4 case starts a stub, proves the gate runs none of the waiting stub cases, and starts the routes of a
+    # committed suite step through the real handler on this leg.
     Scenario: H4 stub cases pass
-        Given the active "stage-h4" cases that start "httpstub.start" routes
+        Given exactly 0 active "stage-h4" cases start "httpstub.start" routes
         And every other case that starts "httpstub.start" routes is "pending" in a product stage or carries "defer" or "out"
         When the gate runs the acceptance projects on this leg
         Then every expanded test of those cases in the acceptance TRX is "Passed"

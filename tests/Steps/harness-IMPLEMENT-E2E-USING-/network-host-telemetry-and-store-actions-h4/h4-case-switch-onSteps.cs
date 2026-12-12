@@ -76,6 +76,7 @@ public sealed class H4CaseSwitchOnSteps
     private readonly List<(string Args, ProcessRun Run)> suiteruns = [];
 
     private List<LedgerCaseInfo> selected = [];
+    private bool emptySelectionDeclared;
     private GateRun? run;
     private Dictionary<string, string>? treeBefore;
     private List<(string Case, string Suite, string Stage, string Catalog)> moves = [];
@@ -124,12 +125,16 @@ public sealed class H4CaseSwitchOnSteps
 
     // ---------------- case selection ----------------
 
-    [Given("the active {string} cases that start {string} routes")]
-    public void GivenTheStubCases(string stage, string action)
+    [Given("exactly {int} active {string} cases start {string} routes")]
+    public void GivenTheStubCases(int expected, string stage, string action)
     {
         Ledger().ProviderOf(action).Should().Be(stage, "{0} is an H4-provided action", action);
+        AllCases().Should().Contain(c => c.Actions.Contains(action), "the case reader reports {0} steps", action);
         this.selected = ActiveStageCases(stage).Where(c => c.Actions.Contains(action)).ToList();
         this.output.WriteLine($"{this.selected.Count} active {stage} case(s) start {action} routes: {string.Join(", ", this.selected.Select(c => c.Name))}");
+        this.selected.Should().HaveCount(expected, "the feature declares {0} active {1} case(s) that start {2}: [{3}]",
+            expected, stage, action, string.Join(", ", this.selected.Select(c => c.Key)));
+        this.emptySelectionDeclared = expected == 0;
     }
 
     [Given("every other case that starts {string} routes is {string} in a product stage or carries {string} or {string}")]
@@ -214,6 +219,11 @@ public sealed class H4CaseSwitchOnSteps
     [Then("every expanded test of those cases in the acceptance TRX is {string}")]
     public void ThenEveryExpandedTestPasses(string outcome)
     {
+        if (this.selected.Count == 0)
+        {
+            this.emptySelectionDeclared.Should().BeTrue("an empty case selection checks no test unless the feature declares it");
+        }
+
         var results = Results(this.run!.MsTestTrx);
         foreach (var c in this.selected)
         {
