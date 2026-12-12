@@ -5,8 +5,9 @@
 # -----------------------------------------------------------------------
 
 # Regression tests for scripts/fuzz-differential.ps1 (Pester 5, Stage 6.5): equal outputs, exact numeric comparison,
-# one mismatch saved as a candidate fixture, a missing-builtin exit counted apart, a crash, and the pinned exact-1.23.0
-# refusal, against fake `opa` and `opanet` scripts under TestDrive: (no real opa, no network). Runs on the gate
+# one mismatch saved as a candidate fixture, a missing-builtin exit counted apart, a crash, a stale -OutDir emptied, an
+# unsafe -OutDir refused, and the pinned exact-1.23.0 refusal, against fake `opa` and `opanet` scripts under TestDrive:
+# (no real opa, no network). Runs on the gate
 # (build.yml).
 #   pwsh -c "Invoke-Pester scripts/tests/fuzz-differential.Tests.ps1 -Output Detailed"
 
@@ -235,6 +236,62 @@ Describe 'fuzz-differential.ps1' {
         Get-Calls $wrongOpa | Should -BeNullOrEmpty
         Get-Calls $opanet | Should -BeNullOrEmpty
         $outDir | Should -Not -Exist
+    }
+
+    It 'empties a stale -OutDir so only this run''s candidates remain' {
+        $stale = Join-Path $outDir 'old-candidate'
+        New-Item -ItemType Directory -Path $stale -Force | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $stale 'opa.json'), '{}')
+        [System.IO.File]::WriteAllText((Join-Path $outDir 'stale.txt'), 'from an earlier run')
+
+        $r = Invoke-Diff -Opa $opa -Opanet $opanet -ProgramsDir $programs -OutDir $outDir
+
+        $r.ExitCode | Should -Be 0 -Because $r.Stderr
+        @($r.Summary.findings).Count | Should -Be 0
+        $outDir | Should -Exist
+        @(Get-ChildItem -LiteralPath $outDir -Force).Count | Should -Be 0
+
+        New-Item -ItemType Directory -Path $stale -Force | Out-Null
+        Set-Response -Tool $opanet -Program 'p2' -Stdout '{"result":false}'
+
+        $r = Invoke-Diff -Opa $opa -Opanet $opanet -ProgramsDir $programs -OutDir $outDir
+
+        $r.ExitCode | Should -Be 1 -Because $r.Stderr
+        @(Get-ChildItem -LiteralPath $outDir -Force).Name | Should -Be @('p2')
+    }
+
+    It 'leaves a stale -OutDir untouched when it refuses' {
+        $stale = Join-Path $outDir 'old-candidate'
+        New-Item -ItemType Directory -Path $stale -Force | Out-Null
+        $wrongOpa = New-FakeTool -Name 'opa' -Version '1.22.0'
+
+        $r = Invoke-Diff -Opa $wrongOpa -Opanet $opanet -ProgramsDir $programs -OutDir $outDir
+
+        $r.ExitCode | Should -Be 2
+        $stale | Should -Exist
+    }
+
+    It 'refuses an -OutDir that contains -ProgramsDir, deleting nothing' {
+        $r = Invoke-Diff -Opa $opa -Opanet $opanet -ProgramsDir $programs -OutDir (Split-Path -Parent $programs)
+
+        $r.ExitCode | Should -Be 2
+        $r.Stderr | Should -Match "-OutDir '.*' contains '.*programs-.*', and every run empties -OutDir\. No program was run\."
+        $r.Stdout.Count | Should -Be 0
+        Get-Calls $opa | Should -BeNullOrEmpty
+        Get-Calls $opanet | Should -BeNullOrEmpty
+        Join-Path $programs 'p1.rego' | Should -Exist
+        $opa | Should -Exist
+    }
+
+    It 'refuses an -OutDir that is a file' {
+        [System.IO.File]::WriteAllText($outDir, 'a file')
+
+        $r = Invoke-Diff -Opa $opa -Opanet $opanet -ProgramsDir $programs -OutDir $outDir
+
+        $r.ExitCode | Should -Be 2
+        $r.Stderr | Should -Match 'is a file\. No program was run\.'
+        Get-Calls $opanet | Should -BeNullOrEmpty
+        Test-Path -LiteralPath $outDir -PathType Leaf | Should -BeTrue
     }
 
     It 'refuses a missing opa binary' {
