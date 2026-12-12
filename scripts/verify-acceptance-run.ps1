@@ -22,7 +22,8 @@
     The run passes only when all of these hold:
       1. the journal entries equal expectedCaseRows as a set: no missing, unexpected or duplicate entry;
       2. the TRX (className, testName) pairs equal expectedTrxTests as a set: no missing, unexpected or duplicate entry;
-      3. every TRX result is Passed, and the TRX ResultSummary reports notExecuted = 0 and failed = 0;
+      3. every TRX result is Passed, and the TRX ResultSummary reports notExecuted = 0 and failed = 0, no non-zero
+         error, timeout or aborted count, and no Aborted, Error or Timeout run outcome;
       4. the TRX result count equals the journal line count, and the distinct journal (suite, case) count equals
          ledgerCases.
     A TRX with 0 results fails when the selection's expected set is non-empty, so a filter that matched nothing cannot
@@ -399,6 +400,21 @@ try {
         else {
             $verification.notExecuted = Get-TrxCounter $counters.Node 'notExecuted' $trxFiles[0].Name
             $verification.failedCount = Get-TrxCounter $counters.Node 'failed' $trxFiles[0].Name
+
+            # A run the test host aborted or errored out of can leave 0 results and 0 failed; it still fails.
+            foreach ($name in 'error', 'timeout', 'aborted') {
+                $count = 0
+                if ($counters.Node.HasAttribute($name) -and
+                    [int]::TryParse($counters.Node.GetAttribute($name), [ref] $count) -and $count -ne 0) {
+                    Add-Violation "TRX ResultSummary $name = $count, expected 0"
+                }
+            }
+        }
+
+        $summary = Select-Xml -Xml $trx -XPath '//t:ResultSummary' -Namespace $TrxNamespace | Select-Object -First 1
+        $runOutcome = if ($summary) { $summary.Node.GetAttribute('outcome') } else { '' }
+        if ($runOutcome -in 'Aborted', 'Error', 'Timeout') {
+            Add-Violation "TRX ResultSummary outcome is '$runOutcome': the test run did not complete"
         }
     }
 

@@ -21,8 +21,10 @@
          --filter "TestCategory=active&TestCategory=<selection>" --logger trx --results-directory TestResults/<selection>,
          with OPANET_ACCEPTANCE_JOURNAL=TestResults/<selection>/acceptance-executed.jsonl for that child process only;
       5. verify-acceptance-run.ps1 -Selection <selection> -ResultsDirectory TestResults/<selection>.
-    Exits 1 when any step fails. A test run that matched no test is not a failure by itself only when the manifest's
-    expectedTrxTests is empty; the verifier still requires its zero-result TRX.
+    Exits 1 when any step fails. A non-zero `dotnet test` exit is excused only when the manifest's expectedTrxTests is
+    empty and the one acceptance TRX shows a clean run whose filter matched no test (no counted, errored or aborted
+    result, and VSTest's "No test matches the given testcase filter" message); a crash, abort or any other failure of
+    the test process fails the run. The verifier still requires the zero-result TRX.
 
 .PARAMETER Selection
     ci-only or off-gate. The gate is verified by the plain `dotnet test` of build.yml, not by this script.
@@ -71,6 +73,46 @@ function Fail([string] $Message) {
     exit 1
 }
 
+# Whether the results folder holds exactly one TRX of the acceptance assembly, and it is a clean run whose filter matched
+# no test: nothing counted, run outcome not Aborted/Error/Timeout/Failed, and VSTest's unmatched-filter message. Only that
+# excuses a non-zero `dotnet test` exit, and only for an empty selection; a crash, abort or build error never does.
+function Test-UnmatchedFilterRun([string] $Directory) {
+    $namespace = @{ t = 'http://microsoft.com/schemas/VisualStudio/TeamTest/2010' }
+    $runs = [System.Collections.Generic.List[xml]]::new()
+    foreach ($file in @(Get-ChildItem -LiteralPath $Directory -Filter '*.trx' -File -ErrorAction SilentlyContinue)) {
+        try { $runs.Add([xml] (Get-Content -LiteralPath $file.FullName -Raw)) } catch { return $false }
+    }
+
+    if ($runs.Count -ne 1) {
+        return $false
+    }
+
+    $trx = $runs[0]
+    $summary = Select-Xml -Xml $trx -XPath '/t:TestRun/t:ResultSummary' -Namespace $namespace | Select-Object -First 1
+    $counters = Select-Xml -Xml $trx -XPath '/t:TestRun/t:ResultSummary/t:Counters' -Namespace $namespace | Select-Object -First 1
+    if ($null -eq $summary -or $null -eq $counters) {
+        return $false
+    }
+
+    if ($summary.Node.GetAttribute('outcome') -in 'Aborted', 'Error', 'Timeout', 'Failed') {
+        return $false
+    }
+
+    foreach ($name in 'total', 'executed', 'failed', 'error', 'timeout', 'aborted') {
+        $text = $counters.Node.GetAttribute($name)
+        if ($text -ne '' -and $text -ne '0') {
+            return $false
+        }
+    }
+
+    if (@(Select-Xml -Xml $trx -XPath '/t:TestRun/t:Results/*' -Namespace $namespace).Count -ne 0) {
+        return $false
+    }
+
+    $messages = @(Select-Xml -Xml $trx -XPath '//t:RunInfo/t:Text' -Namespace $namespace | ForEach-Object { $_.Node.InnerText })
+    return @($messages | Where-Object { $_ -match 'No test matches the given testcase filter' -and $_ -match 'OpaNet\.Acceptance\.MsTest\.dll' }).Count -gt 0
+}
+
 Push-Location -LiteralPath $RepositoryRoot
 try {
     # 1. A fresh results folder: a stale journal line or TRX of an earlier run must not count for this one.
@@ -116,12 +158,12 @@ try {
 
     $failed = $false
     if ($testExit -ne 0) {
-        if ($expectedTests -gt 0) {
-            Write-Host "::error::run-acceptance-selection [$Selection]: dotnet test exited $testExit"
-            $failed = $true
+        if ($expectedTests -eq 0 -and (Test-UnmatchedFilterRun $ResultsDirectory)) {
+            Write-Step "dotnet test exited $testExit because the filter matched no test, and the selection expects none"
         }
         else {
-            Write-Step "dotnet test exited $testExit with no expected test; the verifier decides"
+            Write-Host "::error::run-acceptance-selection [$Selection]: dotnet test exited $testExit$(if ($expectedTests -eq 0) { ' and its TRX does not show a clean run whose filter matched no test' })"
+            $failed = $true
         }
     }
 

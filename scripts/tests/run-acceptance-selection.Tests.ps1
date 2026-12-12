@@ -37,15 +37,20 @@ if ($argv[0] -eq 'run' -and $argv -contains 'expected') {
 }
 elseif ($argv[0] -eq 'test') {
     $results = $argv[[array]::IndexOf($argv, '--results-directory') + 1]
+    $runOutcome = if ($env:DOTNET_SHIM_RUN_OUTCOME) { $env:DOTNET_SHIM_RUN_OUTCOME } else { 'Completed' }
+    $runInfo = if ($env:DOTNET_SHIM_RUN_INFO) { $env:DOTNET_SHIM_RUN_INFO } else { 'No test matches the given testcase filter in /repo/bin/Debug/net10.0/OpaNet.Acceptance.MsTest.dll' }
     Set-Content -LiteralPath (Join-Path $results 'shim.trx') -Value @"
 <?xml version="1.0" encoding="utf-8"?>
 <TestRun id="$([guid]::NewGuid())" name="shim" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
-  <ResultSummary outcome="Completed">
+  <ResultSummary outcome="$runOutcome">
     <Counters total="0" executed="0" passed="0" failed="0" error="0" notExecuted="0" />
-    <RunInfos><RunInfo computerName="shim" outcome="Warning"><Text>No test matches the given testcase filter in /repo/bin/Debug/net10.0/OpaNet.Acceptance.MsTest.dll</Text></RunInfo></RunInfos>
+    <RunInfos><RunInfo computerName="shim" outcome="Warning"><Text>$runInfo</Text></RunInfo></RunInfos>
   </ResultSummary>
 </TestRun>
 "@
+    if ($env:DOTNET_SHIM_TEST_EXIT) {
+        exit ([int] $env:DOTNET_SHIM_TEST_EXIT)
+    }
 }
 
 exit 0
@@ -66,7 +71,7 @@ Describe 'run-acceptance-selection.ps1' {
 
         $script:Log = Join-Path $script:Root 'dotnet-shim.log'
         $script:SavedEnvironment = @{}
-        foreach ($name in 'PATH', 'DOTNET_SHIM_LOG', 'OPANET_ACCEPTANCE_JOURNAL', 'GITHUB_EVENT_NAME', 'GITHUB_EVENT_PATH', 'GITHUB_SHA') {
+        foreach ($name in 'PATH', 'DOTNET_SHIM_LOG', 'OPANET_ACCEPTANCE_JOURNAL', 'GITHUB_EVENT_NAME', 'GITHUB_EVENT_PATH', 'GITHUB_SHA', 'DOTNET_SHIM_TEST_EXIT', 'DOTNET_SHIM_RUN_OUTCOME', 'DOTNET_SHIM_RUN_INFO') {
             $script:SavedEnvironment[$name] = [Environment]::GetEnvironmentVariable($name)
         }
 
@@ -76,6 +81,9 @@ Describe 'run-acceptance-selection.ps1' {
         $env:GITHUB_EVENT_NAME = 'push'
         $env:GITHUB_EVENT_PATH = $null
         $env:GITHUB_SHA = 'sss000'
+        $env:DOTNET_SHIM_TEST_EXIT = $null
+        $env:DOTNET_SHIM_RUN_OUTCOME = $null
+        $env:DOTNET_SHIM_RUN_INFO = $null
     }
 
     AfterEach {
@@ -136,6 +144,29 @@ Describe 'run-acceptance-selection.ps1' {
 
         $LASTEXITCODE | Should -Be 1
         $output -join "`n" | Should -Match 'verify-acceptance-run\.ps1 exited 1'
+    }
+
+    It 'excuses a non-zero test exit for an empty selection only when the TRX shows an unmatched filter' {
+        $env:DOTNET_SHIM_TEST_EXIT = '1'
+
+        $output = @(& pwsh -NoProfile -File $script:Wrapper -Selection off-gate -RepositoryRoot $script:Root 2>&1 | ForEach-Object { "$_" })
+
+        $LASTEXITCODE | Should -Be 0 -Because ($output -join "`n")
+        $output -join "`n" | Should -Match 'dotnet test exited 1 because the filter matched no test'
+    }
+
+    It 'fails an empty selection whose test process errored out with a zero-result TRX' {
+        $env:DOTNET_SHIM_TEST_EXIT = '7'
+        $env:DOTNET_SHIM_RUN_OUTCOME = 'Error'
+        $env:DOTNET_SHIM_RUN_INFO = 'The active test run was aborted. Reason: Test host process crashed in /repo/bin/Release/net10.0/OpaNet.Acceptance.MsTest.dll'
+
+        $output = @(& pwsh -NoProfile -File $script:Wrapper -Selection off-gate -RepositoryRoot $script:Root 2>&1 | ForEach-Object { "$_" })
+        $text = $output -join "`n"
+
+        $LASTEXITCODE | Should -Be 1 -Because $text
+        $text | Should -Match 'dotnet test exited 7 and its TRX does not show a clean run whose filter matched no test'
+        $text | Should -Match "ResultSummary outcome is 'Error'"
+        $text | Should -Not -Match 'run-acceptance-selection \[off-gate\]: verified'
     }
 
     It 'passes -Configuration <Configuration> to every call and the assembly path (D-40)' -TestCases @(

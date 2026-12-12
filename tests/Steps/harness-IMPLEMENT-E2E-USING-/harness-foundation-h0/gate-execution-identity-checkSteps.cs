@@ -174,8 +174,13 @@ public sealed class GateExecutionIdentityCheckSteps
         var scriptPath = RepoPath(script);
         File.Exists(scriptPath).Should().BeTrue("{0} is committed", script);
 
-        // The sample manifest's commit, not this checkout's: the verifier's D-12 default would name the real head.
-        this.verifier = await RunPwshAsync(["-File", scriptPath, "-ResultsDirectory", this.resultsDirectory!, "-HeadSha", SampleHeadSha]);
+        // A synthetic manifest names SampleHeadSha, not this checkout's commit. A real gate run's manifest names the D-12
+        // head of HeadSha.FromProcess() in the child, which inherits this process's GITHUB_* variables and working
+        // directory, so the verifier's own D-12 default must agree with it.
+        string[] arguments = this.gateRuns.Count == 0
+            ? ["-File", scriptPath, "-ResultsDirectory", this.resultsDirectory!, "-HeadSha", SampleHeadSha]
+            : ["-File", scriptPath, "-ResultsDirectory", this.resultsDirectory!];
+        this.verifier = await RunPwshAsync(arguments);
         this.output.WriteLine($"{this.verifier.Command} -> exit {this.verifier.ExitCode}");
         this.verification = ParseLastJsonObject(this.verifier.Stdout)?.AsObject();
         this.verification.Should().NotBeNull("the script prints a RunVerification JSON object.\n{0}", this.verifier.Describe());

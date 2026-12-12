@@ -377,6 +377,24 @@ Describe 'verify-acceptance-run.ps1 -Selection and -HeadSha' {
         $run.Log | Should -Match 'has 0 results of OpaNet\.Acceptance\.MsTest\.dll but the off-gate selection expects 1 test\(s\)'
     }
 
+    It 'rejects the zero-result TRX of an empty selection whose run <Name>' -ForEach @(
+        @{ Name = 'aborted'; Outcome = 'Aborted'; Counters = $null; Message = "TRX ResultSummary outcome is 'Aborted': the test run did not complete" }
+        @{ Name = 'errored'; Outcome = 'Error'; Counters = $null; Message = "TRX ResultSummary outcome is 'Error': the test run did not complete" }
+        @{ Name = 'counted an error'; Outcome = 'Completed'; Counters = '<Counters total="0" notExecuted="0" failed="0" error="1" />'; Message = 'TRX ResultSummary error = 1, expected 0' }
+    ) {
+        Write-Expected $script:Dir @() 0 -Selection 'off-gate'
+        Write-Trx $script:Dir @()
+        $path = Join-Path $script:Dir 'acceptance.trx'
+        Set-Content -LiteralPath $path -Value ((Get-Content -LiteralPath $path -Raw) -replace '<ResultSummary outcome="Completed">', "<ResultSummary outcome=`"$Outcome`">")
+        if ($Counters) { Set-TrxCounters $script:Dir $Counters }
+
+        $run = Invoke-Verify $script:Dir -Selection 'off-gate'
+
+        $run.ExitCode | Should -Not -Be 0
+        $run.Result.trxResults | Should -Be 0
+        $run.Result.violations | Should -Contain $Message
+    }
+
     It 'rejects a manifest of another selection' {
         Write-Expected $script:Dir @() 0 -Selection 'gate'
         Write-Trx $script:Dir @()

@@ -294,7 +294,8 @@ deletes its own results folder before the TRX logger copies attachments). The ga
 `TestResults/acceptance-executed.jsonl`, and `pwsh scripts/verify-acceptance-run.ps1 -ResultsDirectory TestResults`
 then checks the run's identity (architecture 2.13): the journal equals `expectedCaseRows` and the
 `OpaNet.Acceptance.MsTest.dll` TRX `(className, testName)` pairs equal `expectedTrxTests` as sets (no missing,
-unexpected or duplicate entry), every result passed with `notExecuted = 0` and `failed = 0`, the TRX result count equals
+unexpected or duplicate entry), every result passed with `notExecuted = 0` and `failed = 0` (and no non-zero `error`,
+`timeout` or `aborted` count and no `Aborted`, `Error` or `Timeout` run outcome), the TRX result count equals
 the journal line count, and the distinct journal `(suite, case)` count equals `ledgerCases`. A manifest field that is
 missing, `null` or of the wrong type, and a TRX `Counters` element without a valid `notExecuted` or `failed` count, are
 violations rather than zero or empty. It prints a `RunVerification` JSON and exits non-zero on any violation.
@@ -336,7 +337,9 @@ journal starts empty), builds
 `dotnet test ... --no-build --filter "TestCategory=active&TestCategory=<selection>" --logger trx` with
 `OPANET_ACCEPTANCE_JOURNAL=TestResults/<selection>/acceptance-executed.jsonl` for that child only, and then
 `verify-acceptance-run.ps1 -Selection <selection> -ResultsDirectory TestResults/<selection>`. It exits non-zero when any
-step fails; a filter that matches no test passes only when the manifest's `expectedTrxTests` is empty.
+step fails; a non-zero `dotnet test` exit is excused only when the manifest's `expectedTrxTests` is empty and the TRX
+shows a clean run whose filter matched no test (VSTest's "No test matches the given testcase filter", nothing counted,
+errored or aborted), so a crashed or aborted test process always fails.
 
 ## Authoring in VS Code
 
