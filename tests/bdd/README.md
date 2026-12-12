@@ -294,7 +294,8 @@ deletes its own results folder before the TRX logger copies attachments). The ga
 `TestResults/acceptance-executed.jsonl`, and `pwsh scripts/verify-acceptance-run.ps1 -ResultsDirectory TestResults`
 then checks the run's identity (architecture 2.13): the journal equals `expectedCaseRows` and the
 `OpaNet.Acceptance.MsTest.dll` TRX `(className, testName)` pairs equal `expectedTrxTests` as sets (no missing,
-unexpected or duplicate entry), every result passed with `notExecuted = 0` and `failed = 0`, the TRX result count equals
+unexpected or duplicate entry), every result passed with `notExecuted = 0` and `failed = 0` (and no non-zero `error`,
+`timeout` or `aborted` count and no `Aborted`, `Error` or `Timeout` run outcome), the TRX result count equals
 the journal line count, and the distinct journal `(suite, case)` count equals `ledgerCases`. A manifest field that is
 missing, `null` or of the wrong type, and a TRX `Counters` element without a valid `notExecuted` or `failed` count, are
 violations rather than zero or empty. It prints a `RunVerification` JSON and exits non-zero on any violation.
@@ -308,6 +309,37 @@ starts from a fresh runner. Before the `dotnet test` run you want to verify, del
 ```powershell
 Remove-Item -Recurse -Force TestResults -ErrorAction SilentlyContinue
 ```
+
+The verifier takes `-Selection gate|ci-only|off-gate` (default `gate`) and `-HeadSha` (default: the D-12 order above,
+mirrored in PowerShell, so on a `pull_request` run it is the PR head and never the merge commit). It rejects a manifest
+of another selection or another commit, a missing `acceptance-executed.jsonl` when `expectedCaseRows` is non-empty, and
+a TRX with 0 results when the selection expects tests.
+
+### Verifying `ci-only` and off-gate runs
+
+`scripts/run-acceptance-selection.ps1` is the only supported `ci-only` and off-gate verification command. Neither the
+`ci-only` UnitTest filter nor the MsTest-only off-gate run executes `AcceptanceGuardTests`, so nothing else writes their
+manifest:
+
+```powershell
+pwsh scripts/run-acceptance-selection.ps1 -Selection off-gate
+pwsh scripts/run-acceptance-selection.ps1 -Selection ci-only                          # the acceptance-process cases; needs ./packages
+pwsh scripts/run-acceptance-selection.ps1 -Selection off-gate -Configuration Debug    # a local debug loop
+```
+
+`-Configuration` is `Debug` or `Release` and defaults to `Release` (D-40), the value every CI caller passes and the
+configuration `./packages` and `artifacts/designer-host` are built in; the one value reaches the `build`, `run` and
+`test` calls and the `--assembly` path below. From the repository root it recreates `TestResults/<selection>` (so the
+journal starts empty), builds
+`OpaNet.Acceptance.MsTest`, writes the manifest with
+`suiterun expected --selection <selection> --assembly <built OpaNet.Acceptance.MsTest.dll> --out TestResults/<selection>/acceptance-expected.json`
+(`headSha` from `HeadSha.FromProcess()`), runs
+`dotnet test ... --no-build --filter "TestCategory=active&TestCategory=<selection>" --logger trx` with
+`OPANET_ACCEPTANCE_JOURNAL=TestResults/<selection>/acceptance-executed.jsonl` for that child only, and then
+`verify-acceptance-run.ps1 -Selection <selection> -ResultsDirectory TestResults/<selection>`. It exits non-zero when any
+step fails; a non-zero `dotnet test` exit is excused only when the manifest's `expectedTrxTests` is empty and the TRX
+shows a clean run whose filter matched no test (VSTest's "No test matches the given testcase filter", nothing counted,
+errored or aborted), so a crashed or aborted test process always fails.
 
 ## Authoring in VS Code
 
