@@ -20,10 +20,10 @@
 # H2 Gate Recovery runs `suiterun ledger apply --reopen` and `--activate` over TempDirFixture ledgers (synthetic, and
 # #167's merge f7f1c42 read with git show, fetch-depth: 0); replays the same build-and-test steps and then build.yml's
 # e2e "Test E2E suite" step narrowed to the PG-13 scenario in a fresh clone of HEAD, restoring offline from the
-# runner's global packages folder, with no gh token and gh shimmed to a logger; replays, with no gh, the committed
-# record of the build.yml push run on Stage 3.7's merge commit (scripts/verify-gate-legs.ps1 -Event push -FromRecord,
-# found in the git history, fetch-depth: 0); and runs scripts/tests/verify-gate-legs.Tests.ps1. No job reads a hosted
-# run (D-37 (b)). No scenario skips.
+# runner's global packages folder, with no gh token and gh shimmed to a logger; and runs
+# scripts/tests/verify-gate-legs.Tests.ps1. No scenario reads the record of the build.yml push run on Stage 3.7's
+# merge commit, which Stage 8.1 verifies, records and replays (D-39 (d)). No job reads a hosted run (D-37 (b)). No
+# scenario skips.
 # GitHub-hosted runners only, nothing here publishes packages.
 # The only secret is the job's own GITHUB_TOKEN (permissions: packages: read), passed to NuGet as the credentials of
 # the GitHub Packages source in NuGet.config, which answers 401 to anonymous restores.
