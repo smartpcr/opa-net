@@ -11,7 +11,8 @@ using OpaNet.Fuzz;
 
 /// <summary>
 /// <c>fuzz.run</c> over <c>OpaNet.Fuzz</c> (Stage 6.3): <see cref="FuzzTargets"/>, <see cref="FuzzSeeds"/> and
-/// <see cref="FuzzRunner"/>. Only harness-owned types and BCL types leave this file.
+/// <see cref="FuzzRunner"/>, and the <see cref="RegoProgramGenerator"/> programs of the <c>differential</c> target
+/// (Stage 6.5). Only harness-owned types and BCL types leave this file.
 /// </summary>
 public sealed partial class ProductBridgeHost
 {
@@ -39,5 +40,20 @@ public sealed partial class ProductBridgeHost
             .Select(f => new FuzzRunFinding(f.Iteration, f.Kind.ToString().ToLowerInvariant(), f.ExceptionType, f.Message, f.Input, f.InputBytes))
             .ToArray();
         return new FuzzRunOutcome(null, report.Iterations, report.Crashes, report.Timeouts, findings, report.InputSha256);
+    }
+
+    /// <inheritdoc/>
+    public IReadOnlyList<FuzzProgram> GenerateFuzzPrograms(int seed, int count)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        var random = new Random(seed);
+        var programs = new FuzzProgram[count];
+        for (var i = 0; i < count; i++)
+        {
+            var module = RegoProgramGenerator.Generate(random);
+            programs[i] = new FuzzProgram(module, RegoProgramGenerator.GenerateInput(random));
+        }
+
+        return programs;
     }
 }
