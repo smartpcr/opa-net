@@ -124,6 +124,8 @@ if (File.Exists(CodeBehind))
     <ProjectReference Include="..\OpaNet.TestFixtures.Designer\OpaNet.TestFixtures.Designer.csproj" />
     <!-- Stage 9.2: E2E-P9-12 invokes each [Benchmark] body of the BenchmarkDotNet suite once, in-process. -->
     <ProjectReference Include="..\OpaNet.Benchmarks\OpaNet.Benchmarks.csproj" />
+    <!-- Story harness:IMPLEMENT-E2E-USING- Stage 6.3: FuzzRunner over a test-only planted target and the seeded generators, in-process. -->
+    <ProjectReference Include="..\OpaNet.Fuzz\OpaNet.Fuzz.csproj" />
     <!--
       Story harness:IMPLEMENT-E2E-USING- Stage 1.1: build-order references only. The TRX scenarios run both acceptance
       projects with `dotnet test` and no build step, and the generated suites are loaded from OpaNet.Acceptance.MsTest's
