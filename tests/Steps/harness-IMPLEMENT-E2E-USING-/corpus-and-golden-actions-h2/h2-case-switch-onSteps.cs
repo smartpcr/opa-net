@@ -247,13 +247,15 @@ public sealed class H2CaseSwitchOnSteps
         JsonStrings(this.run.Verification["violations"]).Should().BeEmpty();
     }
 
-    [Then("the verifier's {string} equals the number of {string}-tagged {string} cases, which is the {string} owes")]
-    public void ThenLedgerCasesEqualsOwes(string field, string tag, string stages, string owesStages)
+    [Then("the verifier's {string} equals the number of {string}-tagged {string} cases, which is the {string} owes less their {int} active cases off the gate")]
+    public void ThenLedgerCasesEqualsOwes(string field, string tag, string stages, string owesStages, int offGate)
     {
         var ids = SplitList(stages);
         var cases = AllCases().Count(c => c.Tags.Contains(tag) && ids.Any(c.Tags.Contains));
         ((int)this.run!.Verification![field]!).Should().Be(cases, "the gate executed exactly the {0}-tagged {1} cases (D-19)", tag, stages);
-        cases.Should().Be(SplitList(owesStages).Sum(id => Stage(id).Owes));
+        AllCases().Count(c => c.Tags.Contains("active") && !c.Tags.Contains(tag) && ids.Any(c.Tags.Contains))
+            .Should().Be(offGate, "the ci-only and off-gate cases of {0} are active but not {1}-tagged", stages, tag);
+        cases.Should().Be(SplitList(owesStages).Sum(id => Stage(id).Owes) - offGate);
         this.output.WriteLine($"{field}: {cases}");
     }
 

@@ -15,8 +15,8 @@ Feature: packed_tool_fuzz_and_repository_actions_h5_acceptance_process_ci_job
     RUNNER_TEMP and NUGET_PACKAGES all inside it): the pack step's projects are packed with this configuration's
     --no-build output, and the verify and install step scripts run verbatim under pwsh. The job's ci-only selection step
     runs in a scratch `git clone --shared` of the checked-out commit inside a TempDirFixture, so the checkout is never
-    touched. Every committed ci-only case is still pending (its stage is open), so on its own the committed selection is
-    empty; the scenario gives the clone one scenario-owned probe suite whose single `active` `ci-only` case checks the
+    touched. Before Stage 6.9 every committed ci-only case was pending, so the committed selection was empty; since then it
+    holds CPT-001 and DEP-009, and the scenario still gives the clone one scenario-owned probe suite whose single `active` `ci-only` case checks the
     job's freshly packed ./packages and its published designer host, and the step then runs the real wrapper with the
     job's env (OPANET_ACCEPTANCE_PROCESS, BDD_SUITE_OPTION_PACKAGES_DIR, OPANET_DESIGNER_HOST_DIR, BDD_SUITE_RECORD_PATH)
     and a pull_request event whose head sha differs from GITHUB_SHA, set on the child's environment only, in this build's

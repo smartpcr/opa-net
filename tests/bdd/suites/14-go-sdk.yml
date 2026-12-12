@@ -815,7 +815,7 @@ tests:
             isTrue: true
   - name: sdk-016-shut-down-embedded-instance
     description: 'SDK-016 Shut down embedded instance. OpaNet scenario(s): PAR-EMB-11.'
-    tags: [SDK-016, p0, PAR-EMB-11, in-process, gate, new, cover, pending, stage-h5]
+    tags: [SDK-016, p0, PAR-EMB-11, in-process, gate, new, cover, active, stage-h5]
     steps:
       - given: an engine and prepared query created in a non-inlined helper that runs 100 evaluations and returns only weak
           references

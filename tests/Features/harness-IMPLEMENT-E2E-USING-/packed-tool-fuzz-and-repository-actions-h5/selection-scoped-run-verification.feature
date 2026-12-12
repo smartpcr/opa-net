@@ -16,7 +16,7 @@ Feature: packed_tool_fuzz_and_repository_actions_h5_selection_scoped_run_verific
     first on the child's PATH that logs each call and writes no build output. GITHUB_* variables are set or removed on
     each child's environment only, never on this process. The expected-verb scenarios run the built suiterun.dll of this
     configuration over the read-only checkout: off-gate proves the inactive cases are excluded (no off-gate case is
-    active before Stage 6.9), and gate, whose active cases exist today, proves a non-empty projection of the built
+    active before Stage 6.9; FUZ-019 is active since then), and gate, whose active cases exist today, proves a non-empty projection of the built
     assembly. Nothing skips: a missing pwsh or build output fails.
 
     @gate @service-local-fs

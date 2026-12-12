@@ -216,7 +216,7 @@ tests:
         action: core.noop
   - name: dat-016-load-large-data-document
     description: 'DAT-016 Load large data document. OpaNet scenario(s): PAR-STO-02.'
-    tags: [DAT-016, p1, PAR-STO-02, local-fs, gate, new, cover, pending, stage-h5]
+    tags: [DAT-016, p1, PAR-STO-02, local-fs, gate, new, cover, active, stage-h5]
     steps:
       - given: 'a data.json with 100,000 users {"id": "u<i>", "roles": ["r<i mod 10>"]} in TempDirFixture and the same data
           as a bundle'
@@ -227,10 +227,10 @@ tests:
         seed: 42
         count: 100000
         shape:
-          root: users
-          item:
-            id: u<i>
-            roles: [r<i mod 10>]
+          array: users
+          element:
+            id: u<index>
+            roles: [r<index mod 10>]
         path: src/data.json
         captureAs: gen
         asserts:

@@ -48,7 +48,8 @@ public sealed class FuzzFixtureReferenceTests
         var references = References(text);
 
         references.Should().Contain(r => r.Case == "fuz-001-fuzz-rego-parser" && r.Kind == "from" && r.Path == "testdata/fuzz/parser/seeds.txt");
-        references.Should().Contain(r => r.Case.StartsWith("fuz-017-", StringComparison.Ordinal) && r.Kind == "path" && r.Path == "testdata/fuzz");
+        // FUZ-017 copies the corpus into its workspace (fs.* paths resolve against the workspace, not the repository).
+        references.Should().Contain(r => r.Case.StartsWith("fuz-017-", StringComparison.Ordinal) && r.Kind == "from" && r.Path == "testdata/fuzz");
         references.Should().Contain(r => r.Case.StartsWith("fuz-017-", StringComparison.Ordinal) && r.Kind == "requireMeta" && r.Path == "testdata/fuzz/*/regressions/*");
         Check(text, RepoPath.Root, ProductLoadContext.Host.FuzzTargetNames).Should().BeEmpty();
     }

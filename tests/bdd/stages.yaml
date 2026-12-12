@@ -56,8 +56,8 @@ stages:
       telemetry.listen, telemetry.collect, engine.evalMany, store.create, store.transact, store.contend]
   - id: stage-h5
     kind: harness
-    status: open
-    closedIn: null
+    status: closed
+    closedIn: pr-208
     needs: [stage-h3]
     owes: 14
     provides: [tool.install, tool.run, tool.uninstall, cli.start, cli.output, cli.stop, fuzz.run, repo.check, bench.run]

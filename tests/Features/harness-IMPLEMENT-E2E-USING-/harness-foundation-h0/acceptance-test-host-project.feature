@@ -3,7 +3,7 @@ Feature: harness_foundation_h0_acceptance_test_host_project
     Acceptance Test Host Project, Stage 1.1 of Phase "Harness Foundation H0" (story harness:IMPLEMENT-E2E-USING-).
     The YAML suites under tests/bdd/suites are generated into MSTest 3.6.4 tests by OpaNet.Acceptance.MsTest, every
     effective tag becomes a [TestCategory], and a plain gate run selects only switched-on gate cases (the cases of the
-    closed stages: none at H0, the 30 stage-h1 cases, 34 generated tests, since Stage 2.4; with the 54 stage-h2 cases, 84 cases and 88 generated tests, since Stage 3.5; with the 36 stage-h3 cases, 120 cases and 152 generated tests, since Stage 4.4; with the 42 stage-h4 cases, 162 cases and 198 generated tests, since Stage 5.6) in that
+    closed stages: none at H0, the 30 stage-h1 cases, 34 generated tests, since Stage 2.4; with the 54 stage-h2 cases, 84 cases and 88 generated tests, since Stage 3.5; with the 36 stage-h3 cases, 120 cases and 152 generated tests, since Stage 4.4; with the 42 stage-h4 cases, 162 cases and 198 generated tests, since Stage 5.6; with the 14 stage-h5 cases, 176 cases and 216 generated tests, of which the 173 gate cases expand to 213, since Stage 6.9) in that
     project and never the ci-only classes of OpaNet.Acceptance.UnitTest.
     Gate provisioning: no docker and no service. The generated assembly is loaded by reference; the TRX scenarios run
     the real `dotnet test --no-build` of each acceptance project (exactly as the solution gate runs it: no command-line
@@ -27,12 +27,13 @@ Feature: harness_foundation_h0_acceptance_test_host_project
         When the TestCategory attributes of the generated method for case "REGO-001" are read
         Then the category set contains "opanet, ts_01, rego, language, REGO-001, in-process, gate, cover"
 
+    # Since Stage 6.9 three active methods are not gate tests: CPT-001 and DEP-009 (ci-only) and FUZ-019 (off-gate).
     @service:vstest-trx @gate @ES-1.02
     Scenario: Plain gate run executes exactly the switched-on acceptance tests and skips none
-        Given the generated acceptance test methods carrying the "active" category are exactly the 198 methods of the cases of the closed stages in "tests/bdd/stages.yaml"
+        Given the generated acceptance test methods carrying the "active" category are exactly the 216 methods of the cases of the closed stages in "tests/bdd/stages.yaml"
         When "OpaNet.Acceptance.MsTest" runs under dotnet test with the TRX logger and no command-line filter
-        Then the TRX for "OpaNet.Acceptance.MsTest.dll" reports total 198 and notExecuted 0
-        And the TRX for "OpaNet.Acceptance.MsTest.dll" reports 198 executed, 0 failed and 0 inconclusive
+        Then the TRX for "OpaNet.Acceptance.MsTest.dll" reports total 213 and notExecuted 0
+        And the TRX for "OpaNet.Acceptance.MsTest.dll" reports 213 executed, 0 failed and 0 inconclusive
         And that dotnet test run exited 0
         When "OpaNet.Acceptance.UnitTest" runs under dotnet test with the TRX logger and no command-line filter
         Then the TRX for "OpaNet.Acceptance.UnitTest.dll" reports 0 failed out of at least 1 executed

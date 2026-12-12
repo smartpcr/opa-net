@@ -486,8 +486,8 @@ Every suite runs `case.begin` in `beforeEach` and `case.end` in `afterEach` (the
   destination even when the source is empty, and may target the workspace root (`to: .`).
 - `fixture.generate` (`FixtureGenerator`) draws from its own `System.Random(seed)`, so a seed gives the same bytes on
   every OS. It generates kinds `json`/`input` (one of `depth`, `count`, `size`; shape `arrays`, `root`, `reverse`, or
-  `count` with one record layout: `{ array, element }` whose templates are `index` or strings with `<index>` and
-  `<index mod N>`, `{ wrapIn, keys: 0..n, value: role, adminEvery }` as an array indexed by key, or
+  `count` with one record layout: `{ array, element }` whose templates are `index`, strings with `<index>` and
+  `<index mod N>`, or lists of those, `{ wrapIn, keys: 0..n, value: role, adminEvery }` as an array indexed by key, or
   `{ field, keys: a..b, distinct }` with integer keys), `module`
   (`count`; shape `package`, `rule`, `guard` with a `<value>` placeholder, `include`, `distinctValues`), `policySet`
   (shape `source: benchmark`) and `bundle` (a seeded one-root `.tar.gz` at `path`, with tar times, owners and modes

@@ -35,7 +35,8 @@ public static class JsonText
     /// <summary>
     /// Returns <paramref name="json"/> as a suite value: objects as <see cref="OrderedMap"/> in document order, arrays
     /// as lists, integers as <see cref="long"/>, integers beyond it as <see cref="decimal"/> while that holds them
-    /// exactly and as <see cref="JsonInteger"/> past that (other numbers as <see cref="double"/>).
+    /// exactly and as <see cref="JsonInteger"/> past that (other numbers as <see cref="double"/>, or as
+    /// <see cref="JsonNumber"/> beyond its range).
     /// </summary>
     /// <param name="json">The JSON text.</param>
     public static object? Read(string json) => ReadDeep(json, maxDepth: 0);
@@ -87,7 +88,7 @@ public static class JsonText
                     return new JsonInteger(huge);
                 }
 
-                return element.GetDouble();
+                return element.GetDouble() is var number && double.IsFinite(number) ? number : new JsonNumber(raw);
             case JsonValueKind.True:
                 return true;
             case JsonValueKind.False:
@@ -129,6 +130,9 @@ public static class JsonText
                 break;
             case JsonInteger huge:
                 writer.WriteRawValue(huge.ToString());
+                break;
+            case JsonNumber literal:
+                writer.WriteRawValue(literal.Text);
                 break;
             case OrderedMap map:
                 writer.WriteStartObject();

@@ -33,14 +33,14 @@ Feature: engine_and_fixture_actions_h1_h1_case_switch_on
         And no workspace remains under that root afterwards
 
     @service:vstest-trx @gate
-    # Since the H2 closing candidate (Stage 3.5) the active set is the cases of every closed harness stage (D-19); H3 joins it in Stage 4.4 and H4 in Stage 5.6.
+    # Since the H2 closing candidate (Stage 3.5) the active set is the cases of every closed harness stage (D-19); H3 joins it in Stage 4.4, H4 in Stage 5.6 and H5 in Stage 6.9 (CPT-001 and DEP-009 ci-only, FUZ-019 off-gate).
     Scenario: Gate executed exactly the H1 set
         Given the checked-out "tests/bdd/stages.yaml" has "stage-h1" closed with a closedIn matching "^pr-[0-9]+$" and owes 30
-        And every case tagged "active" carries one of "stage-h1, stage-h2, stage-h3, stage-h4"
+        And every case tagged "active" carries one of "stage-h1, stage-h2, stage-h3, stage-h4, stage-h5"
         When the gate runs the acceptance projects on this leg
         And "scripts/verify-acceptance-run.ps1" verifies the gate's results directory
         Then the verifier exits 0 with no violation
-        And the verifier's "ledgerCases" equals the number of "gate"-tagged "stage-h1, stage-h2, stage-h3, stage-h4" cases, which is the "stage-h1, stage-h2, stage-h3, stage-h4" owes
+        And the verifier's "ledgerCases" equals the number of "gate"-tagged "stage-h1, stage-h2, stage-h3, stage-h4, stage-h5" cases, which is the "stage-h1, stage-h2, stage-h3, stage-h4, stage-h5" owes less their 3 active cases off the gate
         And the verifier's "missing", "unexpected", "duplicates" and "failed" lists are all empty
 
     @service:repo-tree @gate
@@ -89,9 +89,9 @@ Feature: engine_and_fixture_actions_h1_h1_case_switch_on
         And the gate runs the acceptance projects on this leg
         And "scripts/verify-acceptance-run.ps1" verifies the gate's results directory
         Then that run exits 0 and every scenario of each of the five features is "Passed"
-        And the cases tagged "active" are exactly the cases of "stage-h0" and "stage-h1, stage-h2, stage-h3, stage-h4", 162 cases
-        And the cases tagged both "active" and "gate" are the same 162 cases
-        And the gate's "OpaNet.Acceptance.MsTest.dll" TRX executed 198 tests and the verifier counts 198 TRX results and "ledgerCases" 162
+        And the cases tagged "active" are exactly the cases of "stage-h0" and "stage-h1, stage-h2, stage-h3, stage-h4, stage-h5", 176 cases
+        And the cases tagged both "active" and "gate" are those cases except "CPT-001, DEP-009, FUZ-019", 173 cases
+        And the gate's "OpaNet.Acceptance.MsTest.dll" TRX executed 213 tests and the verifier counts 213 TRX results and "ledgerCases" 173
         And the harness stages "stage-h1, stage-h2, stage-h3, stage-h4, stage-h5, stage-h6" owe "30, 54, 36, 42, 14, 10"
 
     @service:repo-tree @gate
@@ -107,8 +107,8 @@ Feature: engine_and_fixture_actions_h1_h1_case_switch_on
     Scenario: Generated H1 tests start their cases
         Given the generated OpaNet.Acceptance.MsTest project built in this configuration
         When the gate runs the acceptance projects on this leg
-        # Since Stage 3.5 the gate runs the cumulative active set of the closed stages (D-19), H3 included since Stage 4.4 and H4 since Stage 5.6.
-        Then every test in the "OpaNet.Acceptance.MsTest.dll" TRX belongs to an "active" case of "stage-h1, stage-h2, stage-h3, stage-h4"
+        # Since Stage 3.5 the gate runs the cumulative active set of the closed stages (D-19), H3 included since Stage 4.4, H4 since Stage 5.6 and H5 since Stage 6.9.
+        Then every test in the "OpaNet.Acceptance.MsTest.dll" TRX belongs to an "active" case of "stage-h1, stage-h2, stage-h3, stage-h4, stage-h5"
         And the TRX holds no test that failed at "case.begin"
         And the journal holds one distinct CaseKey per expanded test of that TRX
 

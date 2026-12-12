@@ -129,6 +129,22 @@ public sealed class FileSystemDriverTests
     }
 
     [TestMethod]
+    public void Generate_Json_BeyondWriterDepth_WritesTheSameNestingAsText()
+    {
+        this.Begin();
+        var shallow = JsonText.Write(this.Step("fixture.generate", "kind: json\nseed: 42\ndepth: 999\nshape: { arrays: true, root: doc }").Value("value"), "v");
+        var generated = this.Step("fixture.generate", "kind: json\nseed: 42\ndepth: 10000\nshape: { arrays: true }\npath: deep.json");
+
+        generated.Value("value").Should().BeNull("a value nested 10,000 levels deep is text only");
+        var text = this.Step("fs.read", "path: deep.json").Text("content")!;
+        text.Should().MatchRegex(@"^\[{10000}\d+\]{10000}$");
+        text.Trim('[', ']').Should().Be(shallow.Trim('{', '}', '"', 'd', 'o', 'c', ':', '[', ']'), "the seed draws the same leaf at every depth");
+        var objects = this.Step("fixture.generate", "kind: input\ndepth: 1000\nshape: { root: doc }\npath: deep-objects.json");
+        this.Step("fs.read", "path: deep-objects.json").Text("content").Should()
+            .StartWith("{\"doc\":{\"next\":{\"next\":").And.EndWith("}}}").And.HaveLength(objects.Value("bytes") is long n ? (int)n : -1);
+    }
+
+    [TestMethod]
     public void Generate_Module_HasExactlyOneRuleForEachIncludedValue()
     {
         this.Begin();
@@ -165,6 +181,8 @@ public sealed class FileSystemDriverTests
         var list = (List<object?>)items.Value("items")!;
         list.Should().HaveCount(20);
         JsonText.Write(list[13], "v").Should().Be("{\"id\":13,\"role\":\"r3\",\"tag\":\"t13\"}");
+        var users = (OrderedMap)this.Step("fixture.generate", "kind: json\ncount: 20\nshape: { array: users, element: { id: 'u<index>', roles: ['r<index mod 10>', admin] } }").Value("value")!;
+        JsonText.Write(((List<object?>)users.Value("users")!)[13], "v").Should().Be("{\"id\":\"u13\",\"roles\":[\"r3\",\"admin\"]}");
 
         var roles = (OrderedMap)this.Step("fixture.generate", "kind: json\ncount: 30\nshape: { wrapIn: roles, keys: 0..29, value: role, adminEvery: 10 }").Value("value")!;
         var values = ((List<object?>)roles.Value("roles")!).Cast<string>().ToList();

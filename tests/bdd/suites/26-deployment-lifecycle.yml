@@ -161,7 +161,7 @@ tests:
         action: core.noop
   - name: dep-009-deploy-without-internet-access
     description: 'DEP-009 Deploy without internet access. OpaNet scenario(s): E2E-P9-10, E2E-P9-02.'
-    tags: [DEP-009, p1, E2E-P9-10, E2E-P9-02, local-fs, ci-only, existing, cover, pending, stage-h5]
+    tags: [DEP-009, p1, E2E-P9-10, E2E-P9-02, local-fs, ci-only, existing, cover, active, stage-h5]
     steps:
       - given: a nuget.config whose only source is ./packages
         action: repo.check
