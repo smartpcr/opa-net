@@ -20,6 +20,15 @@ public sealed class AcceptanceRun
     /// <summary>The environment variable that roots the file-system sandbox of <c>fs.*</c> and <c>fixture.*</c>.</summary>
     public const string FsRootVariable = "OPANET_E2E_FS_ROOT";
 
+    /// <summary>
+    /// The environment variable naming the folder <c>dotnet publish src/OpaNet.Designer.Host</c> wrote, for
+    /// <c>host.start mode: process</c>; the <c>acceptance-process</c> job sets it (Stage 6.8).
+    /// </summary>
+    public const string DesignerHostDirVariable = "OPANET_DESIGNER_HOST_DIR";
+
+    /// <summary>The published-host folder, relative to the repository root, when <see cref="DesignerHostDirVariable"/> is unset.</summary>
+    public const string DefaultDesignerHostDir = "artifacts/designer-host";
+
     /// <summary>The file that marks the repository root.</summary>
     public const string RootMarker = "OpaNet.sln";
 
@@ -29,7 +38,8 @@ public sealed class AcceptanceRun
     /// <param name="fsRoot">The file-system sandbox root, or <see langword="null"/> when unrestricted.</param>
     /// <param name="journal">The executed-test journal, or <see langword="null"/> when none is written.</param>
     /// <param name="time">The run's clock; <see cref="TimeProvider.System"/> by default.</param>
-    public AcceptanceRun(string repoRoot, string packagesDir, string? fsRoot = null, ExecutionJournal? journal = null, TimeProvider? time = null)
+    /// <param name="designerHostDir">The published designer host folder; <see cref="DefaultDesignerHostDir"/> under <paramref name="repoRoot"/> by default.</param>
+    public AcceptanceRun(string repoRoot, string packagesDir, string? fsRoot = null, ExecutionJournal? journal = null, TimeProvider? time = null, string? designerHostDir = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(repoRoot);
         ArgumentException.ThrowIfNullOrEmpty(packagesDir);
@@ -38,6 +48,7 @@ public sealed class AcceptanceRun
         this.FsRoot = fsRoot;
         this.Journal = journal;
         this.Time = time ?? TimeProvider.System;
+        this.DesignerHostDir = string.IsNullOrEmpty(designerHostDir) ? Path.GetFullPath(Path.Combine(repoRoot, DefaultDesignerHostDir)) : designerHostDir;
     }
 
     /// <summary>Gets the repository root (the folder holding <see cref="RootMarker"/>).</summary>
@@ -45,6 +56,12 @@ public sealed class AcceptanceRun
 
     /// <summary>Gets the folder holding the packed <c>.nupkg</c> files (<c>--packages-dir</c>, default <c>packages</c>).</summary>
     public string PackagesDir { get; }
+
+    /// <summary>
+    /// Gets the folder holding the published <c>OpaNet.Designer.Host.dll</c> (<see cref="DesignerHostDirVariable"/>,
+    /// default <see cref="DefaultDesignerHostDir"/>); it may not exist, so its consumer checks before it starts a process.
+    /// </summary>
+    public string DesignerHostDir { get; }
 
     /// <summary>Gets the file-system sandbox root (<see cref="FsRootVariable"/>), or <see langword="null"/>.</summary>
     public string? FsRoot { get; }
@@ -59,9 +76,10 @@ public sealed class AcceptanceRun
     public ConcurrentDictionary<CaseKey, AcceptanceCase> Cases { get; } = new();
 
     /// <summary>
-    /// Starts a run from the extension's option values and the environment. Relative values of <c>--packages-dir</c>,
-    /// <see cref="FsRootVariable"/> and <see cref="ExecutionJournal.Variable"/> are resolved against the repository
-    /// root, never the process working directory (which is <c>bin/&lt;cfg&gt;/net10.0</c> under <c>dotnet test</c>).
+    /// Starts a run from the extension's option values and the environment. Relative values of <c>--packages-dir</c>
+    /// (<c>BDD_SUITE_OPTION_PACKAGES_DIR</c>), <see cref="DesignerHostDirVariable"/>, <see cref="FsRootVariable"/> and
+    /// <see cref="ExecutionJournal.Variable"/> are resolved against the repository root, never the process working
+    /// directory (which is <c>bin/&lt;cfg&gt;/net10.0</c> under <c>dotnet test</c>).
     /// </summary>
     /// <param name="options">The option values by flag, such as <c>--packages-dir</c>.</param>
     /// <param name="environment">Reads an environment variable.</param>
@@ -75,11 +93,13 @@ public sealed class AcceptanceRun
             ? Path.GetFullPath(value, root)
             : Path.Combine(root, "packages");
         var fsRoot = environment(FsRootVariable)?.Trim();
+        var designerHost = environment(DesignerHostDirVariable)?.Trim();
         return new AcceptanceRun(
             root,
             packages,
             string.IsNullOrEmpty(fsRoot) ? null : Path.GetFullPath(fsRoot, root),
-            ExecutionJournal.FromEnvironment(environment, root));
+            ExecutionJournal.FromEnvironment(environment, root),
+            designerHostDir: string.IsNullOrEmpty(designerHost) ? null : Path.GetFullPath(designerHost, root));
     }
 
     /// <summary>

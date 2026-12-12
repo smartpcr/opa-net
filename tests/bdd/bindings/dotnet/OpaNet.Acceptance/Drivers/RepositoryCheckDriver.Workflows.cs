@@ -86,6 +86,12 @@ public sealed partial class RepositoryCheckDriver
             {
                 messages.AddRange(WorkflowGuard.GateIdentityFindings(text));
                 messages.AddRange(WorkflowGuard.E2EJobFindings(text));
+                messages.AddRange(WorkflowGuard.AcceptanceProcessFindings(text));
+            }
+            else
+            {
+                // build.yml's AcceptanceProcessFindings already report the override outside its job.
+                messages.AddRange(WorkflowGuard.AcceptanceProcessVariableFindings(text));
             }
 
             // Without args.job and args.workflow the job args describe build.yml's gate job.

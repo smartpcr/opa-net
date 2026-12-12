@@ -45,6 +45,33 @@ public static class WorkflowGuard
     /// <summary>The MSBuild property of the E2E opt-in.</summary>
     public const string E2EProperty = "OpaNetRunE2E";
 
+    /// <summary>The job that runs the <c>ci-only</c> acceptance selection and harness unit tests (Stage 6.8).</summary>
+    public const string AcceptanceProcessJob = "acceptance-process";
+
+    /// <summary>The variable only <see cref="AcceptanceProcessJob"/> sets, to <c>1</c> (<c>CiOnlyFilterCanaryTests</c>).</summary>
+    public const string AcceptanceProcessVariable = "OPANET_ACCEPTANCE_PROCESS";
+
+    /// <summary>The wrapper that runs and verifies the <c>ci-only</c> selection by identity (Stage 6.7).</summary>
+    public const string CiOnlySelectionCommand = "scripts/run-acceptance-selection.ps1 -Selection ci-only";
+
+    /// <summary>The configuration <see cref="AcceptanceProcessJob"/> runs the selection in (D-40).</summary>
+    public const string CiOnlySelectionConfiguration = "-Configuration Release";
+
+    /// <summary>The generated acceptance test project, run in <see cref="AcceptanceProcessJob"/> only through the wrapper.</summary>
+    public const string AcceptanceMsTestProject = "OpaNet.Acceptance.MsTest";
+
+    /// <summary>The harness unit test project.</summary>
+    public const string AcceptanceUnitTestProject = "OpaNet.Acceptance.UnitTest";
+
+    /// <summary>The exact command-line filter of the <c>ci-only</c> harness unit test step.</summary>
+    public const string CiOnlyUnitFilter = "TestCategory=ci-only";
+
+    /// <summary>The results folder of the <c>ci-only</c> harness unit test step.</summary>
+    public const string CiOnlyUnitResults = "--results-directory TestResults/ci-only-unit";
+
+    /// <summary>Gets the runners <see cref="AcceptanceProcessJob"/> runs on.</summary>
+    public static IReadOnlyList<string> AcceptanceProcessOses { get; } = ["ubuntu-latest", "windows-latest"];
+
     /// <summary>Gets every packable library plus the <c>OpaNet.Cli</c> tool package (architecture.md 1.2).</summary>
     public static IReadOnlyList<string> PackageIds { get; } =
     [
@@ -244,39 +271,198 @@ public static class WorkflowGuard
         return findings;
     }
 
-    /// <summary>One step packs exactly <see cref="PackageIds"/>, and one <c>verify-packages.ps1</c> step expects exactly that set.</summary>
+    /// <summary>
+    /// Every job that packs (the whole text when it names no <c>jobs:</c>) runs one step that packs exactly
+    /// <see cref="PackageIds"/> and one <c>verify-packages.ps1</c> step that expects exactly that set; some job packs.
+    /// </summary>
     /// <param name="yaml">The workflow text.</param>
     /// <returns>The violations.</returns>
     public static IReadOnlyList<string> PackSetFindings(string yaml)
     {
-        var steps = SplitSteps(yaml).ToList();
-        var packSteps = steps.Where(s => s.Body.Contains("dotnet pack", StringComparison.Ordinal)).ToList();
-        if (packSteps.Count != 1)
+        var scopes = JobNames(yaml).Select(n => (Job: (string?)n, Steps: SplitSteps(string.Join('\n', JobBlock(yaml, n)!)).ToList())).ToList();
+        if (scopes.Count == 0)
         {
-            return [$"{packSteps.Count} steps run 'dotnet pack'; expected exactly one (rule: pack set)"];
+            scopes.Add((null, SplitSteps(yaml).ToList()));
         }
 
-        var findings = new List<string>();
-        var packed = PackedIds(packSteps[0].Body);
-        if (!SameSet(packed, PackageIds))
+        var packing = scopes.Where(s => s.Steps.Any(IsPackStep)).ToList();
+        if (packing.Count == 0)
         {
-            findings.Add($"the pack step packs [{string.Join(", ", packed)}]; expected [{string.Join(", ", PackageIds)}] (rule: pack set)");
+            return ["0 steps run 'dotnet pack'; expected exactly one (rule: pack set)"];
         }
 
-        var verify = steps.Where(s => s.Body.Contains("scripts/verify-packages.ps1", StringComparison.Ordinal)).ToList();
-        if (verify.Count != 1)
+        return packing.SelectMany(s => ScopePackSetFindings(s.Job, s.Steps)).ToList();
+    }
+
+    /// <summary>
+    /// The <see cref="AcceptanceProcessJob"/> rules (Stage 6.8): the job exists on both <see cref="AcceptanceProcessOses"/>,
+    /// sets <see cref="AcceptanceProcessVariable"/> in its env, packs the same list as the <see cref="GateJob"/> pack step
+    /// and installs the packed tool offline, checking it with <c>opanet eval "1 + 1" --format json</c> and never with a
+    /// version flag (D-43 (b)), runs <see cref="CiOnlySelectionCommand"/> once and never a direct
+    /// <c>dotnet test</c> of <see cref="AcceptanceMsTestProject"/>, then runs <see cref="AcceptanceUnitTestProject"/> with
+    /// the filter exactly <see cref="CiOnlyUnitFilter"/>; nothing in it sets continue-on-error; and no other job sets the
+    /// variable (<see cref="AcceptanceProcessVariableFindings"/>).
+    /// </summary>
+    /// <param name="yaml">The workflow text.</param>
+    /// <returns>The violations, each naming its rule.</returns>
+    public static IReadOnlyList<string> AcceptanceProcessFindings(string yaml)
+    {
+        var findings = new List<string>(AcceptanceProcessVariableFindings(yaml));
+        var job = JobBlock(yaml, AcceptanceProcessJob);
+        if (job is null)
         {
-            findings.Add($"{verify.Count} steps run scripts/verify-packages.ps1; expected exactly one (rule: pack set)");
+            findings.Insert(0, $"no '{AcceptanceProcessJob}' job (rule: acceptance-process job exists)");
             return findings;
         }
 
-        var expected = VerifiedIds(verify[0].Body);
-        if (!SameSet(expected, PackageIds))
+        var name = AcceptanceProcessJob;
+        var code = job.Where(l => !l.TrimStart().StartsWith('#')).Select(l => l.Trim()).ToList();
+        var header = code.TakeWhile(l => l != "steps:").ToList();
+        var oses = header.FirstOrDefault(l => l.StartsWith("os:", StringComparison.Ordinal)) is { } axis
+            ? axis["os:".Length..].Trim().Trim('[', ']').Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            : [];
+        findings.AddRange(AcceptanceProcessOses.Where(os => !oses.Contains(os, StringComparer.Ordinal))
+            .Select(os => $"the '{name}' matrix has no os '{os}' (rule: acceptance-process legs)"));
+
+        if (!header.Any(l => Regex.IsMatch(l, "^" + AcceptanceProcessVariable + @":\s*(?:'1'|""1""|1)$")))
         {
-            findings.Add($"verify-packages.ps1 expects [{string.Join(", ", expected)}]; expected [{string.Join(", ", PackageIds)}] (rule: pack set)");
+            findings.Add($"the '{name}' job does not set {AcceptanceProcessVariable}: '1' in its env (rule: process override)");
+        }
+
+        if (code.Any(l => l.StartsWith("continue-on-error:", StringComparison.Ordinal)))
+        {
+            findings.Add($"the '{name}' job sets continue-on-error (rule: acceptance-process gates)");
+        }
+
+        var steps = SplitSteps(string.Join('\n', job)).ToList();
+        string Command(WorkflowStep step) => Regex.Replace(step.Code, @"\\[ \t]*\n", " ");
+
+        var selection = steps.FindAll(s => s.Code.Contains(CiOnlySelectionCommand, StringComparison.Ordinal));
+        if (selection.Count != 1)
+        {
+            findings.Add($"the '{name}' job must run 'pwsh {CiOnlySelectionCommand} {CiOnlySelectionConfiguration}' in exactly one step, found {selection.Count} (rule: ci-only selection)");
+        }
+        else if (!selection[0].Code.Contains(CiOnlySelectionConfiguration, StringComparison.Ordinal))
+        {
+            findings.Add($"the '{name}' job's step '{selection[0].Name}' runs {CiOnlySelectionCommand} without {CiOnlySelectionConfiguration} (rule: ci-only selection)");
+        }
+
+        foreach (var step in steps.Where(s => Command(s).Split('\n').Any(l => IsTestOf(l, AcceptanceMsTestProject))))
+        {
+            findings.Add($"the '{name}' job's step '{step.Name}' runs 'dotnet test' of {AcceptanceMsTestProject} directly; run 'pwsh {CiOnlySelectionCommand}' instead (rule: ci-only selection)");
+        }
+
+        var units = steps.FindAll(s => Command(s).Split('\n').Any(l => IsTestOf(l, AcceptanceUnitTestProject)));
+        if (units.Count != 1)
+        {
+            findings.Add($"the '{name}' job must run 'dotnet test' of {AcceptanceUnitTestProject} in exactly one step, found {units.Count} (rule: ci-only unit tests)");
+        }
+        else
+        {
+            var unit = Command(units[0]).Split('\n').First(l => IsTestOf(l, AcceptanceUnitTestProject));
+            var filters = Regex.Matches(unit, @"--filter\s+(?:""(?<f>[^""]*)""|'(?<f>[^']*)'|(?<f>\S+))").Select(m => m.Groups["f"].Value).ToList();
+            if (filters.Count != 1 || filters[0] != CiOnlyUnitFilter)
+            {
+                findings.Add($"the '{name}' job's step '{units[0].Name}' filters [{string.Join(", ", filters)}]; the filter must be exactly \"{CiOnlyUnitFilter}\" (rule: ci-only unit tests)");
+            }
+
+            foreach (var required in new[] { "--logger trx", CiOnlyUnitResults })
+            {
+                if (!unit.Contains(required, StringComparison.Ordinal))
+                {
+                    findings.Add($"the '{name}' job's step '{units[0].Name}' lacks {required} (rule: ci-only unit tests)");
+                }
+            }
+
+            if (selection.Count == 1 && steps.IndexOf(units[0]) < steps.IndexOf(selection[0]))
+            {
+                findings.Add($"the '{name}' job runs '{units[0].Name}' before '{selection[0].Name}' (rule: ci-only unit tests)");
+            }
+        }
+
+        var gate = JobBlock(yaml, GateJob) is { } gateJob ? SplitSteps(string.Join('\n', gateJob)).Where(IsPackStep).ToList() : [];
+        var packs = steps.FindAll(IsPackStep);
+        if (packs.Count == 0)
+        {
+            findings.Add($"the '{name}' job packs nothing; it must pack ./packages as the '{GateJob}' Release/ubuntu leg does (rule: acceptance-process pack set)");
+        }
+        else if (gate.Count == 1 && packs.Count == 1 && !PackedIds(packs[0].Code).SequenceEqual(PackedIds(gate[0].Code), StringComparer.Ordinal))
+        {
+            findings.Add($"the '{name}' job packs [{string.Join(", ", PackedIds(packs[0].Code))}]; the '{GateJob}' pack step packs [{string.Join(", ", PackedIds(gate[0].Code))}] (rule: acceptance-process pack set)");
+        }
+
+        if (!steps.Any(s => s.Code.Split('\n').Any(l => Regex.IsMatch(l, @"\bdotnet\s+tool\s+install\s+OpaNet\.Cli\b.*\s--configfile\s"))))
+        {
+            findings.Add($"the '{name}' job does not install the packed OpaNet.Cli offline (dotnet tool install OpaNet.Cli ... --configfile) (rule: acceptance-process tool smoke)");
+        }
+
+        // D-43 (b): the installed tool is checked with the eval of 1 + 1, never with a version flag or verb the CLI lacks.
+        if (!code.Any(l => Regex.IsMatch(l, @"\beval\s+(['""])1 \+ 1\1\s+--format\s+json\b"))
+            || !code.Any(l => l.Contains(".result[0].expressions[0].value", StringComparison.Ordinal) && Regex.IsMatch(l, @"\b2\b")))
+        {
+            findings.Add($"the '{name}' job does not run the installed opanet eval \"1 + 1\" --format json and check .result[0].expressions[0].value is 2 (rule: acceptance-process tool smoke, D-43 (b))");
+        }
+
+        foreach (var line in code.Where(l => Regex.IsMatch(l, @"(?:\bopanet(?:\.exe)?|\$opanet)['""]?\s+(?:--version|version)\b")))
+        {
+            findings.Add($"the '{name}' job runs opanet's version, which the CLI does not support: {line} (rule: acceptance-process tool smoke, D-43 (b))");
         }
 
         return findings;
+    }
+
+    /// <summary>No line outside the <see cref="AcceptanceProcessJob"/> job sets <see cref="AcceptanceProcessVariable"/>; comment lines are ignored.</summary>
+    /// <param name="yaml">The workflow text.</param>
+    /// <returns>One <c>line N: text</c> finding per violation.</returns>
+    public static IReadOnlyList<string> AcceptanceProcessVariableFindings(string yaml)
+    {
+        var lines = Normalize(yaml).Split('\n');
+        var (start, end) = JobLineRange(lines, AcceptanceProcessJob) ?? (-1, -1);
+        return lines
+            .Select((line, i) => (Line: line, Index: i))
+            .Where(l => l.Index < start || l.Index >= end)
+            .Where(l => !l.Line.TrimStart().StartsWith('#'))
+            .Where(l => Regex.IsMatch(l.Line, AcceptanceProcessVariable + @"\s*[:=]"))
+            .Select(l => $"line {l.Index + 1}: sets {AcceptanceProcessVariable} outside the '{AcceptanceProcessJob}' job: {l.Line.Trim()} (rule: process override)")
+            .ToList();
+    }
+
+    /// <summary>The names of the jobs under the top-level <c>jobs:</c> key, in order.</summary>
+    /// <param name="yaml">The workflow text.</param>
+    /// <returns>The job names; empty when the text has no <c>jobs:</c> block.</returns>
+    public static IReadOnlyList<string> JobNames(string yaml)
+    {
+        var lines = Normalize(yaml).Split('\n');
+        var start = Array.FindIndex(lines, l => l.TrimEnd() == "jobs:");
+        var names = new List<string>();
+        if (start < 0)
+        {
+            return names;
+        }
+
+        int? indent = null;
+        for (var i = start + 1; i < lines.Length; i++)
+        {
+            var trimmed = lines[i].TrimStart();
+            if (trimmed.Length == 0 || trimmed.StartsWith('#'))
+            {
+                continue;
+            }
+
+            var depth = lines[i].Length - trimmed.Length;
+            if (depth == 0)
+            {
+                break;
+            }
+
+            indent ??= depth;
+            if (depth == indent && Regex.Match(trimmed, @"^(?<name>[A-Za-z0-9_-]+):\s*$") is { Success: true } key)
+            {
+                names.Add(key.Groups["name"].Value);
+            }
+        }
+
+        return names;
     }
 
     /// <summary>The ids of the <c>src/&lt;id&gt;/&lt;id&gt;.csproj</c> projects a pack step names.</summary>
@@ -303,26 +489,7 @@ public static class WorkflowGuard
     public static List<string>? JobBlock(string yaml, string name)
     {
         var lines = Normalize(yaml).Split('\n');
-        var start = Array.FindIndex(lines, l => l.Trim() == name + ":");
-        if (start < 0)
-        {
-            return null;
-        }
-
-        var indent = lines[start].Length - lines[start].TrimStart().Length;
-        var block = new List<string>();
-        for (var i = start + 1; i < lines.Length; i++)
-        {
-            var trimmed = lines[i].TrimStart();
-            if (trimmed.Length > 0 && !trimmed.StartsWith('#') && lines[i].Length - trimmed.Length <= indent)
-            {
-                break;
-            }
-
-            block.Add(lines[i]);
-        }
-
-        return block;
+        return JobLineRange(lines, name) is var (start, end) ? lines[start..end].ToList() : null;
     }
 
     /// <summary>Splits workflow text into steps, one per <c>- name:</c> entry.</summary>
@@ -355,6 +522,64 @@ public static class WorkflowGuard
 
     private static bool SameSet(IReadOnlyList<string> actual, IReadOnlyList<string> expected) =>
         actual.Count == expected.Count && actual.Order(StringComparer.Ordinal).SequenceEqual(expected.Order(StringComparer.Ordinal), StringComparer.Ordinal);
+
+    // The lines after job <name>'s key line, up to the next line indented no deeper than that key: [start, end).
+    private static (int Start, int End)? JobLineRange(string[] lines, string name)
+    {
+        var key = Array.FindIndex(lines, l => l.Trim() == name + ":");
+        if (key < 0)
+        {
+            return null;
+        }
+
+        var indent = lines[key].Length - lines[key].TrimStart().Length;
+        var end = key + 1;
+        for (; end < lines.Length; end++)
+        {
+            var trimmed = lines[end].TrimStart();
+            if (trimmed.Length > 0 && !trimmed.StartsWith('#') && lines[end].Length - trimmed.Length <= indent)
+            {
+                break;
+            }
+        }
+
+        return (key + 1, end);
+    }
+
+    private static bool IsPackStep(WorkflowStep step) => step.Code.Contains("dotnet pack", StringComparison.Ordinal);
+
+    private static bool IsTestOf(string line, string project) =>
+        Regex.IsMatch(line, @"\bdotnet\s+test\b") && line.Contains(project, StringComparison.Ordinal);
+
+    private static IEnumerable<string> ScopePackSetFindings(string? job, List<WorkflowStep> steps)
+    {
+        var where = job is null ? string.Empty : $"the '{job}' job: ";
+        var packSteps = steps.FindAll(IsPackStep);
+        if (packSteps.Count != 1)
+        {
+            yield return $"{where}{packSteps.Count} steps run 'dotnet pack'; expected exactly one (rule: pack set)";
+            yield break;
+        }
+
+        var packed = PackedIds(packSteps[0].Code);
+        if (!SameSet(packed, PackageIds))
+        {
+            yield return $"{where}the pack step packs [{string.Join(", ", packed)}]; expected [{string.Join(", ", PackageIds)}] (rule: pack set)";
+        }
+
+        var verify = steps.FindAll(s => s.Code.Contains("scripts/verify-packages.ps1", StringComparison.Ordinal));
+        if (verify.Count != 1)
+        {
+            yield return $"{where}{verify.Count} steps run scripts/verify-packages.ps1; expected exactly one (rule: pack set)";
+            yield break;
+        }
+
+        var expected = VerifiedIds(verify[0].Code);
+        if (!SameSet(expected, PackageIds))
+        {
+            yield return $"{where}verify-packages.ps1 expects [{string.Join(", ", expected)}]; expected [{string.Join(", ", PackageIds)}] (rule: pack set)";
+        }
+    }
 }
 
 /// <summary>One workflow step: the lines from its <c>- name:</c> entry to the next one.</summary>
