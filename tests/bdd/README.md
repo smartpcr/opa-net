@@ -529,8 +529,10 @@ Every suite runs `case.begin` in `beforeEach` and `case.end` in `afterEach` (the
   and stops it (a process tree is killed). `host.stop` `graceful` sends SIGTERM on Unix and kills after 30 s; on
   Windows, and with `kill`, it kills. It captures the closed shape `{ exitCode, durationMs }` and removes the host
   from the case, so a later `host.start` starts a new one (D-44 (d)). With no host running in a case that started
-  one, `host.stop` is a cleanup no-op capturing the last stopped host's `exitCode` and `durationMs: 0`; in a case
-  that never started a host it fails the step.
+  one, `host.stop` is a cleanup no-op capturing the last host's `exitCode` and `durationMs: 0`. A `host.start` that
+  captured `started: false` counts as a start (it is an expected outcome, not a step failure), so the `host.stop` in
+  the `cleanup` of a failed-start case such as REL-019 or FUZ-016 is that no-op, with the exited process's code in
+  `mode: process` and 0 in memory. In a case that never started a host it fails the step.
 - `host.request` captures `{ status, headers, body, json, durationMs }`, `json` parsed only from a JSON content type,
   up to the 1000 levels the host writes (a `JsonDocument`'s default is 64);
   header names keep the casing `HttpClient` reports (canonical for known headers, so suites read

@@ -32,7 +32,10 @@ public sealed class HostDriver : AcceptanceDriver
     /// <summary>The <see cref="AcceptanceCase.Items"/> key of the case's designer host.</summary>
     public const string ItemKey = "host:designer";
 
-    /// <summary>The <see cref="AcceptanceCase.Items"/> key of the last stopped host's exit code (a <see cref="long"/>).</summary>
+    /// <summary>
+    /// The <see cref="AcceptanceCase.Items"/> key of the last stopped host's exit code (a <see cref="long"/>); a
+    /// <c>host.start</c> that captured <c>started: false</c> sets it too (the exited process's code, or 0 in memory).
+    /// </summary>
     public const string LastExitCodeKey = "host:designer:lastExitCode";
 
     /// <summary>The published host's entry assembly.</summary>
@@ -93,10 +96,13 @@ public sealed class HostDriver : AcceptanceDriver
         }
 
         var entry = mode == "process"
-            ? this.StartProcess(step, settings, environment, workspaceRoot, out var failure)
-            : this.StartTestServer(step, settings, environment, workspaceRoot, out failure);
+            ? this.StartProcess(step, settings, environment, workspaceRoot, out var failure, out var failedExitCode)
+            : this.StartTestServer(step, settings, environment, workspaceRoot, out failure, out failedExitCode);
         if (entry is null)
         {
+            // A captured start failure is an expected outcome, not a step failure: record the attempt so a cleanup
+            // host.stop is the documented no-op rather than "no designer host was started".
+            this.Case.Items[LastExitCodeKey] = failedExitCode;
             return Capture(step, ("started", false), ("error", failure));
         }
 
@@ -303,8 +309,8 @@ public sealed class HostDriver : AcceptanceDriver
     /// <summary>
     /// <c>host.stop</c>: stops the host (<c>mode: graceful</c> or <c>kill</c>) and captures <c>{ exitCode, durationMs }</c>,
     /// then removes it from the case so a later <c>host.start</c> starts a new one (D-44 (d)). With no host running in a
-    /// case that started one, it is a cleanup no-op capturing the last stopped host's <c>exitCode</c> and
-    /// <c>durationMs: 0</c>; in a case that never started a host it fails the step.
+    /// case that started one, or whose <c>host.start</c> captured <c>started: false</c>, it is a cleanup no-op capturing
+    /// the last host's <c>exitCode</c> and <c>durationMs: 0</c>; in a case that never started a host it fails the step.
     /// </summary>
     public OrderedMap Stop(StepReader step)
     {
@@ -395,8 +401,16 @@ public sealed class HostDriver : AcceptanceDriver
     }
 
     private HostEntry? StartTestServer(
-        StepReader step, Dictionary<string, string?> settings, Dictionary<string, string> environment, string? workspaceRoot, out string? failure)
+        StepReader step,
+        Dictionary<string, string?> settings,
+        Dictionary<string, string> environment,
+        string? workspaceRoot,
+        out string? failure,
+        out long failedExitCode)
     {
+        // An in-memory host has no process, so a failed start has no exit code of its own.
+        failedExitCode = 0;
+
         // TestServer runs in this process, so 'env' is configuration: ASPNETCORE_X__Y and X__Y become X:Y.
         foreach (var (name, value) in environment)
         {
@@ -473,8 +487,14 @@ public sealed class HostDriver : AcceptanceDriver
     }
 
     private HostEntry? StartProcess(
-        StepReader step, Dictionary<string, string?> settings, Dictionary<string, string> environment, string? workspaceRoot, out string? failure)
+        StepReader step,
+        Dictionary<string, string?> settings,
+        Dictionary<string, string> environment,
+        string? workspaceRoot,
+        out string? failure,
+        out long failedExitCode)
     {
+        failedExitCode = 0;
         if (step.Has("services"))
         {
             throw step.Fail("parameter 'services' is for mode: testServer only; a host process uses its real clock and network");
@@ -499,7 +519,7 @@ public sealed class HostDriver : AcceptanceDriver
         }
         catch (InvalidOperationException e)
         {
-            process.StopAsync(kill: true, TimeSpan.Zero).GetAwaiter().GetResult();
+            failedExitCode = process.StopAsync(kill: true, TimeSpan.Zero).GetAwaiter().GetResult();
             failure = $"{e.Message}: {process.Output.Trim()}";
             return null;
         }

@@ -393,6 +393,29 @@ public sealed class HostDriverTests
         this.run.Cases.Values.Single().Items.Should().NotContainKey(HostDriver.ItemKey);
     }
 
+    // REL-019 and FUZ-016 assert host.started: false and then run 'cleanup: host.stop'; the captured start failure is an
+    // expected outcome, so the cleanup stop is the no-op, not "no designer host was started in this case".
+    [TestMethod]
+    public void Stop_AfterAStartThatCapturedStartedFalse_IsACleanupNoOp()
+    {
+        var request = FakeActionRequest.For("host.start", "mode: testServer", this.run);
+        this.Step("case.begin");
+        var product = new Mock<IProductHost>(MockBehavior.Strict);
+        product.Setup(p => p.StartDesignerHost(It.IsAny<DesignerHostSpec>()))
+            .Throws(new InvalidOperationException("OptionsValidationException: Designer:MaxRequestBodyBytes"));
+        var driver = new HostDriver(this.run.For(request), ServiceSeams.Default(), this.run.DesignerHostDir, product.Object);
+        driver.Start(StepReader.For(request)).Value("started").Should().Be(false);
+
+        var cleanup = this.Step("host.stop");
+
+        cleanup.Keys.Should().Equal("exitCode", "durationMs");
+        cleanup.Value("exitCode").Should().Be(0L, "an in-memory host that did not start has no exit code of its own");
+        cleanup.Value("durationMs").Should().Be(0L);
+        var end = this.Step("case.end");
+        end.Value("disposed").Should().Be(0L);
+        ((List<object?>)end.Value("leaks")!).Should().BeEmpty();
+    }
+
     // The designer fixture and the host ship only on the product side (D-33): AcceptanceProduct.targets copies them to
     // product\, puts the host's deps.json and the MvcTesting manifest at the output root, and no harness assembly
     // references either.
