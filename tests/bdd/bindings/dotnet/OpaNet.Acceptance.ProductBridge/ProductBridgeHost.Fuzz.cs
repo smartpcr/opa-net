@@ -39,8 +39,14 @@ public sealed partial class ProductBridgeHost
         var findings = report.Findings
             .Select(f => new FuzzRunFinding(f.Iteration, f.Kind.ToString().ToLowerInvariant(), f.ExceptionType, f.Message, f.Input, f.InputBytes))
             .ToArray();
-        return new FuzzRunOutcome(null, report.Iterations, report.Crashes, report.Timeouts, findings, report.InputSha256);
+        return new FuzzRunOutcome(null, report.Iterations, report.Crashes, report.Timeouts, findings, report.InputSha256)
+        {
+            Outcomes = report.Outcomes.Select(Describe).ToArray(),
+        };
     }
+
+    /// <inheritdoc/>
+    public IReadOnlyList<string> FuzzTargetNames => FuzzTargets.Names;
 
     /// <inheritdoc/>
     public IReadOnlyList<FuzzProgram> GenerateFuzzPrograms(int seed, int count)
@@ -56,4 +62,12 @@ public sealed partial class ProductBridgeHost
 
         return programs;
     }
+
+    private static string Describe(FuzzResult result) => result.Kind switch
+    {
+        FuzzOutcomeKind.Ok => "ok",
+        FuzzOutcomeKind.ExpectedError => $"error:{result.Code}",
+        FuzzOutcomeKind.Crash => "crash",
+        _ => "timeout",
+    };
 }

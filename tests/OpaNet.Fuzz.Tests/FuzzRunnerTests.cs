@@ -157,9 +157,9 @@ public sealed class FuzzRunnerTests
         report.Findings.Should().BeEmpty(Describe(report));
     }
 
-    private static IReadOnlyList<string> Seeds(string target) => FuzzSeeds.Read(RepoFile(FuzzSeeds.RelativePath(target)));
+    internal static IReadOnlyList<string> Seeds(string target) => FuzzSeeds.Read(RepoFile(FuzzSeeds.RelativePath(target)));
 
-    private static string Describe(FuzzReport report) =>
+    internal static string Describe(FuzzReport report) =>
         string.Join("; ", report.Findings.Take(5).Select(f => $"#{f.Iteration} {f.Kind} {f.ExceptionType}: {f.Message} <{f.Input}>"));
 
     private static string RepoFile(string relative)

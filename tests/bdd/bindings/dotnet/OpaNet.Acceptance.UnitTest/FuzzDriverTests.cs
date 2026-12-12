@@ -63,8 +63,56 @@ public sealed class FuzzDriverTests
     {
         this.Step("case.begin");
         this.Failing("target: nosuch\nbudget: 10").Message.Should().Contain("'nosuch'");
-        var failure = this.Failing("target: yaml\nbudget: 10");
-        failure.Message.Should().Contain("target 'yaml'").And.Contain("no IFuzzTarget is registered for 'yaml'");
+        var failure = this.Failing("target: differential\nbudget: 10");
+        failure.Message.Should().Contain("target 'differential'").And.Contain("no IFuzzTarget is registered for 'differential'");
+    }
+
+    [TestMethod]
+    public void Registry_MatchesTheCatalogTargetEnum_ApartFromDifferential()
+    {
+        var catalog = (OrderedMap)SuiteDocument.Load(EmbeddedResources.ReadText(typeof(FuzzDriverTests).Assembly, "schema/actions.catalog.yaml")).Value!;
+        var fuzzRun = catalog.List("actions")!.OfType<OrderedMap>().Single(a => a.Text("name") == "fuzz.run");
+        var targets = fuzzRun.List("params")!.OfType<OrderedMap>().Single(p => p.Text("name") == "target").List("enum")!.Cast<string>().ToArray();
+
+        targets.Should().Contain("differential", "Stage 6.5 registers it");
+        ProductLoadContext.Host.FuzzTargetNames.Should().Equal(targets.Where(t => t != "differential"));
+    }
+
+    [TestMethod]
+    public void Replay_RunsThroughEveryRegisteredTarget()
+    {
+        var repo = Path.Combine(this.root.Path, "repo");
+        foreach (var target in ProductLoadContext.Host.FuzzTargetNames)
+        {
+            var regressions = Directory.CreateDirectory(Path.Combine(repo, "testdata", "fuzz", target, "regressions")).FullName;
+            File.WriteAllText(Path.Combine(regressions, "a.input"), "{}");
+        }
+
+        this.UseRepoRoot(repo);
+        this.Step("case.begin");
+
+        foreach (var target in ProductLoadContext.Host.FuzzTargetNames)
+        {
+            var replay = this.Step("fuzz.run", $"target: {target}\nreplay: true");
+            replay.Value("iterations").Should().Be(1L, target);
+            replay.Value("crashes").Should().Be(0L, target);
+            replay.Value("timeouts").Should().Be(0L, target);
+        }
+    }
+
+    [TestMethod]
+    public void CommittedRegressions_ReplayCleanThroughEveryRegisteredTarget()
+    {
+        this.Step("case.begin");
+
+        foreach (var target in ProductLoadContext.Host.FuzzTargetNames)
+        {
+            var replay = this.Step("fuzz.run", $"target: {target}\nreplay: true");
+            replay.Value("iterations").Should().BeOfType<long>().Which.Should().BePositive($"{target}/regressions/ holds inputs");
+            replay.Value("crashes").Should().Be(0L, target);
+            replay.Value("timeouts").Should().Be(0L, target);
+            ((List<object?>)replay.Value("findings")!).Should().BeEmpty(target);
+        }
     }
 
     [TestMethod]

@@ -14,8 +14,12 @@ public static class FuzzTargets
     /// <summary>The name of the target that needs a started designer host.</summary>
     public const string HostApi = "hostApi";
 
-    /// <summary>Gets every registered target name.</summary>
-    public static IReadOnlyList<string> Names { get; } = ["parser", "compiler", "evaluator", "json", HostApi];
+    /// <summary>Gets every registered target name, in the order of the catalog's <c>fuzz.run</c> <c>target</c> enum.</summary>
+    public static IReadOnlyList<string> Names { get; } =
+    [
+        "parser", "compiler", "evaluator", "json", "yaml", "bundle", "regex", "jwt", "crypto", "jsonPatch", "schema", "dataPath",
+        "capabilities", "designerOptions", HostApi,
+    ];
 
     /// <summary>Whether <paramref name="name"/> names a registered target.</summary>
     public static bool IsRegistered(string name) => Names.Contains(name, StringComparer.Ordinal);
@@ -31,6 +35,16 @@ public static class FuzzTargets
         "compiler" => new CompilerTarget(),
         "evaluator" => new EvaluatorTarget(),
         "json" => new JsonTarget(),
+        "yaml" => new YamlTarget(),
+        "bundle" => new BundleTarget(),
+        "regex" => new RegexTarget(),
+        "jwt" => new JwtTarget(),
+        "crypto" => new CryptoTarget(),
+        "jsonPatch" => new JsonPatchTarget(),
+        "schema" => new SchemaTarget(),
+        "dataPath" => new DataPathTarget(),
+        "capabilities" => new CapabilitiesTarget(),
+        "designerOptions" => new DesignerOptionsTarget(),
         HostApi => new HostApiTarget(host ?? throw new InvalidOperationException("the hostApi target needs a started host (host.start)")),
         _ => throw new ArgumentException($"no fuzz target is registered as '{name}'", nameof(name)),
     };

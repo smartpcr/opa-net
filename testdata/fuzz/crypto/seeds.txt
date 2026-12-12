@@ -1,0 +1,6 @@
+"{\"builtin\": \"crypto.sha256\", \"args\": [\"abc\"]}"
+"{\"builtin\": \"crypto.hmac.sha256\", \"args\": [\"abc\", \"key\"]}"
+"{\"builtin\": \"crypto.hmac.equal\", \"args\": [\"a\", \"b\"]}"
+"{\"builtin\": \"crypto.x509.parse_certificates\", \"args\": [\"-----BEGIN CERTIFICATE-----\\nMIIB\\n-----END CERTIFICATE-----\\n\"]}"
+"{\"builtin\": \"crypto.x509.parse_rsa_private_key\", \"args\": [\"%%\"]}"
+"{\"builtin\": \"crypto.parse_private_keys\", \"args\": [\"\"]}"

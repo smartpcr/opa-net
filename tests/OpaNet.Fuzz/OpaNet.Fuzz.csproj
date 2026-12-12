@@ -14,7 +14,16 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- The designerOptions target binds DesignerOptions with the host's Microsoft.Extensions.Options binding. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\OpaNet\OpaNet.csproj" />
+    <ProjectReference Include="..\..\src\OpaNet.Bundles\OpaNet.Bundles.csproj" />
+    <ProjectReference Include="..\..\src\OpaNet.Builtins.Crypto\OpaNet.Builtins.Crypto.csproj" />
+    <ProjectReference Include="..\..\src\OpaNet.Builtins.JsonSchema\OpaNet.Builtins.JsonSchema.csproj" />
+    <ProjectReference Include="..\..\src\OpaNet.Designer.Host\OpaNet.Designer.Host.csproj" />
     <ProjectReference Include="..\..\src\OpaNet.Compiler\OpaNet.Compiler.csproj" />
     <ProjectReference Include="..\..\src\OpaNet.Syntax\OpaNet.Syntax.csproj" />
     <ProjectReference Include="..\..\src\OpaNet.Runtime\OpaNet.Runtime.csproj" />

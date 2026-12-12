@@ -1,0 +1,6 @@
+"{\"files\": {\".manifest\": \"{\\\"roots\\\": [\\\"a\\\"]}\", \"a/data.json\": \"{\\\"x\\\": 1}\", \"a/policy.rego\": \"package a\\n\\nallow := true\\n\"}}"
+"{\"files\": {\"policy.rego\": \"package a\\n\\np := \"}}"
+"{\"files\": {\"../escape.rego\": \"package a\\n\"}}"
+"{\"files\": {\"data.json\": \"{\"}}"
+"{\"tarGzBase64\": \"H4sIAAAAAAAA\"}"
+"not an archive"
