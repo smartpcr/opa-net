@@ -107,6 +107,8 @@ Feature: corpus_and_golden_actions_h2_h2_gate_recovery
             | verify-gate-legs.ps1 -Event push / refuses a push record replayed with -Event pull_request                         |
             | verify-gate-legs.ps1 -Event push / refuses a push record replayed for another commit                               |
             | verify-gate-legs.ps1 -Event push / refuses a record file whose SHA-256 differs from the manifest                    |
+            | verify-gate-legs.ps1 -Event validation / rejects -Event Push at the parameter with no gh call and no record        |
+            | verify-gate-legs.ps1 -Event validation / rejects -Event workflow_dispatch at the parameter with no gh call and no record |
             | verify-gate-legs.ps1 -Event pull_request / still requires -PullRequest with -RecordDirectory                       |
             | verify-gate-legs.ps1 -Event pull_request / still refuses a pull request whose head differs                         |
             | verify-gate-legs.ps1 -Event pull_request / still records and replays a valid pull request record                   |
