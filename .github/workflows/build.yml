@@ -317,7 +317,8 @@ jobs:
 
   # Story harness:IMPLEMENT-E2E-USING- Stage 6.8 (AD-8, HC-9, HC-21, C12): the active ci-only acceptance cases and the
   # ci-only harness unit tests, on both OSes in Release. They need what the gate legs never have: ./packages packed from
-  # this commit (the same pack list as build-and-test's Release/ubuntu leg) and the published designer host, handed to
+  # this commit (the same pack list as build-and-test's Release/ubuntu leg) and the published designer host (API plus the
+  # designer SPA, -p:BuildDesigner=true, as that leg publishes it), handed to
   # the run through BDD_SUITE_OPTION_PACKAGES_DIR and OPANET_DESIGNER_HOST_DIR (AcceptanceRun). OPANET_ACCEPTANCE_PROCESS
   # is set in this job and no other. Required for a PR that activates a ci-only case (PR template, CLAUDE.md);
   # WorkflowGuardTests keeps these rules.
@@ -345,6 +346,15 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+
+      # The designer host publish below runs with -p:BuildDesigner=true, whose BuildDesignerAssets target runs npm ci and
+      # npm run build in web/designer.
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/designer/package-lock.json
 
       - name: Restore dependencies
         env:
@@ -420,13 +430,23 @@ jobs:
             Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
           }
 
+      # The same designer host the Release/ubuntu build-and-test leg publishes and asserts: the API plus the designer SPA
+      # in wwwroot (git-ignored, so only -p:BuildDesigner=true puts index.html and assets/* there).
       - name: Publish designer host
         shell: pwsh
         run: |
           $logs = New-Item -ItemType Directory -Path artifacts/acceptance-process-logs -Force
-          dotnet publish src/OpaNet.Designer.Host -c Release -o artifacts/designer-host | Tee-Object -FilePath (Join-Path $logs.FullName 'designer-host-publish.log')
+          dotnet publish src/OpaNet.Designer.Host -c Release -p:BuildDesigner=true -o artifacts/designer-host | Tee-Object -FilePath (Join-Path $logs.FullName 'designer-host-publish.log')
           if ($LASTEXITCODE -ne 0) { throw "dotnet publish src/OpaNet.Designer.Host exited $LASTEXITCODE" }
           if (-not (Test-Path -LiteralPath artifacts/designer-host/OpaNet.Designer.Host.dll)) { throw 'artifacts/designer-host/OpaNet.Designer.Host.dll is missing' }
+          $root = 'artifacts/designer-host/wwwroot'
+          $index = Join-Path $root 'index.html'
+          if (-not (Test-Path -LiteralPath $index -PathType Leaf)) { throw "$index is missing" }
+          $refs = @([regex]::Matches((Get-Content -LiteralPath $index -Raw), '(?:src|href)="/?(assets/[^"]+\.(?:js|css))"') | ForEach-Object { $_.Groups[1].Value })
+          if ($refs.Count -eq 0) { throw 'index.html references no assets/*.js or assets/*.css' }
+          $missing = @($refs | Where-Object { -not (Test-Path -LiteralPath (Join-Path $root $_) -PathType Leaf) })
+          if ($missing.Count -ne 0) { throw "missing designer assets under ${root}: $($missing -join ', ')" }
+          $refs | ForEach-Object { Write-Host "ok $_" }
 
       # Stage 6.7: fresh TestResults/ci-only, the manifest from `suiterun expected` on this checkout (headSha = the PR
       # head, D-12), the journal, the MsTest run with TestCategory=active&TestCategory=ci-only and verify-acceptance-run.ps1
