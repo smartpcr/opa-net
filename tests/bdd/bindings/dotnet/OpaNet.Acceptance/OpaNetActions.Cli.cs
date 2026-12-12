@@ -51,12 +51,18 @@ public static partial class OpaNetActions
     /// <item><c>customBuiltins</c> (array)</item>
     /// </list>
     /// <para>Returns the value published under the step's captureAs, with <c>name</c>.</para>
+    /// <para>
+    /// The run is registered on the case's resources as <c>cli &lt;name&gt;</c>: <c>case.end</c> cancels a run still
+    /// alive and lists it in <c>leaks</c>. Fails when a run of the same name is already running in the case.
+    /// </para>
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
-    public static object? CliStart(ActionRequest request) =>
-        throw new NotImplementedException("cli.start: not implemented in the C# binding yet (tests/bdd/README.md)");
+    public static object? CliStart(ActionRequest request) => Invoke(request, () =>
+    {
+        var step = StepReader.For(request);
+        return new BackgroundCliDriver(AcceptanceRun.Of(request).For(request), ServiceSeams.Default()).Start(step);
+    });
 
     /// <summary>Waits until a background opanet command's output matches, then returns its output so far.</summary>
     /// <remarks>
@@ -69,12 +75,18 @@ public static partial class OpaNetActions
     /// <item><c>advanceTimeMs</c> (integer): Advance the injected fake time by this much before waiting.</item>
     /// </list>
     /// <para>Returns the value published under the step's captureAs, with <c>stdout</c>, <c>stderr</c>, <c>matches</c>, <c>runs</c>.</para>
+    /// <para>
+    /// Without <c>waitFor</c> it returns the output so far at once. Fails when the command ends before the match;
+    /// times out with the step. <c>runs</c> is 1 once the command has ended, else 0.
+    /// </para>
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
-    public static object? CliOutput(ActionRequest request) =>
-        throw new NotImplementedException("cli.output: not implemented in the C# binding yet (tests/bdd/README.md)");
+    public static object? CliOutput(ActionRequest request) => Invoke(request, () =>
+    {
+        var step = StepReader.For(request);
+        return new BackgroundCliDriver(AcceptanceRun.Of(request).For(request), ServiceSeams.Default()).Output(step);
+    });
 
     /// <summary>Cancels a background opanet command and records how long it took to stop and its exit code.</summary>
     /// <remarks>
@@ -85,10 +97,17 @@ public static partial class OpaNetActions
     /// <item><c>waitSec</c> (integer, default 5)</item>
     /// </list>
     /// <para>Returns the value published under the step's captureAs, with <c>stopped</c>, <c>exitCode</c>, <c>elapsedMs</c>.</para>
+    /// <para>
+    /// A cancelled command exits with <c>ExitCodes.Cancelled</c> (130). A command that does not end within
+    /// <c>waitSec</c> captures <c>stopped: false</c> and <c>exitCode: -1</c> and stays registered, so <c>case.end</c>
+    /// reports it.
+    /// </para>
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>
-    /// <exception cref="NotImplementedException">Always, until this action is implemented.</exception>
-    public static object? CliStop(ActionRequest request) =>
-        throw new NotImplementedException("cli.stop: not implemented in the C# binding yet (tests/bdd/README.md)");
+    public static object? CliStop(ActionRequest request) => Invoke(request, () =>
+    {
+        var step = StepReader.For(request);
+        return new BackgroundCliDriver(AcceptanceRun.Of(request).For(request), ServiceSeams.Default()).Stop(step);
+    });
 }

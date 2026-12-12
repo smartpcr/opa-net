@@ -43,6 +43,7 @@ internal sealed class Commands(CliRunContext context)
 
             foreach (var path in verb.Bundles)
             {
+                context.Cancellation.ThrowIfCancellationRequested();
                 builder.AddBundle(BundleReader.Read(this.OpenBundle(path), version));
             }
 
@@ -53,6 +54,11 @@ internal sealed class Commands(CliRunContext context)
         {
             this.WriteEvalErrors(ex.Errors, pretty, ex.Message);
             return ExitCodes.Error;
+        }
+        catch (RegoEvalException ex) when (ex.Code == RegoEvalException.CancelErrorCode && context.Cancellation.IsCancellationRequested)
+        {
+            // The run's own cancellation, not a timeout: CliApp reports it as ExitCodes.Cancelled.
+            throw new OperationCanceledException(ex.Message, ex, context.Cancellation);
         }
         catch (RegoEvalException ex)
         {
@@ -73,6 +79,7 @@ internal sealed class Commands(CliRunContext context)
         var exit = ExitCodes.Ok;
         foreach (var path in this.ExpandRegoFiles(verb.Paths))
         {
+            context.Cancellation.ThrowIfCancellationRequested();
             var source = Utf8.GetString(context.Files.ReadAllBytes(path));
             var tree = Parser.Instance.Parse(SourceText.From(source, path), new ParserOptions(version));
             var errors = OutputWriter.WithParseDetails(tree.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error), _ => source);
@@ -403,6 +410,7 @@ internal sealed class Commands(CliRunContext context)
 
         foreach (var (full, mount) in candidates)
         {
+            context.Cancellation.ThrowIfCancellationRequested();
             if (IsRego(full))
             {
                 var text = Utf8.GetString(context.Files.ReadAllBytes(full));
@@ -427,6 +435,7 @@ internal sealed class Commands(CliRunContext context)
             : [(path, "input")];
         foreach (var (full, reference) in schemas)
         {
+            context.Cancellation.ThrowIfCancellationRequested();
             using var document = JsonDocument.Parse(context.Files.ReadAllBytes(full));
             builder.AddSchema(reference, document);
         }
@@ -454,6 +463,7 @@ internal sealed class Commands(CliRunContext context)
             var directory = context.Files.DirectoryExists(path);
             foreach (var entry in this.ReadBuildRoot(path))
             {
+                context.Cancellation.ThrowIfCancellationRequested();
                 var source = directory ? Join(path, entry.Path) : path;
                 if (!sources.TryAdd(entry.Path, source))
                 {

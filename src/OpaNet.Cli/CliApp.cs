@@ -23,6 +23,12 @@ public static class ExitCodes
 
     /// <summary>A usage or configuration error (unknown flag, <c>opanet_invalid_rego_version</c>, <c>opanet_missing_builtins</c>).</summary>
     public const int Usage = 2;
+
+    /// <summary>
+    /// The run was cancelled through <see cref="CliRunContext.Cancellation"/> (128 + SIGINT, as a shell reports an
+    /// interrupted command). Standard error says so; output written before the cancellation is kept.
+    /// </summary>
+    public const int Cancelled = 130;
 }
 
 /// <summary>
@@ -32,6 +38,9 @@ public static class ExitCodes
 /// </summary>
 public static class CliApp
 {
+    /// <summary>The standard error line of a run that exits with <see cref="ExitCodes.Cancelled"/>.</summary>
+    internal const string CancelledMessage = "error: cancelled";
+
     /// <summary>Runs one command with the process environment.</summary>
     /// <param name="args">The command line, without the program name.</param>
     /// <param name="console">Receives standard output and error.</param>
@@ -71,15 +80,15 @@ public static class CliApp
 
         var parsed = parser.ParseArguments<EvalVerb, FmtVerb, CheckVerb, ParseVerb, BuildVerb>(rest);
         return parsed.MapResult(
-            (EvalVerb v) => Execute(console, () =>
+            (EvalVerb v) => Execute(context, () =>
             {
                 (v.Data, v.Bundles) = (repeated["data"], repeated["bundle"]);
                 return new Commands(context).Eval(v);
             }),
-            (FmtVerb v) => Execute(console, () => new Commands(context).Fmt(v)),
-            (CheckVerb v) => Execute(console, () => new Commands(context).Check(v)),
-            (ParseVerb v) => Execute(console, () => new Commands(context).Parse(v)),
-            (BuildVerb v) => Execute(console, () =>
+            (FmtVerb v) => Execute(context, () => new Commands(context).Fmt(v)),
+            (CheckVerb v) => Execute(context, () => new Commands(context).Check(v)),
+            (ParseVerb v) => Execute(context, () => new Commands(context).Parse(v)),
+            (BuildVerb v) => Execute(context, () =>
             {
                 v.Bundles = repeated["bundle"];
                 return new Commands(context).Build(v);
@@ -169,11 +178,18 @@ public static class CliApp
 
     private static ILookup<string, string> EmptyLookup() => Array.Empty<string>().ToLookup(s => s, StringComparer.Ordinal);
 
-    private static int Execute(IConsole console, Func<int> command)
+    private static int Execute(CliRunContext context, Func<int> command)
     {
+        var console = context.Console;
         try
         {
+            context.Cancellation.ThrowIfCancellationRequested();
             return command();
+        }
+        catch (OperationCanceledException) when (context.Cancellation.IsCancellationRequested)
+        {
+            console.Error.WriteLine(CancelledMessage);
+            return ExitCodes.Cancelled;
         }
         catch (CliUsageException ex)
         {
