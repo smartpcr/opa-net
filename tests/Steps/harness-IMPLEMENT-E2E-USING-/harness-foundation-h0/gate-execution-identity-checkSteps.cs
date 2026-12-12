@@ -760,10 +760,14 @@ public sealed class GateExecutionIdentityCheckSteps
         {
             var path = RepoPath($"tests/{Project}/bin/{BuildConfiguration}/{TargetFramework}/{Project}.dll");
             File.Exists(path).Should().BeTrue("{0} is built in {1} before the E2E tests run", Project, BuildConfiguration);
-            var assembly = new IsolatedLoadContext(path).LoadFromAssemblyName(new AssemblyName(Project));
+            var context = new IsolatedLoadContext(path);
+            var assembly = context.LoadFromAssemblyName(new AssemblyName(Project));
             var type = assembly.GetType($"{Project}.{TypeName}")
                 ?? throw new InvalidOperationException($"{Project} has no {TypeName} (Stage 1.6).");
+            // Since #184 (Stage 6.6) WorkflowGuardTests asserts the rule through `using static OpaNet.TestFixtures.WorkflowGuard`.
             var method = type.GetMethod(MethodName, BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static, [typeof(string)])
+                ?? context.LoadFromAssemblyName(new AssemblyName("OpaNet.TestFixtures")).GetType("OpaNet.TestFixtures.WorkflowGuard")?
+                    .GetMethod(MethodName, BindingFlags.Public | BindingFlags.Static, [typeof(string)])
                 ?? throw new MissingMethodException($"{TypeName}.{MethodName}(string) (Stage 1.6).");
             typeof(IEnumerable<string>).IsAssignableFrom(method.ReturnType).Should().BeTrue("{0} returns the findings", MethodName);
             return method;

@@ -86,7 +86,9 @@ public sealed class HostDriverTests
         json.Value("opaCapabilities").Should().BeOfType<string>().Which.Should().NotBeEmpty();
         health.Value("durationMs").Should().BeOfType<double>().Which.Should().BeGreaterThanOrEqualTo(0);
 
-        var missing = this.Step("host.request", "method: get\npath: /no/such/route");
+        // A file extension keeps the path off the SPA fallback ({*path:nonfile}), which serves index.html with 200 once
+        // a BuildDesigner run has left wwwroot populated; such a path is a 404 with or without the bundle.
+        var missing = this.Step("host.request", "method: get\npath: /no/such/route.json");
         missing.Value("status").Should().Be(404L);
         missing.Value("json").Should().BeNull();
         const string TraceId = "4bf92f3577b34da6a3ce929d0e0e4736";
