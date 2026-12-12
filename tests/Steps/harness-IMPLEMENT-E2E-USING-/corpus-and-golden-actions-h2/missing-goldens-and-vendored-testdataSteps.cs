@@ -708,7 +708,7 @@ public sealed partial class MissingGoldensAndVendoredTestdataSteps
     [Then(@"^two rows for one golden report one problem naming it$")]
     public void ThenDuplicateRowsReportOneProblem()
     {
-        const string row = """{"golden": "parse-reserved-in-v1.json", "case": "par-009-parse-reserved-keywords", "stage": "stage-h3", "reason": "r"}""";
+        const string row = """{"golden": "parse-reserved-in-v1.json", "case": "par-009-parse-reserved-keywords", "stage": "stage-pg-20", "reason": "r"}""";
         PendingProblems(ParsePending($$"""{"pending": [{{row}}, {{row}}]}""")).Should().ContainSingle()
             .Which.Should().StartWith("parse-reserved-in-v1.json:").And.Contain("listed 2 times");
     }
@@ -758,8 +758,13 @@ public sealed partial class MissingGoldensAndVendoredTestdataSteps
     public void ThenAnUnknownCaseFails()
     {
         var (caseStages, ledger) = Repository();
+
+        // D-41 (a): the row's stage is the first open stage in stages.yaml order, so only the unknown case is reported.
+        var open = Stages(ledger).FirstOrDefault(s => !(bool)AcceptanceBinding.Get(s, "IsClosed")!);
+        open.Should().NotBeNull("tests/bdd/stages.yaml has a stage that is not closed");
+        var stage = (string)AcceptanceBinding.Get(open!, "Id")!;
         var found = CliGoldenPendingProblems(
-            """{"pending": [{"golden": "unknown-case.json", "case": "par-999-no-such-case", "stage": "stage-h3", "reason": "r"}]}""", caseStages, ledger);
+            $$"""{"pending": [{"golden": "unknown-case.json", "case": "par-999-no-such-case", "stage": "{{stage}}", "reason": "r"}]}""", caseStages, ledger);
         found.Should().Equal("unknown-case.json: case 'par-999-no-such-case' is not a case name in tests/bdd/suites");
     }
 
