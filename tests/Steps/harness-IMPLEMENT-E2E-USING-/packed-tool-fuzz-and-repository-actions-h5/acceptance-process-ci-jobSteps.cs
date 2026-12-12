@@ -27,8 +27,10 @@ using Reqnroll;
 /// this process over the checked-out <c>.github/workflows/build.yml</c>; the WorkflowGuardTests methods run in-process
 /// from the built <c>OpaNet.Syntax.Tests.dll</c> of this configuration, each data row included. The job's committed pack,
 /// verify and install steps run as child processes in a <see cref="TempDirFixture"/> workspace, and its ci-only
-/// selection step runs the real wrapper on this checkout with a pull_request event set on the child's environment only.
-/// Nothing is skipped: a missing <c>pwsh</c>, <c>dotnet</c> or build output fails.
+/// selection step runs the real wrapper in a scratch <c>git clone --shared</c> of the checked-out commit that carries
+/// one scenario-owned active ci-only probe case over the job's freshly packed packages and published designer host, with
+/// the job's env and a pull_request event set on the child's environment only.
+/// Nothing is skipped: a missing <c>pwsh</c>, <c>git</c>, <c>dotnet</c> or build output fails.
 /// </summary>
 [Binding]
 [Scope(Feature = FeatureTitle)]
@@ -42,6 +44,10 @@ public sealed class AcceptanceProcessCiJobSteps
     private const string JournalFile = "acceptance-executed.jsonl";
     private const string AcceptanceDll = "OpaNet.Acceptance.MsTest.dll";
     private const string ToolLog = "artifacts/acceptance-process-logs/opanet-tool.log";
+    private const string ProbeSuite = "acceptance-process-probe";
+    private const string ProbeCatalogId = "APC-001";
+    private const string ProbeCase = "apc-001-packed-tool-and-published-host";
+    private const string AcceptanceRunFsRoot = "OPANET_E2E_FS_ROOT";
     private static readonly string[] GitHubVariables = ["GITHUB_EVENT_NAME", "GITHUB_EVENT_PATH", "GITHUB_SHA", "GITHUB_WORKSPACE", "RUNNER_TEMP"];
     private static readonly TimeSpan ProcessTimeout = TimeSpan.FromMinutes(10);
     private static readonly Lazy<Assembly> SyntaxTests = new(LoadSyntaxTests);
@@ -66,6 +72,9 @@ public sealed class AcceptanceProcessCiJobSteps
     private string? eventPath;
     private ProcessRun? wrapperRun;
     private JsonObject? manifest;
+    private string? clone;
+    private string? selectionStep;
+    private Dictionary<string, string>? jobEnvironment;
 
     public AcceptanceProcessCiJobSteps(IReqnrollOutputHelper output)
     {
@@ -299,25 +308,7 @@ public sealed class AcceptanceProcessCiJobSteps
     }
 
     [When("the pack step's projects are packed with this build's --no-build output into the workspace's {string}")]
-    public async Task WhenThePackStepRuns(string packages)
-    {
-        var pack = this.steps.Values.Single(IsPackStep);
-        var command = Regex.Replace(pack.Code, @"\\[ \t]*\n", " ");
-        var args = Regex.Match(command, @"dotnet pack ""\$project""(?<args>[^\n]*)").Groups["args"].Value
-            .Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
-        args.Should().Contain("--no-build", "the job packs the Build step's output");
-        ReplaceAfter(args, "--configuration", "Release", BuildConfiguration);
-        ReplaceAfter(args, "--output", packages, Path.Combine(this.workspace!, "packages"));
-
-        var ids = WorkflowGuard.PackedIds(pack.Code);
-        ids.Should().HaveCount(WorkflowGuard.PackageIds.Count);
-        foreach (var id in ids)
-        {
-            var run = await RunAsync(this.DotnetStartInfo(RepoRoot, ["pack", $"src/{id}/{id}.csproj", .. args]));
-            this.output.WriteLine($"{run.Command} -> {run.ExitCode}");
-            run.ExitCode.Should().Be(0, run.Describe());
-        }
-    }
+    public Task WhenThePackStepRuns(string packages) => this.PackAsync(packages, Path.Combine(this.workspace!, "packages"));
 
     [When("the {string} step's command runs verbatim under pwsh in the workspace")]
     public async Task WhenTheVerifyStepRuns(string name)
@@ -380,13 +371,51 @@ public sealed class AcceptanceProcessCiJobSteps
 
     // ---------------- Scenario: CI job verifies the ci-only selection on its PR head ----------------
 
-    [Given("a pull_request event whose {string} differs from the checked-out merge commit GITHUB_SHA")]
-    public async Task GivenAPullRequestEvent(string field)
+    [Given("the {string} job's env, its {string} step and its {string} step from the checked-out build.yml")]
+    public void GivenTheSelectionJob(string job, string pack, string name)
     {
-        field.Should().Be("pull_request.head.sha");
+        this.yaml = WorkflowGuard.Normalize(File.ReadAllText(RepoPath(".github/workflows/build.yml")));
+        var jobSteps = JobSteps(this.yaml, job);
+        this.steps[pack] = jobSteps.Should().ContainSingle(s => s.Name == pack).Subject;
+        this.steps[pack].Should().Match<WorkflowStep>(s => IsPackStep(s));
+        this.steps[name] = jobSteps.Should().ContainSingle(s => s.Name == name).Subject;
+        this.selectionStep = name;
+        this.selectionCommand = RunBlock(this.steps[name]);
+        this.selectionCommand.Should().Be($"pwsh {WorkflowGuard.CiOnlySelectionCommand} {WorkflowGuard.CiOnlySelectionConfiguration}");
+    }
+
+    [Given("a scratch clone of the checked-out commit that shares the checkout's git objects")]
+    public async Task GivenAScratchClone()
+    {
         var git = await RunAsync(StartInfo("git", RepoRoot, ["rev-parse", "HEAD"]));
         git.ExitCode.Should().Be(0, git.Describe());
         this.mergeSha = git.Stdout.Trim();
+
+        var fixture = new TempDirFixture();
+        this.disposables.Add(fixture);
+        this.clone = Path.Combine(fixture.Path, "repo");
+        var clone = await RunAsync(StartInfo("git", RepoRoot, ["clone", "--quiet", "--shared", "--no-checkout", RepoRoot, this.clone]));
+        clone.ExitCode.Should().Be(0, clone.Describe());
+        var checkout = await RunAsync(StartInfo("git", this.clone, ["checkout", "--quiet", "--detach", this.mergeSha]));
+        checkout.ExitCode.Should().Be(0, checkout.Describe());
+
+        var header = Header(this.yaml!, WorkflowGuard.AcceptanceProcessJob);
+        this.jobEnvironment = EnvMap(header, this.clone);
+        foreach (var (key, value) in EnvMap(this.steps[this.selectionStep!].Lines, this.clone))
+        {
+            this.jobEnvironment[key] = value;
+        }
+
+        var committed = Directory.GetFiles(Path.Combine(this.clone, "tests", "bdd", "suites"), "*.yml")
+            .SelectMany(File.ReadLines)
+            .Count(l => Regex.IsMatch(l, @"^\s*tags:\s*\[.*\bci-only\b.*\bactive\b.*\]") || Regex.IsMatch(l, @"^\s*tags:\s*\[.*\bactive\b.*\bci-only\b.*\]"));
+        this.output.WriteLine($"clone {this.clone} at {this.mergeSha}; committed active ci-only case(s): {committed}");
+    }
+
+    [Given("a pull_request event whose {string} differs from the clone's merge commit GITHUB_SHA")]
+    public void GivenAPullRequestEvent(string field)
+    {
+        field.Should().Be("pull_request.head.sha");
         this.prHead = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(this.mergeSha + ":pull_request.head"))).ToLowerInvariant();
         this.prHead.Should().NotBe(this.mergeSha);
 
@@ -399,34 +428,89 @@ public sealed class AcceptanceProcessCiJobSteps
         this.output.WriteLine($"merge commit (GITHUB_SHA) {this.mergeSha}, pull_request.head.sha {this.prHead}");
     }
 
-    [Given("the {string} job's {string} step from the checked-out build.yml")]
-    public void GivenTheSelectionStep(string job, string name)
+    [Given("the clone's {string} gains the probe suite {string} whose one active ci-only case {string} checks the job's packages and designer host")]
+    public void GivenTheProbeSuite(string suites, string file, string catalogId)
     {
-        this.yaml = WorkflowGuard.Normalize(File.ReadAllText(RepoPath(".github/workflows/build.yml")));
-        this.steps[name] = JobSteps(this.yaml, job).Should().ContainSingle(s => s.Name == name).Subject;
-        this.selectionCommand = RunBlock(this.steps[name]);
-        this.selectionCommand.Should().Be($"pwsh {WorkflowGuard.CiOnlySelectionCommand} {WorkflowGuard.CiOnlySelectionConfiguration}");
+        catalogId.Should().Be(ProbeCatalogId);
+        var packages = Path.GetFullPath(this.jobEnvironment!["BDD_SUITE_OPTION_PACKAGES_DIR"]);
+        packages.Should().Be(Path.Combine(this.clone!, "packages"), "the job packs into ./packages, the probe's packagesDirectory");
+        var hostDll = Path.Combine(Path.GetFullPath(this.jobEnvironment["OPANET_DESIGNER_HOST_DIR"]), "OpaNet.Designer.Host.dll").Replace('\\', '/');
+        var path = Path.Combine([this.clone!, .. suites.Split('/'), file]);
+        File.Exists(path).Should().BeFalse("the probe suite is the scenario's own");
+        File.WriteAllText(path, $"""
+            suite: {ProbeSuite}
+            description: >-
+              Scratch-clone probe of the acceptance-process job (Stage 6.8 E2E): one active ci-only case over the job's
+              freshly packed ./packages and its published designer host.
+            tags: [opanet, acceptance_process_probe]
+            defaults:
+              timeoutSec: 600
+            beforeEach:
+              - action: case.begin
+            afterEach:
+              - action: case.end
+            tests:
+              - name: {ProbeCase}
+                description: '{ProbeCatalogId} The ci-only selection runs over ./packages and the published designer host.'
+                tags: [{ProbeCatalogId}, p1, local-fs, ci-only, new, cover, active, stage-h5]
+                steps:
+                  - given: ./packages holds the packed set with the opanet tool package and nothing else is a source
+                    action: repo.check
+                    check: packages
+                    args:
+                      packagesDirectory: ./packages
+                      expectedPackageId: OpaNet.Cli
+                      onlySource: true
+                    captureAs: feed
+                    asserts:
+                      - var: feed.ok
+                        isTrue: true
+                  - and: the designer host is published to OPANET_DESIGNER_HOST_DIR
+                    action: fs.read
+                    path: '{hostDll}'
+                    captureAs: hostDll
+                    asserts:
+                      - var: hostDll.exists
+                        isTrue: true
+                  - when: opanet eval "1 + 1" --format json runs
+                    action: cli.run
+                    args: [eval, 1 + 1, --format, json]
+                    captureAs: eval
+                  - then: it exits 0 with result[0].expressions[0].value 2
+                    action: core.noop
+                    asserts:
+                      - var: eval.exitCode
+                        equals: 0
+                      - var: eval.json.result.0.expressions.0.value
+                        equals: 2
+
+            """.Replace("\r\n", "\n", StringComparison.Ordinal));
+        this.output.WriteLine($"probe suite {path}; host {hostDll}");
     }
 
-    [When("that step's command runs on this checkout in this build's configuration with {string} {string} and that event")]
-    public async Task WhenTheSelectionStepRuns(string variable, string value)
+    [Given("the pack step's projects are packed with this build's --no-build output into the clone's {string}")]
+    public async Task GivenTheCloneIsPacked(string packages)
     {
-        Header(this.yaml!, WorkflowGuard.AcceptanceProcessJob).Select(l => l.Trim()).Should().Contain($"{variable}: '{value}'");
-        var script = this.selectionCommand!.Replace(WorkflowGuard.CiOnlySelectionConfiguration, "-Configuration " + BuildConfiguration, StringComparison.Ordinal);
-        var step = this.steps.Values.Single();
-        var record = step.Code.Split('\n').Select(l => l.Trim()).Single(l => l.StartsWith("BDD_SUITE_RECORD_PATH:", StringComparison.Ordinal));
-        var recordPath = record["BDD_SUITE_RECORD_PATH:".Length..].Trim().Replace("${{ github.workspace }}", RepoRoot.Replace('\\', '/'), StringComparison.Ordinal);
+        await this.PackAsync(packages, Path.GetFullPath(this.jobEnvironment!["BDD_SUITE_OPTION_PACKAGES_DIR"]));
+        Directory.GetFiles(Path.Combine(this.clone!, "packages"), "*.nupkg").Should().HaveCount(WorkflowGuard.PackageIds.Count);
+    }
 
-        var fixture = new TempDirFixture();
-        this.disposables.Add(fixture);
-        var info = this.PwshStepStartInfo(RepoRoot, fixture.WriteFile("step.ps1", GitHubPwshScript(script)));
-        info.Environment[variable] = value;
-        info.Environment["BDD_SUITE_RECORD_PATH"] = recordPath;
-        info.Environment["GITHUB_WORKSPACE"] = RepoRoot;
-        this.SetEvent(info, withEvent: true);
-        this.output.WriteLine("step: " + script);
-        this.wrapperRun = await RunAsync(info);
-        this.output.WriteLine(Tail(this.wrapperRun.Stdout, 12));
+    [Given("{string} is published in this build's configuration into the job's OPANET_DESIGNER_HOST_DIR")]
+    public async Task GivenTheHostIsPublished(string project)
+    {
+        var target = Path.GetFullPath(this.jobEnvironment!["OPANET_DESIGNER_HOST_DIR"]);
+        target.Should().StartWith(this.clone!);
+        var run = await RunAsync(this.DotnetStartInfo(RepoRoot, ["publish", project, "-c", BuildConfiguration, "-o", target]));
+        this.output.WriteLine($"{run.Command} -> {run.ExitCode}");
+        run.ExitCode.Should().Be(0, run.Describe());
+        File.Exists(Path.Combine(target, "OpaNet.Designer.Host.dll")).Should().BeTrue();
+    }
+
+    [When("that step's command runs in the clone in this build's configuration with the job's env and that event")]
+    public async Task WhenTheSelectionStepRuns()
+    {
+        this.jobEnvironment![WorkflowGuard.AcceptanceProcessVariable].Should().Be("1");
+        this.wrapperRun = await this.RunSelectionStepAsync();
     }
 
     [Then("the wrapper exits 0 and reports {string}")]
@@ -441,51 +525,47 @@ public sealed class AcceptanceProcessCiJobSteps
     {
         path.Should().Be($"{CiOnlyResults}/{ExpectedFile}");
         field.Should().Be("pull_request.head.sha");
-        this.manifest = JsonNode.Parse(File.ReadAllText(RepoPath(path)))!.AsObject();
+        this.manifest = JsonNode.Parse(File.ReadAllText(this.ClonePath(path)))!.AsObject();
         ((string?)this.manifest["selection"]).Should().Be(selection);
         ((string?)this.manifest["headSha"]).Should().Be(this.prHead).And.NotBe(this.mergeSha, "D-12: the PR head, never the merge commit");
     }
 
-    [Then("{string} holds exactly one TRX, of {string}, with every result passed")]
+    [Then("the manifest expects the probe case {string} among its case rows, one TRX test per row")]
+    public void ThenTheManifestExpectsTheProbe(string catalogId)
+    {
+        var rows = this.manifest!["expectedCaseRows"]!.AsArray();
+        var tests = this.manifest["expectedTrxTests"]!.AsArray();
+        this.output.WriteLine($"manifest: ledgerCases {this.manifest["ledgerCases"]}, {rows.Count} case row(s), {tests.Count} TRX test(s)");
+        rows.Should().ContainSingle(r => (string?)r!["catalogId"] == catalogId && (string?)r["suite"] == ProbeSuite && (string?)r["case"] == ProbeCase);
+        tests.Should().ContainSingle(t => (string?)t!["displayName"] == ProbeCase);
+        tests.Should().HaveCount(rows.Count);
+        ((int)this.manifest["ledgerCases"]!).Should().BeGreaterThanOrEqualTo(1);
+    }
+
+    [Then("{string} holds exactly one TRX, of {string}, with one result per expected TRX test, every result passed")]
     public void ThenTheTrxPasses(string directory, string dll)
     {
         directory.Should().Be(CiOnlyResults);
         dll.Should().Be(AcceptanceDll);
-        var trx = Directory.GetFiles(RepoPath(directory), "*.trx").Should().ContainSingle().Subject;
-        var text = File.ReadAllText(trx);
-        text.Should().ContainEquivalentOf(dll);
-        var xml = XDocument.Parse(text);
-        XNamespace ns = TrxNamespace;
-        var results = xml.Descendants(ns + "UnitTestResult").ToList();
-        var expected = this.manifest!["expectedTrxTests"]!.AsArray().Count;
-        this.output.WriteLine($"{Path.GetFileName(trx)}: {results.Count} result(s), manifest expects {expected}");
-        results.Should().HaveCount(expected);
-        results.Where(r => (string?)r.Attribute("outcome") != "Passed").Should().BeEmpty();
-        ((string?)xml.Descendants(ns + "Counters").Single().Attribute("failed")).Should().Be("0");
+        var results = this.TrxResults(dll);
+        var expected = this.manifest!["expectedTrxTests"]!.AsArray().Select(t => (string)t!["displayName"]!).ToList();
+        this.output.WriteLine($"TRX: {results.Count} result(s): {string.Join(", ", results.Select(r => $"{r.Name}={r.Outcome}"))}");
+        expected.Should().NotBeEmpty();
+        results.Select(r => r.Name).Should().BeEquivalentTo(expected);
+        results.Should().OnlyContain(r => r.Outcome == "Passed");
     }
 
-    [Then("the journal the wrapper set for the run accounts for every expected case row of the manifest")]
-    public void ThenTheJournalAccountsForEveryRow()
+    [Then("the journal {string} exists and its entries equal the manifest's expected case rows")]
+    public void ThenTheJournalEqualsTheRows(string path)
     {
-        var rows = this.manifest!["expectedCaseRows"]!.AsArray().Count;
-        var journal = RepoPath($"{CiOnlyResults}/{JournalFile}");
-        var verification = ParseLastJsonObject(this.wrapperRun!.Stdout);
-        verification.Should().NotBeNull(this.wrapperRun.Describe());
-        var lines = File.Exists(journal) ? File.ReadAllLines(journal).Count(l => l.Trim().Length > 0) : 0;
-        this.output.WriteLine($"manifest rows {rows}; journal {(File.Exists(journal) ? "present" : "absent")} with {lines} line(s); verifier journalLines {verification!["journalLines"]}");
-        ((int)verification["journalLines"]!).Should().Be(lines);
-        ((int)verification["ledgerCases"]!).Should().Be((int)this.manifest["ledgerCases"]!);
-        verification["caseRows"]!["missing"]!.AsArray().Should().BeEmpty();
-        verification["caseRows"]!["unexpected"]!.AsArray().Should().BeEmpty();
-        if (rows > 0)
-        {
-            File.Exists(journal).Should().BeTrue("a ci-only selection with case rows journals them");
-            lines.Should().BeGreaterThanOrEqualTo(rows);
-        }
-        else
-        {
-            lines.Should().Be(0, "no ci-only case is active yet, so nothing is journaled");
-        }
+        path.Should().Be($"{CiOnlyResults}/{JournalFile}");
+        var journal = this.ClonePath(path);
+        File.Exists(journal).Should().BeTrue("the wrapper sets OPANET_ACCEPTANCE_JOURNAL and every selected case journals its case.begin");
+        var entries = File.ReadAllLines(journal).Where(l => l.Trim().Length > 0).Select(l => RowKey(JsonNode.Parse(l)!)).ToList();
+        var rows = this.manifest!["expectedCaseRows"]!.AsArray().Select(r => RowKey(r!)).ToList();
+        this.output.WriteLine($"journal: {entries.Count} line(s): {string.Join(", ", entries)}");
+        entries.Should().NotBeEmpty().And.OnlyHaveUniqueItems();
+        entries.Should().BeEquivalentTo(rows);
     }
 
     [Then("{string} with that event exits 0 with passed true and no violations")]
@@ -500,6 +580,11 @@ public sealed class AcceptanceProcessCiJobSteps
         ((string?)json["selection"]).Should().Be("ci-only");
         ((string?)json["headSha"]).Should().Be(this.prHead);
         ((string?)json["expectedHeadSha"]).Should().Be(this.prHead);
+        var rows = this.manifest!["expectedCaseRows"]!.AsArray().Count;
+        ((int)json["journalLines"]!).Should().Be(rows).And.BeGreaterThan(0);
+        ((int)json["trxResults"]!).Should().Be(this.manifest["expectedTrxTests"]!.AsArray().Count);
+        ((int)json["ledgerCases"]!).Should().Be((int)this.manifest["ledgerCases"]!);
+        ((int)json["journalCases"]!).Should().Be((int)this.manifest["ledgerCases"]!);
     }
 
     [Then("the same verifier without the event exits non-zero naming both the manifest headSha and GITHUB_SHA")]
@@ -511,6 +596,32 @@ public sealed class AcceptanceProcessCiJobSteps
         json.Should().NotBeNull(run.Describe());
         ((bool)json!["passed"]!).Should().BeFalse();
         json["violations"]!.AsArray().Select(v => (string)v!).Should().ContainSingle(v => v.Contains(this.prHead!, StringComparison.Ordinal) && v.Contains(this.mergeSha!, StringComparison.Ordinal));
+    }
+
+    [When("the same step runs again after the clone's {string} folder is emptied")]
+    public async Task WhenTheStepRunsWithoutPackages(string packages)
+    {
+        var folder = Path.Combine(this.clone!, packages);
+        foreach (var file in Directory.GetFiles(folder))
+        {
+            File.Delete(file);
+        }
+
+        this.wrapperRun = await this.RunSelectionStepAsync();
+    }
+
+    [Then("the wrapper exits non-zero, the TRX result of the probe case failed and the verifier counts it as failed")]
+    public void ThenTheProbeFails()
+    {
+        this.wrapperRun!.ExitCode.Should().NotBe(0, this.wrapperRun.Describe());
+        var results = this.TrxResults(AcceptanceDll);
+        this.output.WriteLine($"TRX: {string.Join(", ", results.Select(r => $"{r.Name}={r.Outcome}: {Tail(r.Message, 2)}"))}");
+        results.Should().ContainSingle(r => r.Name == ProbeCase).Which.Outcome.Should().Be("Failed");
+        var json = ParseLastJsonObject(this.wrapperRun.Stdout);
+        json.Should().NotBeNull(this.wrapperRun.Describe());
+        ((bool)json!["passed"]!).Should().BeFalse();
+        ((int)json["failedCount"]!).Should().BeGreaterThanOrEqualTo(1);
+        File.Exists(this.ClonePath($"{CiOnlyResults}/{JournalFile}")).Should().BeTrue("the failed case still journals its case.begin");
     }
 
     [Then("this process's GITHUB_* variables are unchanged")]
@@ -700,6 +811,31 @@ public sealed class AcceptanceProcessCiJobSteps
     private static string Tail(string text, int count) =>
         string.Join('\n', text.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd().Split('\n').TakeLast(count));
 
+    // The `env:` map of a job header or a step: the `KEY: value` lines under `env:`, unquoted, ${{ github.workspace }} resolved.
+    private static Dictionary<string, string> EnvMap(IReadOnlyList<string> lines, string workspace)
+    {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        var index = lines.ToList().FindIndex(l => l.Trim() == "env:");
+        index.Should().BeGreaterThanOrEqualTo(0, "the block has an env: map");
+        var indent = lines[index].Length - lines[index].TrimStart().Length;
+        foreach (var line in lines.Skip(index + 1).TakeWhile(l => l.Trim().Length == 0 || l.Length - l.TrimStart().Length > indent))
+        {
+            var entry = line.Trim();
+            if (entry.Length == 0 || entry.StartsWith('#'))
+            {
+                continue;
+            }
+
+            var colon = entry.IndexOf(':', StringComparison.Ordinal);
+            map[entry[..colon]] = entry[(colon + 1)..].Trim().Trim('\'', '"').Replace("${{ github.workspace }}", workspace, StringComparison.Ordinal);
+        }
+
+        return map;
+    }
+
+    // A journal line or a manifest case row as (suite, case, row).
+    private static string RowKey(JsonNode row) => $"{(string?)row["suite"]}/{(string?)row["case"]}/{row["row"]?.ToJsonString() ?? "null"}";
+
     private static string DotnetCommand()
     {
         var host = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH");
@@ -768,13 +904,74 @@ public sealed class AcceptanceProcessCiJobSteps
     {
         var args = command.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
         args[0].Should().Be("verify-acceptance-run.ps1");
-        var info = StartInfo("pwsh", RepoRoot, ["-NoProfile", "-NonInteractive", "-File", "scripts/" + args[0], .. args.Skip(1)]);
+        var info = StartInfo("pwsh", this.clone!, ["-NoProfile", "-NonInteractive", "-File", "scripts/" + args[0], .. args.Skip(1)]);
         StripBuildEnvironment(info);
         this.SetEvent(info, withEvent);
         var run = await RunAsync(info);
         this.output.WriteLine($"{run.Command} ({(withEvent ? "with" : "without")} the event) -> {run.ExitCode}");
         return run;
     }
+
+    // The job's pack step over its own project list: this configuration's --no-build output into `target`.
+    private async Task PackAsync(string packages, string target)
+    {
+        var pack = this.steps.Values.Single(IsPackStep);
+        var command = Regex.Replace(pack.Code, @"\\[ \t]*\n", " ");
+        var args = Regex.Match(command, @"dotnet pack ""\$project""(?<args>[^\n]*)").Groups["args"].Value
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
+        args.Should().Contain("--no-build", "the job packs the Build step's output");
+        ReplaceAfter(args, "--configuration", "Release", BuildConfiguration);
+        ReplaceAfter(args, "--output", packages, target);
+
+        var ids = WorkflowGuard.PackedIds(pack.Code);
+        ids.Should().HaveCount(WorkflowGuard.PackageIds.Count);
+        foreach (var id in ids)
+        {
+            var run = await RunAsync(this.DotnetStartInfo(RepoRoot, ["pack", $"src/{id}/{id}.csproj", .. args]));
+            this.output.WriteLine($"{run.Command} -> {run.ExitCode}");
+            run.ExitCode.Should().Be(0, run.Describe());
+        }
+    }
+
+    // The selection step as GitHub runs it in the clone: the job's and the step's env, GITHUB_WORKSPACE and the event.
+    private async Task<ProcessRun> RunSelectionStepAsync()
+    {
+        var script = this.selectionCommand!.Replace(WorkflowGuard.CiOnlySelectionConfiguration, "-Configuration " + BuildConfiguration, StringComparison.Ordinal);
+        var fixture = new TempDirFixture();
+        this.disposables.Add(fixture);
+        var info = this.PwshStepStartInfo(this.clone!, fixture.WriteFile("step.ps1", GitHubPwshScript(script)));
+        foreach (var name in new[] { AcceptanceRunFsRoot, "OPANET_ACCEPTANCE_JOURNAL", "OPANET_ACCEPTANCE_HOST_PATH", "BDD_SUITE_OPTION_PACKAGES_DIR", "OPANET_DESIGNER_HOST_DIR" })
+        {
+            info.Environment.Remove(name);
+        }
+
+        foreach (var (key, value) in this.jobEnvironment!)
+        {
+            info.Environment[key] = value;
+        }
+
+        info.Environment["GITHUB_WORKSPACE"] = this.clone;
+        info.Environment["UseSharedCompilation"] = "false";
+        this.SetEvent(info, withEvent: true);
+        this.output.WriteLine($"step in {this.clone}: {script}");
+        var run = await RunAsync(info);
+        this.output.WriteLine($"-> {run.ExitCode}\n{Tail(run.Stdout, 14)}");
+        return run;
+    }
+
+    private List<(string Name, string Outcome, string Message)> TrxResults(string dll)
+    {
+        var trx = Directory.GetFiles(this.ClonePath(CiOnlyResults), "*.trx").Should().ContainSingle().Subject;
+        var text = File.ReadAllText(trx);
+        text.Should().ContainEquivalentOf(dll);
+        XNamespace ns = TrxNamespace;
+        return XDocument.Parse(text).Descendants(ns + "UnitTestResult")
+            .Select(r => ((string?)r.Attribute("testName") ?? string.Empty, (string?)r.Attribute("outcome") ?? string.Empty, r.Descendants(ns + "Message").FirstOrDefault()?.Value ?? string.Empty))
+            .ToList();
+    }
+
+    private string ClonePath(string relative) =>
+        Path.Combine([this.clone!, .. relative.Split('/', StringSplitOptions.RemoveEmptyEntries)]);
 
     private void SetEvent(ProcessStartInfo info, bool withEvent)
     {

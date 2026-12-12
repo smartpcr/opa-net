@@ -14,9 +14,15 @@ Feature: packed_tool_fuzz_and_repository_actions_h5_acceptance_process_ci_job
     committed pack, verify and install steps run as child processes in a TempDirFixture workspace (GITHUB_WORKSPACE,
     RUNNER_TEMP and NUGET_PACKAGES all inside it): the pack step's projects are packed with this configuration's
     --no-build output, and the verify and install step scripts run verbatim under pwsh. The job's ci-only selection step
-    runs the real wrapper on this checkout with a pull_request event whose head sha differs from GITHUB_SHA, set on the
-    child's environment only, in this build's configuration. "On both OSes" is the OS matrix of the phase workflow that
-    runs this feature. Nothing skips: a missing pwsh, dotnet or build output fails.
+    runs in a scratch `git clone --shared` of the checked-out commit inside a TempDirFixture, so the checkout is never
+    touched. Every committed ci-only case is still pending (its stage is open), so on its own the committed selection is
+    empty; the scenario gives the clone one scenario-owned probe suite whose single `active` `ci-only` case checks the
+    job's freshly packed ./packages and its published designer host, and the step then runs the real wrapper with the
+    job's env (OPANET_ACCEPTANCE_PROCESS, BDD_SUITE_OPTION_PACKAGES_DIR, OPANET_DESIGNER_HOST_DIR, BDD_SUITE_RECORD_PATH)
+    and a pull_request event whose head sha differs from GITHUB_SHA, set on the child's environment only, in this build's
+    configuration. A second run with ./packages emptied must fail that case, so the probe is not a no-op. "On both OSes"
+    is the OS matrix of the phase workflow that runs this feature. Nothing skips: a missing pwsh, git, dotnet or build
+    output fails.
 
     @gate @in-process
     Scenario: Workflow rule rejects a direct MsTest run
@@ -76,13 +82,20 @@ Feature: packed_tool_fuzz_and_repository_actions_h5_acceptance_process_ci_job
 
     @gate @service-vstest-trx
     Scenario: CI job verifies the ci-only selection on its PR head
-        Given a pull_request event whose "pull_request.head.sha" differs from the checked-out merge commit GITHUB_SHA
-        And the "acceptance-process" job's "Run ci-only acceptance selection" step from the checked-out build.yml
-        When that step's command runs on this checkout in this build's configuration with "OPANET_ACCEPTANCE_PROCESS" "1" and that event
+        Given the "acceptance-process" job's env, its "Pack NuGet packages" step and its "Run ci-only acceptance selection" step from the checked-out build.yml
+        And a scratch clone of the checked-out commit that shares the checkout's git objects
+        And a pull_request event whose "pull_request.head.sha" differs from the clone's merge commit GITHUB_SHA
+        And the clone's "tests/bdd/suites" gains the probe suite "99-acceptance-process-probe.yml" whose one active ci-only case "APC-001" checks the job's packages and designer host
+        And the pack step's projects are packed with this build's --no-build output into the clone's "./packages"
+        And "src/OpaNet.Designer.Host" is published in this build's configuration into the job's OPANET_DESIGNER_HOST_DIR
+        When that step's command runs in the clone in this build's configuration with the job's env and that event
         Then the wrapper exits 0 and reports "verified"
         And "TestResults/ci-only/acceptance-expected.json" has selection "ci-only" and headSha equal to the event's "pull_request.head.sha", not GITHUB_SHA
-        And "TestResults/ci-only" holds exactly one TRX, of "OpaNet.Acceptance.MsTest.dll", with every result passed
-        And the journal the wrapper set for the run accounts for every expected case row of the manifest
+        And the manifest expects the probe case "APC-001" among its case rows, one TRX test per row
+        And "TestResults/ci-only" holds exactly one TRX, of "OpaNet.Acceptance.MsTest.dll", with one result per expected TRX test, every result passed
+        And the journal "TestResults/ci-only/acceptance-executed.jsonl" exists and its entries equal the manifest's expected case rows
         And "verify-acceptance-run.ps1 -Selection ci-only -ResultsDirectory TestResults/ci-only" with that event exits 0 with passed true and no violations
         And the same verifier without the event exits non-zero naming both the manifest headSha and GITHUB_SHA
+        When the same step runs again after the clone's "packages" folder is emptied
+        Then the wrapper exits non-zero, the TRX result of the probe case failed and the verifier counts it as failed
         And this process's GITHUB_* variables are unchanged
