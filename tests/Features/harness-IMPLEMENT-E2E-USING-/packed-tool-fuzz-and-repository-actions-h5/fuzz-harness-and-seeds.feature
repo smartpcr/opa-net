@@ -42,6 +42,7 @@ Feature: packed_tool_fuzz_and_repository_actions_h5_fuzz_harness_and_seeds
         And an AcceptanceRun with case "fuzz-parser-seeds" begun through "case.begin"
         When "fuzz.run" runs with target "parser", seed 1 and budget 1000
         Then the capture reports iterations 1000 and crashes 0
+        And the capture's inputSha256 is the sequence drawn from the committed seeds, not the generator-only sequence
         And the checkout's "testdata/fuzz" files are unchanged
         And "case.end" reports no leaks
 

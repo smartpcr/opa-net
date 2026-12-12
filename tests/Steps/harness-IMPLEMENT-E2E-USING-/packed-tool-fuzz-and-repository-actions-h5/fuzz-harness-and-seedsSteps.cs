@@ -49,6 +49,7 @@ public sealed class FuzzHarnessAndSeedsSteps
     private string? caseName;
     private string? workspace;
     private object? capture;
+    private (string Target, int Seed, int Budget)? fuzzRun;
     private Exception? failure;
     private IReadOnlyDictionary<string, string>? fuzzTreeBefore;
     private PlantedTarget? planted;
@@ -125,6 +126,7 @@ public sealed class FuzzHarnessAndSeedsSteps
     {
         action.Should().Be("fuzz.run");
         this.capture = this.Step(action, $"target: {target}\nseed: {seed}\nbudget: {budget}");
+        this.fuzzRun = (target, seed, budget);
         this.output.WriteLine($"fuzz.run {target} seed {seed} budget {budget}: {Describe(this.capture)}");
     }
 
@@ -194,6 +196,23 @@ public sealed class FuzzHarnessAndSeedsSteps
         Value(this.capture!, "iterations").Should().Be((long)iterations);
         Value(this.capture!, "crashes").Should().Be((long)crashes, "findings: {0}", Describe(this.capture!));
         Findings(this.capture!).Where(f => Equals(Value(f, "kind"), "crash")).Should().HaveCount(crashes);
+    }
+
+    [Then("the capture's inputSha256 is the sequence drawn from the committed seeds, not the generator-only sequence")]
+    public void ThenTheCaptureReadTheCommittedSeeds()
+    {
+        this.fuzzRun.Should().NotBeNull("fuzz.run ran with a target, seed and budget");
+        var (target, seed, budget) = this.fuzzRun!.Value;
+        var seeds = FuzzSeeds.Read(Path.Combine(AcceptanceBinding.RepoRoot, FuzzSeeds.RelativePath(target)));
+        seeds.Should().NotBeEmpty("the committed seed file has literals");
+        var actual = Value(this.capture!, "inputSha256").Should().BeOfType<string>().Subject;
+        actual.Should().MatchRegex("^[0-9a-f]{64}$");
+        actual.Should().NotBe(GeneratedSha256(target, seed, budget), "a seeded run does not execute the generator-only sequence");
+
+        // Replays the runner's input selection over the committed seeds with a no-op Execute: the same Random(seed)
+        // gives the same inputs, so the capture matches only if fuzz.run passed exactly these seeds.
+        var expected = FuzzRunner.Run(new SequenceOnlyTarget(FuzzTargets.Create(target)), seed, budget, seeds).InputSha256;
+        actual.Should().Be(expected, "fuzz.run executes the {0} committed seeds of {1} first", seeds.Count, FuzzSeeds.RelativePath(target));
     }
 
     [Then("the capture reports iterations {int} and no findings")]
@@ -351,6 +370,16 @@ public sealed class FuzzHarnessAndSeedsSteps
         problems.Where(p => action == "fuzz.run" || !p.Contains("missing key", StringComparison.Ordinal))
             .Should().BeEmpty("the {0} capture matches actions.catalog.yaml", action);
         return result;
+    }
+
+    /// <summary>Generates exactly as <paramref name="inner"/> but executes nothing, so a run yields only its input sequence.</summary>
+    private sealed class SequenceOnlyTarget(IFuzzTarget inner) : IFuzzTarget
+    {
+        public string Name => inner.Name;
+
+        public string Generate(Random random, int iteration) => inner.Generate(random, iteration);
+
+        public FuzzResult Execute(string input, CancellationToken cancellationToken) => FuzzResult.Ok;
     }
 
     /// <summary>A test-only target that emits <c>crashing</c> at one iteration and throws for it (FuzzRunner's crash path).</summary>
