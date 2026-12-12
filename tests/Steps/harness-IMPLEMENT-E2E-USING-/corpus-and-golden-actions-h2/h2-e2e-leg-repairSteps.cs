@@ -621,12 +621,12 @@ public sealed class H2E2ELegRepairSteps
         // agent then checks the new one's start and every result. A hosted leg has no .forge folder: it cannot prove this
         // here, so it reports Inconclusive (never Passed), and its own TRX is checked after the run by verify-gate-legs.ps1
         // (D-13, D-38 (b)). Anywhere else a missing file fails.
-        var path = RepoPath(FullRunTrx);
-        if (!File.Exists(path) && HostedLeg is { } host)
+        if (HostedLeg is { } host)
         {
-            Assert.Inconclusive($"{host} leg: no {FullRunTrx} in this checkout, so this run's outcomes are not checked here; verify-gate-legs.ps1 checks the leg's TRX after the run (D-13, D-38 (b), D-41 (e))");
+            Assert.Inconclusive($"{host} leg: {FullRunTrx} is the stage worktree's local full-run record, so this run's outcomes are not checked here; verify-gate-legs.ps1 checks the leg's TRX after the run (D-13, D-38 (b), D-45 (b))");
         }
 
+        var path = RepoPath(FullRunTrx);
         File.Exists(path).Should().BeTrue(
             "D-41 (e): the stage's local full run writes {0}; run `dotnet test {1} -p:OpaNetRunE2E=true --logger \"trx;LogFileName=e2e-full.trx\" --results-directory .forge/e2e-full` from the worktree root first",
             FullRunTrx,

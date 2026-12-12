@@ -18,9 +18,9 @@ Feature: corpus_and_golden_actions_h2_h2_e2e_leg_repair
     full run, and outcomes are read only from that file. The stage agent records the time just before its full run and,
     after it, requires the TRX's TestRun/Times/@start at or after that time and reads every result, this scenario's
     included. Inside the full run the file is still the previous full run's, which vstest overwrites when the run ends,
-    so the in-suite binding reads that completed run and leaves its own result out of the every-result check. A missing
-    file fails the scenario, except on a hosted leg, which has no .forge folder and reports the scenario Inconclusive,
-    never Passed; verify-gate-legs.ps1 checks that leg's own TRX after the run (D-13, D-38 (b)). Nothing else skips.
+    so the in-suite binding reads that completed run and leaves its own result out of the every-result check. A hosted
+    leg, which has no .forge folder, reports the scenario Inconclusive, never Passed; verify-gate-legs.ps1 checks that
+    leg's own TRX after the run (D-13, D-38 (b)). Anywhere else a missing file fails the scenario. Nothing else skips.
 
     @service:local-fs @gate
     Scenario: A replay worktree on a long path is removed and unlisted
