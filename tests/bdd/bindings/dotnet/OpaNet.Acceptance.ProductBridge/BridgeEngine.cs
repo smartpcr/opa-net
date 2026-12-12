@@ -42,6 +42,9 @@ using TraceLevel = OpaNet.Rego.TraceLevel;
 /// </remarks>
 internal sealed class BridgeEngine : IProductEngine
 {
+    // Input is read as deep as the product's own JSON reader accepts it (EVA-012 nests 500 levels).
+    internal static readonly JsonDocumentOptions InputOptions = new() { MaxDepth = RegoJson.DefaultMaxDepth };
+
     private readonly WeakReference<RegoEngine> weak;
     private readonly BuiltinCallCounters counters;
     private readonly SemaphoreSlim gate = new(1, 1);
@@ -95,8 +98,15 @@ internal sealed class BridgeEngine : IProductEngine
         RegoValue? input = null;
         if (spec.InputJson is { } json)
         {
-            using var document = JsonDocument.Parse(json);
-            input = RegoValue.FromJson(document.RootElement);
+            try
+            {
+                using var document = JsonDocument.Parse(json, InputOptions);
+                input = RegoValue.FromJson(document.RootElement);
+            }
+            catch (JsonException e)
+            {
+                return Failed(new ProductError("opanet_invalid_json", e.Message));
+            }
         }
 
         var options = new EvalOptions

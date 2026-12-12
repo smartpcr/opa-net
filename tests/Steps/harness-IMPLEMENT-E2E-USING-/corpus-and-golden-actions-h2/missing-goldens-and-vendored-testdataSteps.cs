@@ -1,4 +1,4 @@
-﻿// -----------------------------------------------------------------------
+// -----------------------------------------------------------------------
 // <copyright file="missing-goldens-and-vendored-testdataSteps.cs" company="Microsoft Corp.">
 //     Copyright (c) Microsoft Corp. All rights reserved.
 // </copyright>
@@ -736,7 +736,7 @@ public sealed partial class MissingGoldensAndVendoredTestdataSteps
     [When(@"^LedgerTests\.CliGoldenPending_RowsNameASuiteCaseOfAnOpenStage runs$")]
     public void WhenTheLedgerTestRuns() => this.failure = RunTestMethod(LedgerTestsType, "CliGoldenPending_RowsNameASuiteCaseOfAnOpenStage");
 
-    [Then(@"^it passes on the branch, where every row names a suite case and an open stage, stage-h3 or stage-pg-20$")]
+    [Then(@"^it passes on the branch, where every row names a suite case and an open stage, stage-pg-18 or stage-pg-20$")]
     public void ThenItPasses()
     {
         this.failure.Should().BeNull("the rule passes on the branch: {0}", this.failure?.Message);
@@ -746,7 +746,7 @@ public sealed partial class MissingGoldensAndVendoredTestdataSteps
         foreach (var row in pending.RootElement.GetProperty("pending").EnumerateArray())
         {
             var stage = row.GetProperty("stage").GetString()!;
-            stage.Should().BeOneOf("stage-h3", "stage-pg-20");
+            stage.Should().BeOneOf(["stage-pg-18", "stage-pg-20"], "Stage 4.4 settled every stage-h3 row: a row whose case moved under HC-23 follows it (D-31 (c))");
             open.Should().Contain(stage, "{0} is open", stage);
             caseStages.Should().ContainKey(row.GetProperty("case").GetString()!).WhoseValue.Should().Contain(stage);
         }

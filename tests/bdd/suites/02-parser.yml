@@ -19,12 +19,15 @@ tests:
     description: >-
       PAR-001 Parse valid Rego modules. OpaNet scenario(s): PAR-001, E2E-P2-01, E2E-P2-10, E2E-P5-09. The corpus gate parses
       every module; byte round trip and AST JSON are proven on a sampled module (proposal syntax.corpus sweeps all).
-    tags: [PAR-001, p0, E2E-P2-01, E2E-P2-10, E2E-P5-09, golden, gate, existing, cover, pending, stage-h3]
+    tags: [PAR-001, p0, E2E-P2-01, E2E-P2-10, E2E-P5-09, golden, gate, existing, cover, active, stage-h3]
     setup:
       - action: fixture.workspace
       - action: fixture.copy
         from: testdata/opa-1.23.0/cli
         to: cli
+      - action: fixture.writeFiles
+        files:
+          withkeyword/test-with-function-mocks-issue-5299/3/0.rego: "package test\n\nf := 1 # a rule\n\np := y if {\n\ty = count([1, 2, 3]) with count as f\n}\n"
     steps:
       - given: every module of the embedded 1.23.0 corpus, parsed at V2 if it imports rego.v2 and at V1 otherwise
         action: conformance.run
@@ -36,8 +39,9 @@ tests:
           - var: corpus.fail
             equals: 0
       - when: each syntax tree is printed back and each lowered module is written with AstJsonWriter
+        why: the module sits at its corpus path, which opa parse wrote into the golden's comment locations.
         action: syntax.parse
-        source: "package test\n\nf := 1 # a rule\n\np := y if {\n\ty = count([1, 2, 3]) with count as f\n}\n"
+        path: withkeyword/test-with-function-mocks-issue-5299/3/0.rego
         regoVersion: 1
         jsonInclude: [comments]
         captureAs: mod
@@ -59,10 +63,10 @@ tests:
           - var: ast.match
             isTrue: true
           - var: ast.diff
-            isNull: true
-      - and: opanet parse --format json authz.rego
+            equals: ''
+      - and: opanet parse --format json --rego-version 1 policy/authz.rego
         action: cli.run
-        args: [parse, --format, json, policy/authz.rego]
+        args: [parse, --format, json, --rego-version, '1', policy/authz.rego]
         cwd: cli
         captureAs: cli
         asserts:
@@ -515,7 +519,7 @@ tests:
   - name: par-009-parse-reserved-keywords
     description: >-
       PAR-009 Parse reserved keywords. OpaNet scenario(s): PAR-009, PAR-LANG-11, E2E-P2-06, E2E-P2-10.
-    tags: [PAR-009, p0, PAR-LANG-11, E2E-P2-06, E2E-P2-10, golden, gate, new, cover, pending, stage-h3]
+    tags: [PAR-009, p0, PAR-LANG-11, E2E-P2-06, E2E-P2-10, golden, gate, new, cover, active, stage-h3]
     examples:
       - rule: every := 1
         baseline: 1
@@ -605,6 +609,17 @@ tests:
         captureAs: gold
         asserts:
           - var: gold.match
+            isTrue: true
+      - and: the error report equals opa's stderr
+        action: golden.compare
+        ifCapture: expect.value.fails
+        kind: cli
+        name: ${row.golden}.stderr
+        actual: ${capture.cli.stderr}
+        normalize: [paths]
+        captureAs: goldErr
+        asserts:
+          - var: goldErr.match
             isTrue: true
   - name: par-010-parse-deeply-nested-expressions
     description: 'PAR-010 Parse deeply nested expressions. OpaNet scenario(s): PAR-010, E2E-P2-08.'
@@ -766,7 +781,7 @@ tests:
   - name: par-014-parse-rego-v1-syntax
     description: >-
       PAR-014 Parse Rego v1 syntax. OpaNet scenario(s): PAR-014, PAR-LANG-11, E2E-P2-01, E2E-P2-06, E2E-P4-06.
-    tags: [PAR-014, p0, PAR-LANG-11, E2E-P2-01, E2E-P2-06, E2E-P4-06, golden, gate, new, cover, pending, stage-h3]
+    tags: [PAR-014, p0, PAR-LANG-11, E2E-P2-01, E2E-P2-06, E2E-P4-06, golden, gate, new, cover, active, stage-h3]
     examples:
       - rule: p { true }
         golden: parse-v1-bare-body.json
@@ -851,6 +866,17 @@ tests:
         captureAs: gold
         asserts:
           - var: gold.match
+            isTrue: true
+      - and: the error report equals opa's stderr
+        action: golden.compare
+        ifCapture: expect.value.fails
+        kind: cli
+        name: ${row.golden}.stderr
+        actual: ${capture.cli.stderr}
+        normalize: [paths]
+        captureAs: goldErr
+        asserts:
+          - var: goldErr.match
             isTrue: true
   - name: par-015-parse-extremely-large-policy-files
     description: 'PAR-015 Parse extremely large policy files. OpaNet scenario(s): PAR-015, PAR-PERF-01.'

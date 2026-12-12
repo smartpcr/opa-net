@@ -101,6 +101,7 @@ public sealed class LedgerTests
         (["REGO-026"], "stage-pg-07"), // HC-23 (Stage 3.5): no units.parse_bytes builtin
         (["REGO-023"], "stage-pg-14"), // HC-23 (Stage 3.5): the evaluator does not narrow candidates by the rule index
         (["CMP-020"], "stage-pg-21"), // HC-23 (Stage 3.5, D-29 (c)): template strings rejected with OpaNet's text
+        (["CMP-006"], "stage-pg-20"), // HC-23 (Stage 4.4, D-29 (b5)): check --format json has no structured type-error details
     ];
 
     private static readonly IReadOnlySet<string> AllImplemented =
@@ -108,13 +109,17 @@ public sealed class LedgerTests
 
     /// <summary>
     /// The 17 Cover/Merge cases split in H0 (ID-10, IS-H0-5, PF-4.0) and the stage each in-scope remainder owes
-    /// (tech-spec 3.3): the harness stage its remaining actions derive, or PG-21 for the two signing remainders.
+    /// (tech-spec 3.3): the harness stage its remaining actions derive, or PG-21 for the two signing remainders
+    /// (BND-026, SEC-015).
+    /// Stage 4.4 moved three H3 remainders under HC-23 to the product stage that owns the missing feature: BND-010 to
+    /// PG-21 (D-23 (a): <c>opanet build</c> has no <c>--revision</c>), OBS-019 to PG-18 (D-36: <c>opanet eval</c> has no
+    /// <c>--explain</c>) and CMP-024 to PG-17 (D-36: the evaluation options cannot disable optimisations).
     /// WASM-013, the 18th mixed case, had nothing in scope left and went back to the vote as one out case.
     /// </summary>
     private static readonly (string Id, string Stage)[] SplitCases =
     [
         ("POL-006", "stage-h1"), ("POL-007", "stage-h1"), ("POL-012", "stage-h1"), ("SDK-014", "stage-h1"),
-        ("DAT-017", "stage-h3"), ("OBS-019", "stage-h3"), ("CMP-024", "stage-h3"), ("BND-010", "stage-h3"),
+        ("DAT-017", "stage-h3"), ("OBS-019", "stage-pg-18"), ("CMP-024", "stage-pg-17"), ("BND-010", "stage-pg-21"),
         ("POL-001", "stage-h4"), ("POL-002", "stage-h4"), ("POL-004", "stage-h4"), ("POL-005", "stage-h4"),
         ("POL-010", "stage-h4"), ("POL-011", "stage-h4"), ("DEP-016", "stage-h4"),
         ("BND-026", "stage-pg-21"), ("SEC-015", "stage-pg-21"),
@@ -581,9 +586,9 @@ public sealed class LedgerTests
         var votes = suites.SelectMany(s => s.Cases).GroupBy(c => c.Tags.Vote).ToDictionary(g => g.Key!, g => g.Count());
 
         var harness = ledger.Stages.Where(s => s.IsHarness).ToArray();
-        harness.Sum(s => s.Owes).Should().Be(198, "205 after the split (tech-spec 3.3), less the three Stage 2.4 and four Stage 3.5 HC-23 moves");
-        harness.Sum(s => counts.GetValueOrDefault(s.Id)).Should().Be(198, "198 cases carry a harness stage tag");
-        ledger.Stages.Where(s => !s.IsHarness).Sum(s => s.Owes).Should().Be(133, "the product stages owe 126 cases plus the seven HC-23 moves");
+        harness.Sum(s => s.Owes).Should().Be(191, "205 after the split (tech-spec 3.3), less the three Stage 2.4, four Stage 3.5 and seven Stage 4.4 HC-23 moves");
+        harness.Sum(s => counts.GetValueOrDefault(s.Id)).Should().Be(191, "191 cases carry a harness stage tag");
+        ledger.Stages.Where(s => !s.IsHarness).Sum(s => s.Owes).Should().Be(140, "the product stages owe 126 cases plus the 14 HC-23 moves");
         ledger.Stages.Should().OnlyContain(s => s.Owes == counts.GetValueOrDefault(s.Id), "every stage owes its tag count");
         votes.GetValueOrDefault(LedgerReport.Defer).Should().Be(72);
         votes.GetValueOrDefault(LedgerReport.Out).Should().Be(305, "287 Out cases, the 17 split-off parts and WASM-013");

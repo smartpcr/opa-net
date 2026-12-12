@@ -106,7 +106,7 @@ tests:
       HA-007 Distribute identical bundles to replicas. OpaNet scenario(s): PAR-BND-13, E2E-P5-02, E2E-P5-05. The two archives
       are compared byte for byte through fs.read (proposal fs.read sha256); each engine's loaded revision is read from the
       archive manifest and the engine's own bundle facts.
-    tags: [HA-007, p0, PAR-BND-13, E2E-P5-02, E2E-P5-05, in-process, local-fs, gate, new, cover, pending, stage-h3]
+    tags: [HA-007, p0, PAR-BND-13, E2E-P5-02, E2E-P5-05, in-process, local-fs, gate, new, cover, active, stage-h3]
     steps:
       - given: '"b.tar.gz" built by "opanet build -b bundle/ -o b.tar.gz" from the benchmark policy set with revision "r1"'
         action: fixture.workspace
@@ -159,6 +159,8 @@ tests:
           - name: e2
           - name: e3
         captureAs: engines
+      - and: each of the three builds succeeded
+        action: core.noop
         asserts:
           - var: engines
             count: 3

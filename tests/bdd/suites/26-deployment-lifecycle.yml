@@ -209,7 +209,7 @@ tests:
     description: >-
       DEP-010 Bootstrap using local policy. OpaNet scenario(s): E2E-P5-05, E2E-P5-12, E2E-P4-01. The brief's sample table
       (E2E-P4-01): admin, non-admin, suspended, locked and empty inputs.
-    tags: [DEP-010, p0, E2E-P5-05, E2E-P5-12, E2E-P4-01, local-fs, gate, existing, cover, pending, stage-h3]
+    tags: [DEP-010, p0, E2E-P5-05, E2E-P5-12, E2E-P4-01, local-fs, gate, existing, cover, active, stage-h3]
     setup:
       - action: fixture.workspace
       - action: fixture.writeFiles
@@ -565,7 +565,7 @@ tests:
         action: core.noop
   - name: dep-017-roll-back-policy-independently-of-opa
     description: 'DEP-017 Roll back policy independently of OPA. OpaNet scenario(s): PAR-EMB-14.'
-    tags: [DEP-017, p0, PAR-EMB-14, local-fs, gate, new, merge, pending, stage-h3]
+    tags: [DEP-017, p0, PAR-EMB-14, local-fs, gate, new, merge, active, stage-h3]
     setup:
       - action: fixture.workspace
       - action: bundle.write
