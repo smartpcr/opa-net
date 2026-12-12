@@ -958,7 +958,7 @@ tests:
       - action: host.stop
   - name: sec-022-archive-path-traversal-prevention
     description: 'SEC-022 Archive path traversal prevention. OpaNet scenario(s): PAR-BND-12.'
-    tags: [SEC-022, p0, PAR-BND-12, local-fs, gate, new, merge, pending, stage-h3]
+    tags: [SEC-022, p0, PAR-BND-12, local-fs, gate, new, merge, active, stage-h3]
     examples:
       - entry: ../escape.rego
       - entry: a/../../escape.rego
@@ -1001,13 +1001,13 @@ tests:
         action: cli.run
         args: [eval, -b, evil.tar.gz, data.p.allow]
         captureAs: run
-      - then: 'the exit code is 1 and stderr is "error: bundle file path ''<entry>'' is not a relative path inside the bundle"'
+      - then: 'the exit code is 1 and stderr is "error: opanet_invalid_bundle: bundle file path ''<entry>'' is not a relative path inside the bundle"'
         action: core.noop
         asserts:
           - var: run.exitCode
             equals: 1
           - var: run.stderr
-            startsWith: 'error: bundle file path ''${row.entry}'' is not a relative path inside the bundle'
+            startsWith: 'error: opanet_invalid_bundle: bundle file path ''${row.entry}'' is not a relative path inside the bundle'
           - var: run.stdout
             notContains: 'true'
       - and: no file named "escape.rego" exists under the fixture's parent directory

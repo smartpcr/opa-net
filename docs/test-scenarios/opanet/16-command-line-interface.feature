@@ -74,7 +74,7 @@ Feature: Command-line interface
   @CLI-010 @p1 @E2E-P5-09 @PAR-CLI-07 @golden @gate @existing
   Scenario: CLI-010 - opa parse
     Given "authz.rego" in an in-memory file view
-    When "opanet parse --format json authz.rego" runs
+    When "opanet parse --format json --rego-version 1 policy/authz.rego" runs
     Then stdout equals "goldens/cli/parse-authz.json" and the exit code is 0
 
   @CLI-011 @p1 @PAR-CLI-15 @in-process @golden @gate @planned
@@ -149,7 +149,7 @@ Feature: Command-line interface
       | eval -d policy/ -i suspended.json data.authz.allow --fail                | 1    | stdout | {}                           |
       | eval -d policy/ -i admin.json data.authz.allow --fail-defined            | 1    | stdout | "value": true                |
       | eval -d policy/ data.authz.allow --rego-version 0                        | 2    | stderr | opanet_invalid_rego_version  |
-      | check policy/ (with bad.rego holding an unsafe variable)                 | 1    | stdout | rego_unsafe_var_error        |
+      | check policy/ (with bad.rego holding an unsafe variable)                 | 1    | stderr | rego_unsafe_var_error        |
       | eval -d policy/ data.authz.allow --capabilities caps/opa-1.23.0.json     | 2    | stderr | opanet_missing_builtins      |
 
   @CLI-022 @p1 @E2E-P5-07 @PAR-CLI-11 @PAR-CLI-10 @in-process @gate @existing

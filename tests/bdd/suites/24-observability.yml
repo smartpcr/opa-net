@@ -767,7 +767,7 @@ tests:
     description: >-
       OBS-019 Query explanation output. OpaNet scenario(s): PAR-CLI-03. Split under ID-10: the OPA server explain output
       (PAR-SRV-07) is the out case obs-019-query-explanation-output-scope-gated.
-    tags: [OBS-019, p1, PAR-CLI-03, golden, gate, planned, cover, pending, stage-h3]
+    tags: [OBS-019, p1, PAR-CLI-03, golden, gate, planned, cover, pending, stage-pg-18]
     examples:
       - explain: full
         varValues: 'false'

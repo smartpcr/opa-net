@@ -139,6 +139,20 @@ public sealed class FileSystemDriverTests
     }
 
     [TestMethod]
+    public void Generate_PolicySet_WritesTheBenchmarkFilesIntoTheFolder()
+    {
+        this.Begin();
+        var set = this.Step("fixture.generate", "kind: policySet\nshape: { source: benchmark }\npath: bundle");
+
+        ((List<object?>)set.Value("value")!).Should().Equal("authz.rego", "rbac.rego", "inventory.rego", "data.json");
+        ((List<object?>)this.Step("fs.list", "path: bundle").Value("entries")!).Should().Equal("authz.rego", "data.json", "inventory.rego", "rbac.rego");
+        this.Step("fs.read", "path: bundle/authz.rego").Text("content").Should().StartWith("package authz\n");
+        set.Value("bytes").Should().Be(Directory.GetFiles(set.Text("path")!).Sum(f => new FileInfo(f).Length));
+        this.Failing("fixture.generate", "kind: policySet\nshape: { source: other }\npath: b2").Message.Should().Contain("'benchmark'");
+        this.Failing("fixture.generate", "kind: policySet\nshape: { source: benchmark }").Message.Should().Contain("give path");
+    }
+
+    [TestMethod]
     public void Generate_FailsOnWhatItDoesNotGenerate()
     {
         this.Begin();
@@ -366,6 +380,24 @@ public sealed class FileSystemDriverTests
         this.Step("fs.mutate", "path: out/x\nop: delete");
         ((List<object?>)this.Step("case.end").Value("leaks")!).Should().BeEmpty();
         Directory.EnumerateFileSystemEntries(outside.Path).Should().ContainSingle().Which.Should().EndWith("keep.txt");
+    }
+
+    [TestMethod]
+    public void Mutate_Symlink_IntoAFolderThatDoesNotExistYet_CreatesItAndPlantsTheLink()
+    {
+        this.Begin();
+        this.Step("fixture.writeFiles", "files: { outside/keep.txt: kept }");
+        var link = Path.Combine(this.Workspace, "out", "x");
+        Directory.Exists(Path.Combine(this.Workspace, "out")).Should().BeFalse();
+
+        this.Step("fs.mutate", "path: out/x\nop: symlink\ntarget: outside").Value("ok").Should().Be(true);
+
+        new DirectoryInfo(link).Attributes.Should().HaveFlag(FileAttributes.ReparsePoint, "a symlink, or a junction on Windows without symlink privilege");
+        this.Step("fs.read", "path: out/x/keep.txt").Text("content").Should().Be("kept");
+        Directory.EnumerateFileSystemEntries(Path.Combine(this.Workspace, "outside")).Should().ContainSingle().Which.Should().EndWith("keep.txt");
+        var workspace = this.Workspace;
+        ((List<object?>)this.Step("case.end").Value("leaks")!).Should().BeEmpty();
+        Directory.Exists(workspace).Should().BeFalse("case.end deletes the workspace without following the link");
     }
 
     [TestMethod]

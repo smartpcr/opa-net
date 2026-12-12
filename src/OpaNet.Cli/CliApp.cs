@@ -190,8 +190,13 @@ public static class CliApp
             console.Error.WriteLine(OutputWriter.ErrorText(ex.Errors, ex.Errors.All(e => e.Code == DiagnosticCodes.ParseError)));
             return ExitCodes.Error;
         }
+        catch (RegoBundleException ex)
+        {
+            console.Error.WriteLine($"error: {ex.Code}: {ex.Message}");
+            return ExitCodes.Error;
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException
-                                       or RegoBundleException or ArgumentException)
+                                       or ArgumentException)
         {
             console.Error.WriteLine("error: " + ex.Message);
             return ExitCodes.Error;

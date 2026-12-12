@@ -18,7 +18,8 @@ using FluentAssertions;
 /// </summary>
 internal static class ClosedStageActiveSet
 {
-    private static readonly Regex TagList = new(@"^\s+tags:\s*\[(?<tags>[^\]]*)\]", RegexOptions.CultureInvariant);
+    // A flow list may wrap over several lines (CLI-003), so it is matched over the whole file.
+    private static readonly Regex TagList = new(@"^[ \t]+tags:[ \t]*\[(?<tags>[^\]]*)\]", RegexOptions.CultureInvariant | RegexOptions.Multiline);
 
     /// <summary>The ids of the stages whose <c>status</c> is <c>closed</c>.</summary>
     /// <param name="stagesPath">The path of <c>stages.yaml</c>.</param>
@@ -57,8 +58,11 @@ internal static class ClosedStageActiveSet
         var suites = Directory.GetFiles(suitesDirectory, "*.yml");
         suites.Should().NotBeEmpty();
         var tagLists = suites
-            .SelectMany(file => File.ReadLines(file).Select((line, index) => (Case: $"{Path.GetFileName(file)}:{index + 1}", Match: TagList.Match(line))))
-            .Where(t => t.Match.Success)
+            .SelectMany(file =>
+            {
+                var text = File.ReadAllText(file);
+                return TagList.Matches(text).Select(m => (Case: $"{Path.GetFileName(file)}:{text.AsSpan(0, m.Index).Count('\n') + 1}", Match: m));
+            })
             .Select(t => (t.Case, Tags: t.Match.Groups["tags"].Value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)))
             .ToList();
         tagLists.Should().Contain(t => t.Tags.Contains("pending"), "the case tag lists were read");

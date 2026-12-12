@@ -166,7 +166,7 @@ Feature: Security
   Scenario Outline: SEC-022 - Archive path traversal prevention
     Given a hand-written "evil.tar.gz" holding "/.manifest", "/policy.rego" and the entry "<entry>"
     When "opanet eval -b evil.tar.gz 'data.p.allow'" runs
-    Then the exit code is 1 and stderr is "error: bundle file path '<entry>' is not a relative path inside the bundle"
+    Then the exit code is 1 and stderr is "error: opanet_invalid_bundle: bundle file path '<entry>' is not a relative path inside the bundle"
     And no file named "escape.rego" exists under the fixture's parent directory
 
     Examples:

@@ -178,12 +178,22 @@ public sealed class ScopeGatedCaseSplitSteps
         foreach (var split in this.splitIds.Where(s => s.Remainder is not null))
         {
             var remainder = this.remainderCandidates[split.Id].Single();
-            var closed = this.Stage(split.Remainder!) is { } stage && (bool)Acceptance.Get(stage, "IsClosed")!;
+            var owedBy = this.OwingStage(split);
+            var closed = this.Stage(owedBy) is { } stage && (bool)Acceptance.Get(stage, "IsClosed")!;
             Vote(remainder).Should().BeOneOf([firstVote, secondVote], "{0}'s remainder keeps its vote", split.Id);
-            Switches(remainder).Should().Equal([closed ? closedSwitch : openSwitch], "{0}'s remainder is switched on exactly when {1} closes", split.Id, split.Remainder);
-            Stages(remainder).Should().Equal([split.Remainder!], "{0}'s remainder carries exactly one stage tag", split.Id);
+            Switches(remainder).Should().Equal([closed ? closedSwitch : openSwitch], "{0}'s remainder is switched on exactly when {1} closes", split.Id, owedBy);
+            Stages(remainder).Should().Equal([owedBy], "{0}'s remainder carries exactly one stage tag", split.Id);
         }
     }
+
+    /// <summary>
+    /// The stage a remainder owes now: its split stage, unless a later HC-23 move (D-17 (d)) listed the id in a product
+    /// stage's <c>cases:</c>, as Stage 4.4 did for BND-010 (H3 to PG-21, D-23 (a)).
+    /// </summary>
+    private string OwingStage(SplitId split) =>
+        this.LedgerStages().FirstOrDefault(s => !(bool)Acceptance.Get(s, "IsHarness")! && Strings(Acceptance.Get(s, "Cases")).Contains(split.Id)) is { } listing
+            ? (string)Acceptance.Get(listing, "Id")!
+            : split.Remainder!;
 
     [Then("each remainder's stage tag is the stage LedgerRules derives from its remaining actions, with no errors")]
     public void ThenEachRemainderStageIsDerived()
@@ -335,6 +345,11 @@ public sealed class ScopeGatedCaseSplitSteps
     [Then("the harness owes {string} are the pre-split owes {string} plus the remainder stages of the split ids, less the HC-23 moves {string} out of {string} and {string} out of {string}")]
     public void ThenTheHarnessOwesReconcileTwoStages(string owes, string preSplitOwes, string moves, string movedFrom, string moreMoves, string moreMovedFrom) =>
         this.ReconcileHarnessOwes(owes, preSplitOwes, [(moves, movedFrom), (moreMoves, moreMovedFrom)]);
+
+    [Then("the harness owes {string} are the pre-split owes {string} plus the remainder stages of the split ids, less the HC-23 moves {string} out of {string}, {string} out of {string} and {string} out of {string}")]
+    public void ThenTheHarnessOwesReconcileThreeStages(
+        string owes, string preSplitOwes, string moves, string movedFrom, string moreMoves, string moreMovedFrom, string lastMoves, string lastMovedFrom) =>
+        this.ReconcileHarnessOwes(owes, preSplitOwes, [(moves, movedFrom), (moreMoves, moreMovedFrom), (lastMoves, lastMovedFrom)]);
 
     private void ReconcileHarnessOwes(string owes, string preSplitOwes, (string Moves, string From)[] groups)
     {

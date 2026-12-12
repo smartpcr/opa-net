@@ -7,6 +7,8 @@
 namespace OpaNet.Acceptance.Support;
 
 using System.Collections;
+using System.Globalization;
+using System.Numerics;
 using System.Text;
 using System.Text.Json;
 using Bdd.Suite.Actions;
@@ -33,7 +35,7 @@ public static class JsonText
     /// <summary>
     /// Returns <paramref name="json"/> as a suite value: objects as <see cref="OrderedMap"/> in document order, arrays
     /// as lists, integers as <see cref="long"/>, integers beyond it as <see cref="decimal"/> while that holds them
-    /// exactly (other numbers as <see cref="double"/>).
+    /// exactly and as <see cref="JsonInteger"/> past that (other numbers as <see cref="double"/>).
     /// </summary>
     /// <param name="json">The JSON text.</param>
     public static object? Read(string json)
@@ -68,9 +70,16 @@ public static class JsonText
 
                 // An integer beyond long (json.unmarshal("12345678901234567890") + 1) stays exact as a decimal, which is
                 // IConvertible like the other number captures; a double would round it to 17 significant digits.
-                if (IsIntegerLiteral(element.GetRawText()) && element.TryGetDecimal(out var big))
+                var raw = element.GetRawText();
+                if (IsIntegerLiteral(raw) && element.TryGetDecimal(out var big))
                 {
                     return big;
+                }
+
+                // Past decimal (123456789012345678901234567890 + 1) the integer stays exact as a JsonInteger.
+                if (IsIntegerLiteral(raw) && BigInteger.TryParse(raw, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var huge))
+                {
+                    return new JsonInteger(huge);
                 }
 
                 return element.GetDouble();
@@ -112,6 +121,9 @@ public static class JsonText
                 break;
             case decimal m:
                 writer.WriteNumberValue(m);
+                break;
+            case JsonInteger huge:
+                writer.WriteRawValue(huge.ToString());
                 break;
             case OrderedMap map:
                 writer.WriteStartObject();

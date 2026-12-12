@@ -155,7 +155,7 @@ actions:
       - { name: depth, type: integer, description: 'Nesting depth for JSON or rule chains.' }
       - { name: count, type: integer }
       - { name: shape, type: object, description: 'Kind-specific options, such as { arrays: true } or { package: x }.' }
-      - { name: path, type: string, description: 'Relative path to write to; nothing is written when absent.' }
+      - { name: path, type: string, description: 'Relative path to write to; nothing is written when absent. For policySet (shape { source: benchmark }), the folder its files go into.' }
     captures:
       type: object
       additionalProperties: true
@@ -523,6 +523,7 @@ actions:
         stdout: { type: string }
         stderr: { type: string }
         json: { type: any, description: 'stdout parsed as JSON when it is JSON.' }
+        stderrJson: { type: any, description: 'stderr parsed as JSON when it is JSON, such as the check --format json report opa writes there.' }
 
   - name: cli.start
     summary: Starts an opanet command in-process in the background, for commands that keep running such as test --watch.

@@ -317,7 +317,7 @@ tests:
     description: >-
       DAT-017 Evaluate updated data immediately. OpaNet scenario(s): PAR-EMB-07. Split under ID-10: the OPA server data API
       part (PAR-SRV-02) is the out case dat-017-evaluate-updated-data-immediately-scope-gated.
-    tags: [DAT-017, p0, PAR-EMB-07, local-fs, gate, new, cover, pending, stage-h3]
+    tags: [DAT-017, p0, PAR-EMB-07, local-fs, gate, new, cover, active, stage-h3]
     steps:
       - given: 'engine E1 built with data {"example": {"a": 1}} and module "allow if data.example.a == 2", and its prepared
           query Q1'

@@ -21,6 +21,9 @@ public sealed record GreenTrivia(SyntaxKind Kind, string Text);
 /// <param name="Length">Length of the located text, in UTF-16 units.</param>
 public readonly record struct GreenDiagnostic(string Code, string Message, int Offset, int Length)
 {
+    /// <summary>Gets a value indicating whether OPA reports this error without a parser detail (<see cref="Diagnostic.OmitsParserDetail"/>).</summary>
+    public bool OmitsParserDetail { get; init; }
+
     /// <summary>Creates a <c>rego_parse_error</c> at <paramref name="offset"/> relative to the owning node.</summary>
     public static GreenDiagnostic ParseError(string message, int offset, int length = 0) =>
         new(DiagnosticCodes.ParseError, message, offset, length);
@@ -30,6 +33,9 @@ public readonly record struct GreenDiagnostic(string Code, string Message, int O
     {
         ArgumentNullException.ThrowIfNull(diagnostic);
         var span = diagnostic.Span ?? new TextSpan(fullStart, 0);
-        return new GreenDiagnostic(diagnostic.Code, diagnostic.Message, span.Start - fullStart, span.Length);
+        return new GreenDiagnostic(diagnostic.Code, diagnostic.Message, span.Start - fullStart, span.Length)
+        {
+            OmitsParserDetail = diagnostic.OmitsParserDetail,
+        };
     }
 }

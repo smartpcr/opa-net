@@ -55,7 +55,7 @@ internal sealed class BridgeQuery : IProductQuery
 
     private static RegoValue Parse(string json)
     {
-        using var document = JsonDocument.Parse(json);
+        using var document = JsonDocument.Parse(json, BridgeEngine.InputOptions);
         return RegoValue.FromJson(document.RootElement);
     }
 }

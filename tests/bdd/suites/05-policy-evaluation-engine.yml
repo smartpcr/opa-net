@@ -180,7 +180,7 @@ tests:
   - name: eva-005-evaluate-structured-json-result
     description: >-
       EVA-005 Evaluate structured JSON result. OpaNet scenario(s): E2E-P4-14, E2E-P4-18, E2E-P5-06.
-    tags: [EVA-005, p0, E2E-P4-14, E2E-P4-18, E2E-P5-06, in-process, gate, existing, cover, pending, stage-h3]
+    tags: [EVA-005, p0, E2E-P4-14, E2E-P4-18, E2E-P5-06, in-process, gate, existing, cover, pending, stage-pg-18]
     steps:
       - given: an empty policy
         action: engine.build
@@ -416,7 +416,7 @@ tests:
             equals: "rule data.x.p produced conflicting values:\n  1 at x.rego:3\n  2 at x.rego:5"
   - name: eva-008-evaluate-missing-input
     description: 'EVA-008 Evaluate missing input. OpaNet scenario(s): PAR-EMB-03.'
-    tags: [EVA-008, p0, PAR-EMB-03, in-process, gate, new, cover, pending, stage-h3]
+    tags: [EVA-008, p0, PAR-EMB-03, in-process, gate, new, cover, active, stage-h3]
     steps:
       - given: module "kind := type_name(input)" and "missing if not input" in package x
         action: engine.build
@@ -518,7 +518,7 @@ tests:
             isNull: true
   - name: eva-010-evaluate-malformed-input
     description: 'EVA-010 Evaluate malformed input. OpaNet scenario(s): PAR-CLI-24.'
-    tags: [EVA-010, p0, PAR-CLI-24, local-fs, gate, new, cover, pending, stage-h3]
+    tags: [EVA-010, p0, PAR-CLI-24, local-fs, gate, new, cover, pending, stage-pg-18]
     steps:
       - given: 'TempDirFixture with policy.rego and bad.json containing the truncated text {"user":'
         action: fixture.workspace
@@ -634,7 +634,7 @@ tests:
       - action: host.stop
   - name: eva-012-evaluate-deeply-nested-input
     description: 'EVA-012 Evaluate deeply nested input. OpaNet scenario(s): PAR-ENG-07.'
-    tags: [EVA-012, p1, PAR-ENG-07, in-process, gate, new, cover, pending, stage-h3]
+    tags: [EVA-012, p1, PAR-ENG-07, in-process, gate, new, cover, active, stage-h3]
     steps:
       - given: module "deepest := max({count(p) | walk(input, [p, _])})" and an input nested 500 levels deep
         action: engine.build

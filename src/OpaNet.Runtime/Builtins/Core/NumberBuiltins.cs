@@ -234,6 +234,12 @@ internal static class NumberBuiltins
             throw new BuiltinException($"strconv.ParseFloat: parsing {GoQuote(text)}: value out of range");
         }
 
+        // casts.go keeps the string as a json.Number, so an integer string stays an exact integer of any size.
+        if (fracDigits.Length == 0 && exponent.Length == 0)
+        {
+            return RegoNumber.Parse(json);
+        }
+
         return BigDecimal.TryParse(json, out var exact) ? RegoNumber.FromBigDecimal(exact) : throw syntaxError;
     }
 
