@@ -38,10 +38,10 @@ stages:
     provides: [conformance.run, golden.compare]
   - id: stage-h3
     kind: harness
-    status: open
-    closedIn: null
+    status: closed
+    closedIn: pr-172
     needs: [stage-h1]
-    owes: 41
+    owes: 36
     provides: [cli.run, bundle.write, bundle.read, bundle.sign, bundle.applyDelta, fixture.keys, fixture.certificates,
       fixture.jwt, fixture.patchJson]
   - id: stage-h4
@@ -78,9 +78,9 @@ stages:
     kind: product
     status: open
     closedIn: null
-    needs: [stage-h1, stage-h2]
-    owes: 3
-    cases: [BLT-015, BLT-016, BLT-017]
+    needs: [stage-h1, stage-h2, stage-h3]
+    owes: 4
+    cases: [BLT-015, BLT-016, BLT-017, REGO-003]
   - id: stage-pg-05
     kind: product
     status: open
@@ -156,15 +156,16 @@ stages:
     status: open
     closedIn: null
     needs: [stage-h1, stage-h2, stage-h3, stage-h4]
-    owes: 13
-    cases: [BLT-042, BLT-043, CON-009, EVA-016, EVA-017, EVA-023, EVA-024, EVA-025, PLG-015, REL-012, REL-013, SDK-011, SEC-027]
+    owes: 14
+    cases: [BLT-042, BLT-043, CON-009, EVA-016, EVA-017, EVA-023, EVA-024, EVA-025, PLG-015, REL-012, REL-013, SDK-011, SEC-027,
+      CMP-024]
   - id: stage-pg-18
     kind: product
     status: open
     closedIn: null
-    needs: [stage-h1, stage-h3]
-    owes: 7
-    cases: [CLI-017, CLI-019, CLI-020, CMP-013, EVA-018, EVA-028, OBS-020]
+    needs: [stage-h1, stage-h2, stage-h3]
+    owes: 10
+    cases: [CLI-017, CLI-019, CLI-020, CMP-013, EVA-018, EVA-028, OBS-020, OBS-019, EVA-005, EVA-010]
   - id: stage-pg-19
     kind: product
     status: open

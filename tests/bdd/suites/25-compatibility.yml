@@ -320,7 +320,7 @@ tests:
   - name: cpt-008-rego-v1-policies
     description: >-
       CPT-008 Rego v1 policies. OpaNet scenario(s): E2E-P4-06, E2E-P5-08, E2E-P5-01, E2E-P4-16, PAR-CLI-21, PAR-ENG-01.
-    tags: [CPT-008, p0, E2E-P4-06, E2E-P5-08, E2E-P5-01, E2E-P4-16, PAR-CLI-21, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-h3]
+    tags: [CPT-008, p0, E2E-P4-06, E2E-P5-08, E2E-P5-01, E2E-P4-16, PAR-CLI-21, PAR-ENG-01, in-process, gate, existing, cover, active, stage-h3]
     examples:
       - baseline: 1
         input: '{"user":{}}'
@@ -390,7 +390,7 @@ tests:
       CPT-009 Mixed-version policy modules. OpaNet scenario(s): E2E-P3-07, E2E-P5-01, PAR-CLI-21. The effective version is
       observed through behaviour: the module holds r if not count(input.user.roles) > 0, which is true for {"user":{}} at
       V2 and undefined at V1.
-    tags: [CPT-009, p1, E2E-P3-07, E2E-P5-01, PAR-CLI-21, in-process, gate, existing, cover, pending, stage-h3]
+    tags: [CPT-009, p1, E2E-P3-07, E2E-P5-01, PAR-CLI-21, in-process, gate, existing, cover, active, stage-h3]
     examples:
       - manifest: '{"rego_version":1,"file_rego_versions":{"v2/*.rego":2}}'
         path: v2/a.rego

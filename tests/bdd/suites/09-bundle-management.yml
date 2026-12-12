@@ -15,7 +15,7 @@ afterEach:
 tests:
   - name: bnd-001-load-local-bundle
     description: 'BND-001 Load local bundle. OpaNet scenario(s): E2E-P5-05, E2E-P5-12.'
-    tags: [BND-001, p0, E2E-P5-05, E2E-P5-12, local-fs, gate, existing, cover, pending, stage-h3]
+    tags: [BND-001, p0, E2E-P5-05, E2E-P5-12, local-fs, gate, existing, cover, active, stage-h3]
     steps:
       - given: a TempDirFixture with bundle directory "policy/" and the same bundle written as "bundle.tar.gz"
         action: fixture.workspace
@@ -127,7 +127,7 @@ tests:
         action: core.noop
   - name: bnd-003-load-policy-only-bundle
     description: 'BND-003 Load policy-only bundle. OpaNet scenario(s): E2E-P5-12.'
-    tags: [BND-003, p0, E2E-P5-12, local-fs, gate, existing, cover, pending, stage-h3]
+    tags: [BND-003, p0, E2E-P5-12, local-fs, gate, existing, cover, active, stage-h3]
     steps:
       - given: a TempDirFixture with "policy/authz.rego" and no data file
         action: fixture.workspace
@@ -180,7 +180,7 @@ tests:
             equals: ${capture.evalBundle.stdout}
   - name: bnd-004-load-data-only-bundle
     description: 'BND-004 Load data-only bundle. OpaNet scenario(s): E2E-P5-04.'
-    tags: [BND-004, p0, E2E-P5-04, in-process, gate, existing, cover, pending, stage-h3]
+    tags: [BND-004, p0, E2E-P5-04, in-process, gate, existing, cover, active, stage-h3]
     steps:
       - given: 'an in-memory bundle with only "authz/data.yaml" containing "admins: [alice]"'
         action: fixture.workspace
@@ -215,7 +215,7 @@ tests:
             equals: alice
   - name: bnd-005-load-combined-policy-and-data-bundle
     description: 'BND-005 Load combined policy and data bundle. OpaNet scenario(s): E2E-P5-02, E2E-P5-05.'
-    tags: [BND-005, p0, E2E-P5-02, E2E-P5-05, in-process, gate, existing, cover, pending, stage-h3]
+    tags: [BND-005, p0, E2E-P5-02, E2E-P5-05, in-process, gate, existing, cover, active, stage-h3]
     steps:
       - given: a bundle with "authz.rego", data.json {"admins":["alice"]} at "/authz" and manifest {"revision":"r1","roots":["authz"],"rego_version":2}
         action: fixture.workspace
@@ -373,7 +373,7 @@ tests:
             isTrue: true
   - name: bnd-007-validate-bundle-manifest
     description: 'BND-007 Validate bundle manifest. OpaNet scenario(s): E2E-P5-01, PAR-BND-09.'
-    tags: [BND-007, p0, E2E-P5-01, PAR-BND-09, in-process, gate, new, cover, pending, stage-h3]
+    tags: [BND-007, p0, E2E-P5-01, PAR-BND-09, in-process, gate, new, cover, active, stage-h3]
     steps:
       - given: a manifest {"revision":"r1","roots":["x"],"rego_version":1,"metadata":{"k":"v"}}
         action: fixture.workspace
@@ -462,7 +462,7 @@ tests:
             contains: .manifest is invalid
   - name: bnd-008-validate-bundle-roots
     description: 'BND-008 Validate bundle roots. OpaNet scenario(s): E2E-P5-03.'
-    tags: [BND-008, p0, E2E-P5-03, in-process, gate, existing, cover, pending, stage-h3]
+    tags: [BND-008, p0, E2E-P5-03, in-process, gate, existing, cover, active, stage-h3]
     steps:
       - given: a manifest with roots ["authz"] and a data.json placed at "/other"
         action: fixture.workspace
@@ -728,7 +728,7 @@ tests:
             equals: 0
   - name: bnd-012-reject-corrupt-archive
     description: 'BND-012 Reject corrupt archive. OpaNet scenario(s): PAR-BND-09.'
-    tags: [BND-012, p0, PAR-BND-09, in-process, local-fs, gate, new, cover, pending, stage-h3]
+    tags: [BND-012, p0, PAR-BND-09, in-process, local-fs, gate, new, cover, active, stage-h3]
     steps:
       - given: an engine R1 built from a valid bundle whose "data.x.allow" is true
         action: fixture.workspace
@@ -1763,7 +1763,7 @@ tests:
     description: >-
       BND-033 Malicious archive paths. OpaNet scenario(s): PAR-SEC-01. The write through a pre-existing link is planted but
       not attempted: bundle.write has no failure result to assert on yet (09.proposals.md: bundle.write ok/error captures).
-    tags: [BND-033, p0, PAR-SEC-01, local-fs, gate, new, cover, pending, stage-h3]
+    tags: [BND-033, p0, PAR-SEC-01, local-fs, gate, new, cover, active, stage-h3]
     steps:
       - given: archives built at test time with entries "../evil.rego", "a/../../evil.rego", "C:/evil.rego", "..\evil.rego"
           and "policy.rego:stream"

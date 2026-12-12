@@ -368,6 +368,24 @@ public sealed class CliExitCodeTests
     }
 
     [TestMethod]
+    public void Parse_JsonFormat_ReportsTheV1KeywordChecksWithoutDetails()
+    {
+        var files = new InMemoryFileSystemView(new Dictionary<string, string> { ["p.rego"] = "package p\n\ndeny[msg] { msg := \"x\" }\n" });
+        var console = new StringConsole();
+
+        var exit = CliApp.Run(["parse", "--format", "json", "--rego-version", "1", "p.rego"], console, files);
+
+        exit.Should().Be(ExitCodes.Error);
+        console.StdOut.Should().BeEmpty();
+        using var report = System.Text.Json.JsonDocument.Parse(console.StdErr);
+        var errors = report.RootElement.GetProperty("errors").EnumerateArray().ToList();
+        errors.Select(e => e.GetProperty("message").GetString()).Should().Equal(
+            "`if` keyword is required before rule body", "`contains` keyword is required for partial set rules");
+        errors.Select(e => e.GetProperty("location").GetProperty("row").GetInt32()).Should().Equal(3, 3);
+        errors.Select(e => e.TryGetProperty("details", out var details)).Should().Equal(false, false);
+    }
+
+    [TestMethod]
     public void Check_JsonFormat_EscapesTheRecursionMessageAsGoAndWritesNoDetails()
     {
         var files = new InMemoryFileSystemView(new Dictionary<string, string> { ["x.rego"] = "package x\n\np if q\n\nq if p\n" });

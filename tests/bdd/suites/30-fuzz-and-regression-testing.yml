@@ -327,7 +327,7 @@ tests:
     description: >-
       FUZ-005 Fuzz YAML input. OpaNet scenario(s): PAR-FUZZ-04, E2E-P5-04. The 64 MB allocation bound of the alias bomb is
       not measured by any catalog action (proposal bundle.read allocatedBytes).
-    tags: [FUZ-005, p1, PAR-FUZZ-04, E2E-P5-04, in-process, gate, new, cover, pending, stage-h3]
+    tags: [FUZ-005, p1, PAR-FUZZ-04, E2E-P5-04, in-process, gate, new, cover, active, stage-h3]
     examples:
       - input: 'on: yes'
         yaml: 'on: yes

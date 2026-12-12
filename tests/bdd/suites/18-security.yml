@@ -958,7 +958,7 @@ tests:
       - action: host.stop
   - name: sec-022-archive-path-traversal-prevention
     description: 'SEC-022 Archive path traversal prevention. OpaNet scenario(s): PAR-BND-12.'
-    tags: [SEC-022, p0, PAR-BND-12, local-fs, gate, new, merge, pending, stage-h3]
+    tags: [SEC-022, p0, PAR-BND-12, local-fs, gate, new, merge, active, stage-h3]
     examples:
       - entry: ../escape.rego
       - entry: a/../../escape.rego

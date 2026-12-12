@@ -89,10 +89,10 @@ Feature: engine_and_fixture_actions_h1_h1_case_switch_on
         And the gate runs the acceptance projects on this leg
         And "scripts/verify-acceptance-run.ps1" verifies the gate's results directory
         Then that run exits 0 and every scenario of each of the five features is "Passed"
-        And the cases tagged "active" are exactly the cases of "stage-h0" and "stage-h1, stage-h2", 84 cases
-        And the cases tagged both "active" and "gate" are the same 84 cases
-        And the gate's "OpaNet.Acceptance.MsTest.dll" TRX executed 88 tests and the verifier counts 88 TRX results and "ledgerCases" 84
-        And the harness stages "stage-h1, stage-h2, stage-h3, stage-h4, stage-h5, stage-h6" owe "30, 54, 41, 47, 14, 10"
+        And the cases tagged "active" are exactly the cases of "stage-h0" and "stage-h1, stage-h2, stage-h3", 120 cases
+        And the cases tagged both "active" and "gate" are the same 120 cases
+        And the gate's "OpaNet.Acceptance.MsTest.dll" TRX executed 152 tests and the verifier counts 152 TRX results and "ledgerCases" 120
+        And the harness stages "stage-h1, stage-h2, stage-h3, stage-h4, stage-h5, stage-h6" owe "30, 54, 36, 47, 14, 10"
 
     @service:repo-tree @gate
     Scenario: SEC-027 move is re-derived, not hand-edited

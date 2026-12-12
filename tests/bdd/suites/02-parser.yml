@@ -19,7 +19,7 @@ tests:
     description: >-
       PAR-001 Parse valid Rego modules. OpaNet scenario(s): PAR-001, E2E-P2-01, E2E-P2-10, E2E-P5-09. The corpus gate parses
       every module; byte round trip and AST JSON are proven on a sampled module (proposal syntax.corpus sweeps all).
-    tags: [PAR-001, p0, E2E-P2-01, E2E-P2-10, E2E-P5-09, golden, gate, existing, cover, pending, stage-h3]
+    tags: [PAR-001, p0, E2E-P2-01, E2E-P2-10, E2E-P5-09, golden, gate, existing, cover, active, stage-h3]
     setup:
       - action: fixture.workspace
       - action: fixture.copy
@@ -519,7 +519,7 @@ tests:
   - name: par-009-parse-reserved-keywords
     description: >-
       PAR-009 Parse reserved keywords. OpaNet scenario(s): PAR-009, PAR-LANG-11, E2E-P2-06, E2E-P2-10.
-    tags: [PAR-009, p0, PAR-LANG-11, E2E-P2-06, E2E-P2-10, golden, gate, new, cover, pending, stage-h3]
+    tags: [PAR-009, p0, PAR-LANG-11, E2E-P2-06, E2E-P2-10, golden, gate, new, cover, active, stage-h3]
     examples:
       - rule: every := 1
         baseline: 1
@@ -781,7 +781,7 @@ tests:
   - name: par-014-parse-rego-v1-syntax
     description: >-
       PAR-014 Parse Rego v1 syntax. OpaNet scenario(s): PAR-014, PAR-LANG-11, E2E-P2-01, E2E-P2-06, E2E-P4-06.
-    tags: [PAR-014, p0, PAR-LANG-11, E2E-P2-01, E2E-P2-06, E2E-P4-06, golden, gate, new, cover, pending, stage-h3]
+    tags: [PAR-014, p0, PAR-LANG-11, E2E-P2-01, E2E-P2-06, E2E-P4-06, golden, gate, new, cover, active, stage-h3]
     examples:
       - rule: p { true }
         golden: parse-v1-bare-body.json

@@ -124,7 +124,7 @@ Feature: corpus_and_golden_actions_h2_missing_goldens_and_vendored_testdata
     Scenario: A pending CLI golden cannot outlive its stage
         Given cli-golden-pending.json and tests/bdd/stages.yaml
         When LedgerTests.CliGoldenPending_RowsNameASuiteCaseOfAnOpenStage runs
-        Then it passes on the branch, where every row names a suite case and an open stage, stage-h3 or stage-pg-20
+        Then it passes on the branch, where every row names a suite case and an open stage, stage-pg-18 or stage-pg-20
         And a fixture row naming an unknown case fails the rule, naming the row's golden
         And a fixture row naming the closed stage "stage-h1" fails the rule, naming the row's golden
 

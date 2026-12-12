@@ -191,11 +191,11 @@ whose coverage is *existing* (the behavior is proven today) need no product stag
 
 | Suite | H1 | H2 | H3 | H4 | H5 | H6 | Product stages | Defer | Out | Total |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| [01-rego-language](../../tests/bdd/suites/01-rego-language.yml) | 1 | 30 | 3 | 0 | 1 | 0 | 5 | 0 | 0 | 40 |
+| [01-rego-language](../../tests/bdd/suites/01-rego-language.yml) | 1 | 30 | 2 | 0 | 1 | 0 | 6 | 0 | 0 | 40 |
 | [02-parser](../../tests/bdd/suites/02-parser.yml) | 2 | 4 | 3 | 1 | 0 | 0 | 3 | 1 | 0 | 14 |
-| [03-compiler](../../tests/bdd/suites/03-compiler.yml) | 3 | 2 | 5 | 0 | 0 | 0 | 7 | 0 | 8 | 25 |
+| [03-compiler](../../tests/bdd/suites/03-compiler.yml) | 3 | 2 | 4 | 0 | 0 | 0 | 8 | 0 | 8 | 25 |
 | [04-built-in-functions](../../tests/bdd/suites/04-built-in-functions.yml) | 2 | 12 | 0 | 0 | 0 | 0 | 29 | 0 | 0 | 43 |
-| [05-policy-evaluation-engine](../../tests/bdd/suites/05-policy-evaluation-engine.yml) | 5 | 5 | 4 | 6 | 0 | 0 | 9 | 0 | 1 | 30 |
+| [05-policy-evaluation-engine](../../tests/bdd/suites/05-policy-evaluation-engine.yml) | 5 | 5 | 2 | 6 | 0 | 0 | 11 | 0 | 1 | 30 |
 | [06-policy-management](../../tests/bdd/suites/06-policy-management.yml) | 5 | 1 | 0 | 6 | 0 | 0 | 0 | 0 | 12 | 24 |
 | [07-data-management](../../tests/bdd/suites/07-data-management.yml) | 0 | 0 | 1 | 0 | 1 | 0 | 0 | 0 | 17 | 19 |
 | [08-rest-api](../../tests/bdd/suites/08-rest-api.yml) | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 32 | 33 |
@@ -214,18 +214,18 @@ whose coverage is *existing* (the behavior is proven today) need no product stag
 | [21-high-availability](../../tests/bdd/suites/21-high-availability.yml) | 0 | 0 | 1 | 3 | 0 | 0 | 0 | 0 | 10 | 14 |
 | [22-performance](../../tests/bdd/suites/22-performance.yml) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 25 | 25 |
 | [23-scalability](../../tests/bdd/suites/23-scalability.yml) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 15 | 15 |
-| [24-observability](../../tests/bdd/suites/24-observability.yml) | 0 | 0 | 1 | 1 | 0 | 0 | 2 | 6 | 12 | 22 |
+| [24-observability](../../tests/bdd/suites/24-observability.yml) | 0 | 0 | 0 | 1 | 0 | 0 | 3 | 6 | 12 | 22 |
 | [25-compatibility](../../tests/bdd/suites/25-compatibility.yml) | 0 | 0 | 2 | 1 | 2 | 0 | 5 | 3 | 3 | 16 |
 | [26-deployment-lifecycle](../../tests/bdd/suites/26-deployment-lifecycle.yml) | 0 | 0 | 2 | 1 | 1 | 0 | 1 | 3 | 13 | 21 |
 | [27-kubernetes-integration](../../tests/bdd/suites/27-kubernetes-integration.yml) | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 23 | 5 | 30 |
 | [28-application-and-authorization-integration](../../tests/bdd/suites/28-application-and-authorization-integration.yml) | 0 | 0 | 0 | 0 | 0 | 8 | 4 | 18 | 3 | 33 |
 | [29-extensibility-and-plugins](../../tests/bdd/suites/29-extensibility-and-plugins.yml) | 0 | 0 | 0 | 1 | 0 | 0 | 1 | 1 | 15 | 18 |
 | [30-fuzz-and-regression-testing](../../tests/bdd/suites/30-fuzz-and-regression-testing.yml) | 0 | 0 | 1 | 0 | 8 | 0 | 7 | 2 | 2 | 20 |
-| **Total** | **30** | **54** | **41** | **47** | **14** | **10** | **135** | **72** | **305** | **708** |
+| **Total** | **30** | **54** | **36** | **47** | **14** | **10** | **140** | **72** | **305** | **708** |
 
-196 cases close with the harness stages alone (H1 to H6); 135 wait for a product stage; 72 wait for the vote; 305
-are out of scope. Stage 2.4 moved three H1 cases, Stage 3.5 four H2 cases and Stage 4.4 two H3 cases to product stages
-under HC-23 (H1 33 to 30, H2 58 to 54, H3 43 to 41, product 126 to 135):
+191 cases close with the harness stages alone (H1 to H6); 140 wait for a product stage; 72 wait for the vote; 305
+are out of scope. Stage 2.4 moved three H1 cases, Stage 3.5 four H2 cases and Stage 4.4 seven H3 cases to product stages
+under HC-23 (H1 33 to 30, H2 58 to 54, H3 43 to 36, product 126 to 140; 14 moves, within HC-23's 20):
 
 | Case | Was | Now | Cause |
 | --- | --- | --- | --- |
@@ -238,6 +238,11 @@ under HC-23 (H1 33 to 30, H2 58 to 54, H3 43 to 41, product 126 to 135):
 | CMP-020 (03) | H2 | PG-21 | Template strings are rejected at compile time with OpaNet's text, not by the parser against the capabilities (D-29 (c)). |
 | BND-010 (09) | H3 | PG-21 | The split remainder runs `opanet build --revision`, which the CLI does not have yet (D-23 (a)). |
 | CMP-006 (03) | H3 | PG-20 | `check --format json` has no structured type-error details, which `opa` 1.23.0 writes for each argument type error (D-29 (b5)). |
+| REGO-003 (01) | H3 | PG-04 | 98 corpus `strings` cases call `strings.any_prefix_match`, `strings.any_suffix_match`, `strings.count`, `strings.replace_n` or `strings.split_n`, which the product does not implement yet. |
+| CMP-024 (03) | H3 | PG-17 | The split remainder builds with `engine.build` `disableIndexing`, which the facade does not offer yet. |
+| OBS-019 (24) | H3 | PG-18 | The split remainder compares `opanet eval --explain` with the `opa` goldens; the CLI has no `--explain`/`--var-values` (PAR-CLI-03). |
+| EVA-005 (05) | H3 | PG-18 | `opa` 1.23.0 `eval` exits 2 on a compile error (`v2-unsafe-wildcard`); `opanet eval` exits 1 (PO-4). |
+| EVA-010 (05) | H3 | PG-18 | `opa` 1.23.0 `eval -i` of malformed input exits 2 with `unable to parse input: yaml: ...`; `opanet` exits 1 with its own text (PO-4; the catalog names PG-33, which has no ledger stage). |
 
 REGO-039 (01) stays in H2: it proves that `withkeyword` cases calling a builtin the product lacks are classified
 `unsupported_builtin`, not failed, which H2 can prove. Its expected unsupported count was corrected from 4, a count of
@@ -261,7 +266,7 @@ keep their id and in-scope steps as a remainder, and each gated part became a ne
 results needs a Wasm result (PAR-CMP-05, PG-32), and the native corpus run alone is PAR-ENG-01, which other cases
 already prove. With nothing in scope left, it went back to the vote and is one `out` case with no stage tag (Cover/Merge
 332 to 331). The remainders take the stage their remaining actions derive, which gave the harness totals
-33/58/43/47/14/10 (30/54/41/47/14/10 after the Stage 2.4, 3.5 and 4.4 moves above, as `tests/bdd/stages.yaml` mirrors):
+33/58/43/47/14/10 (30/54/36/47/14/10 after the Stage 2.4, 3.5 and 4.4 moves above, as `tests/bdd/stages.yaml` mirrors):
 
 | Remainder (suite) | Gated part moved to the out case | Was | Now |
 | --- | --- | --- | --- |
@@ -287,7 +292,7 @@ a whole.
 
 | Product deliverable | Cases | Harness stages also needed | Case ids |
 | --- | ---: | --- | --- |
-| PG-04 | 3 | H1, H2 | BLT-015, BLT-016, BLT-017 |
+| PG-04 | 4 | H1, H2, H3 | BLT-015, BLT-016, BLT-017, REGO-003 |
 | PG-05 | 4 | H1, H2, H5 | BLT-034, BLT-035, BLT-036, FUZ-012 |
 | PG-06 | 4 | H1, H2, H5 | BLT-010, BLT-011, CMP-014, FUZ-009 |
 | PG-07 | 4 | H2 | BLT-031, BLT-032, BLT-033, REGO-026 |
@@ -298,8 +303,8 @@ a whole.
 | PG-12 | 11 | H1, H4, H6 | AUTH-028, BLT-030, BLT-037, REL-008, REL-009, REL-010, REL-011, REL-021, REL-023, SEC-014, SEC-020 |
 | PG-13 | 3 | H1, H2, H5 | BLT-038, BLT-040, FUZ-013 |
 | PG-14 | 7 | H1, H2, H3, H4 | CMP-005, CMP-015, EVA-007, EVA-015, REGO-012, REGO-023, REGO-028 |
-| PG-17 | 13 | H1, H2, H3, H4 | BLT-042, BLT-043, CON-009, EVA-016, EVA-017, EVA-023, EVA-024, EVA-025, PLG-015, REL-012, REL-013, SDK-011, SEC-027 |
-| PG-18 | 7 | H1, H3 | CLI-017, CLI-019, CLI-020, CMP-013, EVA-018, EVA-028, OBS-020 |
+| PG-17 | 14 | H1, H2, H3, H4 | BLT-042, BLT-043, CON-009, EVA-016, EVA-017, EVA-023, EVA-024, EVA-025, PLG-015, REL-012, REL-013, SDK-011, SEC-027, CMP-024 |
+| PG-18 | 10 | H1, H2, H3 | CLI-017, CLI-019, CLI-020, CMP-013, EVA-018, EVA-028, OBS-020, OBS-019, EVA-005, EVA-010 |
 | PG-19 | 21 | H3 | CLI-004, TST-001 to TST-019, TST-022 |
 | PG-20 | 13 | H2, H3, H4 | BND-035, CLI-009, CLI-011, CLI-012, CLI-013, CLI-015, CLI-016, CMP-006, CMP-011, PAR-003, PAR-011, PAR-012, REGO-040 |
 | PG-21 | 17 | H2, H3, H5 | BND-006, BND-009, BND-010, BND-013, BND-022, BND-023, BND-024, BND-025, BND-026, BND-027, CMP-020, CPT-010, CPT-014, CPT-017, FUZ-007, FUZ-008, SEC-015 |

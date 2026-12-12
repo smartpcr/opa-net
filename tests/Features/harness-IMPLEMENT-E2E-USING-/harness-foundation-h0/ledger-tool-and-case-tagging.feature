@@ -13,7 +13,7 @@ Feature: harness_foundation_h0_ledger_tool_and_case_tagging
     TempDirFixture in the OS temp dir. The repo-tree scenarios read the checked-out tests/bdd and
     docs/test-scenarios/implementation.md, read-only.
     The plan's harness totals are the reconciled ledger of source-plan table 7.1: 29/58/39/40/14/10 before the H0 split
-    (ID-10), 33/58/43/47/14/10 after it and 30/54/41/47/14/10 after the Stage 2.4, 3.5 and 4.4 HC-23 moves; the split remainders and
+    (ID-10), 33/58/43/47/14/10 after it and 30/54/36/47/14/10 after the Stage 2.4, 3.5 and 4.4 HC-23 moves; the split remainders and
     the moves reconcile them, and the first version of that table (29/60/37/40/15/9) is proved to reconcile to the
     pre-split totals through the moves the source plan lists.
 
@@ -84,7 +84,7 @@ Feature: harness_foundation_h0_ledger_tool_and_case_tagging
         Given the checked-out suites "tests/bdd/suites/*.yml" and stage ledger "tests/bdd/stages.yaml"
         When the stage tags of every case are counted
         Then each stage's "owes" in the stage ledger equals the number of cases carrying its tag
-        And the harness stages H1 to H6 owe "30/54/41/47/14/10" after the split and the HC-23 moves
+        And the harness stages H1 to H6 owe "30/54/36/47/14/10" after the split and the HC-23 moves
         And those owes equal the H1 to H6 cells of the Total row of table 7.1 in "docs/test-scenarios/implementation.md"
         And the post-split totals "33/58/43/47/14/10" reconcile to them through the HC-23 moves of table 7.1:
             | cases   | was      | now         |
@@ -97,6 +97,11 @@ Feature: harness_foundation_h0_ledger_tool_and_case_tagging
             | CMP-020 | stage-h2 | stage-pg-21 |
             | BND-010 | stage-h3 | stage-pg-21 |
             | CMP-006 | stage-h3 | stage-pg-20 |
+            | REGO-003 | stage-h3 | stage-pg-04 |
+            | CMP-024 | stage-h3 | stage-pg-17 |
+            | OBS-019 | stage-h3 | stage-pg-18 |
+            | EVA-005 | stage-h3 | stage-pg-18 |
+            | EVA-010 | stage-h3 | stage-pg-18 |
         And the pre-split totals "29/58/39/40/14/10" reconcile to the post-split totals through the split remainders of table 7.1:
             | cases                                       | was                                                         | now         |
             | POL-006, POL-007, POL-012                   | stage-pg-25, stage-pg-25, stage-pg-25                       | stage-h1    |

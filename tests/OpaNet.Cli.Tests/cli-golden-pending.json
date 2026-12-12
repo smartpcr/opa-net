@@ -4,104 +4,104 @@
     {
       "golden": "eval-bad-input.error.txt",
       "case": "eva-010-evaluate-malformed-input",
-      "stage": "stage-h3",
-      "reason": "opanet eval exits 1 with the System.Text.Json reader message on a malformed input document; opa exits 2 with \"unable to parse input: yaml: ...\" (EVA-010, Stage 4.4 switch-on)"
+      "stage": "stage-pg-18",
+      "reason": "opanet eval exits 1 with the System.Text.Json reader message on a malformed input document; opa exits 2 with \"unable to parse input: yaml: ...\" (EVA-010; moved from H3 to PG-18 under HC-23 in Stage 4.4, eval output and exit codes are PO-4)"
     },
     {
       "golden": "eval-explain-debug-varvalues-false-json",
       "case": "obs-019-query-explanation-output",
-      "stage": "stage-h3",
-      "reason": "opanet eval has no --explain or --var-values option (OBS-019, PAR-CLI-03; Stage 4.4 switch-on)"
+      "stage": "stage-pg-18",
+      "reason": "opanet eval has no --explain or --var-values option (OBS-019, PAR-CLI-03; moved from H3 to PG-18 under HC-23 in Stage 4.4)"
     },
     {
       "golden": "eval-explain-debug-varvalues-false-pretty",
       "case": "obs-019-query-explanation-output",
-      "stage": "stage-h3",
-      "reason": "opanet eval has no --explain or --var-values option (OBS-019, PAR-CLI-03; Stage 4.4 switch-on)"
+      "stage": "stage-pg-18",
+      "reason": "opanet eval has no --explain or --var-values option (OBS-019, PAR-CLI-03; moved from H3 to PG-18 under HC-23 in Stage 4.4)"
     },
     {
       "golden": "eval-explain-debug-varvalues-true-json",
       "case": "obs-019-query-explanation-output",
-      "stage": "stage-h3",
-      "reason": "opanet eval has no --explain or --var-values option (OBS-019, PAR-CLI-03; Stage 4.4 switch-on)"
+      "stage": "stage-pg-18",
+      "reason": "opanet eval has no --explain or --var-values option (OBS-019, PAR-CLI-03; moved from H3 to PG-18 under HC-23 in Stage 4.4)"
     },
     {
       "golden": "eval-explain-debug-varvalues-true-pretty",
       "case": "obs-019-query-explanation-output",
-      "stage": "stage-h3",
-      "reason": "opanet eval has no --explain or --var-values option (OBS-019, PAR-CLI-03; Stage 4.4 switch-on)"
+      "stage": "stage-pg-18",
+      "reason": "opanet eval has no --explain or --var-values option (OBS-019, PAR-CLI-03; moved from H3 to PG-18 under HC-23 in Stage 4.4)"
     },
     {
       "golden": "eval-explain-fails-varvalues-false-json",
       "case": "obs-019-query-explanation-output",
-      "stage": "stage-h3",
-      "reason": "opanet eval has no --explain or --var-values option (OBS-019, PAR-CLI-03; Stage 4.4 switch-on)"
+      "stage": "stage-pg-18",
+      "reason": "opanet eval has no --explain or --var-values option (OBS-019, PAR-CLI-03; moved from H3 to PG-18 under HC-23 in Stage 4.4)"
     },
     {
       "golden": "eval-explain-fails-varvalues-false-pretty",
       "case": "obs-019-query-explanation-output",
-      "stage": "stage-h3",
-      "reason": "opanet eval has no --explain or --var-values option (OBS-019, PAR-CLI-03; Stage 4.4 switch-on)"
+      "stage": "stage-pg-18",
+      "reason": "opanet eval has no --explain or --var-values option (OBS-019, PAR-CLI-03; moved from H3 to PG-18 under HC-23 in Stage 4.4)"
     },
     {
       "golden": "eval-explain-fails-varvalues-true-json",
       "case": "obs-019-query-explanation-output",
-      "stage": "stage-h3",
-      "reason": "opanet eval has no --explain or --var-values option (OBS-019, PAR-CLI-03; Stage 4.4 switch-on)"
+      "stage": "stage-pg-18",
+      "reason": "opanet eval has no --explain or --var-values option (OBS-019, PAR-CLI-03; moved from H3 to PG-18 under HC-23 in Stage 4.4)"
     },
     {
       "golden": "eval-explain-fails-varvalues-true-pretty",
       "case": "obs-019-query-explanation-output",
-      "stage": "stage-h3",
-      "reason": "opanet eval has no --explain or --var-values option (OBS-019, PAR-CLI-03; Stage 4.4 switch-on)"
+      "stage": "stage-pg-18",
+      "reason": "opanet eval has no --explain or --var-values option (OBS-019, PAR-CLI-03; moved from H3 to PG-18 under HC-23 in Stage 4.4)"
     },
     {
       "golden": "eval-explain-full-varvalues-false-json",
       "case": "obs-019-query-explanation-output",
-      "stage": "stage-h3",
-      "reason": "opanet eval has no --explain or --var-values option (OBS-019, PAR-CLI-03; Stage 4.4 switch-on)"
+      "stage": "stage-pg-18",
+      "reason": "opanet eval has no --explain or --var-values option (OBS-019, PAR-CLI-03; moved from H3 to PG-18 under HC-23 in Stage 4.4)"
     },
     {
       "golden": "eval-explain-full-varvalues-false-pretty",
       "case": "obs-019-query-explanation-output",
-      "stage": "stage-h3",
-      "reason": "opanet eval has no --explain or --var-values option (OBS-019, PAR-CLI-03; Stage 4.4 switch-on)"
+      "stage": "stage-pg-18",
+      "reason": "opanet eval has no --explain or --var-values option (OBS-019, PAR-CLI-03; moved from H3 to PG-18 under HC-23 in Stage 4.4)"
     },
     {
       "golden": "eval-explain-full-varvalues-true-json",
       "case": "obs-019-query-explanation-output",
-      "stage": "stage-h3",
-      "reason": "opanet eval has no --explain or --var-values option (OBS-019, PAR-CLI-03; Stage 4.4 switch-on)"
+      "stage": "stage-pg-18",
+      "reason": "opanet eval has no --explain or --var-values option (OBS-019, PAR-CLI-03; moved from H3 to PG-18 under HC-23 in Stage 4.4)"
     },
     {
       "golden": "eval-explain-full-varvalues-true-pretty",
       "case": "obs-019-query-explanation-output",
-      "stage": "stage-h3",
-      "reason": "opanet eval has no --explain or --var-values option (OBS-019, PAR-CLI-03; Stage 4.4 switch-on)"
+      "stage": "stage-pg-18",
+      "reason": "opanet eval has no --explain or --var-values option (OBS-019, PAR-CLI-03; moved from H3 to PG-18 under HC-23 in Stage 4.4)"
     },
     {
       "golden": "eval-explain-notes-varvalues-false-json",
       "case": "obs-019-query-explanation-output",
-      "stage": "stage-h3",
-      "reason": "opanet eval has no --explain or --var-values option (OBS-019, PAR-CLI-03; Stage 4.4 switch-on)"
+      "stage": "stage-pg-18",
+      "reason": "opanet eval has no --explain or --var-values option (OBS-019, PAR-CLI-03; moved from H3 to PG-18 under HC-23 in Stage 4.4)"
     },
     {
       "golden": "eval-explain-notes-varvalues-false-pretty",
       "case": "obs-019-query-explanation-output",
-      "stage": "stage-h3",
-      "reason": "opanet eval has no --explain or --var-values option (OBS-019, PAR-CLI-03; Stage 4.4 switch-on)"
+      "stage": "stage-pg-18",
+      "reason": "opanet eval has no --explain or --var-values option (OBS-019, PAR-CLI-03; moved from H3 to PG-18 under HC-23 in Stage 4.4)"
     },
     {
       "golden": "eval-explain-notes-varvalues-true-json",
       "case": "obs-019-query-explanation-output",
-      "stage": "stage-h3",
-      "reason": "opanet eval has no --explain or --var-values option (OBS-019, PAR-CLI-03; Stage 4.4 switch-on)"
+      "stage": "stage-pg-18",
+      "reason": "opanet eval has no --explain or --var-values option (OBS-019, PAR-CLI-03; moved from H3 to PG-18 under HC-23 in Stage 4.4)"
     },
     {
       "golden": "eval-explain-notes-varvalues-true-pretty",
       "case": "obs-019-query-explanation-output",
-      "stage": "stage-h3",
-      "reason": "opanet eval has no --explain or --var-values option (OBS-019, PAR-CLI-03; Stage 4.4 switch-on)"
+      "stage": "stage-pg-18",
+      "reason": "opanet eval has no --explain or --var-values option (OBS-019, PAR-CLI-03; moved from H3 to PG-18 under HC-23 in Stage 4.4)"
     },
     {
       "golden": "parse-errors/comments.json",
@@ -138,24 +138,6 @@
       "case": "par-011-report-accurate-error-location",
       "stage": "stage-pg-20",
       "reason": "opanet parse --format json writes its errors as text, not as opa's JSON report; parse error output is PG-20's (D-29 fact 4)"
-    },
-    {
-      "golden": "parse-v1-bare-body.json",
-      "case": "par-014-parse-rego-v1-syntax",
-      "stage": "stage-h3",
-      "reason": "opanet parse --rego-version 1 accepts a rule body without `if` (and a partial set rule without `contains`) that opa 1.23.0 rejects, and its errors are text, not opa's JSON report (D-29 (b3), (b4); PAR-014, Stage 4.4)"
-    },
-    {
-      "golden": "parse-v1-partial-object.json",
-      "case": "par-014-parse-rego-v1-syntax",
-      "stage": "stage-h3",
-      "reason": "opanet parse --rego-version 1 accepts a rule body without `if` (and a partial set rule without `contains`) that opa 1.23.0 rejects, and its errors are text, not opa's JSON report (D-29 (b3), (b4); PAR-014, Stage 4.4)"
-    },
-    {
-      "golden": "parse-v1-partial-set.json",
-      "case": "par-014-parse-rego-v1-syntax",
-      "stage": "stage-h3",
-      "reason": "opanet parse --rego-version 1 accepts a rule body without `if` (and a partial set rule without `contains`) that opa 1.23.0 rejects, and its errors are text, not opa's JSON report (D-29 (b3), (b4); PAR-014, Stage 4.4)"
     }
   ]
 }

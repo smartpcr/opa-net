@@ -26,6 +26,15 @@ internal static class OutputWriter
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
+    // The rego.v1 rule checks of parser_ext.go parseModule (rego_v1.go checkRegoV1Rule) build their errors with
+    // NewError, so opa reports them with no ParserErrorDetail.
+    private static readonly HashSet<string> ModuleCheckMessages =
+    [
+        "`if` keyword is required before rule body",
+        "`if` keyword is required before function body",
+        "`contains` keyword is required for partial set rules",
+    ];
+
     /// <summary>Writes <c>{"result": [...]}</c>, or <c>{}</c> when the query is undefined.</summary>
     public static string JsonResult(ResultSet results) => Write(w =>
     {
@@ -169,7 +178,7 @@ internal static class OutputWriter
 
     /// <summary>
     /// Attaches upstream <c>ParserErrorDetail.Lines()</c> to parse errors without details: the offending source line
-    /// with leading tabs removed, and a caret under the error column.
+    /// with leading tabs removed, and a caret under the error column. The rego.v1 rule checks get none, as in opa.
     /// </summary>
     /// <param name="errors">The errors to enrich.</param>
     /// <param name="sourceOf">Returns the source text of a file, or <see langword="null"/> when unknown.</param>
@@ -177,7 +186,7 @@ internal static class OutputWriter
         errors.Select(error =>
         {
             if (error.Code != DiagnosticCodes.ParseError || error.Details.Count > 0 || error.Location is not { Row: > 0 } location
-                || sourceOf(location.File) is not { } source)
+                || ModuleCheckMessages.Contains(error.Message) || sourceOf(location.File) is not { } source)
             {
                 return error;
             }

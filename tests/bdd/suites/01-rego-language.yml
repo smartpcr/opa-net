@@ -53,7 +53,7 @@ tests:
   - name: rego-002-integer-and-floating-point-values
     description: >-
       REGO-002 Integer and floating-point values. OpaNet scenario(s): E2E-P4-16, E2E-P1-13, E2E-P4-18, PAR-ENG-01.
-    tags: [REGO-002, p0, E2E-P4-16, E2E-P1-13, E2E-P4-18, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-h3]
+    tags: [REGO-002, p0, E2E-P4-16, E2E-P1-13, E2E-P4-18, PAR-ENG-01, in-process, gate, existing, cover, active, stage-h3]
     setup:
       - action: fixture.workspace
       - action: fixture.copy
@@ -112,7 +112,7 @@ tests:
   - name: rego-003-string-and-unicode-values
     description: >-
       REGO-003 String and Unicode values. OpaNet scenario(s): E2E-P4-16, E2E-P1-13, E2E-P4-14, E2E-P4-18, PAR-ENG-01.
-    tags: [REGO-003, p0, E2E-P4-16, E2E-P1-13, E2E-P4-14, E2E-P4-18, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-h3]
+    tags: [REGO-003, p0, E2E-P4-16, E2E-P1-13, E2E-P4-14, E2E-P4-18, PAR-ENG-01, in-process, gate, existing, cover, pending, stage-pg-04]
     setup:
       - action: fixture.workspace
       - action: fixture.copy
@@ -1655,7 +1655,7 @@ tests:
     description: >-
       REGO-038 Variable scoping and shadowing. OpaNet scenario(s): PAR-LANG-09, E2E-P3-08, E2E-P3-09, E2E-P4-16. lang_scope.rego
       and its eval golden are added to testdata/opa-1.23.0/differential by PAR-LANG-09.
-    tags: [REGO-038, p0, PAR-LANG-09, E2E-P3-08, E2E-P3-09, E2E-P4-16, golden, gate, new, cover, pending, stage-h3]
+    tags: [REGO-038, p0, PAR-LANG-09, E2E-P3-08, E2E-P3-09, E2E-P4-16, golden, gate, new, cover, active, stage-h3]
     setup:
       - action: fixture.workspace
       - action: fixture.copy
