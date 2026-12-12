@@ -81,6 +81,12 @@ public sealed class FuzzRunnerTests
     {
         FuzzInput.ToWtf8("a\uD800").Should().Equal(0x61, 0xED, 0xA0, 0x80);
         FuzzInput.ToWtf8("\U0001F600").Should().Equal(Encoding.UTF8.GetBytes("\U0001F600"));
+        foreach (var text in new[] { "a\uD800", "\uDC00x\uD800", "\U0001F600\u00e9\uFEFF\0" })
+        {
+            FuzzInput.FromWtf8(FuzzInput.ToWtf8(text)).Should().Be(text);
+        }
+
+        FuzzInput.FromWtf8([0x80, 0xC0, 0x80, 0xE2, 0x82]).Should().Be(new string('\uFFFD', 5), "stray, overlong and truncated bytes");
     }
 
     [TestMethod]

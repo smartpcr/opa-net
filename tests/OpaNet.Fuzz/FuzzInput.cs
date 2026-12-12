@@ -55,6 +55,41 @@ public static class FuzzInput
         return [.. bytes];
     }
 
+    /// <summary>
+    /// Decodes WTF-8 (<see cref="ToWtf8"/>): UTF-8 whose three-byte forms may also hold lone surrogates. A byte that
+    /// starts no well-formed sequence (a stray continuation, an overlong or truncated form) decodes to U+FFFD.
+    /// </summary>
+    public static string FromWtf8(ReadOnlySpan<byte> bytes)
+    {
+        var text = new System.Text.StringBuilder(bytes.Length);
+        var i = 0;
+        while (i < bytes.Length)
+        {
+            var lead = bytes[i];
+            var length = lead < 0x80 ? 1 : (lead & 0xE0) == 0xC0 ? 2 : (lead & 0xF0) == 0xE0 ? 3 : (lead & 0xF8) == 0xF0 ? 4 : 0;
+            var cp = length switch { 1 => lead, 2 => lead & 0x1F, 3 => lead & 0x0F, _ => lead & 0x07 };
+            var ok = length > 0 && i + length <= bytes.Length;
+            for (var k = 1; ok && k < length; k++)
+            {
+                ok = (bytes[i + k] & 0xC0) == 0x80;
+                cp = (cp << 6) | (bytes[i + k] & 0x3F);
+            }
+
+            var minimum = length switch { 2 => 0x80, 3 => 0x800, 4 => 0x10000, _ => 0 };
+            if (!ok || cp < minimum || cp > 0x10FFFF)
+            {
+                text.Append('\uFFFD');
+                i++;
+                continue;
+            }
+
+            text.Append(cp < 0x10000 ? ((char)cp).ToString() : char.ConvertFromUtf32(cp));
+            i += length;
+        }
+
+        return text.ToString();
+    }
+
     /// <summary>Lower-case hex SHA-256 over each input's WTF-8 bytes, each followed by a 0xFF separator (never in UTF-8).</summary>
     public static string Sha256(IEnumerable<string> inputs)
     {

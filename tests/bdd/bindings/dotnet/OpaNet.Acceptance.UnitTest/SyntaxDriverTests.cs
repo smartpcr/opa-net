@@ -216,5 +216,7 @@ public sealed class SyntaxDriverTests
         public ConformanceRunOutcome RunConformance(ConformanceRunSpec spec) => throw new InvalidOperationException("conformance broke");
 
         public IProductDesignerHost StartDesignerHost(DesignerHostSpec spec) => throw new InvalidOperationException("designer host broke");
+
+        public FuzzRunOutcome RunFuzz(FuzzRunSpec spec) => throw new NotSupportedException();
     }
 }
