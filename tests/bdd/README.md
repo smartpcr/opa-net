@@ -531,10 +531,12 @@ Every suite runs `case.begin` in `beforeEach` and `case.end` in `afterEach` (the
   from the case, so a later `host.start` starts a new one (D-44 (d)). With no host running in a case that started
   one, `host.stop` is a cleanup no-op capturing the last stopped host's `exitCode` and `durationMs: 0`; in a case
   that never started a host it fails the step.
-- `host.request` captures `{ status, headers, body, json, durationMs }`, `json` parsed only from a JSON content type;
+- `host.request` captures `{ status, headers, body, json, durationMs }`, `json` parsed only from a JSON content type,
+  up to the 1000 levels the host writes (a `JsonDocument`'s default is 64);
   header names keep the casing `HttpClient` reports (canonical for known headers, so suites read
   `headers.Content-Type` and `headers.ETag`; lookups are case-sensitive). It runs under `AcceptanceCase.TraceRequest`.
-  `cancelAfterMs` that fires captures `{ cancelled: true, durationMs }`.
+  `cancelAfterMs` that fires captures `{ cancelled: true, durationMs }`; any other cancellation (`HttpClient.Timeout`,
+  a handler's) fails the step, and the step's own timeout times it out.
 - `host.lsp` opens the session `session` on first use (a WebSocket to `/lsp`, one JSON-RPC message per frame) and
   captures `{ result, error, notifications, closeCode }`, leaving out `error` on success and `closeCode` while the
   session is open. A request from the server is answered with a null result. `waitForNotification` before the

@@ -41,6 +41,10 @@ public sealed class HostDriver : AcceptanceDriver
     private const string CustomBuiltinsKey = "customBuiltins";
     private const string AutoAdvanceKey = "autoAdvanceMs";
 
+    // The host writes its responses with a default Utf8JsonWriter, which nests up to 1000 levels (EvalEndpoints writes
+    // result values by hand, so a 256-level input comes back as deep as it went in); a JsonDocument's default is 64.
+    private const int ResponseMaxDepth = 1000;
+
     private static readonly TimeSpan GracefulStopBudget = TimeSpan.FromSeconds(30);
 
     private readonly IProductHost product;
@@ -129,7 +133,8 @@ public sealed class HostDriver : AcceptanceDriver
     /// <summary>
     /// <c>host.request</c>: sends one request and captures <c>{ status, headers, body, json, durationMs }</c>;
     /// <c>json</c> is the parsed body when it is JSON and <see langword="null"/> otherwise. A request
-    /// <c>cancelAfterMs</c> aborted captures <c>{ cancelled: true, durationMs }</c>.
+    /// <c>cancelAfterMs</c> aborted captures <c>{ cancelled: true, durationMs }</c>; any other cancellation is not
+    /// captured and fails the step (<see cref="HandlerErrors.Run"/>).
     /// </summary>
     public OrderedMap Request(StepReader step)
     {
@@ -170,10 +175,13 @@ public sealed class HostDriver : AcceptanceDriver
             }
         }
 
-        using var abort = CancellationTokenSource.CreateLinkedTokenSource(step.Request.Cancellation);
+        // Only the cancelAfterMs timer is an intended abort; any other cancellation (HttpClient.Timeout, a handler) is not
+        // and escapes to HandlerErrors.Run as a failed step.
+        using var deadline = new CancellationTokenSource();
+        using var abort = CancellationTokenSource.CreateLinkedTokenSource(step.Request.Cancellation, deadline.Token);
         if (step.Integer("cancelAfterMs") is { } cancelAfter)
         {
-            abort.CancelAfter(TimeSpan.FromMilliseconds(cancelAfter >= 0 ? cancelAfter : throw step.Fail("parameter 'cancelAfterMs' must not be negative")));
+            deadline.CancelAfter(TimeSpan.FromMilliseconds(cancelAfter >= 0 ? cancelAfter : throw step.Fail("parameter 'cancelAfterMs' must not be negative")));
         }
 
         using var client = entry.CreateClient();
@@ -204,7 +212,7 @@ public sealed class HostDriver : AcceptanceDriver
         {
             throw HandlerErrors.TimedOut(step.Request, $"host.request {message.Method} {path}");
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested)
         {
             return Capture(step, ("cancelled", true), ("durationMs", clock.Elapsed.TotalMilliseconds));
         }
@@ -378,7 +386,7 @@ public sealed class HostDriver : AcceptanceDriver
 
         try
         {
-            return JsonText.Read(text);
+            return JsonText.ReadDeep(text, ResponseMaxDepth);
         }
         catch (JsonException)
         {

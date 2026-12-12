@@ -120,15 +120,59 @@ public sealed class HostDriverTests
     }
 
     [TestMethod]
-    public void Request_JsonBody_DeeperThanAJsonDocumentsDefault_ReachesTheHost()
+    public void Request_JsonBody_DeeperThanAJsonDocumentsDefault_ReachesTheHost_AndComesBackParsed()
     {
         this.Step("case.begin");
         this.Step("host.start");
-        var nested = new string('[', 100) + new string(']', 100);
+        var nested = new string('[', 100) + "true" + new string(']', 100);
 
-        var response = this.Step("host.request", $"method: POST\npath: /api/v1/eval\njson: {{ query: 'true', input: {nested} }}");
+        var response = this.Step("host.request", $"method: POST\npath: /api/v1/eval\njson: {{ query: input, input: {nested} }}");
 
         response.Value("status").Should().Be(200L, (string?)response.Value("body"));
+        var json = response.Value("json").Should().BeOfType<OrderedMap>("a 100-level response is valid JSON, deeper than a JsonDocument's default 64").Subject;
+        object? value = ((List<object?>)json.Value("results")!).Should().ContainSingle().Subject;
+        var depth = 0;
+        while (value is List<object?> level)
+        {
+            depth++;
+            value = level.Should().ContainSingle().Subject;
+        }
+
+        depth.Should().Be(100);
+        value.Should().Be(true);
+    }
+
+    [TestMethod]
+    public void Request_CancelAfterMs_CapturesCancelled_StepCancellationTimesOut_AndOtherCancellationFails()
+    {
+        this.Step("case.begin");
+        Func<CancellationToken, Task<HttpResponseMessage>> send = async token =>
+        {
+            await Task.Delay(Timeout.Infinite, token);
+            throw new InvalidOperationException("unreachable");
+        };
+        var request = this.StubbedHost(token => send(token));
+
+        var aborted = (OrderedMap)request(FakeActionRequest.For("host.request", "path: /slow\ncancelAfterMs: 20", this.run))!;
+        aborted.Value("cancelled").Should().Be(true);
+        aborted.Value("durationMs").Should().BeOfType<double>();
+        AssertShape("host.request", aborted);
+
+        using (var stepTimeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(20)))
+        {
+            var timedOut = () => request(FakeActionRequest.For("host.request", "path: /slow", this.run, cancellation: stepTimeout.Token));
+            timedOut.Should().Throw<ActionException>().Which.Reason.Should().Be(ActionException.TimedOut("x").Reason);
+        }
+
+        // HttpClient.Timeout or a handler's own cancellation is not the step's abort: it fails the step, never 'cancelled'.
+        send = _ => throw new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout", new TimeoutException());
+        foreach (var yaml in new[] { "path: /slow", "path: /slow\ncancelAfterMs: 60000" })
+        {
+            var failed = () => request(FakeActionRequest.For("host.request", yaml, this.run));
+            var failure = failed.Should().Throw<ActionException>().Which;
+            failure.Reason.Should().Be("action");
+            failure.Message.Should().Contain("TaskCanceledException").And.Contain("HttpClient.Timeout");
+        }
     }
 
     [TestMethod]
@@ -380,6 +424,23 @@ public sealed class HostDriverTests
 
     private HostEntry Entry() => (HostEntry)this.run.Cases.Values.Single().Items[HostDriver.ItemKey];
 
+    // Starts a host whose clients send through 'send' instead of the in-memory server, and returns host.request run
+    // through HandlerErrors.Run, as OpaNetActions.HostRequest runs it.
+    private Func<ActionRequest, object?> StubbedHost(Func<CancellationToken, Task<HttpResponseMessage>> send)
+    {
+        var baseAddress = new Uri("http://localhost/");
+        var server = new Mock<IProductDesignerHost>();
+        server.SetupGet(s => s.BaseAddress).Returns(baseAddress);
+        server.Setup(s => s.CreateClient()).Returns(() => new HttpClient(new StubHandler(send)) { BaseAddress = baseAddress });
+        var product = new Mock<IProductHost>(MockBehavior.Strict);
+        product.Setup(p => p.StartDesignerHost(It.IsAny<DesignerHostSpec>())).Returns(server.Object);
+        HostDriver Driver(ActionRequest request) => new(this.run.For(request), ServiceSeams.Default(), this.run.DesignerHostDir, product.Object);
+
+        var start = FakeActionRequest.For("host.start", "mode: testServer", this.run);
+        Driver(start).Start(StepReader.For(start)).Value("started").Should().Be(true);
+        return request => HandlerErrors.Run(request, () => Driver(request).Request(StepReader.For(request)));
+    }
+
     private OrderedMap Step(string action, string yaml = "")
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
@@ -394,5 +455,11 @@ public sealed class HostDriverTests
         var failure = act.Should().Throw<ActionException>().Which;
         failure.Reason.Should().Be("action");
         return failure;
+    }
+
+    private sealed class StubHandler(Func<CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            send(cancellationToken);
     }
 }
