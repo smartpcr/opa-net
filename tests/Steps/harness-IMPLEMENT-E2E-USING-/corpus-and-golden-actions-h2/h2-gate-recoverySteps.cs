@@ -559,12 +559,14 @@ public sealed class H2GateRecoverySteps
         Lines(list.StdOut).Select(l => l.Trim()).Where(l => l.Length > 0).Should().Equal([$"E {this.globalPackages}"], "the one enabled source is local: {0}", list.Describe());
     }
 
-    [When("the {string} job of {string} replays its {string}, {string}, {string}, {string} and {string} steps on this leg, restoring with that configuration and {string}")]
-    public async Task WhenTheGateJobReplays(string job, string workflow, string restore, string build, string test, string verify, string check, string noAudit)
+    [When("the {string} job of {string} replays its {string}, {string}, {string}, {string} and {string} steps on this leg, restoring and building with {string} set to that configuration, {string} and {string}")]
+    public async Task WhenTheGateJobReplays(string job, string workflow, string restore, string build, string test, string verify, string check, string configProperty, string noAudit, string noLibraryPacks)
     {
         job.Should().Be(GateJob);
         workflow.Should().Be(BuildWorkflow);
+        configProperty.Should().Be("-p:RestoreConfigFile");
         noAudit.Should().Be("-p:NuGetAudit=false");
+        noLibraryPacks.Should().Be("-p:DisableImplicitLibraryPacksFolder=true");
         new[] { restore, build, test, verify, check }.Should().Equal(GateSteps, "the replay runs these build.yml steps, in this order");
         this.head.Should().NotBeNull("the PR head was read first");
         this.offlineConfig.Should().NotBeNull("the cached-only NuGet configuration was written first");
@@ -574,11 +576,13 @@ public sealed class H2GateRecoverySteps
 
         var gateJob = WorkflowJob(File.ReadAllText(Path.Combine(this.checkout, ".github", "workflows", "build.yml")), GateJob);
         WorkflowStep(gateJob, restore).Run.Should().StartWith("dotnet restore ", "the replay adds its offline options to a dotnet restore");
+        WorkflowStep(gateJob, build).Run.Should().StartWith("dotnet build ", "the build's inner restore of the product bridge gets the same options");
         var results = this.replayRoot.Combine("TestResults");
         foreach (var name in GateSteps)
         {
-            // Test time has no network (architecture 9.0): the restore reads the global packages folder only, audit off.
-            string[] offline = name == restore ? ["--configfile", this.offlineConfig!, noAudit] : [];
+            // Test time has no network (architecture 9.0): every restore, the bridge's inner one in the build included,
+            // reads the global packages folder only (global properties reach the inner restore), with NuGet audit off.
+            string[] offline = name == restore || name == build ? [$"{configProperty}={this.offlineConfig}", noAudit, noLibraryPacks] : [];
             this.replayed[name] = await this.RunStep(gateJob, name, results, offline);
         }
     }
@@ -651,25 +655,33 @@ public sealed class H2GateRecoverySteps
         results.Should().Equal([(scenario, outcome)]);
     }
 
-    [Then("every project.assets.json of the replay lists the global packages folder as its only source, with enableAudit {string}")]
+    [Then("every project.assets.json of the replay, the product bridge's included, lists the global packages folder as its only source, read from that configuration alone, with enableAudit {string}")]
     public void ThenTheRestoreWasOffline(string enableAudit)
     {
         var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        static string Normal(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
         var solution = File.ReadAllText(Path.Combine(this.checkout!, "OpaNet.sln"));
         var projects = Regex.Matches(solution, @"^Project\([^)]*\) = ""[^""]*"", ""(?<path>[^""]+\.csproj)""", RegexOptions.Multiline)
             .Select(m => Path.GetDirectoryName(m.Groups["path"].Value.Replace('\\', Path.DirectorySeparatorChar))!).ToList();
         projects.Should().NotBeEmpty();
-        foreach (var project in projects)
+        foreach (var project in projects.Append(Path.Combine("tests", "bdd", "bindings", "dotnet", "OpaNet.Acceptance.ProductBridge")))
         {
-            var assets = Path.Combine(this.checkout!, project, "obj", "project.assets.json");
-            File.Exists(assets).Should().BeTrue("the replayed restore restored {0}", project);
-            var restore = JsonNode.Parse(File.ReadAllText(assets))!["project"]!["restore"]!;
-            restore["sources"]!.AsObject().Select(p => Path.TrimEndingDirectorySeparator(p.Key)).Should()
-                .Equal([this.globalPackages!], (a, b) => comparer.Equals(a, b), "{0} restored from the cache only", project);
-            ((string?)restore["restoreAuditProperties"]?["enableAudit"]).Should().Be(enableAudit, "{0} restored without NuGet audit", project);
+            File.Exists(Path.Combine(this.checkout!, project, "obj", "project.assets.json")).Should().BeTrue("the replay restored {0}", project);
         }
 
-        this.output.WriteLine($"{projects.Count} project(s) restored from {this.globalPackages} only, NuGet audit off");
+        var assets = Directory.EnumerateFiles(this.checkout!, "project.assets.json", SearchOption.AllDirectories)
+            .Where(p => Path.GetFileName(Path.GetDirectoryName(p)) == "obj").ToList();
+        foreach (var file in assets)
+        {
+            var restore = JsonNode.Parse(File.ReadAllText(file))!["project"]!["restore"]!;
+            restore["sources"]!.AsObject().Select(p => Normal(p.Key)).Should()
+                .Equal([this.globalPackages!], (a, b) => comparer.Equals(a, b), "{0} restored from the cache only", file);
+            restore["configFilePaths"]!.AsArray().Select(p => Normal((string)p!)).Should()
+                .Equal([Normal(this.offlineConfig!)], (a, b) => comparer.Equals(a, b), "{0} read only the cached-only configuration", file);
+            ((string?)restore["restoreAuditProperties"]?["enableAudit"]).Should().Be(enableAudit, "{0} restored without NuGet audit", file);
+        }
+
+        this.output.WriteLine($"{assets.Count} project.assets.json ({projects.Count} solution projects and the product bridge) restored from {this.globalPackages} only, NuGet audit off");
     }
 
     [When("the post-run verifier {string} requiring {string} reads each build.yml run below on this head through a {string} shim, every e2e TRX a copy of the replay's")]

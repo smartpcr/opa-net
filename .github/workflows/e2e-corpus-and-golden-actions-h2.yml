@@ -20,7 +20,8 @@
 # H2 Gate Recovery runs `suiterun ledger apply --reopen` and `--activate` over TempDirFixture ledgers (synthetic, and
 # #167's merge f7f1c42 read with git show, fetch-depth: 0), replays the same build-and-test steps and then build.yml's
 # e2e "Test E2E suite" step narrowed to the PG-13 scenario, in a detached worktree of HEAD, restoring offline from the
-# runner's global packages folder (nuget.offline.config in a TempDirFixture, -p:NuGetAudit=false), and runs
+# runner's global packages folder (nuget.offline.config in a TempDirFixture as -p:RestoreConfigFile on the restore and
+# the build, -p:NuGetAudit=false, -p:DisableImplicitLibraryPacksFolder=true), and runs
 # scripts/verify-gate-legs.ps1 against shimmed gh runs. No scenario skips.
 # GitHub-hosted runners only, nothing here publishes packages.
 # The only secret is the job's own GITHUB_TOKEN (permissions: packages: read), passed to NuGet as the credentials of

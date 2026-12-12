@@ -15,7 +15,8 @@ Feature: corpus_and_golden_actions_h2_h2_gate_recovery
     build-and-test job, then the Test E2E suite step of its e2e job narrowed to the PG-13 scenario, each read from the
     workflow at HEAD and run in a detached git worktree of HEAD inside a TempDirFixture, the TestResults folders in that
     fixture (service:vstest-trx). The replay restores offline: a NuGet.config whose one source is the global packages
-    folder, NuGet audit off, checked in every project.assets.json it writes. The eight job conclusions and each e2e
+    folder, passed as -p:RestoreConfigFile to the restore and the build (so the product bridge's inner restore reads
+    it too), NuGet audit off, checked in every project.assets.json it writes. The eight job conclusions and each e2e
     leg's TRX are checked after the run by scripts/verify-gate-legs.ps1 (the phase workflow's gate-legs job runs it on
     each completed pull_request run of build.yml). It reads the run with gh and never waits for it, so this scenario,
     which runs inside that run, gets "pending" for its own head rather than waiting on itself, and fails on a
@@ -67,10 +68,10 @@ Feature: corpus_and_golden_actions_h2_h2_gate_recovery
         And the e2e workflow ".github/workflows/e2e-corpus-and-golden-actions-h2.yml" runs this scenario on "ubuntu-latest, windows-latest" in "Debug, Release"
         And its "gate-legs" job runs "scripts/verify-gate-legs.ps1" on the head of each completed pull_request run of build.yml, requiring "The environment read check waits in PG-13"
         And a cached-only NuGet configuration whose one enabled source is this host's global packages folder, with no audit source
-        When the "build-and-test" job of ".github/workflows/build.yml" replays its "Restore dependencies", "Build", "Test", "Verify acceptance run identity" and "Check the acceptance TRX files" steps on this leg, restoring with that configuration and "-p:NuGetAudit=false"
+        When the "build-and-test" job of ".github/workflows/build.yml" replays its "Restore dependencies", "Build", "Test", "Verify acceptance run identity" and "Check the acceptance TRX files" steps on this leg, restoring and building with "-p:RestoreConfigFile" set to that configuration, "-p:NuGetAudit=false" and "-p:DisableImplicitLibraryPacksFolder=true"
         And the "e2e" job replays its "Test E2E suite" step on this leg for the scenario "The environment read check waits in PG-13" of "cli-and-bundle-drivers.feature"
         Then every replayed step concluded "success", none cancelled
-        And every project.assets.json of the replay lists the global packages folder as its only source, with enableAudit "false"
+        And every project.assets.json of the replay, the product bridge's included, lists the global packages folder as its only source, read from that configuration alone, with enableAudit "false"
         And the "Check the acceptance TRX files" step printed "Acceptance TRX checks passed."
         And the "OpaNet.E2E.Tests" TRX of the "e2e" step has "The environment read check waits in PG-13" "Passed" and no other result
         When the post-run verifier "scripts/verify-gate-legs.ps1" requiring "The environment read check waits in PG-13" reads each build.yml run below on this head through a "gh" shim, every e2e TRX a copy of the replay's
