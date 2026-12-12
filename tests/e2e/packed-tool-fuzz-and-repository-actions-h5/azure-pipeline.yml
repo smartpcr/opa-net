@@ -9,7 +9,10 @@
 # offline tool-install steps under pwsh in a TempDirFixture workspace, and its ci-only selection step (the real
 # run-acceptance-selection.ps1 with a pull_request event on that child only) in this leg's configuration. Stage 6.2
 # Packed Tool Driver: the real ToolDriver and tool.install/tool.run handlers in-process over TempDirFixture packages
-# directories (empty, or OpaNet.Cli packed --no-build from this leg), and ToolDriverIntegrationTests offline.
+# directories (empty, or OpaNet.Cli packed --no-build from this leg), and ToolDriverIntegrationTests offline. Stage 6.3
+# Fuzz Harness and Seeds: the real fuzz.run, fixture.copy and host.start mode: testServer handlers in-process over the
+# checkout's committed testdata/fuzz seeds (read-only) and the in-memory designer host, and FuzzRunner over a test-only
+# planted target.
 # Microsoft-hosted agents only: no lab pool, Key Vault, variable group or secret is needed, and no job runs docker
 # (docs/stories/harness-IMPLEMENT-E2E-USING/implementation-plan.md, Phase 6 Setup).
 trigger:

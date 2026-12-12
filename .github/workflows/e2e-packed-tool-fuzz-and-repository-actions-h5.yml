@@ -20,6 +20,9 @@
 # handlers run in-process over a TempDirFixture packages directory (empty, or holding OpaNet.Cli packed --no-build from
 # this leg's configuration), and the built ToolDriverIntegrationTests installs and runs the packed tool offline. No
 # registry, docker or service; the OS matrix below is the "ubuntu-latest and windows-latest" of that scenario.
+# Stage 6.3 Fuzz Harness and Seeds adds the fuzz.run scenarios to the same filter: the real fuzz.run, fixture.copy and
+# host.start mode: testServer handlers run in-process over the checkout's committed testdata/fuzz seeds (read-only) and
+# the in-memory designer host on TestServer, and FuzzRunner runs a test-only planted target directly. No service.
 # GitHub-hosted runners only, nothing here publishes packages.
 # The only secret is the job's own GITHUB_TOKEN (permissions: packages: read), passed to NuGet as the credentials of
 # the GitHub Packages source in NuGet.config, which answers 401 to anonymous restores.
