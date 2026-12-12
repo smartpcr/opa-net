@@ -17,12 +17,10 @@ Feature: corpus_and_golden_actions_h2_h2_gate_recovery
     source is the global packages folder, passed as -p:RestoreConfigFile to the restore and the build (so the product
     bridge's inner restore reads it too), NuGet audit off, checked in every project.assets.json it writes. No step gets a
     GitHub token, and gh is a shim first on PATH that only logs, so the replay reads no hosted run. The eight job
-    conclusions of a hosted run are proven by a record, not by this run waiting on itself (D-37 (d)): the stage owner
-    records the completed build.yml push run on Stage 3.7's merge commit with scripts/verify-gate-legs.ps1 -Event push
-    -RecordDirectory under tests/e2e/corpus-and-golden-actions-h2/evidence/h2-gate-recovery (gh's run view as printed, the
-    four e2e TRX gzipped, a manifest of SHA-256s), and a scenario here replays it offline with -FromRecord on the commit
-    it finds in the checked-out history (service:repo-tree). A missing or altered record, or a record of another commit
-    or of a pull_request run, fails it; until Stage 3.7 merges and the record is committed it fails at its Given. The
+    conclusions of a hosted run are not proven by a run of this suite, which would have to contain the run it reads
+    (D-39 (d)): Stage 8.1 verifies, records and replays the build.yml push run on Stage 3.7's merge commit with
+    scripts/verify-gate-legs.ps1 -Event push -RecordDirectory and -FromRecord, in the record folder its help names, and no
+    gating scenario reads that record. The
     verifier's own record, replay and refusal checks run under Pester in scripts/tests/verify-gate-legs.Tests.ps1, as
     build.yml's Pester step runs them. Nothing skips.
     @service:local-fs @gate
@@ -74,24 +72,6 @@ Feature: corpus_and_golden_actions_h2_h2_gate_recovery
         And the "Check the acceptance TRX files" step printed "Acceptance TRX checks passed."
         And the "OpaNet.E2E.Tests" TRX of the "e2e" step has "The environment read check waits in PG-13" "Passed", no other result and notExecuted 0
         And no replayed step had a gh token or a NuGet source credential, and the "gh" shim logged no call
-
-    @service:repo-tree @gate
-    Scenario: The recorded push run on Stage 3.7's merge commit has every leg green
-        Given the "build-and-test" and "e2e" jobs of ".github/workflows/build.yml" run on "ubuntu-latest, windows-latest" in "Debug, Release" and neither sets continue-on-error
-        And Stage 3.7's merge commit, the newest first-parent commit of the checked-out HEAD that removes "closedIn: pr-170" from "tests/bdd/stages.yaml"
-        And the record "tests/e2e/corpus-and-golden-actions-h2/evidence/h2-gate-recovery" of the build.yml push run on that commit, with "gh" first on PATH as a shim that only logs
-        When "scripts/verify-gate-legs.ps1" replays it with "-HeadSha" that commit, "-Event push" and "-FromRecord", requiring "The environment read check waits in PG-13" and "The PG-13 owed count in the H3 feature matches the ledger again"
-        Then it exits 0 "verified" naming all four "build-and-test" legs and all four "e2e" legs "success", none cancelled, and each e2e TRX with both scenarios "Passed"
-        And the record's manifest names event "push", headBranch "main" and that commit
-        And the gh shim logged no call
-        When each copy of the record below is replayed the same way
-            | record                          | exit | prints                                                                                   |
-            | a record file missing           | 1    | record file 'e2e-results-ubuntu-latest-Debug.trx.gz' is missing from the folder or the manifest |
-            | a recorded e2e TRX altered      | 1    | record file 'e2e-results-windows-latest-Debug.trx.gz' has SHA-256                        |
-            | the recorded run view altered   | 1    | record file 'run-view.json' has SHA-256                                                  |
-            | a record of another commit      | 1    | record manifest headSha is 'f7f1c426c03b6f77e1edf5a7fb140e8d5b629bda'                    |
-            | a record of a pull_request run  | 1    | record manifest event is 'pull_request', expected 'push'                                 |
-        Then each copy exits as listed, printing its line as its only finding, and no copy called gh
 
     @service:local-fs @gate
     Scenario: The gate-legs verifier records and replays a push run and keeps its pull-request checks
