@@ -7,7 +7,6 @@
 namespace OpaNet.Fuzz.Targets;
 
 using System.Text.Json;
-using OpaNet.Rego.Runtime;
 
 /// <summary>
 /// The <c>json.verify_schema</c> and <c>json.match_schema</c> builtins of <c>OpaNet.Builtins.JsonSchema</c> over
@@ -41,7 +40,4 @@ public sealed class SchemaTarget : BuiltinCallTarget
         var asText = random.Next(2) == 0 ? JsonSerializer.Serialize(schema) : schema;
         return builtin == "json.verify_schema" ? [asText] : [RegoProgramGenerator.GenerateInput(random), asText];
     }
-
-    /// <inheritdoc/>
-    protected override void Configure(IBuiltinRegistryBuilder builtins) => builtins.AddJsonSchemaBuiltins();
 }

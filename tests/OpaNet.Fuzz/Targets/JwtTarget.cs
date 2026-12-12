@@ -8,7 +8,6 @@ namespace OpaNet.Fuzz.Targets;
 
 using System.Text;
 using System.Text.Json;
-using OpaNet.Rego.Runtime;
 
 /// <summary>
 /// The <c>io.jwt.*</c> builtins of <c>OpaNet.Builtins.Crypto</c> over generated tokens: well-formed and truncated
@@ -70,7 +69,4 @@ public sealed class JwtTarget : BuiltinCallTarget
 
     private static string Base64Url(string text) =>
         Convert.ToBase64String(Encoding.UTF8.GetBytes(text)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
-
-    /// <inheritdoc/>
-    protected override void Configure(IBuiltinRegistryBuilder builtins) => builtins.AddCryptoBuiltins();
 }

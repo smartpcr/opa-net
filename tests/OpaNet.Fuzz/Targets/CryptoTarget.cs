@@ -6,8 +6,6 @@
 
 namespace OpaNet.Fuzz.Targets;
 
-using OpaNet.Rego.Runtime;
-
 /// <summary>
 /// The <c>crypto.*</c> builtins of <c>OpaNet.Builtins.Crypto</c> over generated text, keys and PEM blocks with broken
 /// base64, wrong labels and truncated bodies.
@@ -42,7 +40,4 @@ public sealed class CryptoTarget : BuiltinCallTarget
     /// <inheritdoc/>
     protected override IEnumerable<string> GenerateArgs(Random random, string builtin) =>
         Enumerable.Range(0, this.Builtins[builtin]).Select(_ => random.Next(6) == 0 ? RegoProgramGenerator.GenerateInput(random) : Text(random, Pieces));
-
-    /// <inheritdoc/>
-    protected override void Configure(IBuiltinRegistryBuilder builtins) => builtins.AddCryptoBuiltins();
 }

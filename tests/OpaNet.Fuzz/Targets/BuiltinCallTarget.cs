@@ -97,11 +97,6 @@ public abstract class BuiltinCallTarget : IFuzzTarget
     /// <summary>Generates the JSON value texts of the arguments of one call to <paramref name="builtin"/>.</summary>
     protected abstract IEnumerable<string> GenerateArgs(Random random, string builtin);
 
-    /// <summary>Adds the family's plug-in package to the engine's builtin registry; none by default.</summary>
-    protected virtual void Configure(IBuiltinRegistryBuilder builtins)
-    {
-    }
-
     /// <summary>A JSON string literal of seeded text drawn from <paramref name="pieces"/> and random printable characters.</summary>
     protected static string Text(Random random, params string[] pieces)
     {
@@ -120,7 +115,6 @@ public abstract class BuiltinCallTarget : IFuzzTarget
         try
         {
             var engine = new RegoEngineBuilder()
-                .ConfigureBuiltins(this.Configure)
                 .AddModule("fuzz.rego", $"package {RegoProgramGenerator.Package}\n\nresult := {builtin}({args})\n")
                 .Build();
             return (engine.Prepare($"data.{RegoProgramGenerator.Package}.result"), null);

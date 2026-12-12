@@ -24,7 +24,7 @@ the case that runs it and what it does with each seed.
 | `json` | FUZ-004 | A JSON document read through `RegoJson`. |
 | `yaml` | FUZ-017 | A bundle `data.yaml` text read through `BundleReader`'s YAML data path. |
 | `bundle` | FUZ-017 | `{"files": {"<path>": "<text>"}}` written as a deterministic `.tar.gz`, `{"tarGzBase64": "..."}` (a mutated archive), or any other text read as the archive bytes; read through `BundleReader`. |
-| `regex`, `jsonPatch`, `jwt`, `crypto`, `schema` | FUZ-017 | A builtin call `{"builtin": "<name>", "args": [...]}` evaluated as `result := <name>(input.args[0], ...)` through the public engine; `jwt` and `crypto` add `OpaNet.Builtins.Crypto`, `schema` adds `OpaNet.Builtins.JsonSchema`. |
+| `regex`, `jsonPatch`, `jwt`, `crypto`, `schema` | FUZ-017 | A builtin call `{"builtin": "<name>", "args": [...]}` evaluated as `result := <name>(input.args[0], ...)` through the public engine's default registry, which already carries `OpaNet.Builtins.Crypto` (`jwt`, `crypto`) and `OpaNet.Builtins.JsonSchema` (`schema`). |
 | `dataPath` | FUZ-017 | `{"data": {...}, "ops": [{"op": "read" \| "write", "path", "value"}]}` run against `InMemoryStore`. |
 | `capabilities` | FUZ-017 | A `capabilities.json` text loaded with `Capabilities.Load`, then used to build an engine over a fixed module. |
 | `designerOptions` | FUZ-017 | An `appsettings.json` text bound to `DesignerOptions` the way the designer host binds its `Designer` section. |
