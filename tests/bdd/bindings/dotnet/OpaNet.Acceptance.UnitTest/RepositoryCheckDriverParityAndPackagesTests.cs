@@ -124,6 +124,19 @@ public sealed class RepositoryCheckDriverParityAndPackagesTests
     }
 
     [TestMethod]
+    public void Packages_TargetFramework_IgnoresBundledThirdPartyAssemblies()
+    {
+        using var tree = new TempDirFixture();
+        var assembly = File.ReadAllBytes(typeof(RepositoryCheckDriver).Assembly.Location);
+        Nupkg(tree, "OpaNet.Cli", ("tools/net10.0/any/OpaNet.Cli.dll", assembly), ("tools/net10.0/any/YamlDotNet.dll", "not an assembly"),
+            ("tools/net10.0/any/DotnetToolSettings.xml", ToolSettings));
+
+        var capture = Check(tree.Path, "check: packages\nargs: { packagesDirectory: ./packages, targetFrameworkAttribute: '.NETCoreApp,Version=v10.0' }");
+
+        capture.Value("findingCount").Should().Be(0L, string.Join("; ", Findings(capture).Select(Describe)));
+    }
+
+    [TestMethod]
     public void Packages_OnlySource_AllowsOtherPackagesButNotAMissingDependency()
     {
         using var tree = new TempDirFixture();

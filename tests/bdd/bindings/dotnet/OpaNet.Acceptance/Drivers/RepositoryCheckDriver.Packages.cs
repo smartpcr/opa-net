@@ -140,9 +140,11 @@ public sealed partial class RepositoryCheckDriver
                 Add(name, $"{name} carries {forbidden} output ({output})");
             }
 
+            // Only the package's own assembly and OpaNet* product assemblies: the tool package bundles its third-party
+            // dependencies (some netstandard), which do not carry the engine's TargetFrameworkAttribute.
             if (framework is not null)
             {
-                foreach (var dll in archive.Entries.Where(e => e.FullName.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)))
+                foreach (var dll in archive.Entries.Where(e => e.FullName.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) && IsProductAssembly(e.Name, id)))
                 {
                     using var stream = new MemoryStream();
                     using (var source = dll.Open())
@@ -194,6 +196,13 @@ public sealed partial class RepositoryCheckDriver
         }
 
         return findings;
+    }
+
+    private static bool IsProductAssembly(string fileName, string packageId)
+    {
+        var name = Path.GetFileNameWithoutExtension(fileName);
+        return string.Equals(name, packageId, StringComparison.OrdinalIgnoreCase)
+            || name == "OpaNet" || name.StartsWith("OpaNet.", StringComparison.Ordinal);
     }
 
     private static IEnumerable<string> ToolSettingsFindings(ZipArchive archive, string name, string toolDirectory)
