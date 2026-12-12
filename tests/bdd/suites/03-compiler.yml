@@ -599,7 +599,7 @@ tests:
   - name: cmp-008-resolve-cross-module-dependencies
     description: >-
       CMP-008 Resolve cross-module dependencies. OpaNet scenario(s): E2E-P3-07, E2E-P4-16, E2E-P5-05.
-    tags: [CMP-008, p0, E2E-P3-07, E2E-P4-16, E2E-P5-05, in-process, gate, existing, cover, pending, stage-h2]
+    tags: [CMP-008, p0, E2E-P3-07, E2E-P4-16, E2E-P5-05, in-process, gate, existing, cover, active, stage-h2]
     setup:
       - action: engine.build
         name: mixed
@@ -666,7 +666,7 @@ tests:
             isFalse: true
   - name: cmp-009-resolve-imported-packages
     description: 'CMP-009 Resolve imported packages. OpaNet scenario(s): E2E-P4-16, E2E-P2-06, PAR-ENG-03.'
-    tags: [CMP-009, p0, E2E-P4-16, E2E-P2-06, PAR-ENG-03, in-process, gate, existing, cover, pending, stage-h2]
+    tags: [CMP-009, p0, E2E-P4-16, E2E-P2-06, PAR-ENG-03, in-process, gate, existing, cover, active, stage-h2]
     steps:
       - given: the keywordrefs modules that "import data.foo.as as my_if" from "package foo"
         action: engine.build

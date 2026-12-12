@@ -31,8 +31,8 @@ stages:
       engine.build, engine.eval, engine.inspect, engine.dispose, compile.check, syntax.parse, syntax.format]
   - id: stage-h2
     kind: harness
-    status: open
-    closedIn: null
+    status: closed
+    closedIn: pr-170
     needs: [stage-h1]
     owes: 54
     provides: [conformance.run, golden.compare]
