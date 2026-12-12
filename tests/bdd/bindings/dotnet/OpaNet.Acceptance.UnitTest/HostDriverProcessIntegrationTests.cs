@@ -69,6 +69,37 @@ public sealed class HostDriverProcessIntegrationTests
         ((List<object?>)end.Value("leaks")!).Should().BeEmpty();
     }
 
+    [TestMethod]
+    public void ProcessMode_LeftRunning_IsStoppedByCaseEnd_WithNoLeak()
+    {
+        // Regression: case.end stopped (and released) the process, then its running check read the released
+        // Process and reported a leak ("No process is associated with this object").
+        this.Step("case.begin");
+        var started = this.Step("host.start", "mode: process");
+        started.Value("started").Should().Be(true, started.Value("error") as string);
+        var pid = (int)(long)started.Value("pid")!;
+        this.Step("host.request", "path: /healthz").Value("status").Should().Be(200L);
+
+        var end = this.Step("case.end");
+
+        ((List<object?>)end.Value("leaks")!).Should().BeEmpty();
+        end.Value("disposed").Should().Be(1L, "the host");
+        ProcessExited(pid).Should().BeTrue("case.end kills the host process tree");
+    }
+
+    private static bool ProcessExited(int pid)
+    {
+        try
+        {
+            using var process = System.Diagnostics.Process.GetProcessById(pid);
+            return process.HasExited;
+        }
+        catch (ArgumentException)
+        {
+            return true;
+        }
+    }
+
     private OrderedMap Step(string action, string yaml = "")
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));

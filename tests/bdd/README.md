@@ -524,11 +524,14 @@ Every suite runs `case.begin` in `beforeEach` and `case.end` in `afterEach` (the
   and stops it (a process tree is killed). `host.stop` `graceful` sends SIGTERM on Unix and kills after 30 s; on
   Windows, and with `kill`, it kills. It captures the closed shape `{ exitCode, durationMs }`.
 - `host.request` captures `{ status, headers, body, json, durationMs }`, `json` parsed only from a JSON content type;
-  header names are lower-case. It runs under `AcceptanceCase.TraceRequest`. `cancelAfterMs` that fires captures
-  `{ cancelled: true, durationMs }`.
+  header names keep the casing `HttpClient` reports (canonical for known headers, so suites read
+  `headers.Content-Type` and `headers.ETag`; lookups are case-sensitive). It runs under `AcceptanceCase.TraceRequest`.
+  `cancelAfterMs` that fires captures `{ cancelled: true, durationMs }`.
 - `host.lsp` opens the session `session` on first use (a WebSocket to `/lsp`, one JSON-RPC message per frame) and
   captures `{ result, error, notifications, closeCode }`, leaving out `error` on success and `closeCode` while the
-  session is open. A request from the server is answered with a null result. After a successful `shutdown` it sends
+  session is open. A request from the server is answered with a null result. `waitForNotification` before the
+  session's `initialize` fails the step at once (the server drops messages until then, so it would never arrive).
+  After a successful `shutdown` it sends
   `exit` and waits for the host's close (1000); the closed session is released.
 
 `HostDriverProcessIntegrationTests` (class `ci-only`) runs `mode: process` against the published host in

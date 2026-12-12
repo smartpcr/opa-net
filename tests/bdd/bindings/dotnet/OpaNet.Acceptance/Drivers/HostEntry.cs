@@ -95,18 +95,20 @@ public sealed class HostEntry : IAsyncDisposable
             }
         }
 
-        if (Interlocked.Exchange(ref this.stopped, 1) != 0)
+        if (this.Process is { } process)
         {
-            return this.Process?.ExitCode ?? 0;
+            // Idempotent: a repeat (host.stop, then case.end) gets the first stop's exit code.
+            Volatile.Write(ref this.stopped, 1);
+            return await process.StopAsync(kill, budget).ConfigureAwait(false);
         }
 
-        if (this.Server is { } server)
+        if (Interlocked.Exchange(ref this.stopped, 1) != 0)
         {
-            await server.DisposeAsync().ConfigureAwait(false);
             return 0;
         }
 
-        return await this.Process!.StopAsync(kill, budget).ConfigureAwait(false);
+        await this.Server!.DisposeAsync().ConfigureAwait(false);
+        return 0;
     }
 
     /// <inheritdoc/>
@@ -126,6 +128,12 @@ public sealed partial class DesignerHostProcess
     private readonly StringBuilder output = new();
     private readonly TaskCompletionSource<Uri> listening = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    // Guards the hand-over from the live Process to the recorded exit code: once StopAsync disposes the Process,
+    // HasExited and ExitCode answer from `exitCode`, so ResourceStack's running check after case.end stays valid.
+    private readonly object gate = new();
+    private int? exitCode;
+    private Task<int>? stopping;
+
     private DesignerHostProcess(Process process)
     {
         this.process = process;
@@ -134,14 +142,32 @@ public sealed partial class DesignerHostProcess
     /// <summary>Gets the address from the first <c>Now listening on:</c> line; faults when the process exits first.</summary>
     public Task<Uri> Listening => this.listening.Task;
 
-    /// <summary>Gets the process id.</summary>
-    public int Pid => this.process.Id;
+    /// <summary>Gets the process id, recorded when the process started.</summary>
+    public int Pid { get; private set; }
 
-    /// <summary>Gets whether the process has exited.</summary>
-    public bool HasExited => this.process.HasExited;
+    /// <summary>Gets whether the process has exited; stays <see langword="true"/> once <see cref="StopAsync"/> released it.</summary>
+    public bool HasExited
+    {
+        get
+        {
+            lock (this.gate)
+            {
+                return this.exitCode is not null || this.process.HasExited;
+            }
+        }
+    }
 
-    /// <summary>Gets the exit code; valid once <see cref="HasExited"/>.</summary>
-    public int ExitCode => this.process.ExitCode;
+    /// <summary>Gets the exit code; valid once <see cref="HasExited"/>, also after <see cref="StopAsync"/> released the process.</summary>
+    public int ExitCode
+    {
+        get
+        {
+            lock (this.gate)
+            {
+                return this.exitCode ?? this.process.ExitCode;
+            }
+        }
+    }
 
     /// <summary>Gets the output written so far, standard output and error interleaved.</summary>
     public string Output
@@ -187,8 +213,9 @@ public sealed partial class DesignerHostProcess
         process.OutputDataReceived += (_, e) => host.OnLine(e.Data);
         process.ErrorDataReceived += (_, e) => host.OnLine(e.Data);
         process.Exited += (_, _) => host.listening.TrySetException(
-            new InvalidOperationException($"the designer host exited with code {process.ExitCode} before it listened"));
+            new InvalidOperationException($"the designer host exited with code {ExitCodeOf(process)} before it listened"));
         process.Start();
+        host.Pid = process.Id;
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
         return host;
@@ -197,38 +224,17 @@ public sealed partial class DesignerHostProcess
     /// <summary>Stops the process: SIGTERM and up to <paramref name="budget"/> on Unix, then a kill.</summary>
     /// <param name="kill">Whether to kill at once. Windows has no console interrupt for a child, so it always kills.</param>
     /// <param name="budget">How long a graceful stop may take.</param>
-    /// <returns>The exit code.</returns>
-    public async Task<int> StopAsync(bool kill, TimeSpan budget)
+    /// <returns>The exit code. A second call, concurrent or later, returns the first call's result.</returns>
+    public Task<int> StopAsync(bool kill, TimeSpan budget)
     {
-        try
+        lock (this.gate)
         {
-            if (!this.process.HasExited)
+            if (this.stopping is null || this.stopping.IsFaulted)
             {
-                if (!kill && !OperatingSystem.IsWindows() && budget > TimeSpan.Zero && Kill(this.process.Id, SigTerm) == 0)
-                {
-                    using var wait = new CancellationTokenSource(budget);
-                    try
-                    {
-                        await this.process.WaitForExitAsync(wait.Token).ConfigureAwait(false);
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        // Did not stop in time; killed below.
-                    }
-                }
-
-                if (!this.process.HasExited)
-                {
-                    this.process.Kill(entireProcessTree: true);
-                }
+                this.stopping = this.StopCoreAsync(kill, budget);
             }
 
-            await this.process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
-            return this.process.ExitCode;
-        }
-        finally
-        {
-            this.process.Dispose();
+            return this.stopping;
         }
     }
 
@@ -241,6 +247,56 @@ public sealed partial class DesignerHostProcess
 
     [GeneratedRegex(@"Now listening on: (?<url>http://127\.0\.0\.1:[0-9]+)", RegexOptions.CultureInvariant)]
     private static partial Regex ListeningLine();
+
+    private async Task<int> StopCoreAsync(bool kill, TimeSpan budget)
+    {
+        await Task.Yield();
+        if (!this.process.HasExited)
+        {
+            if (!kill && !OperatingSystem.IsWindows() && budget > TimeSpan.Zero && Kill(this.Pid, SigTerm) == 0)
+            {
+                using var wait = new CancellationTokenSource(budget);
+                try
+                {
+                    await this.process.WaitForExitAsync(wait.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    // Did not stop in time; killed below.
+                }
+            }
+
+            if (!this.process.HasExited)
+            {
+                this.process.Kill(entireProcessTree: true);
+            }
+        }
+
+        await this.process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
+        var code = this.process.ExitCode;
+        lock (this.gate)
+        {
+            // Record the exit code before releasing the handle, so a reader holding the gate never sees a disposed
+            // Process without it; a failure above keeps the live Process for a retry.
+            this.exitCode = code;
+        }
+
+        this.process.Dispose();
+        return code;
+    }
+
+    // The Exited event runs under the Process's own lock, so it reads the code directly rather than through the gate.
+    private static string ExitCodeOf(Process process)
+    {
+        try
+        {
+            return process.ExitCode.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+        catch (InvalidOperationException)
+        {
+            return "(unknown)";
+        }
+    }
 
     private void OnLine(string? line)
     {

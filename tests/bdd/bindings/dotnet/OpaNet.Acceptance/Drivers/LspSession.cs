@@ -47,6 +47,9 @@ public sealed class LspSession : IAsyncDisposable
     /// <summary>Gets whether the socket has ended, by a close or a dropped connection.</summary>
     public bool Ended => this.receiving.IsCompleted;
 
+    /// <summary>Gets whether an <c>initialize</c> request on this session got a result.</summary>
+    public bool Initialized { get; private set; }
+
     /// <summary>
     /// Sends <paramref name="method"/> as a request (or a notification), and reads until its response arrives and, when
     /// <paramref name="waitFor"/> is given, until a notification of that method arrives. Every notification read on the
@@ -94,6 +97,11 @@ public sealed class LspSession : IAsyncDisposable
 
         var rest = this.Drain(id, notifications);
         response ??= rest;
+        if (id is not null && method == "initialize" && response?.Has("result") == true)
+        {
+            this.Initialized = true;
+        }
+
         return (response, notifications);
     }
 

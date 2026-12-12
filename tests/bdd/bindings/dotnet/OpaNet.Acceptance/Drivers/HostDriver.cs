@@ -177,10 +177,12 @@ public sealed class HostDriver : AcceptanceDriver
         {
             using var response = client.SendAsync(message, abort.Token).GetAwaiter().GetResult();
             var text = response.Content.ReadAsStringAsync(abort.Token).GetAwaiter().GetResult();
+            // Names keep the casing HttpClient reports (canonical for known headers: Content-Type, ETag), which is what
+            // suites look up (`get.headers.ETag`); OrderedMap keys are case-sensitive.
             var headers = new OrderedMap();
             foreach (var (name, values) in response.Headers.Concat(response.Content.Headers))
             {
-                headers.Set(name.ToLowerInvariant(), string.Join(", ", values));
+                headers.Set(name, string.Join(", ", values));
             }
 
             return Capture(
@@ -230,13 +232,20 @@ public sealed class HostDriver : AcceptanceDriver
             }
 
             var notification = step.Bool("notification") ?? false;
+            var waitFor = step.Text("waitForNotification");
+            if (waitFor is not null && !session.Initialized && method != "initialize")
+            {
+                // The server drops every message before initialize, so the wait could only end at the step timeout.
+                throw step.Fail($"LSP session '{name}' is not initialized, so '{waitFor}' would never arrive; send 'initialize' on it first");
+            }
+
             object? parameters;
             using (var json = step.Json("params"))
             {
                 parameters = json is null ? null : JsonText.Read(json.RootElement.GetRawText());
             }
 
-            var (response, notifications) = session.SendAsync(method, parameters, notification, step.Text("waitForNotification"), cancellation)
+            var (response, notifications) = session.SendAsync(method, parameters, notification, waitFor, cancellation)
                 .GetAwaiter().GetResult();
             if (!notification && response is null && !session.Ended)
             {

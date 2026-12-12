@@ -78,7 +78,7 @@ public sealed class HostDriverTests
         var health = this.Step("host.request", "path: /healthz");
 
         health.Value("status").Should().Be(200L);
-        ((OrderedMap)health.Value("headers")!).Value("content-type").Should().BeOfType<string>().Which.Should().Contain("application/json");
+        ((OrderedMap)health.Value("headers")!).Value("Content-Type").Should().BeOfType<string>().Which.Should().Contain("application/json");
         health.Value("body").Should().BeOfType<string>().Which.Should().Contain("\"status\"");
         var json = (OrderedMap)health.Value("json")!;
         json.Value("status").Should().Be("ok");
@@ -96,6 +96,47 @@ public sealed class HostDriverTests
         var end = this.Step("case.end");
         end.Value("disposed").Should().Be(2L, "the host and the workspace");
         ((List<object?>)end.Value("leaks")!).Should().BeEmpty();
+    }
+
+    [TestMethod]
+    public void Request_WorkspaceFile_CapturesHeaderNamesInTheCasingSuitesLookUp()
+    {
+        // 06-policy-management.yml pol-002 reads get.headers.Content-Type and get.headers.ETag; captures are
+        // case-sensitive maps, so a lower-cased name would read as absent.
+        this.Step("case.begin");
+        var workspace = (string)this.Step("fixture.workspace").Value("path")!;
+        this.Step("host.start", $"mode: testServer\nworkspaceRoot: '{workspace}'");
+        var put = this.Step("host.request", "method: PUT\npath: /api/v1/workspaces/ws1/files/example.rego\nbody: \"package example\\n\\nallow := true\\n\"");
+        put.Value("status").Should().Be(201L);
+
+        var get = this.Step("host.request", "path: /api/v1/workspaces/ws1/files/example.rego");
+
+        get.Value("status").Should().Be(200L);
+        var headers = (OrderedMap)get.Value("headers")!;
+        headers.Value("Content-Type").Should().BeOfType<string>().Which.Should().StartWith("text/plain");
+        headers.Value("ETag").Should().Be(((OrderedMap)put.Value("json")!).Value("etag"));
+        headers.Has("content-type").Should().BeFalse("names keep their HTTP casing");
+        headers.Has("etag").Should().BeFalse("names keep their HTTP casing");
+    }
+
+    [TestMethod]
+    public async Task ProcessHost_AfterDisposal_KeepsItsExitState_AndStopsOnlyOnce()
+    {
+        // Regression: disposal released the Process, then HostEntry.StillRunning (ResourceStack's running check) and a
+        // repeat stop read it and threw "No process is associated with this object", which case.end reported as a leak.
+        var process = DesignerHostProcess.Start(Path.Combine(this.root.Path, "absent.dll"), [], new Dictionary<string, string>());
+        await FluentActions.Awaiting(() => process.Listening).Should().ThrowAsync<InvalidOperationException>();
+        var entry = new HostEntry(process, new Uri("http://127.0.0.1:0/"), workspaceRoot: null);
+
+        await entry.DisposeAsync();
+
+        entry.StillRunning.Should().BeFalse();
+        process.HasExited.Should().BeTrue();
+        var code = process.ExitCode;
+        code.Should().NotBe(0, "dotnet cannot run an absent dll");
+        await entry.DisposeAsync();
+        (await entry.StopAsync(kill: false, TimeSpan.FromSeconds(1))).Should().Be(code);
+        (await process.StopAsync(kill: true, TimeSpan.Zero)).Should().Be(code);
     }
 
     [TestMethod]
@@ -119,6 +160,25 @@ public sealed class HostDriverTests
         this.Entry().Sessions.Should().BeEmpty("a closed session is released");
         var end = this.Step("case.end");
         ((List<object?>)end.Value("leaks")!).Should().BeEmpty();
+    }
+
+    [TestMethod]
+    public void Lsp_WaitForNotification_FailsFastBeforeInitialize_AndArrivesAfterIt()
+    {
+        // The server drops messages before initialize; waiting for publishDiagnostics then hung until the step timeout.
+        this.Step("case.begin");
+        this.Step("host.start");
+        const string DidOpen = "method: textDocument/didOpen\nnotification: true\nwaitForNotification: textDocument/publishDiagnostics\n"
+            + "params: { textDocument: { uri: 'file:///w/p.rego', languageId: rego, version: 1, text: \"package p\\n\\nx := \" } }";
+
+        this.Failing("host.lsp", DidOpen).Message.Should().Contain("not initialized").And.Contain("send 'initialize'");
+
+        this.Step("host.lsp", "method: initialize\nparams: { capabilities: {} }");
+        this.Step("host.lsp", "method: initialized\nnotification: true\nparams: {}");
+        var opened = this.Step("host.lsp", DidOpen);
+
+        ((List<object?>)opened.Value("notifications")!).OfType<OrderedMap>()
+            .Should().Contain(n => (string?)n.Value("method") == "textDocument/publishDiagnostics");
     }
 
     [TestMethod]
