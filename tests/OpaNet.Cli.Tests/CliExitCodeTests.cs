@@ -335,6 +335,63 @@ public sealed class CliExitCodeTests
         files.FileExists("out.tar.gz").Should().BeFalse();
     }
 
+    [TestMethod]
+    public void Eval_ZeroByteBundleArchive_NamesTheBundleCodeOnStderr()
+    {
+        var files = new InMemoryFileSystemView(new Dictionary<string, string> { ["empty.tar.gz"] = string.Empty });
+        var console = new StringConsole();
+
+        var exit = CliApp.Run(["eval", "-b", "empty.tar.gz", "data.x.allow"], console, files);
+
+        exit.Should().Be(ExitCodes.Error);
+        console.StdOut.Should().BeEmpty();
+        console.StdErr.Should().StartWith("error: opanet_invalid_bundle: ").And.Contain("is not a valid .tar.gz");
+    }
+
+    [TestMethod]
+    public void Parse_JsonFormat_WritesTheErrorsAsOpasJsonReportToStderr()
+    {
+        var files = new InMemoryFileSystemView(new Dictionary<string, string> { ["p.rego"] = "package p\n\nevery := 1\n" });
+        var console = new StringConsole();
+
+        var exit = CliApp.Run(["parse", "--format", "json", "--rego-version", "1", "p.rego"], console, files);
+
+        exit.Should().Be(ExitCodes.Error);
+        console.StdOut.Should().BeEmpty();
+        using var report = System.Text.Json.JsonDocument.Parse(console.StdErr);
+        var error = report.RootElement.GetProperty("errors").EnumerateArray().Should().ContainSingle().Subject;
+        error.GetProperty("code").GetString().Should().Be("rego_parse_error");
+        error.GetProperty("location").GetProperty("row").GetInt32().Should().Be(3);
+        error.GetProperty("location").GetProperty("col").GetInt32().Should().Be(1);
+        error.GetProperty("details").GetProperty("line").GetString().Should().Be("every := 1");
+        error.GetProperty("details").GetProperty("idx").GetInt32().Should().Be(0);
+    }
+
+    [TestMethod]
+    public void Check_JsonFormat_EscapesTheRecursionMessageAsGoAndWritesNoDetails()
+    {
+        var files = new InMemoryFileSystemView(new Dictionary<string, string> { ["x.rego"] = "package x\n\np if q\n\nq if p\n" });
+        var console = new StringConsole();
+
+        var exit = CliApp.Run(["check", "--format", "json", "x.rego"], console, files);
+
+        exit.Should().Be(ExitCodes.Error);
+        console.StdErr.Should().Contain("rego_recursion_error").And.Contain("data.x.p -\\u003e data.x.q").And.NotContain("->");
+        console.StdErr.Should().NotContain("\"details\"");
+    }
+
+    [TestMethod]
+    [DataRow("a<b>c&d", "\"a\\u003cb\\u003ec\\u0026d\"")]
+    [DataRow("line\u2028para\u2029end", "\"line\\u2028para\\u2029end\"")]
+    [DataRow("q\"b\\t\tn\nr\rc\u0001", "\"q\\\"b\\\\t\\tn\\nr\\rc\\u0001\"")]
+    [DataRow("caf\u00e9 \ud83d\ude00", "\"caf\u00e9 \ud83d\ude00\"")]
+    public void GoJsonString_EscapesAsGoJsonMarshal(string value, string expected) =>
+        OutputWriter.GoJsonString(value).Should().Be(expected);
+
+    [TestMethod]
+    public void GoJsonString_WritesALoneSurrogateAsTheReplacementCharacter() =>
+        OutputWriter.GoJsonString("lone \ud83d").Should().Be("\"lone \\ufffd\"");
+
     private static (int Exit, string StdOut, string StdErr) Run(string[] args)
     {
         var console = new StringConsole();

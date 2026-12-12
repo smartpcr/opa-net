@@ -41,7 +41,7 @@ stages:
     status: open
     closedIn: null
     needs: [stage-h1]
-    owes: 43
+    owes: 41
     provides: [cli.run, bundle.write, bundle.read, bundle.sign, bundle.applyDelta, fixture.keys, fixture.certificates,
       fixture.jwt, fixture.patchJson]
   - id: stage-h4
@@ -178,16 +178,16 @@ stages:
     status: open
     closedIn: null
     needs: [stage-h2, stage-h3, stage-h4]
-    owes: 12
-    cases: [BND-035, CLI-009, CLI-011, CLI-012, CLI-013, CLI-015, CLI-016, CMP-011, PAR-003, PAR-011, PAR-012, REGO-040]
+    owes: 13
+    cases: [BND-035, CLI-009, CLI-011, CLI-012, CLI-013, CLI-015, CLI-016, CMP-011, PAR-003, PAR-011, PAR-012, REGO-040, CMP-006]
   - id: stage-pg-21
     kind: product
     status: open
     closedIn: null
     needs: [stage-h2, stage-h3, stage-h5]
-    owes: 16
+    owes: 17
     cases: [BND-006, BND-009, BND-013, BND-022, BND-023, BND-024, BND-025, BND-026, BND-027, CPT-010, CPT-014, CPT-017,
-      FUZ-007, FUZ-008, SEC-015, CMP-020]
+      FUZ-007, FUZ-008, SEC-015, CMP-020, BND-010]
   - id: stage-pg-22
     kind: product
     status: open

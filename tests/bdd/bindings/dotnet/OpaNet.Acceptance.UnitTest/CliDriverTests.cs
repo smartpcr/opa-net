@@ -83,6 +83,22 @@ public sealed class CliDriverTests
         capture.Value("json").Should().BeNull();
     }
 
+    // opa check --format json writes its report to stderr; stderrJson parses it, as json parses stdout.
+    [TestMethod]
+    public void Run_CheckJsonReport_IsParsedFromStderr()
+    {
+        var (run, context) = Begin();
+        var request = FakeActionRequest.For("cli.run", "args: [check, --format, json, bad.rego]", run);
+
+        var capture = new CliDriver(context, ServiceSeams.Default())
+            .Run(StepReader.For(request), new Dictionary<string, string> { ["bad.rego"] = "package b\n\np if { x > 1 }\n" });
+
+        capture.Value("exitCode").Should().Be(1L);
+        capture.Value("json").Should().BeNull();
+        var errors = (List<object?>)((OrderedMap)capture.Value("stderrJson")!).Value("errors")!;
+        ((OrderedMap)errors[0]!).Value("code").Should().Be("rego_unsafe_var_error");
+    }
+
     [TestMethod]
     public void Run_NonStringEnvValue_FailsTheStep()
     {

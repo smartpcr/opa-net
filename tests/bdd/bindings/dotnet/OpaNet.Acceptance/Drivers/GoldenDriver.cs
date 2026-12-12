@@ -85,12 +85,25 @@ public sealed class GoldenDriver : AcceptanceDriver
         var golden = this.Resolve(step, kind, name);
         var comparison = actual is string text
             ? GoldenComparer.Compare(golden, Utf8.GetBytes(text), normalize)
-            : CompareJson(step, name, golden, actual, normalize);
+            : AsCommandOutcome(golden, actual) is { } outcome
+                ? GoldenComparer.Compare(golden, Utf8.GetBytes(outcome), normalize)
+                : CompareJson(step, name, golden, actual, normalize);
         return CaptureBuilder.For(step.Action)
             .Set("match", comparison.Match)
             .Set("diff", comparison.Diff)
             .Build();
     }
+
+    // A cli.run capture against a golden in opa's "stream": "all" layout (exit, stdout, stderr) is written in that
+    // layout and compared as text; null for anything else.
+    private static string? AsCommandOutcome(byte[] golden, object? actual) =>
+        actual is OrderedMap map
+            && golden.AsSpan().StartsWith("exit: "u8)
+            && map.Value("exitCode") is long exitCode
+            && map.Value("stdout") is string stdout
+            && map.Value("stderr") is string stderr
+            ? GoldenEntry.FormatAll((int)exitCode, stdout, stderr)
+            : null;
 
     private static IReadOnlyList<GoldenNormalization> ReadNormalize(StepReader step)
     {

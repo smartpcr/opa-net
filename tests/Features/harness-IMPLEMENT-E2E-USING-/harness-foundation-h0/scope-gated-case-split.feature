@@ -9,7 +9,8 @@ Feature: harness_foundation_h0_scope_gated_case_split
     totals (709 cases, 206 owed by the harness, H1..H6 33/58/42/48/15/10) therefore land as 708 and 205
     (33/58/43/47/14/10): WASM-013 leaves H5, and BND-010 derives H3 rather than the provisional H4 once its server steps
     are gone. Stage 2.4 then moved SEC-027, CMP-014 and EVA-007 from H1 to product stages under HC-23 (table 7.1), so the
-    ledger holds 198 harness cases (30/54/43/47/14/10) and 133 product cases.
+    ledger held 198 harness cases (30/54/43/47/14/10) and 133 product cases. Stage 4.4 then moved BND-010's remainder (D-23 (a))
+    and CMP-006 (D-29 (b5)) from H3 to stage-pg-21 and stage-pg-20, so it holds 196 (30/54/41/47/14/10) and 135.
     Gate provisioning: no docker and no service. Every scenario reads the checked-out tests/bdd and
     docs/test-scenarios/implementation.md, read-only (service:repo-tree). The built OpaNet.Acceptance binding (its Ledger
     types and LedgerCommand.Run, the code behind `suiterun ledger`) is loaded from OpaNet.Acceptance.MsTest's output
@@ -65,11 +66,11 @@ Feature: harness_foundation_h0_scope_gated_case_split
         When "suiterun ledger check" runs over the checked-out repository and the stage tags are counted
         Then the ledger check exits 0 with no errors
         And each stage's "owes" in the stage ledger equals the number of cases carrying its tag
-        And the harness stages' "owes" sum to 198, which equals the number of cases carrying a harness stage tag
-        And the harness owes "30/54/43/47/14/10" are the pre-split owes "29/58/39/40/14/10" plus the remainder stages of the split ids, less the HC-23 moves "SEC-027, CMP-014, EVA-007" out of "stage-h1" and "BLT-016, REGO-026, REGO-023, CMP-020" out of "stage-h2"
+        And the harness stages' "owes" sum to 196, which equals the number of cases carrying a harness stage tag
+        And the harness owes "30/54/41/47/14/10" are the pre-split owes "29/58/39/40/14/10" plus the remainder stages of the split ids, less the HC-23 moves "SEC-027, CMP-014, EVA-007" out of "stage-h1", "BLT-016, REGO-026, REGO-023, CMP-020" out of "stage-h2" and "BND-010, CMP-006" out of "stage-h3"
         And the plan's provisional owes "33/58/42/48/15/10" are the pre-split owes plus the provisional stages of the split ids, 206 in all
-        And the 198 owed are the provisional 206 less the split ids without a remainder, "WASM-013", which no stage owes, and less the HC-23 moves
-        And the suites hold 708 cases, with 133 owed by product stages, 72 "defer" and 305 "out", the Total row of table 7.1 in "docs/test-scenarios/implementation.md"
+        And the 196 owed are the provisional 206 less the split ids without a remainder, "WASM-013", which no stage owes, and less the HC-23 moves
+        And the suites hold 708 cases, with 135 owed by product stages, 72 "defer" and 305 "out", the Total row of table 7.1 in "docs/test-scenarios/implementation.md"
         And "stage-pg-25, stage-pg-28, stage-pg-29, stage-pg-32" stay in the stage ledger with "owes" 0 and no cases
         And "stage-pg-21" lists "BND-026, SEC-015" among its cases
         And LedgerTests "SplitLedgerTotals_MatchStagesYaml" passes over the checked-out tree

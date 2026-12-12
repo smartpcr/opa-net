@@ -163,6 +163,14 @@ public static class RegoJson
         writer.WriteStartArray();
         foreach (var item in items)
         {
+            if (item is RegoNumber number && writer.Options.Indented)
+            {
+                // WriteRawValue skips the newline and indent an indented array element gets, so write them here.
+                var indent = new string(writer.Options.IndentCharacter, writer.CurrentDepth * writer.Options.IndentSize);
+                writer.WriteRawValue(writer.Options.NewLine + indent + number.ToString(), skipInputValidation: true);
+                continue;
+            }
+
             Write(writer, item);
         }
 

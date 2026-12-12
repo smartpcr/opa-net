@@ -104,12 +104,6 @@
       "reason": "opanet eval has no --explain or --var-values option (OBS-019, PAR-CLI-03; Stage 4.4 switch-on)"
     },
     {
-      "golden": "parse-errors/broken.json",
-      "case": "par-011-report-accurate-error-location",
-      "stage": "stage-pg-20",
-      "reason": "opanet parse --format json writes its errors as text, not as opa's JSON report; parse error output is PG-20's (D-29 fact 4)"
-    },
-    {
       "golden": "parse-errors/comments.json",
       "case": "par-003-parse-empty-policy",
       "stage": "stage-pg-20",
@@ -144,30 +138,6 @@
       "case": "par-011-report-accurate-error-location",
       "stage": "stage-pg-20",
       "reason": "opanet parse --format json writes its errors as text, not as opa's JSON report; parse error output is PG-20's (D-29 fact 4)"
-    },
-    {
-      "golden": "parse-reserved-every-v1.json",
-      "case": "par-009-parse-reserved-keywords",
-      "stage": "stage-h3",
-      "reason": "opanet parse --format json writes its errors as text, not as opa's JSON report with details{line, idx} (D-29 (b3), (b4); Stage 4.4)"
-    },
-    {
-      "golden": "parse-reserved-every-v2.json",
-      "case": "par-009-parse-reserved-keywords",
-      "stage": "stage-h3",
-      "reason": "opanet parse --format json writes its errors as text, not as opa's JSON report with details{line, idx} (D-29 (b3), (b4); Stage 4.4)"
-    },
-    {
-      "golden": "parse-reserved-in-v1.json",
-      "case": "par-009-parse-reserved-keywords",
-      "stage": "stage-h3",
-      "reason": "opanet parse --format json writes its errors as text, not as opa's JSON report with details{line, idx} (D-29 (b3), (b4); Stage 4.4)"
-    },
-    {
-      "golden": "parse-reserved-or-v2.json",
-      "case": "par-009-parse-reserved-keywords",
-      "stage": "stage-h3",
-      "reason": "opanet parse --format json writes its errors as text, not as opa's JSON report with details{line, idx} (D-29 (b3), (b4); Stage 4.4)"
     },
     {
       "golden": "parse-v1-bare-body.json",

@@ -134,14 +134,14 @@ tests:
             equals: rego_unsafe_var_error
           - var: scope.errors.0.message
             equals: var x is unsafe
-      - and: opanet check on the same file exits 1 with rego_unsafe_var_error on stdout (E2E-P5-07)
+      - and: opanet check on the same file exits 1 with rego_unsafe_var_error on stderr (E2E-P5-07)
         action: cli.run
         args: [check, x.rego]
         captureAs: cli
         asserts:
           - var: cli.exitCode
             equals: 1
-          - var: cli.stdout
+          - var: cli.stderr
             contains: rego_unsafe_var_error
   - name: cmp-003-detect-recursive-rules
     description: 'CMP-003 Detect recursive rules. OpaNet scenario(s): E2E-P3-04.'
@@ -249,7 +249,7 @@ tests:
         action: golden.compare
         kind: check
         name: ${row.set}.json
-        actual: ${capture.check.stdout}
+        actual: ${capture.check.stderr}
         normalize: [paths]
         captureAs: gold
         asserts:
@@ -380,7 +380,7 @@ tests:
     description: >-
       CMP-006 Detect invalid function arguments. OpaNet scenario(s): PAR-LANG-14, E2E-P3-04, E2E-P3-02, E2E-P4-10. Each row
       copies its committed module from testdata/opa-1.23.0/cli/compile-errors/<set>.
-    tags: [CMP-006, p0, PAR-LANG-14, E2E-P3-04, E2E-P3-02, E2E-P4-10, golden, gate, new, cover, pending, stage-h3]
+    tags: [CMP-006, p0, PAR-LANG-14, E2E-P3-04, E2E-P3-02, E2E-P4-10, golden, gate, new, cover, pending, stage-pg-20]
     examples:
       - rule: p := count(1)
         set: args-count-type
@@ -902,13 +902,13 @@ tests:
         asserts:
           - var: cli.exitCode
             equals: 1
-          - var: cli.json.errors
+          - var: cli.stderrJson.errors
             count: 1
-          - var: cli.json.errors.0.code
+          - var: cli.stderrJson.errors.0.code
             equals: rego_type_error
-          - var: cli.json.errors.0.location.file
+          - var: cli.stderrJson.errors.0.location.file
             endsWith: policy/age.rego
-          - var: cli.json.errors.0.location.row
+          - var: cli.stderrJson.errors.0.location.row
             equals: 2
       - and: 'a schema whose user property is {"$ref": "#/definitions/user"} types input.user.role as string (E2E-P3-12)'
         action: compile.check
@@ -938,13 +938,20 @@ tests:
               user:
                 $ref: '#/definitions/user'
         captureAs: ref
+        why: >-
+          opa 1.23.0 reports the mismatch as "match error" with the detail lines "left  : string" and "right : number",
+          as for CMP-007, so the resolved string type is asserted on the details, not the message.
         asserts:
           - var: ref.ok
             isFalse: true
           - var: ref.errors.0.code
             equals: rego_type_error
           - var: ref.errors.0.message
-            contains: string
+            equals: match error
+          - var: ref.errors.0.details.0
+            equals: 'left  : string'
+          - var: ref.errors.0.details.1
+            equals: 'right : number'
   - name: cmp-013-strict-compilation-mode
     description: 'CMP-013 Strict compilation mode. OpaNet scenario(s): PAR-LANG-02, PAR-CLI-05.'
     tags: [CMP-013, p1, PAR-LANG-02, PAR-CLI-05, golden, gate, planned, cover, pending, stage-pg-18]

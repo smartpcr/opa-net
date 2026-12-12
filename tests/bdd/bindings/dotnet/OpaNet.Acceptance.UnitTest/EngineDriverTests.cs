@@ -156,15 +156,13 @@ public sealed class EngineDriverTests
         act.Should().Throw<ActionException>().Which.Message.Should().Contain(message);
     }
 
-    // Folders and YAML data fail the step until the switch-on stage that first reaches them adds them (D-17 (g)).
+    // Directory and YAML data fail the step until the switch-on stage that first reaches them adds them (D-17 (g)).
     [TestMethod]
-    [DataRow("modulePaths: [policy]", "'modulePaths': policy is a folder")]
     [DataRow("dataPaths: [data]", "'dataPaths': data is a directory or YAML file")]
     [DataRow("dataPaths: [data.yaml]", "'dataPaths': data.yaml is a directory or YAML file")]
     public void Build_FolderOrYamlPaths_FailTheStep(string yaml, string message)
     {
         using var temp = new TempDirFixture();
-        Directory.CreateDirectory(Path.Combine(temp.Path, "policy"));
         Directory.CreateDirectory(Path.Combine(temp.Path, "data"));
         File.WriteAllText(Path.Combine(temp.Path, "data.yaml"), "a: 1\n");
         var (run, context) = Begin();
@@ -173,6 +171,29 @@ public sealed class EngineDriverTests
         var act = () => Step(run, "engine.build", yaml);
 
         act.Should().Throw<ActionException>().Which.Message.Should().Contain(message);
+    }
+
+    // A folder loads every .rego file below it, named as opa names it (D-17 (g), CMP-004).
+    [TestMethod]
+    public void Build_FolderModulePath_LoadsEachRegoFileNamedByTheFolderPath()
+    {
+        using var temp = new TempDirFixture();
+        Directory.CreateDirectory(Path.Combine(temp.Path, "set", "sub"));
+        File.WriteAllText(Path.Combine(temp.Path, "set", "a.rego"), "package a\np if data.b.q\n");
+        File.WriteAllText(Path.Combine(temp.Path, "set", "sub", "b.rego"), "package b\nq := true\n");
+        File.WriteAllText(Path.Combine(temp.Path, "set", "notes.txt"), "not rego\n");
+        var (run, context) = Begin();
+        context.AddWorkspace(temp.Path, _ => { });
+
+        var built = Step(run, "engine.build", "modulePaths: [set]");
+        built.Value("ok").Should().Be(true);
+        var evaluated = Step(run, "engine.eval", "query: data.a.p");
+        evaluated.Value("defined").Should().Be(true);
+
+        var twice = Step(run, "engine.build", "name: twice\nmodulePaths: [set]\nmodules:\n  set/sub/b.rego: \"package b\\nq := true\\n\"");
+        twice.Value("ok").Should().Be(false);
+        ((OrderedMap)((List<object?>)twice.Value("errors")!)[0]!).Value("message")
+            .Should().Be("A module named 'set/sub/b.rego' was already added.");
     }
 
     // The facade always type-checks annotations; the catalog default (false) is refused only where it would differ.

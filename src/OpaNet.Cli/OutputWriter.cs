@@ -55,7 +55,11 @@ internal static class OutputWriter
         return Write(w => WriteResults(w, results));
     }
 
-    /// <summary>Writes <c>{"errors": [{"message", "code", "location"}]}</c>.</summary>
+    /// <summary>
+    /// Writes <c>{"errors": [{"message", "code", "location", "details"}]}</c> as opa writes its error reports: strings
+    /// escaped as Go's <c>json.Marshal</c> escapes them, and <c>details</c> only for a parse error carrying the
+    /// parser's source line and caret (<see cref="WithParseDetails"/>).
+    /// </summary>
     public static string JsonErrors(IEnumerable<Diagnostic> errors) => Write(w =>
     {
         w.WriteStartObject();
@@ -63,15 +67,26 @@ internal static class OutputWriter
         foreach (var error in errors)
         {
             w.WriteStartObject();
-            w.WriteString("message", error.Message);
-            w.WriteString("code", error.Code);
+            w.WritePropertyName("message");
+            w.WriteRawValue(GoJsonString(error.Message), skipInputValidation: true);
+            w.WritePropertyName("code");
+            w.WriteRawValue(GoJsonString(error.Code), skipInputValidation: true);
             if (error.Location is { } location)
             {
                 w.WriteStartObject("location");
-                w.WriteString("file", location.File);
+                w.WritePropertyName("file");
+                w.WriteRawValue(GoJsonString(location.File), skipInputValidation: true);
                 w.WriteNumber("row", location.Row);
                 w.WriteNumber("col", location.Col);
                 w.WriteEndObject();
+                if (ParseDetail(error, location) is var (line, idx))
+                {
+                    w.WriteStartObject("details");
+                    w.WritePropertyName("line");
+                    w.WriteRawValue(GoJsonString(line), skipInputValidation: true);
+                    w.WriteNumber("idx", idx);
+                    w.WriteEndObject();
+                }
             }
 
             w.WriteEndObject();
@@ -80,6 +95,50 @@ internal static class OutputWriter
         w.WriteEndArray();
         w.WriteEndObject();
     });
+
+    /// <summary>
+    /// Quotes <paramref name="value"/> as Go's <c>json.Marshal</c> does: <c>"</c>, <c>\</c> and control characters
+    /// escaped (<c>\b \f \n \r \t</c> short), <c>&lt;</c>, <c>&gt;</c>, <c>&amp;</c>, U+2028 and U+2029 as
+    /// <c>\u00XX</c>/<c>\u20XX</c>, a lone surrogate as <c>\ufffd</c>, and every other character as itself.
+    /// </summary>
+    public static string GoJsonString(string value)
+    {
+        var builder = new StringBuilder(value.Length + 2).Append('"');
+        for (var i = 0; i < value.Length; i++)
+        {
+            var c = value[i];
+            switch (c)
+            {
+                case '"': builder.Append("\\\""); break;
+                case '\\': builder.Append("\\\\"); break;
+                case '\b': builder.Append("\\b"); break;
+                case '\f': builder.Append("\\f"); break;
+                case '\n': builder.Append("\\n"); break;
+                case '\r': builder.Append("\\r"); break;
+                case '\t': builder.Append("\\t"); break;
+                case < ' ' or '<' or '>' or '&' or '\u2028' or '\u2029':
+                    builder.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
+                    break;
+                default:
+                    if (char.IsHighSurrogate(c) && i + 1 < value.Length && char.IsLowSurrogate(value[i + 1]))
+                    {
+                        builder.Append(c).Append(value[++i]);
+                    }
+                    else if (char.IsSurrogate(c))
+                    {
+                        builder.Append("\\ufffd");
+                    }
+                    else
+                    {
+                        builder.Append(c);
+                    }
+
+                    break;
+            }
+        }
+
+        return builder.Append('"').ToString();
+    }
 
     /// <summary>Formats errors as Go's <c>ast.Errors</c> / <c>loader.Errors</c> <c>Error()</c> text.</summary>
     public static string ErrorText(IReadOnlyList<Diagnostic> errors, bool duringLoading)
@@ -92,6 +151,21 @@ internal static class OutputWriter
 
     /// <summary>Replaces <c>\r\n</c> with <c>\n</c>.</summary>
     public static string NormalizeNewLines(string text) => text.Replace("\r\n", "\n", StringComparison.Ordinal);
+
+    // opa's ParserErrorDetail {line, idx}: the source line as written and the error's index in it. The details of
+    // WithParseDetails hold that line without its leading tabs and a caret under the error, so the tabs it removed are
+    // the columns before the error that the caret line does not indent.
+    private static (string Line, int Idx)? ParseDetail(Diagnostic error, Location location)
+    {
+        if (error.Code != DiagnosticCodes.ParseError || location.Col < 1
+            || error.Details is not [var line, var caret] || caret.TrimStart(' ') != "^")
+        {
+            return null;
+        }
+
+        var tabs = Math.Max(location.Col - caret.Length, 0);
+        return (new string('\t', tabs) + line, location.Col - 1);
+    }
 
     /// <summary>
     /// Attaches upstream <c>ParserErrorDetail.Lines()</c> to parse errors without details: the offending source line

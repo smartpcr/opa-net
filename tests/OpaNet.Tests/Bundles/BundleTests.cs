@@ -292,6 +292,42 @@ public sealed class BundleTests
     }
 
     [TestMethod]
+    [Timeout(5000)]
+    public void Read_DataYamlAliasBomb_FailsFastAsAnInvalidBundle()
+    {
+        var yaml = new System.Text.StringBuilder("a: &a [x, x, x, x, x, x, x, x, x, x]\n");
+        for (var level = 'b'; level <= 'j'; level++)
+        {
+            var previous = (char)(level - 1);
+            yaml.Append($"{level}: &{level} [{string.Join(", ", Enumerable.Repeat($"*{previous}", 10))}]\n");
+        }
+
+        var act = () => BundleReader.Read(Files(("x/x.rego", "package x\n\nok := true\n"), ("y/data.yaml", yaml.ToString())));
+
+        act.Should().Throw<RegoBundleException>()
+            .Where(ex => ex.Code == RegoBundleException.InvalidBundleCode)
+            .WithMessage("*y/data.yaml*YAML alias expansion*");
+    }
+
+    [TestMethod]
+    public void Read_DataYamlLargeAliasFreeSequence_Loads()
+    {
+        var yaml = "s: [" + string.Join(", ", Enumerable.Range(0, 200_000)) + "]\n";
+
+        var data = BundleReader.Read(Files(("data.yaml", yaml))).Data;
+
+        ((RegoArray)((RegoObject)data).Get("s")!).Count.Should().Be(200_000);
+    }
+
+    [TestMethod]
+    public void Read_DataYamlAnchorAliasedThreeTimes_Loads()
+    {
+        var source = Files(("data.yaml", "a: &a [1, 2, 3]\nb: [*a, *a, *a]\n"));
+
+        RegoJson.ToJsonString(BundleReader.Read(source).Data).Should().Be("""{"a":[1,2,3],"b":[[1,2,3],[1,2,3],[1,2,3]]}""");
+    }
+
+    [TestMethod]
     public void ResolveInside_AcceptsDescendantsOfVolumeAndDirectoryRoots()
     {
         var sep = Path.DirectorySeparatorChar;

@@ -159,6 +159,8 @@ tests:
           - name: e2
           - name: e3
         captureAs: engines
+      - and: each of the three builds succeeded
+        action: core.noop
         asserts:
           - var: engines
             count: 3

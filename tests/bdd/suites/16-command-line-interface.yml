@@ -199,13 +199,13 @@ tests:
         asserts:
           - var: check.exitCode
             equals: 1
-          - var: check.json.errors
+          - var: check.stderrJson.errors
             count: 1
-          - var: check.json.errors.0.code
+          - var: check.stderrJson.errors.0.code
             equals: rego_type_error
-          - var: check.json.errors.0.location.file
+          - var: check.stderrJson.errors.0.location.file
             endsWith: age.rego
-          - var: check.json.errors.0.location.row
+          - var: check.stderrJson.errors.0.location.row
             equals: 2
       - and: '"opanet check policy/" with an added unsafe-variable file'
         action: fixture.writeFiles
@@ -223,7 +223,7 @@ tests:
         asserts:
           - var: unsafe.exitCode
             equals: 1
-          - var: unsafe.stdout
+          - var: unsafe.stderr
             contains: rego_unsafe_var_error
   - name: cli-006-opa-fmt
     description: >-
@@ -564,10 +564,11 @@ tests:
       - given: '"authz.rego" in an in-memory file view'
         action: fixture.copy
         from: testdata/opa-1.23.0/cli/policy/authz.rego
-        to: authz.rego
-      - when: '"opanet parse --format json authz.rego" runs'
+        to: policy/authz.rego
+      - when: '"opanet parse --format json --rego-version 1 policy/authz.rego" runs'
+        why: opa 1.23.0 parses at v1 by default and generated the golden from policy/authz.rego; opanet defaults to v2.
         action: cli.run
-        args: [parse, --format, json, authz.rego]
+        args: [parse, --format, json, --rego-version, '1', policy/authz.rego]
         captureAs: parse
       - then: stdout equals "goldens/cli/parse-authz.json"
         action: golden.compare
@@ -1181,7 +1182,7 @@ tests:
         text: opanet_invalid_rego_version
       - args: check policy/ bad.rego
         exit: 1
-        stream: stdout
+        stream: stderr
         text: rego_unsafe_var_error
       - args: eval -d policy/ data.authz.allow --capabilities caps/opa-1.23.0.json
         exit: 2

@@ -155,7 +155,7 @@ actions:
       - { name: depth, type: integer, description: 'Nesting depth for JSON or rule chains.' }
       - { name: count, type: integer }
       - { name: shape, type: object, description: 'Kind-specific options, such as { arrays: true } or { package: x }.' }
-      - { name: path, type: string, description: 'Relative path to write to; nothing is written when absent.' }
+      - { name: path, type: string, description: 'Relative path to write to; nothing is written when absent. For policySet (shape { source: benchmark }), the folder its files go into.' }
     captures:
       type: object
       additionalProperties: true
@@ -493,7 +493,7 @@ actions:
     params:
       - { name: kind, type: string, required: true, enum: [parse, fmt, eval, cli, check, build, inspect, deps, capabilities, trace, test, coverage, plan, partial, lsp, bundle, differential, error] }
       - { name: name, type: string, required: true, description: 'The golden''s name within its kind.' }
-      - { name: actual, type: any, required: true, description: 'Usually ${capture.<step>.stdout} or a captured value.' }
+      - { name: actual, type: any, required: true, description: 'Usually ${capture.<step>.stdout} or a captured value. A whole cli.run capture against a golden in the exit/stdout/stderr layout is compared in that layout.' }
       - { name: normalize, type: array, items: { type: string, enum: [paths, newlines, timings, versions, generatedVars, order] } }
     captures:
       type: object
@@ -523,6 +523,7 @@ actions:
         stdout: { type: string }
         stderr: { type: string }
         json: { type: any, description: 'stdout parsed as JSON when it is JSON.' }
+        stderrJson: { type: any, description: 'stderr parsed as JSON when it is JSON, such as the check --format json report opa writes there.' }
 
   - name: cli.start
     summary: Starts an opanet command in-process in the background, for commands that keep running such as test --watch.

@@ -595,7 +595,7 @@ tests:
       BND-010 Validate bundle revision. OpaNet scenario(s): E2E-P5-02, PAR-BND-06. Locally, "opanet build --revision" sets
       the manifest revision and BundleReader round-trips it. Split under ID-10: the server bundle polling, the published
       revision and the status report (PAR-CP-02, PAR-OBS-10) are the out case bnd-010-validate-bundle-revision-scope-gated.
-    tags: [BND-010, p0, E2E-P5-02, PAR-BND-06, local-fs, gate, planned, cover, pending, stage-h3]
+    tags: [BND-010, p0, E2E-P5-02, PAR-BND-06, local-fs, gate, planned, cover, pending, stage-pg-21]
     steps:
       - given: a workspace
         action: fixture.workspace

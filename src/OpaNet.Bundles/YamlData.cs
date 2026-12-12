@@ -32,7 +32,7 @@ internal static partial class YamlData
             return stream.Documents.Count switch
             {
                 0 => RegoNull.Instance,
-                1 => ToValue(stream.Documents[0].RootNode, new HashSet<YamlNode>(ReferenceEqualityComparer.Instance)),
+                1 => ToValue(stream.Documents[0].RootNode, new Expansion()),
                 _ => throw new InvalidDataException("expected a single YAML document"),
             };
         }
@@ -42,10 +42,13 @@ internal static partial class YamlData
         }
     }
 
-    // `active` holds the collections on the current traversal path (by reference): an alias back to one of them is a
-    // cycle JSON cannot represent, while an alias to a sibling or earlier node is an ordinary shared value.
-    private static RegoValue ToValue(YamlNode node, HashSet<YamlNode> active)
+    // `expansion.Active` holds the collections on the current traversal path (by reference): an alias back to one of them is a
+    // cycle JSON cannot represent, while an alias to a sibling or earlier node is an ordinary shared value. Every shared
+    // value is expanded in full, so `expansion` bounds the total: a document without aliases produces exactly one value
+    // per distinct node and is never rejected, while an alias bomb fails after about MinBudget values.
+    private static RegoValue ToValue(YamlNode node, Expansion expansion)
     {
+        expansion.Count(node);
         if (node is YamlScalarNode scalar)
         {
             return ToScalar(scalar);
@@ -56,7 +59,7 @@ internal static partial class YamlData
             throw new InvalidDataException($"unsupported YAML node {node.NodeType} at {node.Start}");
         }
 
-        if (!active.Add(node))
+        if (!expansion.Active.Add(node))
         {
             throw new InvalidDataException($"recursive YAML alias at {node.Start}");
         }
@@ -67,13 +70,13 @@ internal static partial class YamlData
             {
                 YamlMappingNode mapping => new RegoObject(mapping.Children.Select(e => KeyValuePair.Create<RegoValue, RegoValue>(
                     new RegoString(e.Key is YamlScalarNode { Value: { } key } ? key : throw new InvalidDataException($"non-scalar key at {e.Key.Start}")),
-                    ToValue(e.Value, active))).ToArray()),
-                _ => new RegoArray(((YamlSequenceNode)node).Children.Select(c => ToValue(c, active)).ToArray()),
+                    ToValue(e.Value, expansion))).ToArray()),
+                _ => new RegoArray(((YamlSequenceNode)node).Children.Select(c => ToValue(c, expansion)).ToArray()),
             };
         }
         finally
         {
-            active.Remove(node);
+            expansion.Active.Remove(node);
         }
     }
 
@@ -162,4 +165,32 @@ internal static partial class YamlData
 
     [GeneratedRegex(@"^(?:[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN))$", RegexOptions.CultureInvariant)]
     private static partial Regex YamlSpecialFloat();
+
+    /// <summary>The traversal state of one document: the collections on the current path and the expansion budget.</summary>
+    private sealed class Expansion
+    {
+        /// <summary>Values produced before the budget applies at all.</summary>
+        public const int MinBudget = 100_000;
+
+        /// <summary>Values allowed per distinct node seen, once <see cref="MinBudget"/> is exceeded.</summary>
+        public const int PerNodeBudget = 10;
+
+        private readonly HashSet<YamlNode> seen = new(ReferenceEqualityComparer.Instance);
+        private long produced;
+
+        public HashSet<YamlNode> Active { get; } = new(ReferenceEqualityComparer.Instance);
+
+        /// <summary>Counts one value produced from <paramref name="node"/>; a node reached again through an alias counts again.</summary>
+        /// <exception cref="InvalidDataException">The values produced exceed both budgets.</exception>
+        public void Count(YamlNode node)
+        {
+            this.seen.Add(node);
+            this.produced++;
+            if (this.produced > MinBudget && this.produced > (long)PerNodeBudget * this.seen.Count)
+            {
+                throw new InvalidDataException(
+                    $"YAML alias expansion at {node.Start} exceeds the limit: {this.produced} values from {this.seen.Count} distinct nodes");
+            }
+        }
+    }
 }

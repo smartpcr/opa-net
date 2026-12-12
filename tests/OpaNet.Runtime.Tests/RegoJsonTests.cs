@@ -126,6 +126,19 @@ public sealed class RegoJsonTests
     }
 
     [TestMethod]
+    public void Write_IndentedArrayOfNumbers_PutsEachElementOnItsOwnLine()
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { Indented = true, IndentSize = 2, NewLine = "\n" }))
+        {
+            RegoJson.Write(writer, RegoJson.Parse("{\"ys\":[2,3,[4]],\"x\":1}"));
+        }
+
+        Encoding.UTF8.GetString(buffer.WrittenSpan).Should().Be(
+            "{\n  \"x\": 1,\n  \"ys\": [\n    2,\n    3,\n    [\n      4\n    ]\n  ]\n}");
+    }
+
+    [TestMethod]
     public void FromJsonElement_And_WriteJson_MatchReader()
     {
         const string Json = "{\"b\":[1e400,\"x\"],\"a\":{\"c\":null}}";
