@@ -309,6 +309,7 @@ public sealed class CaseLifecycleTests
         {
             [AcceptanceRun.FsRootVariable] = Path.Combine("artifacts", "e2e-fs"),
             [ExecutionJournal.Variable] = Path.Combine("TestResults", "acceptance-executed.jsonl"),
+            [AcceptanceRun.DesignerHostDirVariable] = Path.Combine("artifacts", "host-out"),
         };
 
         var relative = AcceptanceRun.Start(options, name => environment.GetValueOrDefault(name), AppContext.BaseDirectory);
@@ -316,6 +317,9 @@ public sealed class CaseLifecycleTests
         relative.RepoRoot.Should().Be(run.RepoRoot);
         relative.FsRoot.Should().Be(Path.GetFullPath(Path.Combine(run.RepoRoot, "artifacts", "e2e-fs")), "a relative sandbox root is rooted at the repository, not bin");
         relative.Journal!.Path.Should().Be(Path.GetFullPath(Path.Combine(run.RepoRoot, "TestResults", "acceptance-executed.jsonl")), "a relative journal is rooted at the repository, not bin");
+        relative.DesignerHostDir.Should().Be(Path.GetFullPath(Path.Combine(run.RepoRoot, "artifacts", "host-out")), "a relative published-host folder is rooted at the repository, not bin");
+        AcceptanceRun.Start(options, _ => null, AppContext.BaseDirectory).DesignerHostDir
+            .Should().Be(Path.GetFullPath(Path.Combine(run.RepoRoot, "artifacts", "designer-host")), "without the variable the host is where the documented publish writes it");
     }
 
     [TestMethod]

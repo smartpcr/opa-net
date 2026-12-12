@@ -673,9 +673,12 @@ with `TreatAsLocalProperty` and compose it with their default in
 $ms = 'tests/bdd/bindings/dotnet/OpaNet.Acceptance.MsTest/OpaNet.Acceptance.MsTest.csproj'
 $ut = 'tests/bdd/bindings/dotnet/OpaNet.Acceptance.UnitTest/OpaNet.Acceptance.UnitTest.csproj'
 
-# acceptance-process job (both OSes, Release, ./packages packed first): active ci-only cases, then ci-only unit tests
-dotnet test $ms -c Release --filter "TestCategory=active&TestCategory=ci-only"
-$env:OPANET_ACCEPTANCE_PROCESS = '1'; dotnet test $ut -c Release --filter "TestCategory=ci-only"
+# acceptance-process job (both OSes, Release, ./packages packed and the designer host published first): active ci-only
+# cases through the wrapper (never a direct dotnet test of $ms), then ci-only unit tests
+$env:OPANET_ACCEPTANCE_PROCESS = '1'
+$env:BDD_SUITE_OPTION_PACKAGES_DIR = 'packages'; $env:OPANET_DESIGNER_HOST_DIR = 'artifacts/designer-host'
+pwsh scripts/run-acceptance-selection.ps1 -Selection ci-only -Configuration Release
+dotnet test $ut -c Release --filter "TestCategory=ci-only" --logger trx --results-directory TestResults/ci-only-unit
 
 # Manual off-gate evidence run (stage owner; attach the TRX to the evidence record)
 dotnet test $ms --filter "TestCategory=active&TestCategory=off-gate"

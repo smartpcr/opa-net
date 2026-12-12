@@ -267,21 +267,150 @@ public sealed class WorkflowGuardTests
     [DynamicData(nameof(WorkflowResources))]
     public void PackStep_PacksEveryPackableProject_AndVerifiesEachPackage(string resourceName)
     {
-        var steps = SplitSteps(EmbeddedResources.ReadText(Assembly.GetExecutingAssembly(), resourceName)).ToList();
-
-        var packSteps = steps.Where(s => s.Body.Contains("dotnet pack", StringComparison.Ordinal)).ToList();
-        packSteps.Should().ContainSingle($"{resourceName} packs in one step");
-        var packed = Regex.Matches(packSteps[0].Body, @"src/(?<id>[A-Za-z.]+)/\k<id>\.csproj")
-            .Select(m => m.Groups["id"].Value)
+        var text = EmbeddedResources.ReadText(Assembly.GetExecutingAssembly(), resourceName);
+        var packing = JobNames(text)
+            .Select(job => (Job: job, Steps: SplitSteps(string.Join('\n', JobBlock(text, job)!)).ToList()))
+            .Where(job => job.Steps.Any(s => s.Code.Contains("dotnet pack", StringComparison.Ordinal)))
             .ToList();
-        packed.Should().HaveCountGreaterThan(1, "the pack step must pack more than one project");
-        packed.Should().BeEquivalentTo(PackageIds, $"{resourceName} packs each packable project of architecture.md 1.2 plus OpaNet.Cli");
+        packing.Should().NotBeEmpty($"{resourceName} packs the packable set");
 
-        var verify = steps.Where(s => s.Body.Contains("scripts/verify-packages.ps1", StringComparison.Ordinal)).ToList();
-        verify.Should().ContainSingle($"{resourceName} verifies the packed set with scripts/verify-packages.ps1");
-        var expected = Regex.Match(verify[0].Body, @"-ExpectedPackageId\s+(?<ids>[A-Za-z.,]+)").Groups["ids"].Value;
-        expected.Split(',').Should().BeEquivalentTo(PackageIds, "verify-packages.ps1 must expect exactly the packed set");
-        PackSetFindings(string.Join('\n', steps.Select(s => s.Body))).Should().BeEmpty();
+        foreach (var (job, steps) in packing)
+        {
+            var packSteps = steps.Where(s => s.Code.Contains("dotnet pack", StringComparison.Ordinal)).ToList();
+            packSteps.Should().ContainSingle($"the '{job}' job of {resourceName} packs in one step");
+            var packed = Regex.Matches(packSteps[0].Code, @"src/(?<id>[A-Za-z.]+)/\k<id>\.csproj")
+                .Select(m => m.Groups["id"].Value)
+                .ToList();
+            packed.Should().HaveCountGreaterThan(1, "the pack step must pack more than one project");
+            packed.Should().BeEquivalentTo(PackageIds, $"the '{job}' job of {resourceName} packs each packable project of architecture.md 1.2 plus OpaNet.Cli");
+
+            var verify = steps.Where(s => s.Code.Contains("scripts/verify-packages.ps1", StringComparison.Ordinal)).ToList();
+            verify.Should().ContainSingle($"the '{job}' job of {resourceName} verifies the packed set with scripts/verify-packages.ps1");
+            var expected = Regex.Match(verify[0].Code, @"-ExpectedPackageId\s+(?<ids>[A-Za-z.,]+)").Groups["ids"].Value;
+            expected.Split(',').Should().BeEquivalentTo(PackageIds, "verify-packages.ps1 must expect exactly the packed set");
+        }
+
+        PackSetFindings(text).Should().BeEmpty();
+    }
+
+    [TestMethod]
+    public void PackSetRule_ChecksEveryPackingJob_AndNamesTheJob()
+    {
+        var text = Normalize(EmbeddedResources.ReadText(Assembly.GetExecutingAssembly(), "workflows/build.yml"));
+        var mutated = ReplaceInJob(text, AcceptanceProcessJob, "            src/OpaNet.Bundles/OpaNet.Bundles.csproj \\\n", string.Empty);
+
+        PackSetFindings(mutated).Should().ContainSingle()
+            .Which.Should().StartWith($"the '{AcceptanceProcessJob}' job: the pack step packs").And.EndWith("(rule: pack set)");
+        AcceptanceProcessFindings(mutated).Should().ContainSingle()
+            .Which.Should().Contain($"the '{GateJob}' pack step packs").And.EndWith("(rule: acceptance-process pack set)");
+    }
+
+    [TestMethod]
+    public void AcceptanceProcessJob_RunsTheCiOnlySelectionOnBothOses_WithTheGatePackList()
+    {
+        var text = EmbeddedResources.ReadText(Assembly.GetExecutingAssembly(), "workflows/build.yml");
+
+        JobNames(text).Should().Contain([GateJob, E2EJob, AcceptanceProcessJob]);
+        var job = JobBlock(text, AcceptanceProcessJob)!;
+        job.Select(l => l.Trim()).Should().Contain("os: [ubuntu-latest, windows-latest]");
+        var steps = SplitSteps(string.Join('\n', job)).ToList();
+        steps.Should().ContainSingle(s => s.Code.Contains("run: pwsh " + CiOnlySelectionCommand + " " + CiOnlySelectionConfiguration, StringComparison.Ordinal));
+        steps.Should().NotContain(s => s.Code.Contains(AcceptanceMsTestProject, StringComparison.Ordinal), "the ci-only cases run only through the wrapper");
+
+        var gatePack = SplitSteps(string.Join('\n', JobBlock(text, GateJob)!)).Single(s => s.Code.Contains("dotnet pack", StringComparison.Ordinal));
+        var pack = steps.Single(s => s.Code.Contains("dotnet pack", StringComparison.Ordinal));
+        PackedIds(pack.Code).Should().Equal(PackedIds(gatePack.Code), "acceptance-process packs ./packages exactly as the Release/ubuntu leg does");
+
+        AcceptanceProcessFindings(text).Should().BeEmpty();
+    }
+
+    [TestMethod]
+    public void AcceptanceProcessJob_SetsTheOverride_AndFiltersTheUnitTestsByCiOnlyExactly()
+    {
+        var text = EmbeddedResources.ReadText(Assembly.GetExecutingAssembly(), "workflows/build.yml");
+
+        var job = JobBlock(text, AcceptanceProcessJob)!.Select(l => l.Trim()).ToList();
+        job.TakeWhile(l => l != "steps:").Should().Contain($"{AcceptanceProcessVariable}: '1'", "the override is job-level");
+        job.Should().ContainSingle(l => l.Contains("dotnet test", StringComparison.Ordinal) && l.Contains(AcceptanceUnitTestProject, StringComparison.Ordinal))
+            .Which.Should().Contain($"--filter \"{CiOnlyUnitFilter}\" ");
+        AcceptanceProcessVariableFindings(text).Should().BeEmpty($"only the '{AcceptanceProcessJob}' job sets {AcceptanceProcessVariable}");
+    }
+
+    [TestMethod]
+    public void AcceptanceProcessRule_RejectsADirectMsTestRun_NamingTheWrapper()
+    {
+        var text = Normalize(EmbeddedResources.ReadText(Assembly.GetExecutingAssembly(), "workflows/build.yml"));
+        var mutated = ReplaceOnce(
+            text,
+            "run: pwsh " + CiOnlySelectionCommand + " " + CiOnlySelectionConfiguration,
+            "run: dotnet test tests/bdd/bindings/dotnet/OpaNet.Acceptance.MsTest -c Release --filter \"TestCategory=active&TestCategory=ci-only&TestCategory=process\"");
+
+        var findings = AcceptanceProcessFindings(mutated);
+
+        findings.Should().HaveCount(2).And.OnlyContain(f => f.Contains("run-acceptance-selection.ps1 -Selection ci-only", StringComparison.Ordinal));
+        findings.Should().ContainSingle(f => f.Contains($"runs 'dotnet test' of {AcceptanceMsTestProject} directly", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    [DataRow("drop-windows", "the 'acceptance-process' matrix has no os 'windows-latest' (rule: acceptance-process legs)")]
+    [DataRow("drop-override", "does not set OPANET_ACCEPTANCE_PROCESS: '1' in its env (rule: process override)")]
+    [DataRow("gate-override", "sets OPANET_ACCEPTANCE_PROCESS outside the 'acceptance-process' job")]
+    [DataRow("continue-on-error", "the 'acceptance-process' job sets continue-on-error (rule: acceptance-process gates)")]
+    [DataRow("drop-configuration", "runs scripts/run-acceptance-selection.ps1 -Selection ci-only without -Configuration Release (rule: ci-only selection)")]
+    [DataRow("widen-unit-filter", "the filter must be exactly \"TestCategory=ci-only\" (rule: ci-only unit tests)")]
+    [DataRow("drop-tool-install", "does not install the packed OpaNet.Cli offline")]
+    [DataRow("delete-job", "no 'acceptance-process' job (rule: acceptance-process job exists)")]
+    public void AcceptanceProcessRule_ReportsExactlyTheBrokenRule_ForEachMutationOfBuildYml(string mutation, string finding)
+    {
+        var text = Normalize(EmbeddedResources.ReadText(Assembly.GetExecutingAssembly(), "workflows/build.yml"));
+        var mutated = mutation switch
+        {
+            "drop-windows" => ReplaceInJob(text, AcceptanceProcessJob, "os: [ubuntu-latest, windows-latest]", "os: [ubuntu-latest]"),
+            "drop-override" => ReplaceInJob(text, AcceptanceProcessJob, $"      {AcceptanceProcessVariable}: '1'\n", string.Empty),
+            "gate-override" => ReplaceInJob(text, GateJob, "      SOLUTION_FILE: OpaNet.sln\n", $"      SOLUTION_FILE: OpaNet.sln\n      {AcceptanceProcessVariable}: '1'\n"),
+            "continue-on-error" => ReplaceOnce(text, $"\n  {AcceptanceProcessJob}:\n", $"\n  {AcceptanceProcessJob}:\n    continue-on-error: true\n"),
+            "drop-configuration" => ReplaceOnce(text, CiOnlySelectionCommand + " " + CiOnlySelectionConfiguration, CiOnlySelectionCommand),
+            "widen-unit-filter" => ReplaceInJob(text, AcceptanceProcessJob, $"--filter \"{CiOnlyUnitFilter}\"", $"--filter \"{CiOnlyUnitFilter}&TestCategory=process\""),
+            "drop-tool-install" => ReplaceInJob(text, AcceptanceProcessJob, "dotnet tool install OpaNet.Cli --tool-path", "dotnet tool list --tool-path"),
+            "delete-job" => DeleteJob(text, AcceptanceProcessJob),
+            _ => throw new ArgumentOutOfRangeException(nameof(mutation), mutation, null),
+        };
+
+        mutated.Should().NotBe(text);
+        AcceptanceProcessFindings(mutated).Should().ContainSingle().Which.Should().Contain(finding);
+    }
+
+    [TestMethod]
+    [DynamicData(nameof(AllWorkflowResources))]
+    public void NoWorkflow_SetsTheProcessOverrideOutsideTheAcceptanceProcessJob(string resourceName)
+    {
+        var text = EmbeddedResources.ReadText(Assembly.GetExecutingAssembly(), resourceName);
+
+        AcceptanceProcessVariableFindings(text).Should().BeEmpty($"{resourceName} must not set {AcceptanceProcessVariable} outside the '{AcceptanceProcessJob}' job");
+    }
+
+    [TestMethod]
+    public void ProcessOverrideRule_FlagsAnEnvEntryAndAnAssignment_AndIgnoresAComment()
+    {
+        const string yaml = """
+            jobs:
+              build-and-test:
+                env:
+                  OPANET_ACCEPTANCE_PROCESS: '1'
+                steps:
+                  # OPANET_ACCEPTANCE_PROCESS: never set here
+                  - name: Unit
+                    run: $env:OPANET_ACCEPTANCE_PROCESS = '1'; dotnet test x.csproj
+              acceptance-process:
+                env:
+                  OPANET_ACCEPTANCE_PROCESS: '1'
+            """;
+
+        var findings = AcceptanceProcessVariableFindings(yaml);
+
+        findings.Should().HaveCount(2);
+        findings.Should().Contain(f => f.StartsWith("line 4:", StringComparison.Ordinal));
+        findings.Should().Contain(f => f.StartsWith("line 8:", StringComparison.Ordinal));
     }
 
     [TestMethod]
@@ -319,5 +448,13 @@ public sealed class WorkflowGuardTests
         block.Should().NotBeNull();
         var key = $"\n  {name}:\n";
         return ReplaceOnce(yaml, key + string.Join('\n', block!) + "\n", "\n");
+    }
+
+    private static string ReplaceInJob(string yaml, string name, string oldValue, string newValue)
+    {
+        var block = JobBlock(yaml, name);
+        block.Should().NotBeNull();
+        var body = $"\n  {name}:\n" + string.Join('\n', block!);
+        return ReplaceOnce(yaml, body, ReplaceOnce(body, oldValue, newValue));
     }
 }
