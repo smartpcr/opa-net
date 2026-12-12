@@ -46,7 +46,8 @@ the case that runs it and what it does with each seed.
 - `fuzz.run replay: true` runs each file once, in name order. A file ending in `.meta.json` is not an input.
 - Each input has a `<input>.meta.json` next to it, holding:
   - `fixedIn`: the PR or commit that fixed it (`#<pr>`, `<sha>` or `#<pr> (<sha>)`). For an input taken from a
-    seeded run that never failed, it is the commit that added it.
+    seeded run that never failed, it is the PR that added it. `main` is squash-merged, so record the PR (and, once
+    merged, its squash commit on `main`), never a commit on the PR branch.
   - `expectedOutcome`: either `ok` or `error:<code>`.
   - `source` (optional): where the input came from: the defect unit test that covers the fix, or the
     `fuzz.run` seed and iteration that produced it.

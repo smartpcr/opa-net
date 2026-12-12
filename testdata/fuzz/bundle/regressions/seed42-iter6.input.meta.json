@@ -1,5 +1,5 @@
 {
-  "fixedIn": "2d493d2",
+  "fixedIn": "#202",
   "expectedOutcome": "error:opanet_invalid_bundle",
-  "source": "Not a defect: added by commit 2d493d2 (harness Stage 6.4) as the observed outcome of a seeded run, reviewed in its PR. fuzz.run target: bundle seed: 42, iteration 6 (the first generator output after the seeds). A mutated tar.gz archive; BundleReader rejects it."
+  "source": "Not a defect: added by PR #202 (harness Stage 6.4) as the observed outcome of a seeded run, reviewed in its PR. fuzz.run target: bundle seed: 42, iteration 6 (the first generator output after the seeds). A mutated tar.gz archive; BundleReader rejects it."
 }
