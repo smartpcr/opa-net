@@ -9,7 +9,11 @@
 # the Stage 3.4 merge, which needs fetchDepth: 0; no opa binary), and Stage 3.5 H2 Case Switch On (a replay of the
 # restore, build, test, verify and TRX-check steps of build.yml's build-and-test job with its TestResults folder in a
 # TempDirFixture, `suiterun ledger check` and LedgerTests over the checkout and the closing candidate's parent, and
-# origin/main and fa7a754^ from the git history).
+# origin/main and fa7a754^ from the git history), and Stage 3.6 H2 Gate Recovery (`suiterun ledger apply --reopen` and
+# `--activate` over TempDirFixture ledgers, one seeded by git show from #167's merge f7f1c42, the same build-and-test
+# replay in a fresh clone of the checked-out head, offline and with no gh token, followed by build.yml's e2e "Test E2E
+# suite" step narrowed to the PG-13 scenario, an offline replay of the committed record of the build.yml push run on
+# Stage 3.7's merge commit, found in the git history, and scripts/tests/verify-gate-legs.Tests.ps1 in a child pwsh).
 # Microsoft-hosted agents only: no lab pool, Key Vault, variable group or secret is needed, no job runs docker, and
 # OPANET_CAPTURE_BASELINES is never set (docs/stories/harness-IMPLEMENT-E2E-USING/e2e-scenarios.md, Phase 3 Setup).
 trigger:
