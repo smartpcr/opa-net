@@ -77,7 +77,8 @@ public static class FuzzRunner
     /// <summary>
     /// Runs one input under the target's watchdog and classifies the outcome. The target runs on a worker, so a target
     /// that ignores the token still yields <see cref="FuzzOutcomeKind.Timeout"/>: after the watchdog plus
-    /// <see cref="AbandonGrace"/> the worker is abandoned and its result is <see cref="Abandoned"/>.
+    /// <see cref="AbandonGrace"/> the worker is abandoned and its result is <see cref="Abandoned"/>. Once the watchdog has
+    /// fired, any outcome of the input, including an exception, is a <see cref="FuzzOutcomeKind.Timeout"/>.
     /// </summary>
     public static FuzzResult ExecuteOne(IFuzzTarget target, string input, CancellationToken cancellationToken = default)
     {
@@ -102,8 +103,10 @@ public static class FuzzRunner
                     ? FuzzResult.Timeout
                     : result;
             }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && watchdog.IsCancellationRequested)
+            catch (Exception) when (!cancellationToken.IsCancellationRequested && watchdog.IsCancellationRequested)
             {
+                // Any exception after the watchdog fired is its consequence (for example an invariant comparing a
+                // cancelled evaluation with a finished one), so it is a timeout, never a crash.
                 return FuzzResult.Timeout;
             }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested)

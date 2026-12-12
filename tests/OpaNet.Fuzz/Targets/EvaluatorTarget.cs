@@ -13,7 +13,7 @@ using OpaNet.Rego.Runtime;
 /// <summary>
 /// FUZ-003: builds an engine over a generated module, prepares <c>data.fuzz</c> and evaluates it against the seeded
 /// input twice, with <see cref="TraceLevel.Off"/> and <see cref="TraceLevel.Full"/>. Each evaluation returns a result or
-/// throws one of the documented <see cref="RegoEvalException"/> codes, and both agree.
+/// throws one of the documented <see cref="RegoEvalException"/> codes, and both agree unless either was cancelled.
 /// </summary>
 public sealed class EvaluatorTarget : IFuzzTarget
 {
@@ -56,6 +56,12 @@ public sealed class EvaluatorTarget : IFuzzTarget
         var value = ReadInput(input);
         var off = Evaluate(query, value, Options, cancellationToken);
         var full = Evaluate(query, value, Options with { Trace = TraceLevel.Full }, cancellationToken);
+        if (off.Code == RegoEvalException.CancelErrorCode || full.Code == RegoEvalException.CancelErrorCode)
+        {
+            // A timeout can end either evaluation alone, so the two are not comparable.
+            return FuzzResult.Error(RegoEvalException.CancelErrorCode);
+        }
+
         if (off.Text != full.Text)
         {
             throw new FuzzInvariantException($"Trace = Off gave {off.Text} but Trace = Full gave {full.Text}");

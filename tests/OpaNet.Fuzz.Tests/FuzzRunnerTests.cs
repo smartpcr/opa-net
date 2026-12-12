@@ -55,6 +55,16 @@ public sealed class FuzzRunnerTests
     }
 
     [TestMethod]
+    public void AnInvariantFailureCausedByTheWatchdogIsATimeoutNotACrash()
+    {
+        var report = FuzzRunner.Run(new HangingTarget(throwInvariant: true), seed: 1, budget: 3);
+
+        report.Timeouts.Should().Be(3);
+        report.Crashes.Should().Be(0);
+        report.Findings.Should().OnlyContain(f => f.Kind == FuzzOutcomeKind.Timeout && f.ExceptionType == null);
+    }
+
+    [TestMethod]
     public void ATargetThatIgnoresTheWatchdogIsATimeoutWithItsInputAndStopsTheRun()
     {
         using var stuck = new StuckTarget();
@@ -175,7 +185,8 @@ public sealed class FuzzRunnerTests
             input == "boom" ? throw new InvalidOperationException("planted") : FuzzResult.Ok;
     }
 
-    private sealed class HangingTarget : IFuzzTarget
+    /// <summary>Waits for the watchdog, then cancels; or, like a cancelled evaluation compared with a finished one, fails an invariant.</summary>
+    private sealed class HangingTarget(bool throwInvariant = false) : IFuzzTarget
     {
         public string Name => "hanging";
 
@@ -186,6 +197,11 @@ public sealed class FuzzRunnerTests
         public FuzzResult Execute(string input, CancellationToken cancellationToken)
         {
             cancellationToken.WaitHandle.WaitOne();
+            if (throwInvariant)
+            {
+                throw new FuzzInvariantException("ok differs from error:eval_cancel_error");
+            }
+
             cancellationToken.ThrowIfCancellationRequested();
             return FuzzResult.Ok;
         }
