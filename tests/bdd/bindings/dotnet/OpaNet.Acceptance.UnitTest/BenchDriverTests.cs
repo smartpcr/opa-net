@@ -101,6 +101,24 @@ public sealed class BenchDriverTests
     }
 
     [TestMethod]
+    public void AThrowingCleanup_MarksItsClassUnsuccessful_AndStillRunsTheOtherCleanups()
+    {
+        using var folder = new TempDirFixture();
+        Leaky.SecondCleanupCalls = 0;
+
+        var capture = Run("filter: '*Leaky*'\njob: dry", folder.Path, typeof(Leaky), typeof(Slow));
+
+        var leaky = Benchmarks(capture).Single(b => (string)b.Value("method")! == "Measured");
+        leaky.Value("error").Should().Be("GlobalCleanup DeleteTemp: temp directory is locked");
+        leaky.Value("meanNs").Should().BeOfType<double>();
+        leaky.Value("invocations").Should().Be(1L);
+        leaky.Value("decision").Should().Be("7");
+        Leaky.SecondCleanupCalls.Should().Be(1);
+        capture.Value("decisionsCorrect").Should().Be(false);
+        File.ReadAllText((string)capture.Value("reportPath")!).Should().Contain("GlobalCleanup DeleteTemp: temp directory is locked");
+    }
+
+    [TestMethod]
     public void UnknownJobOrArgs_FailTheStep()
     {
         var job = () => Run("filter: '*'\njob: long", typeof(Slow));
@@ -133,6 +151,25 @@ public sealed class BenchDriverTests
     [AttributeUsage(AttributeTargets.Method)]
     private sealed class GlobalSetupAttribute : Attribute
     {
+    }
+
+    [AttributeUsage(AttributeTargets.Method)]
+    private sealed class GlobalCleanupAttribute : Attribute
+    {
+    }
+
+    public sealed class Leaky
+    {
+        public static int SecondCleanupCalls { get; set; }
+
+        [Benchmark]
+        public int Measured() => 7;
+
+        [GlobalCleanup]
+        public void DeleteTemp() => throw new IOException("temp directory is locked");
+
+        [GlobalCleanup]
+        public void ReleaseHandles() => SecondCleanupCalls++;
     }
 
     public sealed class Slow

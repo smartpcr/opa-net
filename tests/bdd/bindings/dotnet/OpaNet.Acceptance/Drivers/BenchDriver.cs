@@ -22,6 +22,7 @@ using OpaNet.Acceptance.Support;
 /// method its warmup and measured invocations (<c>dry</c>: one, no warmup; <c>short</c>: one warmup and three;
 /// <c>default</c>: one warmup and fifteen), and the capture reports the mean per method. Timing is informational: no
 /// value of <c>meanNs</c> fails the step. A filter that selects no method fails the step (<see cref="NoMatchMessage"/>).
+/// A <c>[GlobalCleanup]</c> that throws sets <c>error</c> on every entry of its class, so <c>decisionsCorrect</c> is false.
 /// </summary>
 public sealed class BenchDriver : AcceptanceDriver
 {
@@ -98,12 +99,19 @@ public sealed class BenchDriver : AcceptanceDriver
             step.Request.Cancellation.ThrowIfCancellationRequested();
             var instance = Activator.CreateInstance(type)!;
             var setupError = InvokeAll(instance, Marked(type, "GlobalSetupAttribute"));
-            foreach (var method in methods)
+            var entries = methods.Select(method => setupError is null ? Measure(instance, method, counts.Warmup, counts.Measured) : Failed(type, method, setupError)).ToList();
+            var cleanupError = CleanupAll(instance, Marked(type, "GlobalCleanupAttribute"));
+            if (cleanupError is not null)
             {
-                benchmarks.Add(setupError is null ? Measure(instance, method, counts.Warmup, counts.Measured) : Failed(type, method, setupError));
+                // A cleanup that fails (a temp directory left behind) makes every entry of its class unsuccessful; the
+                // measured numbers stay, since timing is informational, but decisionsCorrect turns false.
+                foreach (var entry in entries)
+                {
+                    entry.Set("error", entry.Value("error") is string error ? $"{error}; {cleanupError}" : cleanupError);
+                }
             }
 
-            InvokeAll(instance, Marked(type, "GlobalCleanupAttribute"));
+            benchmarks.AddRange(entries);
         }
 
         if (benchmarks.Count == 0)
@@ -147,6 +155,25 @@ public sealed class BenchDriver : AcceptanceDriver
         }
 
         return null;
+    }
+
+    // Unlike setup, every cleanup method runs even after one fails, so one failure does not leave the others' state.
+    private static string? CleanupAll(object instance, IEnumerable<MethodInfo> methods)
+    {
+        var errors = new List<string>();
+        foreach (var method in methods)
+        {
+            try
+            {
+                Await(method.Invoke(instance, null));
+            }
+            catch (Exception e)
+            {
+                errors.Add($"GlobalCleanup {method.Name}: {Unwrap(e).Message}");
+            }
+        }
+
+        return errors.Count == 0 ? null : string.Join("; ", errors);
     }
 
     private static OrderedMap Measure(object instance, MethodInfo method, int warmup, int measured)
