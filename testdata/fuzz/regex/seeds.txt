@@ -1,0 +1,7 @@
+"{\"builtin\": \"regex.match\", \"args\": [\"(a+)+$\", \"aaaaaaaaaaaaaaaaaaaaaaaab\"]}"
+"{\"builtin\": \"regex.is_valid\", \"args\": [\"[\"]}"
+"{\"builtin\": \"regex.split\", \"args\": [\"\", \"abc\"]}"
+"{\"builtin\": \"regex.find_n\", \"args\": [\"a\", \"aaa\", -1]}"
+"{\"builtin\": \"regex.replace\", \"args\": [\"abc\", \"\\\\p{L}\", \"x\"]}"
+"{\"builtin\": \"regex.template_match\", \"args\": [\"urn:{[a-z]+}\", \"urn:foo\", \"{\", \"}\"]}"
+"{\"builtin\": \"regex.globs_match\", \"args\": [\"a.*\", \"b.*\"]}"

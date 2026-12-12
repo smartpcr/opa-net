@@ -80,6 +80,9 @@ public interface IProductHost
     /// <see cref="FuzzRunOutcome.Error"/>, not an exception.
     /// </summary>
     FuzzRunOutcome RunFuzz(FuzzRunSpec spec);
+
+    /// <summary>Gets the names of every registered <c>OpaNet.Fuzz</c> target (<c>FuzzTargets.Names</c>), in registry order.</summary>
+    IReadOnlyList<string> FuzzTargetNames { get; }
 }
 
 /// <summary>
@@ -464,6 +467,12 @@ public sealed record FuzzRunOutcome(
     IReadOnlyList<FuzzRunFinding> Findings,
     string InputSha256)
 {
+    /// <summary>
+    /// Gets the outcome of each executed input, in order: <c>ok</c>, <c>error:&lt;code&gt;</c>, <c>crash</c> or
+    /// <c>timeout</c> (the <c>expectedOutcome</c> vocabulary of a regression's <c>.meta.json</c>, Stage 6.4).
+    /// </summary>
+    public IReadOnlyList<string> Outcomes { get; init; } = [];
+
     /// <summary>Returns an outcome where nothing ran.</summary>
     /// <param name="error">Why.</param>
     public static FuzzRunOutcome Rejected(string error) => new(error, 0, 0, 0, [], string.Empty);

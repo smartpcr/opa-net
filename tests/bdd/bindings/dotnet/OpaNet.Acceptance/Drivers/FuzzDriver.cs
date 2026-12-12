@@ -16,7 +16,9 @@ using OpaNet.Acceptance.Support;
 /// <c>fuzz.run</c> over <c>OpaNet.Fuzz</c>, reached only through <see cref="IProductHost.RunFuzz"/> (Stage 6.3). A seeded
 /// run reads <c>testdata/fuzz/&lt;target&gt;/seeds.txt</c> under the run's repository root when it exists (otherwise the
 /// target's generator runs alone); <c>replay: true</c> runs each file of <c>testdata/fuzz/&lt;target&gt;/regressions/</c>
-/// except <c>*.meta.json</c>, in ordinal name order. <c>hostApi</c> fuzzes the designer host the case started. Each
+/// except <c>*.meta.json</c>, in ordinal name order, through every registered target (Stage 6.4). <c>hostApi</c> fuzzes
+/// the designer host the case started; its replay starts a default <c>testServer</c> host for the step when the case has
+/// none. Each
 /// finding's input bytes are saved to <c>TestResults/fuzz/&lt;target&gt;/</c> in the case's workspace, when it has one.
 /// </summary>
 public sealed class FuzzDriver : AcceptanceDriver
@@ -68,8 +70,18 @@ public sealed class FuzzDriver : AcceptanceDriver
         var seeds = Path.Combine(root, "seeds.txt");
         var replayFiles = replay ? ReplayFiles(Path.Combine(root, "regressions")) : null;
 
-        using var host = target == HostApiTarget ? this.HostClient(step) : null;
-        var outcome = this.product.RunFuzz(new FuzzRunSpec(target, seed, budget ?? 0, File.Exists(seeds) ? seeds : null, replayFiles, host, step.Request.Cancellation));
+        IProductDesignerHost? replayHost = null;
+        using var host = target == HostApiTarget ? this.HostClient(step, replay, out replayHost) : null;
+        FuzzRunOutcome outcome;
+        try
+        {
+            outcome = this.product.RunFuzz(new FuzzRunSpec(target, seed, budget ?? 0, File.Exists(seeds) ? seeds : null, replayFiles, host, step.Request.Cancellation));
+        }
+        finally
+        {
+            replayHost?.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        }
+
         if (outcome.Error is { } error)
         {
             throw step.Fail($"target '{target}': {error}");
@@ -109,10 +121,24 @@ public sealed class FuzzDriver : AcceptanceDriver
             .ToArray();
     }
 
-    private HttpClient HostClient(StepReader step) =>
-        this.Case.Items.TryGetValue(HostDriver.ItemKey, out var item) && item is HostEntry entry
-            ? entry.CreateClient()
-            : throw step.Fail($"target '{HostApiTarget}' needs a designer host: run host.start mode: testServer first");
+    // A seeded hostApi run fuzzes the host the case started; a replay without one (FUZ-017 lists hostApi with no
+    // host.start) runs against a default testServer host started for the step alone.
+    private HttpClient HostClient(StepReader step, bool replay, out IProductDesignerHost? replayHost)
+    {
+        replayHost = null;
+        if (this.Case.Items.TryGetValue(HostDriver.ItemKey, out var item) && item is HostEntry entry)
+        {
+            return entry.CreateClient();
+        }
+
+        if (!replay)
+        {
+            throw step.Fail($"target '{HostApiTarget}' needs a designer host: run host.start mode: testServer first");
+        }
+
+        replayHost = this.product.StartDesignerHost(new DesignerHostSpec(new Dictionary<string, string?>(StringComparer.Ordinal), this.Seams));
+        return replayHost.CreateClient();
+    }
 
     private string? Save(string target, string run, FuzzRunFinding finding)
     {

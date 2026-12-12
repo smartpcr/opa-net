@@ -1,0 +1,8 @@
+"{\"Designer\": {\"EvalEnabled\": false, \"MaxRequestBodyBytes\": 10}}"
+"{\"Designer\": {\"MaxRequestBodyBytes\": \"lots\"}}"
+"{\"Designer\": {\"DefaultEvalTimeoutMs\": 9223372036854775808}}"
+"{\"Designer\": {\"CanvasEnabled\": null}}"
+"{\"Designer\": {\"evalenabled\": \"True\"}}"
+"{\"Designer\": []}"
+"{}"
+"{\"Designer\": "

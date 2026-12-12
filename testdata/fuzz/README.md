@@ -22,6 +22,12 @@ the case that runs it and what it does with each seed.
 | `compiler` | FUZ-002 | A module compiled with `CompilerPipeline.StopAfter("CheckTypes")` and with `RegoEngineBuilder.Build()`. |
 | `evaluator` | FUZ-003 | A module in package `fuzz`. Its last `# input: <json>` comment line is the input document. |
 | `json` | FUZ-004 | A JSON document read through `RegoJson`. |
+| `yaml` | FUZ-017 | A bundle `data.yaml` text read through `BundleReader`'s YAML data path. |
+| `bundle` | FUZ-017 | `{"files": {"<path>": "<text>"}}` written as a deterministic `.tar.gz`, `{"tarGzBase64": "..."}` (a mutated archive), or any other text read as the archive bytes; read through `BundleReader`. |
+| `regex`, `jsonPatch`, `jwt`, `crypto`, `schema` | FUZ-017 | A builtin call `{"builtin": "<name>", "args": [...]}` evaluated as `result := <name>(input.args[0], ...)` through the public engine; `jwt` and `crypto` add `OpaNet.Builtins.Crypto`, `schema` adds `OpaNet.Builtins.JsonSchema`. |
+| `dataPath` | FUZ-017 | `{"data": {...}, "ops": [{"op": "read" \| "write", "path", "value"}]}` run against `InMemoryStore`. |
+| `capabilities` | FUZ-017 | A `capabilities.json` text loaded with `Capabilities.Load`, then used to build an engine over a fixed module. |
+| `designerOptions` | FUZ-017 | An `appsettings.json` text bound to `DesignerOptions` the way the designer host binds its `Designer` section. |
 | `hostApi` | FUZ-006 | A request spec `{"method", "path", "body" \| "bodyBase64", "contentType", "repeat"}` sent to the designer host. Text that is not a spec is posted to `/api/v1/eval` as the body. |
 
 ### `seeds.txt`
