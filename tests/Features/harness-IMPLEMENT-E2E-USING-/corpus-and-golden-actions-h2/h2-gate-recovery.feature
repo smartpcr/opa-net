@@ -5,7 +5,7 @@ Feature: corpus_and_golden_actions_h2_h2_gate_recovery
     closed stage's cases to pending and sets the stage open with closedIn null, and refuses, writing nothing, while
     another closed stage needs the stage or has an active case using an action the stage provides. A recovery PR
     reopens and closes the stage again under its own closedIn, so its net ledger diff is that one closedIn line.
-    Gate provisioning: no docker, no opa binary, and no gh token needed (without one the real-gh check is "unavailable"). The ledger scenarios run the built suiterun (from
+    Gate provisioning: no docker, no opa binary, no gh token and no network. The ledger scenarios run the built suiterun (from
     OpaNet.Acceptance.Cli's output folder) as a child process with --repo over a TempDirFixture repository (under
     OPANET_E2E_FS_ROOT when set, else the OS temp directory; service:local-fs): a synthetic ledger shaped like the
     LedgerActivationTests fixture, or tests/bdd/stages.yaml and tests/bdd/suites/*.yml read with git show from #167's
@@ -18,9 +18,13 @@ Feature: corpus_and_golden_actions_h2_h2_gate_recovery
     folder, passed as -p:RestoreConfigFile to the restore and the build (so the product bridge's inner restore reads
     it too), NuGet audit off, checked in every project.assets.json it writes. The eight job conclusions and each e2e
     leg's TRX are checked after the run by scripts/verify-gate-legs.ps1 (the phase workflow's gate-legs job runs it on
-    each completed pull_request run of build.yml). It reads the run with gh and never waits for it, so this scenario,
-    which runs inside that run, gets "pending" for its own head rather than waiting on itself, and fails on a
-    "violation". Its checks run here through a gh shim over green and red runs built from the replay's TRX. The e2e
+    each completed pull_request run of build.yml). It reads the run with gh and never waits for it; its checks run here
+    through a gh shim over green and red runs built from the replay's TRX. Once the run of the PR head is green,
+    verify-gate-legs.ps1 -RecordDirectory commits its record (gh's run and pull request views as printed, the four e2e
+    TRX gzipped, a manifest of SHA-256s) under tests/e2e/corpus-and-golden-actions-h2/evidence/h2-gate-recovery, and this
+    scenario replays that record offline with -FromRecord, bound to the PR head that suiterun's HeadSha resolves (D-12).
+    A missing, altered or unbound record fails the scenario; only build.yml's own run on a head without one, the run
+    being recorded, checks its own leg and leaves the eight to the gate-legs job. The e2e
     workflow runs every scenario on all four legs (ubuntu-latest and windows-latest, Debug and Release). Nothing skips.
 
     @service:local-fs @gate
@@ -63,7 +67,7 @@ Feature: corpus_and_golden_actions_h2_h2_gate_recovery
 
     @service:vstest-trx @gate
     Scenario: The gate and the E2E legs are green again
-        Given this stage's PR head is the checkout's HEAD
+        Given this stage's PR head, resolved by suiterun's "HeadSha.FromProcess" (never a pull_request run's merge commit), and the checkout's HEAD the replay builds
         And the "build-and-test" and "e2e" jobs of ".github/workflows/build.yml" run on "ubuntu-latest, windows-latest" in "Debug, Release" and neither sets continue-on-error
         And the e2e workflow ".github/workflows/e2e-corpus-and-golden-actions-h2.yml" runs this scenario on "ubuntu-latest, windows-latest" in "Debug, Release"
         And its "gate-legs" job runs "scripts/verify-gate-legs.ps1" on the head of each completed pull_request run of build.yml, requiring "The environment read check waits in PG-13"
@@ -85,8 +89,18 @@ Feature: corpus_and_golden_actions_h2_h2_gate_recovery
             | the PG-13 scenario missing                  |              | 1    | 0 result(s) for 'The environment read check waits in PG-13', expected 1                        |
             | an e2e artifact not uploaded                |              | 1    | e2e-results-windows-latest-Debug: expected one OpaNet.E2E.Tests.dll TRX, found 0               |
             | a run on another head                       | -RunId 1001  | 1    | is on headSha 'f7f1c426c03b6f77e1edf5a7fb140e8d5b629bda', expected                             |
+            | a push run on this head                     | -RunId 1001  | 1    | was triggered by 'push', expected 'pull_request'                                               |
             | a run in progress                           |              | 2    | is 'in_progress'; not waited for                                                               |
             | no run yet                                  |              | 2    | no pull_request run of build.yml on                                                            |
         Then each run exits as listed, printing its line as its only finding, and the shim saw no "run watch" call
-        When the post-run verifier reads this head's latest pull_request run of build.yml with the real gh, without waiting
-        Then it exits 0 "verified" naming the eight legs and four e2e TRX with that scenario "Passed", or 2 "pending" or 3 "unavailable" with its reason, never 1 "violation"
+        When the verifier records the green shimmed run of its pull request with "-RecordDirectory", then replays each record below with "-FromRecord" through a gh that only logs
+            | record                         | exit | prints                                                                        |
+            | as recorded                    | 0    | verified                                                                      |
+            | a recorded e2e TRX altered     | 1    | record file 'e2e-results-windows-latest-Debug.trx.gz' has SHA-256             |
+            | the recorded run view altered  | 1    | record file 'run-view.json' has SHA-256                                       |
+            | a record of another head       | 1    | record manifest headSha is 'f7f1c426c03b6f77e1edf5a7fb140e8d5b629bda'         |
+            | no record                      | 1    | manifest.json is missing                                                      |
+        Then each replay exits as listed, printing its line as its only finding, and no replay called gh
+        When the verifier replays this stage's committed record "tests/e2e/corpus-and-golden-actions-h2/evidence/h2-gate-recovery" with "-FromRecord" through a gh that only logs, on the head its manifest names
+        Then the record's head is this PR head, or an ancestor of it whose later commits change only the record, or the record was last changed by the squash commit of the pull request it names; only build.yml's own run on a head with no such record, the run being recorded, has none
+        And the replay exits 0 "verified" naming the eight legs and four e2e TRX with that scenario "Passed", and called no gh

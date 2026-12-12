@@ -27,8 +27,9 @@ using Reqnroll;
 /// replays build.yml's <c>build-and-test</c> steps and the <c>e2e</c> job's E2E step (narrowed to the PG-13 scenario) in a
 /// detached worktree of HEAD inside a <see cref="TempDirFixture"/>, restoring offline from the global packages folder
 /// with NuGet audit off. It then runs <c>scripts/verify-gate-legs.ps1</c>, the post-run check of all eight legs and each
-/// e2e TRX, over shimmed <c>gh</c> runs (green and each kind of red), and once over this head's real run without waiting
-/// for it. Nothing skips.
+/// e2e TRX, over shimmed <c>gh</c> runs (green and each kind of red), records the green one and replays the record
+/// offline, and replays this stage's committed record of its real build.yml run offline, bound to the PR head that
+/// suiterun's <c>HeadSha</c> resolves. No step reaches the network. Nothing skips.
 /// </summary>
 [Binding]
 [Scope(Feature = FeatureTitle)]
@@ -62,6 +63,7 @@ public sealed class H2GateRecoverySteps
         switch ("$($argv[0]) $($argv[1])") {
             'run list' { Get-Content -LiteralPath (Join-Path $state 'run-list.json') -Raw; exit 0 }
             'run view' { Get-Content -LiteralPath (Join-Path $state 'run-view.json') -Raw; exit 0 }
+            'pr view' { Get-Content -LiteralPath (Join-Path $state 'pr-view.json') -Raw; exit 0 }
             'run download' {
                 $names = @(for ($i = 0; $i -lt $argv.Count - 1; $i++) { if ($argv[$i] -ceq '--name') { $argv[$i + 1] } })
                 $found = @($names | Where-Object { Test-Path -LiteralPath (Join-Path $state "artifacts/$_") })
@@ -79,6 +81,16 @@ public sealed class H2GateRecoverySteps
         [Console]::Error.WriteLine("unexpected gh call: $($argv -join ' ')")
         exit 9
         """;
+
+    // gh for the offline replays: any call is logged and fails, so an empty log shows no gh ran.
+    private const string NoGhShim = """
+        Add-Content -LiteralPath (Join-Path $env:GATE_LEGS_SHIM_STATE 'gh.log') -Value (@($args) -join ' ')
+        exit 9
+        """;
+
+    private const string RecordDirectory = "tests/e2e/corpus-and-golden-actions-h2/evidence/h2-gate-recovery";
+    private const string HeadShaType = "OpaNet.Acceptance.Cli.Ledger.HeadSha";
+    private const int ShimPullRequest = 900;
 
     // The synthetic ledger of LedgerReopenTests (itself the LedgerActivationTests shape, stage-h1 closed in pr-9).
     private const string RepoStages = """
@@ -181,6 +193,7 @@ public sealed class H2GateRecoverySteps
         },
         ["an e2e artifact not uploaded"] = r => r.Artifacts.Remove("e2e-results-windows-latest-Debug"),
         ["a run on another head"] = r => r.View["headSha"] = H2ClosingMerge,
+        ["a push run on this head"] = r => r.View["event"] = "push",
         ["a run in progress"] = r =>
         {
             r.View["status"] = "in_progress";
@@ -189,14 +202,40 @@ public sealed class H2GateRecoverySteps
         ["no run yet"] = r => r.List.Clear(),
     };
 
+    // Each record of the replay table: the verifier's own record of the green shimmed run, changed in one place.
+    private static readonly Dictionary<string, Action<string>> RecordMutations = new(StringComparer.Ordinal)
+    {
+        ["as recorded"] = _ => { },
+        ["a recorded e2e TRX altered"] = dir =>
+        {
+            var path = Path.Combine(dir, "e2e-results-windows-latest-Debug.trx.gz");
+            Gzip(path, [.. Gunzip(path), (byte)'\n']);
+        },
+        ["the recorded run view altered"] = dir =>
+        {
+            var path = Path.Combine(dir, "run-view.json");
+            File.WriteAllText(path, File.ReadAllText(path).Replace("\"conclusion\":\"success\"", "\"conclusion\":\"cancelled\"", StringComparison.Ordinal));
+        },
+        ["a record of another head"] = dir =>
+        {
+            var path = Path.Combine(dir, "manifest.json");
+            var manifest = JsonNode.Parse(File.ReadAllText(path))!;
+            manifest["headSha"] = H2ClosingMerge;
+            File.WriteAllText(path, manifest.ToJsonString());
+        },
+        ["no record"] = dir => Directory.Delete(dir, recursive: true),
+    };
+
     private readonly IReqnrollOutputHelper output;
     private readonly List<TempRepo> repos = [];
     private readonly Dictionary<string, ProcessRun> replayed = new(StringComparer.Ordinal);
     private readonly List<(DataTableRow Row, ProcessRun Run, List<string> GhCalls)> verifierRuns = [];
+    private readonly List<(DataTableRow Row, ProcessRun Run, List<string> GhCalls)> recordReplays = [];
 
     private List<string> returned = [];
     private HashSet<string> seededActive = [];
     private string? head;
+    private string? checkoutHead;
     private TempDirFixture? replayRoot;
     private string? checkout;
     private string? e2eResults;
@@ -204,7 +243,10 @@ public sealed class H2GateRecoverySteps
     private string? globalPackages;
     private string? offlineConfig;
     private TempDirFixture? shimRoot;
-    private ProcessRun? hostedCheck;
+    private ProcessRun? recordCheck;
+    private List<string> recordGhCalls = [];
+    private string? recordHead;
+    private bool producerRun;
 
     public H2GateRecoverySteps(IReqnrollOutputHelper output) => this.output = output;
 
@@ -478,15 +520,17 @@ public sealed class H2GateRecoverySteps
 
     // ---------------- the gate replay ----------------
 
-    [Given("this stage's PR head is the checkout's HEAD")]
-    public async Task GivenThePrHead()
+    [Given("this stage's PR head, resolved by suiterun's {string} (never a pull_request run's merge commit), and the checkout's HEAD the replay builds")]
+    public async Task GivenThePrHead(string resolver)
     {
+        resolver.Should().Be("HeadSha.FromProcess");
         var rev = await Git("rev-parse", "HEAD");
         rev.ExitCode.Should().Be(0, rev.Describe());
-        this.head = rev.StdOut.Trim();
-        this.head.Should().MatchRegex("^[0-9a-f]{40}$");
+        this.checkoutHead = rev.StdOut.Trim();
+        this.head = ResolvePrHead();
+        this.head.Should().MatchRegex("^[0-9a-f]{40}$", "the D-12 resolver names the PR head");
         var dirty = await Git("status", "--porcelain", "--untracked-files=no");
-        this.output.WriteLine($"HEAD {this.head}" + (dirty.StdOut.Trim().Length > 0 ? $"; uncommitted changes are not part of the replay:\n{dirty.StdOut}" : string.Empty));
+        this.output.WriteLine($"PR head {this.head}, checkout HEAD {this.checkoutHead}" + (dirty.StdOut.Trim().Length > 0 ? $"; uncommitted changes are not part of the replay:\n{dirty.StdOut}" : string.Empty));
     }
 
     [Given("the {string} and {string} jobs of {string} run on {string} in {string} and neither sets continue-on-error")]
@@ -568,10 +612,10 @@ public sealed class H2GateRecoverySteps
         noAudit.Should().Be("-p:NuGetAudit=false");
         noLibraryPacks.Should().Be("-p:DisableImplicitLibraryPacksFolder=true");
         new[] { restore, build, test, verify, check }.Should().Equal(GateSteps, "the replay runs these build.yml steps, in this order");
-        this.head.Should().NotBeNull("the PR head was read first");
+        this.checkoutHead.Should().NotBeNull("the checkout's HEAD was read first");
         this.offlineConfig.Should().NotBeNull("the cached-only NuGet configuration was written first");
         this.checkout = this.replayRoot!.Combine("s");
-        var add = await Git("worktree", "add", "--detach", this.checkout, this.head!);
+        var add = await Git("worktree", "add", "--detach", this.checkout, this.checkoutHead!);
         add.ExitCode.Should().Be(0, add.Describe());
 
         var gateJob = WorkflowJob(File.ReadAllText(Path.Combine(this.checkout, ".github", "workflows", "build.yml")), GateJob);
@@ -739,32 +783,212 @@ public sealed class H2GateRecoverySteps
         }
     }
 
-    [When("the post-run verifier reads this head's latest pull_request run of build.yml with the real gh, without waiting")]
-    public async Task WhenTheVerifierReadsTheHostedRun() =>
-        this.hostedCheck = await RunPwsh([RepoPath(VerifierScript), "-HeadSha", this.head!, "-RequiredE2ETest", this.pg13Title!], []);
-
-    [Then("it exits 0 {string} naming the eight legs and four e2e TRX with that scenario {string}, or 2 {string} or 3 {string} with its reason, never 1 {string}")]
-    public void ThenTheHostedVerdict(string verified, string passed, string pending, string unavailable, string violation)
+    [When("the verifier records the green shimmed run of its pull request with {string}, then replays each record below with {string} through a gh that only logs")]
+    public async Task WhenTheVerifierRecordsAndReplays(string recordOption, string replayOption, DataTable records)
     {
-        passed.Should().Be("Passed");
-        var run = this.hostedCheck!;
-        var lines = VerifierLines(run);
-        this.output.WriteLine($"HEAD-BOUND GATE EVIDENCE of {this.head}: {(lines.Count > 0 ? lines[^1] : "(none)")} (exit {run.ExitCode})\n{run.StdOut.TrimEnd()}\n{run.StdErr.TrimEnd()}");
-        run.ExitCode.Should().BeOneOf([0, 2, 3], "a completed run on this head with a red, cancelled or missing leg, or a red e2e TRX, is a {0}: {1}", violation, run.Describe());
-        if (run.ExitCode == 0)
+        recordOption.Should().Be("-RecordDirectory");
+        replayOption.Should().Be("-FromRecord");
+        records.Rows.Select(r => r["record"]).Should().BeEquivalentTo(RecordMutations.Keys, "the table lists every record once");
+        var state = this.shimRoot!.Combine("record-run");
+        ShimRun.Green(this.head!, XDocument.Load(this.E2ETrx("OpaNet.E2E.Tests"))).Write(state);
+        var recorded = this.shimRoot.Combine("recorded");
+        var record = await RunPwsh(
+            [RepoPath(VerifierScript), "-HeadSha", this.head!, "-PullRequest", $"{ShimPullRequest}", "-RequiredE2ETest", this.pg13Title!, recordOption, recorded],
+            new() { ["PATH"] = this.shimRoot.Combine("bin") + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH"), [ShimStateVariable] = state });
+        record.ExitCode.Should().Be(0, record.Describe());
+        VerifierLines(record).Should().Contain($"recorded run https://github.com/smartpcr/opa-net/actions/runs/1001 of pull request #{ShimPullRequest} into '{recorded}'");
+        Directory.GetFiles(recorded).Select(Path.GetFileName).Should().BeEquivalentTo(
+            ["manifest.json", "run-view.json", "pr-view.json", .. Legs().Select(l => $"e2e-results-{l}.trx.gz")]);
+        File.ReadAllText(Path.Combine(recorded, "run-view.json")).Should().Be(File.ReadAllText(Path.Combine(state, "run-view.json")).TrimEnd('\n'), "the record keeps gh's run view as printed");
+
+        var index = 0;
+        foreach (var row in records.Rows)
         {
-            lines.Last().Should().Be(verified);
-            this.AssertVerified(lines);
+            var copy = this.shimRoot.Combine($"replay-{++index}");
+            CopyDirectory(recorded, copy);
+            RecordMutations[row["record"]](copy);
+            var (run, calls) = await this.ReplayRecord(copy, this.head!, $"replay-{index}-gh");
+            this.recordReplays.Add((row, run, calls));
+            this.output.WriteLine($"{row["record"]}: {run.Command} -> exit {run.ExitCode}\n{run.StdOut.TrimEnd()}");
+        }
+    }
+
+    [Then("each replay exits as listed, printing its line as its only finding, and no replay called gh")]
+    public void ThenEachReplayExitsAsListed()
+    {
+        this.recordReplays.Should().HaveCount(RecordMutations.Count);
+        foreach (var (row, run, calls) in this.recordReplays)
+        {
+            calls.Should().BeEmpty("{0}: a replay reads the record only", row["record"]);
+            var exit = int.Parse(row["exit"], System.Globalization.CultureInfo.InvariantCulture);
+            run.ExitCode.Should().Be(exit, "{0}: {1}", row["record"], run.Describe());
+            var lines = VerifierLines(run);
+            if (exit == 0)
+            {
+                lines.Should().Contain(row["prints"]);
+                this.AssertVerified(lines);
+                continue;
+            }
+
+            lines.Last().Should().Be("violation", run.Describe());
+            lines.SkipLast(1).Should().ContainSingle("{0} has one finding: {1}", row["record"], run.Describe()).Which.Should().Contain(row["prints"]);
+        }
+    }
+
+    [When("the verifier replays this stage's committed record {string} with {string} through a gh that only logs, on the head its manifest names")]
+    public async Task WhenTheCommittedRecordIsReplayed(string directory, string option)
+    {
+        directory.Should().Be(RecordDirectory);
+        option.Should().Be("-FromRecord");
+        var manifest = RepoPath($"{directory}/manifest.json");
+        if (!File.Exists(manifest))
+        {
+            this.output.WriteLine($"no committed record at {directory}");
             return;
         }
 
-        lines.Last().Should().Be(run.ExitCode == 2 ? pending : unavailable, run.Describe());
-        lines.Should().HaveCountGreaterThan(1, "the verdict comes with its reason");
-        Environment.GetEnvironmentVariable("OPANET_E2E_REQUIRE_HOSTED_EVIDENCE").Should().NotBe(
-            "1", "OPANET_E2E_REQUIRE_HOSTED_EVIDENCE=1 requires the verified run on this head: {0}", run.Describe());
+        this.recordHead = (string?)JsonNode.Parse(File.ReadAllText(manifest))?["headSha"];
+        this.recordHead.Should().MatchRegex("^[0-9a-f]{40}$", "the manifest names the head it recorded");
+        var (run, calls) = await this.ReplayRecord(RepoPath(directory), this.recordHead!, "committed-record-gh");
+        (this.recordCheck, this.recordGhCalls) = (run, calls);
+        this.output.WriteLine($"HEAD-BOUND GATE EVIDENCE: record of {this.recordHead} for PR head {this.head}: {run.Command} -> exit {run.ExitCode}\n{run.StdOut.TrimEnd()}");
+    }
+
+    [Then("the record's head is this PR head, or an ancestor of it whose later commits change only the record, or the record was last changed by the squash commit of the pull request it names; only build.yml's own run on a head with no such record, the run being recorded, has none")]
+    public async Task ThenTheRecordIsBoundToThisHead()
+    {
+        var binding = this.recordHead is null ? null : await this.RecordBinding();
+        if (binding is null && InOwnBuildRun())
+        {
+            this.producerRun = true;
+            this.output.WriteLine($"build.yml run {Environment.GetEnvironmentVariable("GITHUB_RUN_ID")} on {this.head} is the run being recorded: this leg was checked above; the gate-legs job checks all eight after the run, and {VerifierScript} -RecordDirectory records them");
+            return;
+        }
+
+        binding.Should().NotBeNull(
+            "the gate scenario needs the verified build.yml run of this PR head, committed under {0} by '{1} -HeadSha <pr-head> -PullRequest <n> -RequiredE2ETest \"{2}\" -RecordDirectory {0}' once that run is green on all eight legs; {3}",
+            RecordDirectory, VerifierScript, this.pg13Title, this.recordHead is null ? "there is no record" : $"the record names {this.recordHead}, which is not bound to {this.head}");
+        this.output.WriteLine($"record of {this.recordHead} binds PR head {this.head}: {binding}");
+    }
+
+    [Then("the replay exits 0 {string} naming the eight legs and four e2e TRX with that scenario {string}, and called no gh")]
+    public void ThenTheCommittedRecordVerifies(string verified, string passed)
+    {
+        if (this.producerRun)
+        {
+            return;
+        }
+
+        passed.Should().Be("Passed");
+        this.recordCheck.Should().NotBeNull("the committed record was replayed");
+        var run = this.recordCheck!;
+        this.recordGhCalls.Should().BeEmpty("the replay is offline");
+        run.ExitCode.Should().Be(0, run.Describe());
+        VerifierLines(run).Last().Should().Be(verified);
+        this.AssertVerified(VerifierLines(run));
     }
 
     // ---------------- helpers ----------------
+
+    private static IEnumerable<string> Legs() =>
+        new[] { "ubuntu-latest", "windows-latest" }.SelectMany(os => new[] { "Debug", "Release" }.Select(cfg => $"{os}-{cfg}"));
+
+    // The verifier over a record, with a gh first on PATH that only logs; returns the run and the gh calls it logged.
+    private async Task<(ProcessRun Run, List<string> Calls)> ReplayRecord(string record, string headSha, string name)
+    {
+        this.shimRoot ??= NewFixture();
+        var bin = this.shimRoot.Combine($"{name}-bin");
+        Directory.CreateDirectory(bin);
+        File.WriteAllText(Path.Combine(bin, "gh.ps1"), NoGhShim);
+        var run = await RunPwsh(
+            [RepoPath(VerifierScript), "-HeadSha", headSha, "-RequiredE2ETest", this.pg13Title!, "-FromRecord", record],
+            new() { ["PATH"] = bin + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH"), [ShimStateVariable] = bin });
+        var log = Path.Combine(bin, "gh.log");
+        return (run, File.Exists(log) ? [.. File.ReadAllLines(log)] : []);
+    }
+
+    // How the committed record binds this PR head, or null when it does not.
+    private async Task<string?> RecordBinding()
+    {
+        if (this.recordHead == this.head)
+        {
+            return "the record is of this PR head";
+        }
+
+        var ancestor = await Git("merge-base", "--is-ancestor", this.recordHead!, this.head!);
+        if (ancestor.ExitCode == 0)
+        {
+            var diff = await Git("diff", "--name-only", this.recordHead!, this.head!);
+            diff.ExitCode.Should().Be(0, diff.Describe());
+            var changed = Lines(diff.StdOut).Where(l => l.Length > 0).ToList();
+            if (changed.Count > 0 && changed.All(p => p.StartsWith(RecordDirectory + "/", StringComparison.Ordinal)))
+            {
+                return $"the record's head is an ancestor whose later commits change only {RecordDirectory}";
+            }
+        }
+
+        var pullRequest = (int?)JsonNode.Parse(File.ReadAllText(RepoPath($"{RecordDirectory}/manifest.json")))?["pullRequest"];
+        var last = await Git("log", "-1", "--format=%H %s", this.head!, "--", RecordDirectory);
+        last.ExitCode.Should().Be(0, last.Describe());
+        return pullRequest > 0 && last.StdOut.TrimEnd().EndsWith($" (#{pullRequest})", StringComparison.Ordinal)
+            ? $"the record was last changed by {last.StdOut.Trim()}, the squash merge of pull request #{pullRequest}"
+            : null;
+    }
+
+    private static bool InOwnBuildRun()
+    {
+        var name = Regex.Match(ReadText(BuildWorkflow), "^name: (?<name>.+)$", RegexOptions.Multiline).Groups["name"].Value.Trim();
+        return Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true"
+            && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("GITHUB_RUN_ID"))
+            && Environment.GetEnvironmentVariable("GITHUB_WORKFLOW") == name;
+    }
+
+    // suiterun's D-12 resolver, loaded from its build output: the pull_request head, else GITHUB_SHA, else git HEAD.
+    private static string? ResolvePrHead()
+    {
+        var dll = RepoPath($"tests/bdd/bindings/dotnet/OpaNet.Acceptance.Cli/bin/{BuildConfiguration}/{TargetFramework}/suiterun.dll");
+        File.Exists(dll).Should().BeTrue("suiterun is built in {0} by this project's build-order reference", BuildConfiguration);
+        var context = new System.Runtime.Loader.AssemblyLoadContext("h2-gate-recovery-headsha", isCollectible: true);
+        try
+        {
+            var method = context.LoadFromAssemblyPath(dll).GetType(HeadShaType, throwOnError: true)!.GetMethod("FromProcess", BindingFlags.Public | BindingFlags.Static)!;
+            return (string?)method.Invoke(null, null);
+        }
+        catch (TargetInvocationException exception) when (exception.InnerException is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(exception.InnerException).Throw();
+            throw;
+        }
+        finally
+        {
+            context.Unload();
+        }
+    }
+
+    private static byte[] Gunzip(string path)
+    {
+        using var source = File.OpenRead(path);
+        using var gzip = new System.IO.Compression.GZipStream(source, System.IO.Compression.CompressionMode.Decompress);
+        using var buffer = new MemoryStream();
+        gzip.CopyTo(buffer);
+        return buffer.ToArray();
+    }
+
+    private static void Gzip(string path, byte[] bytes)
+    {
+        using var target = File.Create(path);
+        using var gzip = new System.IO.Compression.GZipStream(target, System.IO.Compression.CompressionLevel.SmallestSize);
+        gzip.Write(bytes);
+    }
+
+    private static void CopyDirectory(string from, string to)
+    {
+        Directory.CreateDirectory(to);
+        foreach (var file in Directory.GetFiles(from))
+        {
+            File.Copy(file, Path.Combine(to, Path.GetFileName(file)));
+        }
+    }
 
     private void AssertVerified(List<string> lines)
     {
@@ -1110,15 +1334,18 @@ public sealed class H2GateRecoverySteps
     // One build.yml run served by the gh shim: the run list, the run view with its jobs, and the e2e-results artifacts.
     private sealed class ShimRun
     {
-        private ShimRun(JsonObject view, JsonArray list)
+        private ShimRun(JsonObject view, JsonArray list, JsonObject pullRequest)
         {
             this.View = view;
             this.List = list;
+            this.PullRequest = pullRequest;
         }
 
         public JsonObject View { get; }
 
         public JsonArray List { get; }
+
+        public JsonObject PullRequest { get; }
 
         public Dictionary<string, XDocument> Artifacts { get; } = new(StringComparer.Ordinal);
 
@@ -1137,9 +1364,9 @@ public sealed class H2GateRecoverySteps
             }
 
             jobs.Add(new JsonObject { ["name"] = "playwright", ["status"] = "completed", ["conclusion"] = "success", ["url"] = $"{url}/job/{++number}" });
-            var view = new JsonObject { ["databaseId"] = 1001, ["status"] = "completed", ["conclusion"] = "success", ["url"] = url, ["headSha"] = head, ["jobs"] = jobs };
+            var view = new JsonObject { ["databaseId"] = 1001, ["status"] = "completed", ["conclusion"] = "success", ["url"] = url, ["headSha"] = head, ["event"] = "pull_request", ["workflowName"] = "Build, Test, and Publish Package", ["jobs"] = jobs };
             var list = new JsonArray(new JsonObject { ["databaseId"] = 1001, ["status"] = "completed", ["conclusion"] = "success", ["url"] = url, ["headSha"] = head });
-            var run = new ShimRun(view, list);
+            var run = new ShimRun(view, list, new JsonObject { ["number"] = ShimPullRequest, ["headRefOid"] = head, ["url"] = $"https://github.com/smartpcr/opa-net/pull/{ShimPullRequest}" });
             foreach (var (os, cfg) in legs)
             {
                 run.Artifacts[$"e2e-results-{os}-{cfg}"] = new XDocument(trx);
@@ -1155,6 +1382,7 @@ public sealed class H2GateRecoverySteps
             Directory.CreateDirectory(directory);
             File.WriteAllText(Path.Combine(directory, "run-view.json"), this.View.ToJsonString());
             File.WriteAllText(Path.Combine(directory, "run-list.json"), this.List.ToJsonString());
+            File.WriteAllText(Path.Combine(directory, "pr-view.json"), this.PullRequest.ToJsonString());
             foreach (var (name, trx) in this.Artifacts)
             {
                 var folder = Path.Combine(directory, "artifacts", name);

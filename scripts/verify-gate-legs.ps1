@@ -21,12 +21,24 @@
       - each e2e leg's e2e-results-<os>-<configuration> artifact holds exactly one OpaNet.E2E.Tests TRX with executed
         above 0, failed 0 and no Failed, Error, Timeout or Aborted result, and every -RequiredE2ETest has exactly one
         result there, Passed.
-    It writes nothing outside a temporary download folder, which it removes.
+      - the run's event is -Event.
+    It writes nothing outside a temporary download folder, which it removes, except with -RecordDirectory.
+
+    -RecordDirectory (online, with -PullRequest): once the run is verified, and only then, writes the record of it into
+    that folder: run-view.json and pr-view.json exactly as gh printed them, each e2e leg's TRX gzipped as
+    <artifact>.trx.gz, and manifest.json naming the head, run, pull request and the SHA-256 of every recorded file (of
+    each TRX before compression). The pull request's head must be -HeadSha.
+    -FromRecord (offline): never runs gh. Reads the run view and TRX from a record written by -RecordDirectory, checks
+    every SHA-256 against its manifest and the manifest's head, run and pull request against the recorded gh output,
+    then makes the same checks as an online run. A missing or altered record is a violation.
 
     Exit codes: 0 verified, 1 violation, 2 pending (no such run yet, or the run has not completed), 3 gh unavailable.
 
 .EXAMPLE
     pwsh scripts/verify-gate-legs.ps1 -HeadSha (git rev-parse HEAD) -RequiredE2ETest 'The environment read check waits in PG-13'
+
+.EXAMPLE
+    pwsh scripts/verify-gate-legs.ps1 -HeadSha <pr-head> -PullRequest <n> -RequiredE2ETest 'The environment read check waits in PG-13' -RecordDirectory tests/e2e/corpus-and-golden-actions-h2/evidence/h2-gate-recovery
 #>
 [CmdletBinding()]
 param(
@@ -42,7 +54,13 @@ param(
 
     [long] $RunId = 0,
 
-    [string[]] $RequiredE2ETest = @()
+    [string[]] $RequiredE2ETest = @(),
+
+    [string] $RecordDirectory = '',
+
+    [int] $PullRequest = 0,
+
+    [string] $FromRecord = ''
 )
 
 Set-StrictMode -Version Latest
@@ -50,6 +68,7 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
 $E2EAssembly = 'OpaNet.E2E.Tests.dll'
+$ManifestSchema = 'opanet.gate-legs-record/v1'
 $TrxNamespace = @{ t = 'http://microsoft.com/schemas/VisualStudio/TeamTest/2010' }
 $RedOutcomes = @('Failed', 'Error', 'Timeout', 'Aborted')
 $Legs = @(
@@ -92,6 +111,45 @@ function Invoke-GhJson([string[]] $Arguments) {
     }
     catch {
         Stop-Verify 3 'unavailable' "'gh $($Arguments -join ' ')' did not print JSON: $text"
+    }
+}
+
+function ConvertFrom-RecordedJson([string] $Name, [string] $Text) {
+    try {
+        return $Text | ConvertFrom-Json -NoEnumerate
+    }
+    catch {
+        Stop-Verify 1 'violation' "record ${Name} is not JSON: $($_.Exception.Message)"
+    }
+}
+
+function Get-Sha256([byte[]] $Bytes) {
+    return [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($Bytes)).ToLowerInvariant()
+}
+
+function Expand-Gzip([string] $Path) {
+    $source = [System.IO.File]::OpenRead($Path)
+    try {
+        $gzip = [System.IO.Compression.GZipStream]::new($source, [System.IO.Compression.CompressionMode]::Decompress)
+        $buffer = [System.IO.MemoryStream]::new()
+        $gzip.CopyTo($buffer)
+        $gzip.Dispose()
+        return $buffer.ToArray()
+    }
+    finally {
+        $source.Dispose()
+    }
+}
+
+function Write-Gzip([string] $Path, [byte[]] $Bytes) {
+    $target = [System.IO.File]::Create($Path)
+    try {
+        $gzip = [System.IO.Compression.GZipStream]::new($target, [System.IO.Compression.CompressionLevel]::SmallestSize)
+        $gzip.Write($Bytes, 0, $Bytes.Length)
+        $gzip.Dispose()
+    }
+    finally {
+        $target.Dispose()
     }
 }
 
@@ -147,7 +205,59 @@ function Test-E2ELeg([string] $Artifact, [string] $Directory) {
     return @($violations)
 }
 
-if ($RunId -le 0) {
+if ($FromRecord -and $RecordDirectory) {
+    Stop-Verify 1 'violation' '-FromRecord reads a record and -RecordDirectory writes one; pass one of them'
+}
+
+if ($RecordDirectory -and $PullRequest -le 0) {
+    Stop-Verify 1 'violation' '-RecordDirectory needs -PullRequest, the pull request whose head the record binds'
+}
+
+$names = @($Legs | ForEach-Object { "e2e-results-$($_.Os)-$($_.Configuration)" })
+$manifest = $null
+if ($FromRecord) {
+    $manifestPath = Join-Path $FromRecord 'manifest.json'
+    if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
+        Stop-Verify 1 'violation' "no record at '$FromRecord': manifest.json is missing; record the verified run with -RecordDirectory"
+    }
+
+    $manifest = ConvertFrom-RecordedJson 'manifest.json' (Get-Content -LiteralPath $manifestPath -Raw)
+    $expected = [ordered]@{ schema = $ManifestSchema; repo = $Repo; workflow = $Workflow; event = $Event; headSha = $HeadSha }
+    foreach ($key in $expected.Keys) {
+        if ("$($manifest.$key)" -cne $expected[$key]) {
+            Stop-Verify 1 'violation' "record manifest $key is '$($manifest.$key)', expected '$($expected[$key])'"
+        }
+    }
+
+    $recorded = @{}
+    foreach ($file in @($manifest.files)) { $recorded["$($file.path)"] = "$($file.sha256)" }
+    $wanted = @('run-view.json', 'pr-view.json') + @($names | ForEach-Object { "$_.trx.gz" })
+    $present = @(Get-ChildItem -LiteralPath $FromRecord -File | Where-Object Name -cne 'manifest.json' | ForEach-Object Name)
+    foreach ($name in @($present | Where-Object { $wanted -cnotcontains $_ })) {
+        Stop-Verify 1 'violation' "record file '$name' is not part of a gate-legs record"
+    }
+
+    foreach ($name in $wanted) {
+        $path = Join-Path $FromRecord $name
+        if (-not $recorded.ContainsKey($name) -or -not (Test-Path -LiteralPath $path -PathType Leaf)) {
+            Stop-Verify 1 'violation' "record file '$name' is missing from the folder or the manifest"
+        }
+
+        $bytes = if ($name.EndsWith('.gz', [StringComparison]::Ordinal)) { Expand-Gzip $path } else { [System.IO.File]::ReadAllBytes($path) }
+        if ((Get-Sha256 $bytes) -cne $recorded[$name]) {
+            Stop-Verify 1 'violation' "record file '$name' has SHA-256 $(Get-Sha256 $bytes), the manifest records $($recorded[$name])"
+        }
+    }
+
+    $pr = ConvertFrom-RecordedJson 'pr-view.json' (Get-Content -LiteralPath (Join-Path $FromRecord 'pr-view.json') -Raw)
+    if ([int] $pr.number -ne [int] $manifest.pullRequest -or "$($pr.headRefOid)" -cne $HeadSha) {
+        Stop-Verify 1 'violation' "recorded pull request #$($pr.number) has head '$($pr.headRefOid)'; the manifest names #$($manifest.pullRequest) on $HeadSha"
+    }
+
+    $RunId = [long] $manifest.runId
+    Write-Line "record '$FromRecord' of pull request #$($pr.number) ($($pr.url)), recorded files match the manifest"
+}
+elseif ($RunId -le 0) {
     $runs = @(Invoke-GhJson @('run', 'list', '--repo', $Repo, '--workflow', $Workflow, '--event', $Event, '--commit', $HeadSha,
             '--limit', '50', '--json', 'databaseId,status,conclusion,url,headSha') | ForEach-Object { $_ } |
             Where-Object { "$($_.headSha)" -ceq $HeadSha })
@@ -159,9 +269,29 @@ if ($RunId -le 0) {
     $RunId = [long] $latest.databaseId
 }
 
-$run = Invoke-GhJson @('run', 'view', "$RunId", '--repo', $Repo, '--json', 'databaseId,status,conclusion,url,headSha,jobs')
+$viewText = if ($FromRecord) {
+    Get-Content -LiteralPath (Join-Path $FromRecord 'run-view.json') -Raw
+}
+else {
+    Invoke-Gh @('run', 'view', "$RunId", '--repo', $Repo, '--json', 'databaseId,status,conclusion,url,headSha,event,workflowName,jobs')
+}
+
+$run = if ($FromRecord) {
+    ConvertFrom-RecordedJson 'run-view.json' $viewText
+}
+else {
+    try { $viewText | ConvertFrom-Json -NoEnumerate } catch { Stop-Verify 3 'unavailable' "'gh run view $RunId' did not print JSON: $viewText" }
+}
+if ([long] $run.databaseId -ne $RunId) {
+    Stop-Verify 1 'violation' "run view is run '$($run.databaseId)', expected $RunId"
+}
+
 if ("$($run.headSha)" -cne $HeadSha) {
     Stop-Verify 1 'violation' "run $($run.url) is on headSha '$($run.headSha)', expected $HeadSha"
+}
+
+if ("$($run.event)" -cne $Event) {
+    Stop-Verify 1 'violation' "run $($run.url) was triggered by '$($run.event)', expected '$Event'"
 }
 
 if ("$($run.status)" -cne 'completed') {
@@ -191,19 +321,58 @@ if ($violations.Count -gt 0) { Stop-Verify 1 'violation' $violations }
 
 $download = Join-Path ([System.IO.Path]::GetTempPath()) "verify-gate-legs-$([guid]::NewGuid().ToString('N'))"
 try {
-    # Several --name values: gh puts each artifact into <dir>/<name>, and fails only when no name matches.
-    $names = @($Legs | ForEach-Object { "e2e-results-$($_.Os)-$($_.Configuration)" })
-    $arguments = @('run', 'download', "$RunId", '--repo', $Repo, '--dir', $download)
-    foreach ($name in $names) { $arguments += @('--name', $name) }
-    $global:LASTEXITCODE = 0
-    & gh @arguments | Out-Host
-    if ($LASTEXITCODE -ne 0) {
-        $violations.Add("$($names -join ', '): 'gh run download' exited $LASTEXITCODE")
+    if ($FromRecord) {
+        foreach ($name in $names) {
+            [void] (New-Item -ItemType Directory -Path (Join-Path $download $name) -Force)
+            [System.IO.File]::WriteAllBytes((Join-Path $download "$name/$name.trx"), (Expand-Gzip (Join-Path $FromRecord "$name.trx.gz")))
+        }
     }
     else {
+        # Several --name values: gh puts each artifact into <dir>/<name>, and fails only when no name matches.
+        $arguments = @('run', 'download', "$RunId", '--repo', $Repo, '--dir', $download)
+        foreach ($name in $names) { $arguments += @('--name', $name) }
+        $global:LASTEXITCODE = 0
+        & gh @arguments | Out-Host
+        if ($LASTEXITCODE -ne 0) {
+            $violations.Add("$($names -join ', '): 'gh run download' exited $LASTEXITCODE")
+        }
+    }
+
+    if ($violations.Count -eq 0) {
         foreach ($name in $names) {
             foreach ($violation in @(Test-E2ELeg $name (Join-Path $download $name))) { $violations.Add($violation) }
         }
+    }
+
+    if ($violations.Count -eq 0 -and $RecordDirectory) {
+        $prText = Invoke-Gh @('pr', 'view', "$PullRequest", '--repo', $Repo, '--json', 'number,headRefOid,url')
+        $pr = $prText | ConvertFrom-Json
+        if ("$($pr.headRefOid)" -cne $HeadSha) {
+            Stop-Verify 1 'violation' "pull request #$PullRequest has head '$($pr.headRefOid)', expected $HeadSha; nothing recorded"
+        }
+
+        [void] (New-Item -ItemType Directory -Path $RecordDirectory -Force)
+        Get-ChildItem -LiteralPath $RecordDirectory -File | Remove-Item -Force
+        $files = [System.Collections.Generic.List[object]]::new()
+        foreach ($entry in @(@{ Name = 'run-view.json'; Text = $viewText }, @{ Name = 'pr-view.json'; Text = $prText })) {
+            $bytes = [System.Text.UTF8Encoding]::new($false).GetBytes($entry.Text)
+            [System.IO.File]::WriteAllBytes((Join-Path $RecordDirectory $entry.Name), $bytes)
+            $files.Add([ordered]@{ path = $entry.Name; sha256 = Get-Sha256 $bytes })
+        }
+
+        foreach ($name in $names) {
+            $trx = @(Get-ChildItem -LiteralPath (Join-Path $download $name) -Filter '*.trx' -File -Recurse)[0]
+            $bytes = [System.IO.File]::ReadAllBytes($trx.FullName)
+            Write-Gzip (Join-Path $RecordDirectory "$name.trx.gz") $bytes
+            $files.Add([ordered]@{ path = "$name.trx.gz"; sha256 = Get-Sha256 $bytes; trx = $trx.Name })
+        }
+
+        $record = [ordered]@{
+            schema = $ManifestSchema; repo = $Repo; workflow = $Workflow; event = $Event; headSha = $HeadSha
+            pullRequest = $PullRequest; runId = $RunId; runUrl = "$($run.url)"; requiredE2ETest = @($RequiredE2ETest); files = $files
+        }
+        [System.IO.File]::WriteAllText((Join-Path $RecordDirectory 'manifest.json'), (($record | ConvertTo-Json -Depth 5) -replace "`r`n", "`n") + "`n")
+        Write-Line "recorded run $($run.url) of pull request #$PullRequest into '$RecordDirectory'"
     }
 }
 finally {
