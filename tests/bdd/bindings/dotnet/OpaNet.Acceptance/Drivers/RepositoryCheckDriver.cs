@@ -60,7 +60,7 @@ public sealed partial class RepositoryCheckDriver : AcceptanceDriver
         + @"|\bopa(?:\.exe)?\b(?!-)|\b(?:GetEnvironmentVariable|File\s*\.\s*Exists|Directory\s*\.\s*Exists|Process\s*\.\s*Start)\b",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
-    // A test class the gate filters out (scope: gate).
+    // The attribute that marks a declaration the gate filters out (scope: gate); it counts only in code (see GateView).
     private static readonly Regex OffGateCategory = new(@"\[\s*TestCategory\s*\(\s*""(?:ci-only|off-gate)""\s*\)\s*\]", RegexOptions.CultureInvariant);
 
     private readonly string root;
@@ -166,8 +166,8 @@ public sealed partial class RepositoryCheckDriver : AcceptanceDriver
     private static string Relative(string root, string path) => Path.GetRelativePath(root, path).Replace('\\', '/');
 
     // testHygiene: the C-43 scan (HygieneScanner) against the committed allow-list plus the no-skip-for-missing-dependency
-    // rule, optionally narrowed to one rule; scope: gate leaves out the classes the gate filters off (ci-only, off-gate);
-    // test: the named test class is declared in a scanned project; requireMeta: each matching input has a sibling .meta.json.
+    // rule, optionally narrowed to one rule; scope: gate leaves out the declarations the gate filters off (ci-only,
+    // off-gate) but still scans the rest of their files; test: the named test class is declared in a scanned project; requireMeta: each matching input has a sibling .meta.json.
     private List<OrderedMap> TestHygiene(StepReader step, OrderedMap args)
     {
         OnlyArgs(step, "testHygiene", args, "rule", "scope", "test", "requireMeta");
@@ -187,7 +187,7 @@ public sealed partial class RepositoryCheckDriver : AcceptanceDriver
 
         var sources = HygieneScanner.SourceFiles(this.root)
             .Select(file => (Path: file, Text: File.ReadAllText(RepoPath.Resolve(this.root, file))))
-            .Where(source => scope == "tests" || !OffGateCategory.IsMatch(source.Text))
+            .Select(source => scope == "tests" ? source : (source.Path, Text: GateView(source.Text)))
             .ToList();
         var allowPath = RepoPath.Resolve(this.root, HygieneScanner.AllowListPath);
         var allow = File.Exists(allowPath) ? HygieneScanner.ParseAllowList(File.ReadAllText(allowPath)) : [];
@@ -214,6 +214,66 @@ public sealed partial class RepositoryCheckDriver : AcceptanceDriver
         }
 
         return findings;
+    }
+
+    // The source as the gate runs it: each declaration an off-gate attribute marks (the attribute through the end of the
+    // declaration) is blanked, line breaks kept so findings elsewhere in the file keep their lines. The attribute counts
+    // only in code: one named in a comment or string literal starts at a blank in the code view, not at its '['.
+    private static string GateView(string text)
+    {
+        var code = HygieneScanner.CodeView(text);
+        char[]? masked = null;
+        foreach (Match attribute in OffGateCategory.Matches(text))
+        {
+            if (code[attribute.Index] != '[')
+            {
+                continue;
+            }
+
+            masked ??= text.ToCharArray();
+            var end = DeclarationEnd(code, attribute.Index + attribute.Length);
+            for (var i = attribute.Index; i < end; i++)
+            {
+                if (masked[i] is not ('\n' or '\r'))
+                {
+                    masked[i] = ' ';
+                }
+            }
+        }
+
+        return masked is null ? text : new string(masked);
+    }
+
+    // The end of the declaration that starts at `start` in the code view: past the brace closing its body, or past the
+    // ';' ending a bodiless or expression-bodied (=>) member.
+    private static int DeclarationEnd(string code, int start)
+    {
+        var depth = 0;
+        var expressionBodied = false;
+        for (var i = start; i < code.Length; i++)
+        {
+            switch (code[i])
+            {
+                case '{':
+                    depth++;
+                    break;
+                case '}':
+                    depth--;
+                    if (depth < 0 || (depth == 0 && !expressionBodied))
+                    {
+                        return depth < 0 ? i : i + 1;
+                    }
+
+                    break;
+                case ';' when depth == 0:
+                    return i + 1;
+                case '=' when depth == 0 && i + 1 < code.Length && code[i + 1] == '>':
+                    expressionBodied = true;
+                    break;
+            }
+        }
+
+        return code.Length;
     }
 
     private static IEnumerable<(string Path, int Line, string Rule, string Text)> SkipsForMissingDependency(string path, string text)

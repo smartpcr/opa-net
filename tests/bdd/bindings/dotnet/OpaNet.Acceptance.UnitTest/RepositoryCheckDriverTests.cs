@@ -227,6 +227,23 @@ public sealed class RepositoryCheckDriverTests
     }
 
     [TestMethod]
+    public void TestHygiene_ScopeGate_LeavesOutOnlyTheAttributedClass_AndIgnoresACategoryNamedInAComment()
+    {
+        using var tree = new TempDirFixture();
+        tree.WriteFile("tests/Demo/Demo.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\" />");
+        var bind = $"    public static object Bind() => new System.Net.IPEndPoint({AnyAddress}, 0);\n";
+        tree.WriteFile("tests/Demo/Documented.cs", "namespace Demo;\n\n/// <remarks>Not <c>[TestCategory(\"ci-only\")]</c>.</remarks>\npublic static class Documented\n{\n" + bind + "}\n");
+        tree.WriteFile("tests/Demo/Mixed.cs", "namespace Demo;\n\n[TestCategory(\"ci-only\")]\npublic static class CiOnly\n{\n" + bind + "}\n\npublic static class Gate\n{\n" + bind + "}\n");
+
+        var gate = Check(tree.Path, "check: testHygiene\nargs: { rule: loopback-only, scope: gate }");
+        var tests = Check(tree.Path, "check: testHygiene\nargs: { rule: loopback-only }");
+
+        Findings(gate).Select(f => (f.Value("file"), f.Value("line"))).Should().Equal(("tests/Demo/Documented.cs", 6L), ("tests/Demo/Mixed.cs", 11L));
+        Findings(tests).Select(f => (f.Value("file"), f.Value("line"))).Should().Equal(("tests/Demo/Documented.cs", 6L), ("tests/Demo/Mixed.cs", 6L), ("tests/Demo/Mixed.cs", 11L));
+        Findings(gate).Select(f => f.Value("text")).Should().AllSatisfy(t => ((string)t!).Should().StartWith("public static object Bind()"));
+    }
+
+    [TestMethod]
     public void WorkflowGuard_AbsentEmptyOrIncompleteWorkflowTree_IsAFinding()
     {
         using var absent = new TempDirFixture();
