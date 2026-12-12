@@ -552,7 +552,7 @@ public sealed class H0GateRecoverySteps
         foreach (var artifact in this.EvidenceSets().SelectMany(s => s.Legs).Select(l => l.ArtifactDirectory).Distinct())
         {
             artifact.Should().NotBeNull("every leg has a test-results artifact");
-            var run = await RunPwshAsync(["-File", RepoPath(script), "-ResultsDirectory", artifact!], RepoRoot, null);
+            var run = await RunPwshAsync(["-File", RepoPath(script), "-ResultsDirectory", artifact!, "-HeadSha", this.headSha!], RepoRoot, null);
             run.ExitCode.Should().Be(exitCode, run.Describe());
         }
     }
