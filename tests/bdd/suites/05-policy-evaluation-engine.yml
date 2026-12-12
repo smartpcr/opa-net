@@ -50,7 +50,7 @@ tests:
             equals: 1
   - name: eva-002-evaluate-policy-returning-false
     description: 'EVA-002 Evaluate policy returning false. OpaNet scenario(s): E2E-P4-16.'
-    tags: [EVA-002, p0, E2E-P4-16, in-process, gate, existing, cover, pending, stage-h2]
+    tags: [EVA-002, p0, E2E-P4-16, in-process, gate, existing, cover, active, stage-h2]
     steps:
       - given: the runnable corpus directory "completedoc" run through FacadeConformanceTarget
         action: conformance.run
@@ -135,7 +135,7 @@ tests:
             isNull: true
   - name: eva-004-evaluate-scalar-result
     description: 'EVA-004 Evaluate scalar result. OpaNet scenario(s): E2E-P4-14, E2E-P4-16.'
-    tags: [EVA-004, p0, E2E-P4-14, E2E-P4-16, in-process, gate, existing, cover, pending, stage-h2]
+    tags: [EVA-004, p0, E2E-P4-14, E2E-P4-16, in-process, gate, existing, cover, active, stage-h2]
     steps:
       - given: an empty policy
         action: engine.build
@@ -312,7 +312,7 @@ tests:
         and: strings matches its golden
   - name: eva-006-evaluate-multiple-matching-rules
     description: 'EVA-006 Evaluate multiple matching rules. OpaNet scenario(s): E2E-P4-16.'
-    tags: [EVA-006, p0, E2E-P4-16, in-process, gate, existing, cover, pending, stage-h2]
+    tags: [EVA-006, p0, E2E-P4-16, in-process, gate, existing, cover, active, stage-h2]
     steps:
       - given: the runnable corpus directories "partialsetdoc", "partialobjectdoc" and "example"
         action: engine.build
@@ -696,7 +696,7 @@ tests:
             contains: '512'
   - name: eva-013-evaluate-cross-package-dependencies
     description: 'EVA-013 Evaluate cross-package dependencies. OpaNet scenario(s): E2E-P4-16.'
-    tags: [EVA-013, p0, E2E-P4-16, in-process, gate, existing, cover, pending, stage-h2]
+    tags: [EVA-013, p0, E2E-P4-16, in-process, gate, existing, cover, active, stage-h2]
     steps:
       - given: corpus case keywordrefs/test-keyword-import with package foo importing data.foo.import.bar
         action: engine.build
@@ -744,7 +744,7 @@ tests:
             equals: 0
   - name: eva-014-evaluate-with-overridden-data
     description: 'EVA-014 Evaluate with overridden data. OpaNet scenario(s): E2E-P4-16.'
-    tags: [EVA-014, p0, E2E-P4-16, in-process, gate, existing, cover, pending, stage-h2]
+    tags: [EVA-014, p0, E2E-P4-16, in-process, gate, existing, cover, active, stage-h2]
     steps:
       - given: the "with data.*" cases of corpus directory "withkeyword" (test-withkeyword-1022, 1023, 1025, 1030, 1031)
         action: engine.build
