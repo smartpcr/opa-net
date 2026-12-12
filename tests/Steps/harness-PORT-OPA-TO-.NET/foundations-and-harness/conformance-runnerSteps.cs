@@ -165,9 +165,11 @@ public sealed class ConformanceRunnerSteps
     }
 
     [Then(@"^the log contains ""([^""]+)""$")]
+    [Scope(Feature = "Conformance Runner")]
     public void ThenTheLogContains(string line)
     {
-        this.summary!.MetricLines().Should().Contain(line, "'{0}' must be a whole ConformanceSummary log line", line);
+        var ran = this.summary ?? throw new InvalidOperationException("No conformance run was made.");
+        ran.MetricLines().Should().Contain(line, "'{0}' must be a whole ConformanceSummary log line", line);
         this.log.Should().Contain(line);
     }
 
