@@ -159,6 +159,22 @@ public sealed class TypeCheckerAndSchemasSteps
         type.Should().BeOfType<StringType>();
     }
 
+    // OPA 1.23.0 oracle for "p if input.user.name == 1" against user-ref.schema.json: exactly one rego_type_error
+    // at row 3 (Parse puts the rule there) with details "left  : string" / "right : number". The string left
+    // operand proves the $ref resolved "name" to string.
+    [Then(@"^a module ""([^""]+)"" with the rule ""(.+)"" compiled with that schema raises a ""([^""]+)""$")]
+    public void ThenRefRaises(string name, string rule, string message)
+    {
+        var compiled = Pipeline.WithSchemas(this.Schemas).Compile(Parse(name, rule));
+        this.Log(compiled);
+        compiled.Success.Should().BeFalse();
+
+        var error = compiled.Errors.Should().ContainSingle($"module {name} compiled with the input schema must raise exactly one error").Subject;
+        (error.Code, error.Location!.Row).Should().Be((DiagnosticCodes.TypeError, 3));
+        error.Message.Should().Be(message);
+        error.Details.Should().Equal("left  : string", "right : number");
+    }
+
     // ---------------- helpers ----------------
     private static CompilerPipeline Pipeline => CompilerPipeline.CreateDefault(Capabilities.Opa_1_23_0);
 
