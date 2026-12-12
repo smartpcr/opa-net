@@ -1,7 +1,9 @@
 # Machine-readable mirror of docs/test-scenarios/implementation.md section 7 (AD-7): one entry per harness stage
 # (stage-h0 to stage-h7) and per product stage of section 7.2. Read and rewritten by the ledger verb of the
 # acceptance CLI (`suiterun ledger apply|check|report`, tests/bdd/README.md); `ledger apply` rewrites only `owes`, and
-# `ledger apply --activate <id> --closed-in pr-<number>` only that stage's `status` and `closedIn`.
+# `ledger apply --activate <id> --closed-in pr-<number>` only that stage's `status` and `closedIn` (to closed and
+# pr-<number>), and `ledger apply --reopen <id>` (its inverse, tech-spec section 9) only that stage's `status` and
+# `closedIn` (back to open and null). Both also switch that stage's case tags in the suites; never edit by hand (HD-10).
 #
 #   id        stage tag value
 #   kind      harness | product
@@ -32,7 +34,7 @@ stages:
   - id: stage-h2
     kind: harness
     status: closed
-    closedIn: pr-167
+    closedIn: pr-170
     needs: [stage-h1]
     owes: 54
     provides: [conformance.run, golden.compare]
