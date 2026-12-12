@@ -73,44 +73,57 @@ internal sealed record EvalRequest(
 
         using (document)
         {
-            var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object)
+            try
             {
-                throw Invalid("The request body must be a JSON object.");
+                return Parse(document.RootElement);
             }
-
-            var query = root.TryGetProperty("query", out var q) && q.ValueKind == JsonValueKind.String ? q.GetString() : null;
-            if (string.IsNullOrWhiteSpace(query))
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException)
             {
-                throw Invalid("'query' is required and must be a non-empty string.");
+                // JsonDocument accepts a lone-surrogate escape ("\ud800") but GetString throws InvalidOperationException
+                // on it, and RegoJson maps it to JsonException for 'input' (FUZ-004, FUZ-006).
+                throw Invalid($"The request body is not valid JSON: {ex.Message}");
             }
-
-            JsonDocument? data = null;
-            if (root.TryGetProperty("data", out var d) && d.ValueKind != JsonValueKind.Null)
-            {
-                if (d.ValueKind != JsonValueKind.Object)
-                {
-                    throw Invalid("'data' must be a JSON object.");
-                }
-
-                // Same limit as the outer parse: a nested value is always shallower than the body that held it.
-                data = JsonDocument.Parse(d.GetRawText(), JsonOptions);
-            }
-
-            return new EvalRequest(
-                OptionalString(root, "workspaceId"),
-                ParseModules(root),
-                data,
-                root.TryGetProperty("input", out var input) ? RegoValue.FromJson(input) : null,
-                query,
-                ParseRegoVersion(root),
-                ParseTrace(root),
-                ParseTimeout(root));
         }
     }
 
     /// <inheritdoc/>
     public void Dispose() => this.Data?.Dispose();
+
+    private static EvalRequest Parse(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            throw Invalid("The request body must be a JSON object.");
+        }
+
+        var query = root.TryGetProperty("query", out var q) && q.ValueKind == JsonValueKind.String ? q.GetString() : null;
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            throw Invalid("'query' is required and must be a non-empty string.");
+        }
+
+        JsonDocument? data = null;
+        if (root.TryGetProperty("data", out var d) && d.ValueKind != JsonValueKind.Null)
+        {
+            if (d.ValueKind != JsonValueKind.Object)
+            {
+                throw Invalid("'data' must be a JSON object.");
+            }
+
+            // Same limit as the outer parse: a nested value is always shallower than the body that held it.
+            data = JsonDocument.Parse(d.GetRawText(), JsonOptions);
+        }
+
+        return new EvalRequest(
+            OptionalString(root, "workspaceId"),
+            ParseModules(root),
+            data,
+            root.TryGetProperty("input", out var input) ? RegoValue.FromJson(input) : null,
+            query,
+            ParseRegoVersion(root),
+            ParseTrace(root),
+            ParseTimeout(root));
+    }
 
     private static string? OptionalString(JsonElement root, string name)
     {

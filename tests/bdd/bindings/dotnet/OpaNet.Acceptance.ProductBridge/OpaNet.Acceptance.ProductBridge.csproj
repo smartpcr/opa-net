@@ -37,6 +37,8 @@
          harness project references it. Mvc.Testing writes OpaNet.Designer.Host.deps.json and MvcTestingAppManifest.json
          here; AcceptanceProduct.targets also places them in the harness output, where WebApplicationFactory looks. -->
     <ProjectReference Include="..\..\..\..\OpaNet.TestFixtures.Designer\OpaNet.TestFixtures.Designer.csproj" />
+    <!-- fuzz.run (Stage 6.3): the fuzz targets and runner reference the product, so they are reached here only. -->
+    <ProjectReference Include="..\..\..\..\OpaNet.Fuzz\OpaNet.Fuzz.csproj" />
     <!-- The contracts and ServiceSeams; resolved from the harness's load context, never copied here. -->
     <ProjectReference Include="..\OpaNet.Acceptance\OpaNet.Acceptance.csproj" Private="false" />
   </ItemGroup>
