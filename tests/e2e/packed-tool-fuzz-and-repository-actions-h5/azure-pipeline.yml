@@ -1,0 +1,48 @@
+# Azure Pipelines twin of .github/workflows/e2e-packed-tool-fuzz-and-repository-actions-h5.yml.
+# Story harness:IMPLEMENT-E2E-USING-, Phase 6 "Packed Tool Fuzz and Repository Actions H5", Stage 6.1 Background CLI
+# Runs: the real case.*, fixture.* and cli.start/cli.output/cli.stop handlers in-process against the real opanet
+# product (each background run on a task with its own cancellation token and the case's FakeTimeProvider; the
+# workspace scenario's policy in a TempDirFixture under the OS temp folder).
+# Microsoft-hosted agents only: no lab pool, Key Vault, variable group or secret is needed, and no job runs docker
+# (docs/stories/harness-IMPLEMENT-E2E-USING/implementation-plan.md, Phase 6 Setup).
+trigger:
+  branches:
+    include: [ main ]
+
+pr:
+  branches:
+    include: [ '*' ]
+
+stages:
+  - stage: e2e
+    displayName: E2E - Packed Tool Fuzz and Repository Actions H5
+    jobs:
+      - job: e2e
+        displayName: e2e scenarios (in-process, no external service)
+        strategy:
+          matrix:
+            linux_debug: { imageName: ubuntu-latest, configuration: Debug }
+            linux_release: { imageName: ubuntu-latest, configuration: Release }
+            windows_debug: { imageName: windows-latest, configuration: Debug }
+            windows_release: { imageName: windows-latest, configuration: Release }
+        pool:
+          vmImage: $(imageName)
+        steps:
+          - checkout: self
+            fetchDepth: 0
+
+          - task: UseDotNet@2
+            displayName: Setup .NET SDK
+            inputs:
+              packageType: sdk
+              useGlobalJson: true
+
+          - script: dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj -p:OpaNetRunE2E=true --configuration $(configuration) --filter "Category=e2e&TestCategory=phase-packed-tool-fuzz-and-repository-actions-h5" --logger trx --logger "console;verbosity=detailed" --results-directory $(Agent.TempDirectory)/TestResults
+            displayName: Run e2e scenarios
+
+          - task: PublishTestResults@2
+            displayName: Publish test results
+            condition: always()
+            inputs:
+              testResultsFormat: VSTest
+              testResultsFiles: '$(Agent.TempDirectory)/TestResults/*.trx'
