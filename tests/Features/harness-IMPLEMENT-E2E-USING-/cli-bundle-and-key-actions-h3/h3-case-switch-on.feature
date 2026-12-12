@@ -141,5 +141,6 @@ Feature: cli_bundle_and_key_actions_h3_h3_case_switch_on
         When the built "suiterun ledger check" runs over the checkout
         Then it exits 0 and prints "0 error(s)"
         And "cmp-006-detect-invalid-function-arguments" in "03-compiler.yml" carries "stage-pg-20" and "pending" and not "stage-h3"
-        And "stage-pg-20" lists "CMP-006" in its cases and owes 13
+        # 13 after Stage 4.4; Stage 5.6 moves PLG-017 to PG-20 under HC-23 (D-17 (d)), so it owes 14.
+        And "stage-pg-20" lists "CMP-006" in its cases and owes 14
         And no suiterun run changed a file under "tests/bdd"

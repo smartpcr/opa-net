@@ -63,11 +63,12 @@ public sealed class FuzzDriverTests
     {
         this.Step("case.begin");
         this.Failing("target: nosuch\nbudget: 10").Message.Should().Contain("'nosuch'");
-        // differential is no IFuzzTarget: it runs the script, so without a tool.install it names the missing tool instead.
+        // Since #201 the driver runs 'differential' itself (scripts/fuzz-differential.ps1), never through the product's
+        // IFuzzTarget registry; with no tool.install in the case its prerequisite check fails on every host.
         var failure = this.Failing("target: differential\nbudget: 10");
         failure.Message.Should().Contain("target 'differential' needs pwsh, opa 1.23.0 and the installed opanet tool")
-            .And.Contain("the opanet tool (the case has 0 tool installs")
-            .And.NotContain("no IFuzzTarget");
+            .And.Contain("the case has 0 tool installs")
+            .And.NotContain("no IFuzzTarget is registered");
     }
 
     [TestMethod]

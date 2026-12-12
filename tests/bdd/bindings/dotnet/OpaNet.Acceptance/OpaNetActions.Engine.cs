@@ -95,7 +95,7 @@ public static partial class OpaNetActions
     /// <item><c>cancelRatio</c> (number): Fraction of evaluations cancelled at a random point (seeded).</item>
     /// <item><c>seed</c> (integer, default 42)</item>
     /// </list>
-    /// <para>Returns the value published under the step's captureAs, with <c>total</c>, <c>ok</c>, <c>errors</c>, <c>cancelled</c>, <c>mismatches</c>, <c>mixedVersions</c>, <c>errorCodes</c>.</para>
+    /// <para>Returns the value published under the step's captureAs, with <c>total</c>, <c>ok</c>, <c>errors</c>, <c>cancelled</c>, <c>mismatches</c>, <c>mixedVersions</c>, <c>errorCodes</c>, <c>resultsDigest</c>.</para>
     /// </remarks>
     /// <param name="request">The step being run.</param>
     /// <returns>The value published under the step's captureAs.</returns>

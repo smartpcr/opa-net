@@ -37,6 +37,7 @@ public sealed class TestBuiltinTests
         var eval = Step(run, "engine.eval", "query: data.p.allow\ncancelWhenBuiltinEntered: test.block");
 
         ((OrderedMap)eval.Value("error")!).Value("code").Should().Be("eval_cancel_error");
+        ((OrderedMap)eval.Value("error")!).Value("type").Should().Be("RegoEvalException");
         eval.Value("defined").Should().Be(false);
         ((OrderedMap)eval.Value("builtinCalls")!).Value("test.block").Should().Be(1L);
     }

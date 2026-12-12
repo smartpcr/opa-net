@@ -4689,6 +4689,15 @@
         "waitForNotification": {
           "type": "string",
           "description": "Wait until a notification of this method arrives, such as textDocument/publishDiagnostics."
+        },
+        "waitForNotificationCount": {
+          "type": [
+            "integer",
+            "string"
+          ],
+          "pattern": "^\\$\\{[^}]+\\}$",
+          "description": "How many waitForNotification notifications, sent after this message, to wait for; the language server publishes syntax diagnostics at once and compile diagnostics in a second publish.",
+          "default": 1
         }
       }
     },

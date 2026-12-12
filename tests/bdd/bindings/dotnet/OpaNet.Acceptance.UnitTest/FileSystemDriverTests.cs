@@ -6,6 +6,8 @@
 
 namespace OpaNet.Acceptance.UnitTest;
 
+using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Text;
 using Bdd.Suite.Actions;
 using Bdd.Suite.Model;
@@ -23,6 +25,9 @@ using OpaNet.TestFixtures;
 [TestClass]
 public sealed class FileSystemDriverTests
 {
+    private const string BundleTarSha256 = "e9f70fbc90cef719e8e6bbeb7de70d870d93b76ed4a13d169ccf23d5bb81af16";
+    private const string BundleArchiveSha256 = "283d4f824719bcbd2f84815d69129449a0adf46fdeca97d728bedab1e42bede2";
+
     private static readonly Dictionary<string, Func<ActionRequest, object?>> Handlers = new(StringComparer.Ordinal)
     {
         ["case.begin"] = OpaNetActions.CaseBegin,
@@ -153,11 +158,76 @@ public sealed class FileSystemDriverTests
     }
 
     [TestMethod]
+    public void Generate_RecordLayouts_ProduceTheShapesTheConcurrencyAndLargeInputCasesRead()
+    {
+        this.Begin();
+        var items = (OrderedMap)this.Step("fixture.generate", "kind: input\ncount: 20\nshape: { array: items, element: { id: index, role: 'r<index mod 10>', tag: 't<index>' } }").Value("value")!;
+        var list = (List<object?>)items.Value("items")!;
+        list.Should().HaveCount(20);
+        JsonText.Write(list[13], "v").Should().Be("{\"id\":13,\"role\":\"r3\",\"tag\":\"t13\"}");
+
+        var roles = (OrderedMap)this.Step("fixture.generate", "kind: json\ncount: 30\nshape: { wrapIn: roles, keys: 0..29, value: role, adminEvery: 10 }").Value("value")!;
+        var values = ((List<object?>)roles.Value("roles")!).Cast<string>().ToList();
+        values.Should().HaveCount(30);
+        values.Select((v, i) => (v, i)).Should().OnlyContain(p => p.v == (p.i % 10 == 0 ? "admin" : "user"));
+
+        var ids = (List<object?>)this.Step("fixture.generate", "kind: input\nseed: 42\ncount: 50\nshape: { field: id, keys: 0..49, distinct: true }").Value("value")!;
+        var keys = ids.Select(r => (long)((OrderedMap)r!).Value("id")!).ToList();
+        keys.Should().BeEquivalentTo(Enumerable.Range(0, 50).Select(i => (long)i)).And.NotBeInAscendingOrder("distinct keys come in a seeded order");
+        var drawn = (List<object?>)this.Step("fixture.generate", "kind: input\ncount: 40\nshape: { field: i, keys: 5..7 }").Value("value")!;
+        drawn.Should().HaveCount(40).And.OnlyContain(r => (long)((OrderedMap)r!).Value("i")! >= 5 && (long)((OrderedMap)r!).Value("i")! <= 7);
+
+        var forward = (List<object?>)this.Step("fixture.generate", "kind: input\nseed: 42\ncount: 200").Value("value")!;
+        var reversed = (List<object?>)this.Step("fixture.generate", "kind: input\nseed: 42\ncount: 200\nshape: { reverse: true }").Value("value")!;
+        reversed.Select(r => JsonText.Write(r, "v")).Should().Equal(forward.AsEnumerable().Reverse().Select(r => JsonText.Write(r, "v")));
+    }
+
+    [TestMethod]
+    public void Generate_Bundle_WritesTheSameArchiveForTheSameSeed()
+    {
+        this.Step("case.begin");
+        var hashes = new List<string>();
+        var path = string.Empty;
+        for (var i = 0; i < 2; i++)
+        {
+            this.Step("fixture.workspace");
+            var bundle = this.Step("fixture.generate", "kind: bundle\nseed: 42\npath: b.tar.gz");
+            path = bundle.Text("path")!;
+            ((List<object?>)bundle.Value("value")!).Should().Equal(".manifest", "generated/data.json", "generated/policy.rego");
+            bundle.Value("bytes").Should().Be(new FileInfo(path).Length);
+            hashes.Add(this.Step("fs.read", "path: b.tar.gz").Text("sha256")!);
+        }
+
+        hashes[0].Should().Be(hashes[1]);
+        ((List<object?>)this.Step("fs.list", "path: b.tar.gz").Value("entries")!).Should().Equal(".manifest", "generated/data.json", "generated/policy.rego");
+
+        // Pinned so the Windows and Linux legs prove the same bytes: the gzip header carries no time and OS 0xFF
+        // ("unknown") rather than the build platform, and the tar inside and the whole archive hash to fixed values.
+        var archive = File.ReadAllBytes(path);
+        archive.Take(10).Should().Equal(new byte[] { 0x1F, 0x8B, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF });
+        using var tar = new MemoryStream();
+        using (var gzip = new GZipStream(new MemoryStream(archive), CompressionMode.Decompress))
+        {
+            gzip.CopyTo(tar);
+        }
+
+        Convert.ToHexStringLower(SHA256.HashData(tar.ToArray())).Should().Be(BundleTarSha256);
+        hashes[0].Should().Be(BundleArchiveSha256);
+    }
+
+    [TestMethod]
     public void Generate_FailsOnWhatItDoesNotGenerate()
     {
         this.Begin();
-        this.Failing("fixture.generate", "kind: bundle").Message.Should().Contain("kind 'bundle' is not generated");
-        this.Failing("fixture.generate", "kind: json\nshape: { keys: 3 }").Message.Should().Contain("'keys'");
+        this.Failing("fixture.generate", "kind: modules").Message.Should().Contain("kind 'modules' is not generated");
+        this.Failing("fixture.generate", "kind: json\nshape: { item: 3 }").Message.Should().Contain("'item'");
+        this.Failing("fixture.generate", "kind: json\nshape: { field: id, keys: 3 }").Message.Should().Contain("shape.keys must be an ascending integer range");
+        this.Failing("fixture.generate", "kind: json\nshape: { array: items, keys: 0..9 }").Message.Should().Contain("do not form one layout");
+        this.Failing("fixture.generate", "kind: json\ncount: 5\nshape: { wrapIn: r, keys: 0..9, value: role }").Message.Should().Contain("count is 5 but shape.keys has 10");
+        this.Failing("fixture.generate", "kind: json\nshape: { wrapIn: r, keys: 1..9, value: role }").Message.Should().Contain("must start at 0");
+        this.Failing("fixture.generate", "kind: json\nshape: { wrapIn: r, keys: 0..9, value: name }").Message.Should().Contain("'role'");
+        this.Failing("fixture.generate", "kind: input\ndepth: 2\nshape: { reverse: true }").Message.Should().Contain("count only");
+        this.Failing("fixture.generate", "kind: bundle\nseed: 1").Message.Should().Contain("give path");
         this.Failing("fixture.generate", "kind: json\ncount: 2\ndepth: 2").Message.Should().Contain("at most one of");
         this.Failing("fixture.generate", "kind: json\nsize: 10 rules").Message.Should().Contain("not a byte size");
         this.Failing("fixture.generate", "kind: module\nshape: { guard: 'input.x' }").Message.Should().Contain("<value>");

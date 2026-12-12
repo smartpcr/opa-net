@@ -126,6 +126,42 @@ public sealed class EvalManyTests
         run2.Value("mixedVersions").Should().Be(5L);
     }
 
+    // HA-010 compares this digest across a sequential, a parallel and a reversed-input run of independent engines.
+    [TestMethod]
+    public void EvalMany_ResultsDigest_IgnoresInputOrderParallelismAndKeyOrder_AndChangesWithAnyResult()
+    {
+        var run = Begin();
+        Step(run, "engine.build", "name: a\n" + V1);
+        Step(run, "engine.build", "name: b\n" + V1);
+        Step(run, "engine.build", "name: c\n" + V2);
+
+        var sequential = Step(run, "engine.evalMany", "engine: a\nquery: data.p\ninputs: [{ admin: true, n: 1 }, { admin: false }]\nparallelism: 1\niterations: 2");
+        var reversed = Step(run, "engine.evalMany", "engine: b\nquery: data.p\ninputs: [{ admin: false }, { n: 1, admin: true }]\nparallelism: 8\niterations: 16");
+        var other = Step(run, "engine.evalMany", "engine: c\nquery: data.p\ninputs: [{ admin: true, n: 1 }, { admin: false }]\nparallelism: 1\niterations: 2");
+
+        sequential.Value("resultsDigest").Should().BeOfType<string>().Which.Should().MatchRegex("^[0-9a-f]{64}$");
+        reversed.Value("resultsDigest").Should().Be(sequential.Value("resultsDigest"));
+        other.Value("resultsDigest").Should().NotBe(sequential.Value("resultsDigest"), "engine c returns another v and no allow");
+    }
+
+    // The product accepts inputs nested up to 512 levels; JsonDocument's default of 64 must not fail the step afterwards.
+    [TestMethod]
+    public void EvalMany_InputAndResultDeeperThanSixtyFourLevels_DigestsAndComparesWithoutFailingTheStep()
+    {
+        var run = Begin();
+        Step(run, "engine.build", V1);
+        var deep = new string('[', 200) + "true" + new string(']', 200);
+
+        var plain = Step(run, "engine.evalMany", $"query: input\ninputs: [{deep}]\niterations: 2");
+        var compared = Step(run, "engine.evalMany", $"query: input\ninputs: [{deep}]\nexpect: [{deep}]\niterations: 2");
+
+        plain.Value("ok").Should().Be(2L);
+        plain.Value("errors").Should().Be(0L);
+        plain.Value("resultsDigest").Should().BeOfType<string>().Which.Should().MatchRegex("^[0-9a-f]{64}$");
+        compared.Value("mismatches").Should().Be(0L);
+        compared.Value("resultsDigest").Should().Be(plain.Value("resultsDigest"));
+    }
+
     [TestMethod]
     [DataRow("query: data.p.v\niterations: 0", "'iterations' must be at least 1")]
     [DataRow("query: data.p.v\ncancelRatio: 1.5", "'cancelRatio'")]

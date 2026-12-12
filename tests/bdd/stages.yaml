@@ -48,10 +48,10 @@ stages:
       fixture.jwt, fixture.patchJson]
   - id: stage-h4
     kind: harness
-    status: open
-    closedIn: null
+    status: closed
+    closedIn: pr-206
     needs: [stage-h1]
-    owes: 47
+    owes: 42
     provides: [httpstub.start, httpstub.requests, httpstub.update, host.start, host.request, host.lsp, host.stop,
       telemetry.listen, telemetry.collect, engine.evalMany, store.create, store.transact, store.contend]
   - id: stage-h5
@@ -158,16 +158,16 @@ stages:
     status: open
     closedIn: null
     needs: [stage-h1, stage-h2, stage-h3, stage-h4]
-    owes: 14
+    owes: 15
     cases: [BLT-042, BLT-043, CON-009, EVA-016, EVA-017, EVA-023, EVA-024, EVA-025, PLG-015, REL-012, REL-013, SDK-011, SEC-027,
-      CMP-024]
+      CMP-024, OBS-008]
   - id: stage-pg-18
     kind: product
     status: open
     closedIn: null
-    needs: [stage-h1, stage-h2, stage-h3]
-    owes: 10
-    cases: [CLI-017, CLI-019, CLI-020, CMP-013, EVA-018, EVA-028, OBS-020, OBS-019, EVA-005, EVA-010]
+    needs: [stage-h1, stage-h2, stage-h3, stage-h4]
+    owes: 13
+    cases: [CLI-017, CLI-019, CLI-020, CMP-013, EVA-018, EVA-028, OBS-020, OBS-019, EVA-005, EVA-010, DEP-016, EVA-030, CPT-018]
   - id: stage-pg-19
     kind: product
     status: open
@@ -181,8 +181,8 @@ stages:
     status: open
     closedIn: null
     needs: [stage-h2, stage-h3, stage-h4]
-    owes: 13
-    cases: [BND-035, CLI-009, CLI-011, CLI-012, CLI-013, CLI-015, CLI-016, CMP-011, PAR-003, PAR-011, PAR-012, REGO-040, CMP-006]
+    owes: 14
+    cases: [BND-035, CLI-009, CLI-011, CLI-012, CLI-013, CLI-015, CLI-016, CMP-011, PAR-003, PAR-011, PAR-012, REGO-040, CMP-006, PLG-017]
   - id: stage-pg-21
     kind: product
     status: open

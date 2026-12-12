@@ -778,6 +778,7 @@ Captures:
 <captureAs>.mismatches -> integer
 <captureAs>.mixedVersions -> integer
 <captureAs>.errorCodes -> object (open: any other path is accepted unchecked)
+<captureAs>.resultsDigest -> string
 ```
 
 ### `engine.inspect`
@@ -1410,6 +1411,7 @@ Bindings: `csharp`. Interruptible: true.
 | `params` | any |  |  |  |
 | `notification` | boolean |  | `False` |  |
 | `waitForNotification` | string |  |  | Wait until a notification of this method arrives, such as textDocument/publishDiagnostics. |
+| `waitForNotificationCount` | integer |  | `1` | How many waitForNotification notifications, sent after this message, to wait for; the language server publishes syntax diagnostics at once and compile diagnostics in a second publish. |
 
 Captures:
 
@@ -1419,6 +1421,8 @@ Captures:
 <captureAs>.error -> object (open: any other path is accepted unchecked)
 <captureAs>.notifications -> array
 <captureAs>.notifications.<index> -> object (open: any other path is accepted unchecked)
+<captureAs>.waited -> array
+<captureAs>.waited.<index> -> object (open: any other path is accepted unchecked)
 <captureAs>.closeCode -> integer
 ```
 
