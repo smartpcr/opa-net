@@ -5,7 +5,8 @@
 # -----------------------------------------------------------------------
 
 # Regression tests for scripts/fuzz-differential.ps1 (Pester 5, Stage 6.5): equal outputs, exact numeric comparison,
-# one mismatch saved as a candidate fixture, a missing-builtin exit counted apart, a crash, a stale -OutDir emptied, an
+# one mismatch saved as a candidate fixture, a missing-builtin exit counted apart, a crash, a timeout killed and counted as a
+# crash, a stale -OutDir emptied, an
 # unsafe -OutDir refused, and the pinned exact-1.23.0 refusal, against fake `opa` and `opanet` scripts under TestDrive:
 # (no real opa, no network). Runs on the gate
 # (build.yml).
@@ -16,7 +17,8 @@ BeforeAll {
 
     # A fake tool: `version` prints `Version: $Version`; any other call appends its arguments to calls.log beside it
     # and answers for the program in its fifth argument (`eval --format json -d <name>.rego ...`) from
-    # responses/<name>.out (stdout), .err (stderr) and .exit (exit code, 0 when absent).
+    # responses/<name>.out (stdout), .err (stderr) and .exit (exit code, 0 when absent), first sleeping for the seconds
+    # in responses/<name>.sleep when present.
     function New-FakeTool {
         param([string] $Name, [string] $Version = '1.23.0')
 
@@ -26,6 +28,7 @@ BeforeAll {
             $path = Join-Path $dir "$Name.cmd"
             $text = "@echo off`r`nif `"%~1`"==`"version`" (`r`n  echo Version: $Version`r`n  exit /b 0`r`n)`r`n" +
                 ">>`"%~dp0calls.log`" echo %*`r`nset `"r=%~dp0responses\%~n5`"`r`n" +
+                "set s=0`r`nif exist `"%r%.sleep`" set /p s=<`"%r%.sleep`"`r`nif not `"%s%`"==`"0`" ping -n %s% 127.0.0.1 >nul`r`n" +
                 "if exist `"%r%.out`" type `"%r%.out`"`r`nif exist `"%r%.err`" type `"%r%.err`" 1>&2`r`n" +
                 "set code=0`r`nif exist `"%r%.exit`" set /p code=<`"%r%.exit`"`r`nexit /b %code%`r`n"
             [System.IO.File]::WriteAllText($path, $text)
@@ -34,6 +37,7 @@ BeforeAll {
             $path = Join-Path $dir $Name
             $text = "#!/bin/sh`nd=`$(dirname `"`$0`")`nif [ `"`$1`" = version ]; then echo 'Version: $Version'; exit 0; fi`n" +
                 "echo `"`$*`" >> `"`$d/calls.log`"`nr=`"`$d/responses/`$(basename `"`$5`" .rego)`"`n" +
+                "if [ -f `"`$r.sleep`" ]; then sleep `"`$(cat `"`$r.sleep`")`"; fi`n" +
                 "if [ -f `"`$r.out`" ]; then cat `"`$r.out`"; fi`nif [ -f `"`$r.err`" ]; then cat `"`$r.err`" >&2; fi`n" +
                 "code=0`nif [ -f `"`$r.exit`" ]; then code=`$(cat `"`$r.exit`")`; fi`nexit `$code`n"
             [System.IO.File]::WriteAllText($path, $text)
@@ -44,11 +48,12 @@ BeforeAll {
     }
 
     function Set-Response {
-        param([string] $Tool, [string] $Program, [string] $Stdout, [string] $Stderr, [int] $ExitCode = 0)
+        param([string] $Tool, [string] $Program, [string] $Stdout, [string] $Stderr, [int] $ExitCode = 0, [int] $SleepSec = 0)
 
         $responses = Join-Path (Split-Path -Parent $Tool) 'responses'
         [System.IO.File]::WriteAllText((Join-Path $responses "$Program.out"), $Stdout)
         if ($Stderr) { [System.IO.File]::WriteAllText((Join-Path $responses "$Program.err"), $Stderr) }
+        if ($SleepSec -gt 0) { [System.IO.File]::WriteAllText((Join-Path $responses "$Program.sleep"), "$SleepSec") }
         [System.IO.File]::WriteAllText((Join-Path $responses "$Program.exit"), "$ExitCode")
     }
 
@@ -182,6 +187,33 @@ Describe 'fuzz-differential.ps1' {
         @($r.Summary.findings).Count | Should -Be 1
         @($r.Summary.findings)[0].reason | Should -Be 'crash'
         Join-Path $outDir 'p1' 'p1.input.json' | Should -Exist
+    }
+
+    It 'kills an opanet that outlives -TimeoutSec, counts it as a crash and runs the remaining programs' {
+        Set-Response -Tool $opanet -Program 'p2' -Stdout '{"result":true}' -SleepSec 30
+
+        $watch = [System.Diagnostics.Stopwatch]::StartNew()
+        $r = Invoke-Diff -Opa $opa -Opanet $opanet -ProgramsDir $programs -OutDir $outDir -Extra @('-TimeoutSec', '1')
+        $watch.Stop()
+
+        $r.ExitCode | Should -Be 1 -Because $r.Stderr
+        $watch.Elapsed.TotalSeconds | Should -BeLessThan 25 -Because 'the sleeping process tree is killed at the timeout'
+        $r.Summary.iterations | Should -Be 3
+        $r.Summary.crashes | Should -Be 1
+        $findings = @($r.Summary.findings)
+        $findings.Count | Should -Be 1
+        $findings[0].program | Should -Be 'p2.rego'
+        $findings[0].reason | Should -Be 'crash'
+        $findings[0].opanetExitCode | Should -Be -1
+        $findings[0].opaExitCode | Should -Be 0
+        $opanetRecord = Get-Content -Raw (Join-Path $outDir 'p2' 'opanet.json') | ConvertFrom-Json
+        $opanetRecord.timedOut | Should -BeTrue
+        $opanetRecord.exitCode | Should -Be -1
+        (Get-Content -Raw (Join-Path $outDir 'p2' 'opa.json') | ConvertFrom-Json).timedOut | Should -BeFalse
+        $calls = Get-Calls $opanet
+        $calls.Count | Should -Be 3 -Because 'the programs after the timed-out one still run'
+        $calls[2] | Should -Match '^eval --format json -d p3\.rego data\s*$'
+        @(Get-Calls $opa).Count | Should -Be 3
     }
 
     It 'compares numbers by exact value: equal spellings pass' {
