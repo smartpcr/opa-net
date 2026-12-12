@@ -233,6 +233,25 @@ public sealed class BackgroundCliDriverTests
     }
 
     [TestMethod]
+    public void Start_UnderTheNameOfAnEndedRunNotStopped_SaysItEnded()
+    {
+        var (run, context) = Begin();
+        var driver = new BackgroundCliDriver(context, ServiceSeams.Default(), new ScriptedProduct { EndAfterReady = true, EndExitCode = 2 });
+        driver.Start(Reader(run, "cli.start", "name: once\nargs: [once]"));
+        BackgroundCliDriver.RunOf(context, "once")!.Exit.Wait(Budget).Should().BeTrue();
+
+        var again = () => driver.Start(Reader(run, "cli.start", "name: once\nargs: [once]"));
+
+        again.Should().Throw<ActionException>().Which.Message.Should()
+            .Contain("a background run named 'once' (opanet once) already ended (exit code 2) but was not collected with cli.stop")
+            .And.NotContain("already running");
+        context.Resources.Names.Count(n => n == "cli once").Should().Be(1);
+        driver.Stop(Reader(run, "cli.stop", "name: once")).Value("exitCode").Should().Be(2L);
+        driver.Start(Reader(run, "cli.start", "name: once\nargs: [once]"));
+        driver.Stop(Reader(run, "cli.stop", "name: once")).Value("stopped").Should().Be(true);
+    }
+
+    [TestMethod]
     [DataRow("cli.output", "name: nobody")]
     [DataRow("cli.stop", "name: nobody")]
     public void OutputOrStop_OfAnUnknownRun_FailsTheStep(string action, string yaml)

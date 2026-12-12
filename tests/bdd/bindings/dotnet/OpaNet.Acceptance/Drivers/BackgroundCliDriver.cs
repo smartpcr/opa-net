@@ -65,7 +65,7 @@ public sealed class BackgroundCliDriver : AcceptanceDriver
         var key = ItemPrefix + name;
         if (this.Case.Items.ContainsKey(key))
         {
-            throw step.Fail($"a background run named '{name}' is already running in this case; stop it with cli.stop first");
+            throw this.NameTaken(step, name);
         }
 
         var probe = testBuiltins.Count > 0 ? new TestBuiltinProbe(testBuiltins.Select(b => b.Name)) : null;
@@ -76,7 +76,7 @@ public sealed class BackgroundCliDriver : AcceptanceDriver
         {
             if (!this.Case.Items.TryAdd(key, run))
             {
-                throw step.Fail($"a background run named '{name}' is already running in this case; stop it with cli.stop first");
+                throw this.NameTaken(step, name);
             }
 
             added = true;
@@ -211,6 +211,21 @@ public sealed class BackgroundCliDriver : AcceptanceDriver
     }
 
     private static string Quote(string text) => text.Length == 0 ? "(empty)" : $"\"{text}\"";
+
+    /// <summary>
+    /// The failure of a <c>cli.start</c> whose name is still held: a run keeps its name until <c>cli.stop</c> collects
+    /// it, even after its command has ended.
+    /// </summary>
+    private Exception NameTaken(StepReader step, string name)
+    {
+        if (RunOf(this.Case, name) is { StillRunning: false } ended)
+        {
+            return step.Fail(
+                $"a background run named '{name}' ({ended.CommandLine}) already ended ({ended.DescribeExit()}) but was not collected with cli.stop; stop it with cli.stop before reusing the name");
+        }
+
+        return step.Fail($"a background run named '{name}' is already running in this case; stop it with cli.stop first");
+    }
 
     private BackgroundCliRun Running(StepReader step)
     {

@@ -53,7 +53,8 @@ public static partial class OpaNetActions
     /// <para>Returns the value published under the step's captureAs, with <c>name</c>.</para>
     /// <para>
     /// The run is registered on the case's resources as <c>cli &lt;name&gt;</c>: <c>case.end</c> cancels a run still
-    /// alive and lists it in <c>leaks</c>. Fails when a run of the same name is already running in the case.
+    /// alive and lists it in <c>leaks</c>. A run holds its name until <c>cli.stop</c> collects it, even after its
+    /// command has ended: fails when a run of the same name is still running, or has ended but was not stopped.
     /// </para>
     /// </remarks>
     /// <param name="request">The step being run.</param>
