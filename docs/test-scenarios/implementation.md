@@ -322,7 +322,7 @@ a whole.
 | *PG-32 (scope-gated, split in H0)* | 0 | - | none: CMP-024 moved to H3 (then to PG-17 under HC-23, Stage 4.4); WASM-013 had nothing in scope left and is out (ID-10) |
 
 Product stages with the most cases waiting: `opanet test` (PG-19, 21 cases), bundle signing (PG-21, 17), caches and
-embedding options (PG-17, 15), CLI flag parity (PG-20, 13), `http.send` (PG-12, 11), JWT (PG-10, 10).
+embedding options (PG-17, 15), CLI flag parity (PG-20, 14), `http.send` (PG-12, 11), JWT (PG-10, 10).
 
 ---
 
