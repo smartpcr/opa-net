@@ -528,6 +528,29 @@ certificate it validates needs an explicit window spanning the run, as suites 18
   Members an operation does not define are ignored (RFC 6902 section 4); a pointer `~` not followed by `0` or `1`
   fails the step (RFC 6901).
 
+`ToolDriver` (`Drivers/ToolDriver.cs`) backs `tool.install`, `tool.run` and `tool.uninstall` (Stage 6.2) over the packed
+`OpaNet.Cli` tool, each a child process started through `IToolProcessRunner` (`Drivers/ToolProcess.cs`):
+
+- `tool.install` reads `packagesDir` (`./packages` is the run's `PackagesDir`, `--packages-dir` /
+  `BDD_SUITE_OPTION_PACKAGES_DIR`) and fails the step naming that folder and the missing `OpaNet.Cli` package, before
+  any `dotnet` process starts, when the folder or an `OpaNet.Cli.<version>.nupkg` in it is absent (never a skip; ID-3,
+  HC-9). It picks `version` or the newest by SemVer precedence, writes `<workspace>/.opanet-tool/nuget.config` with
+  `<clear />` and one source, the packages folder (E2E-P9-10), and runs `dotnet tool install OpaNet.Cli --tool-path
+  <toolPath> --version <v> --add-source <packages> --configfile <config>` with its own `NUGET_PACKAGES`. `toolPath`
+  defaults to `<workspace>/tools`; the case gets a workspace if it has none. An install that exits 0 is registered on
+  the case's `ResourceStack` as `tool <toolPath>` (`case.end` uninstalls it); a reinstall into the same path keeps the
+  one registration. A non-zero exit code is capture data.
+- `tool.run` starts `<toolPath>/opanet` (`toolPath`, or the case's one install) in the workspace or `cwd`, with
+  `stdin` and an explicit environment: `PATH`, the home, temp and Windows system folders and `DOTNET_*` of the test
+  host (never `MSBuild*`, `VSTEST_*` or `OPANET_*`), then the step's `env`. An argument naming a non-loopback address
+  (a network URL whose host is not loopback, or `host:port` with an empty, non-loopback IP or dotted DNS host) fails
+  the step before the process starts. `json`/`stderrJson` are stdout/stderr parsed when each is one JSON document.
+- `tool.uninstall` runs `dotnet tool uninstall OpaNet.Cli --tool-path <toolPath>`; `removed` is whether it exited 0,
+  and a removed install is taken off the case's resources.
+- `ToolDriverTests` (gate) replace the process runner; `ToolDriverIntegrationTests` (`ci-only`, `acceptance-process`)
+  install the packed tool, run `eval "1 + 1" --format json` and check `dotnet tool list --tool-path` (D-43 (c): no
+  `opanet --version`).
+
 `StoreDriver` (`Drivers/StoreDriver.cs`) backs `store.create`, `store.transact` and `store.contend` (Stage 5.5) over the
 product's `InMemoryStore` through `IStore` and `IStoreTransaction` (bridge `BridgeStore`, harness contract
 `IProductStore`):
