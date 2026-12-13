@@ -5,8 +5,13 @@ extension and its `suiterun` runtime ([bdd-code-extension](https://github.com/sm
 is the same layout and tooling the Update Service uses for its BVTs. Every step names an **action**; OpaNet's
 actions are declared in one catalog and implemented in C#.
 
-**Status: running harness; stage H0 (harness foundation) closed, no case switched on yet.** The 708 cases are
-authored and lint clean, and they run as tests:
+**Status: harness stages H0 to H6 closed; every harness-stage case is `active`.** The 708 cases are authored and lint
+clean, and they run as tests. The 183 harness cases (H1 30, H2 54, H3 36, H4 42, H5 13, H6 8) run on the gate or in
+the `acceptance-process` job. 148 cases are `pending` until their product stage closes: PG-04 4, PG-05 4, PG-06 6,
+PG-07 4, PG-08 4, PG-09 3, PG-10 10, PG-11 4, PG-12 11, PG-13 3, PG-14 7, PG-17 15, PG-18 14, PG-19 21, PG-20 14,
+PG-21 17, PG-22 1, PG-37 3, PG-40 3. The 72 Defer cases wait for H7 (open), and the 305 Out cases are never switched
+on. `AcceptanceGuardTests` checks the closed harness stages and the out-of-scope stubs (`server.*`, `container.*`,
+`load.run`).
 
 - **Test host.** `OpaNet.Acceptance.MsTest` generates one MSTest test per case or examples row at every build. A plain
   `dotnet test OpaNet.sln` runs only the cases tagged `active` and `gate`; everything else is filtered out before
@@ -23,12 +28,10 @@ authored and lint clean, and they run as tests:
   `scripts/finalize-closing-pr.ps1 -Phase PreMerge` (D-13), with `closedIn` checked against the PR number (D-14).
   Product stages (`stage-pg-NN`) follow the same rule inside the product PR.
 
-H0 delivered the host, the tags, the ledger tool, the guard and the run verification, and activated no case. Apart
-from the per-case lifecycle (`case.begin`, `case.end`), the file-system fixtures (`fixture.workspace`,
-`fixture.writeFiles`, `fixture.copy`, `fixture.generate`, `fs.read`, `fs.list`, `fs.mutate`) and the key-material
-fixtures (`fixture.keys`, `fixture.certificates`, `fixture.jwt`, `fixture.patchJson`; see below), every C#
-action handler is still a stub that throws
-`NotImplementedException` until its stage (H1 to H6) implements it, so every case is `pending` today. The plan is
+H0 delivered the host, the tags, the ledger tool, the guard and the run verification, and activated no case; H1 to H6
+then implemented their actions and fixtures and switched their cases on. Every C# action handler except the
+out-of-scope `server.*`, `container.*` and `load.run` is now listed in `OpaNetActions.Implemented`; those seven stay
+stubs that throw `NotImplementedException`. The plan is
 [docs/test-scenarios/implementation.md](../../docs/test-scenarios/implementation.md), staged in
 [docs/stories/harness-IMPLEMENT-E2E-USING/implementation-plan.md](../../docs/stories/harness-IMPLEMENT-E2E-USING/implementation-plan.md).
 

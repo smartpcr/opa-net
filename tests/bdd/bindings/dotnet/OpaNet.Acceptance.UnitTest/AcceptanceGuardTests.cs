@@ -112,6 +112,59 @@ public sealed class AcceptanceGuardTests
         cases.Should().OnlyContain(c => c.Tags.Switches.Count == 1, "every case carries exactly one of pending or active");
     }
 
+    /// <summary>
+    /// Stage 8.1 (story close-out, AC-04, S-3): <c>stage-h0</c> to <c>stage-h6</c> are closed with a <c>closedIn</c>,
+    /// no case of <c>stage-h1</c> to <c>stage-h6</c> is <c>pending</c>, every <c>active</c> case's stage is closed, and
+    /// the harness stages owe the frozen H0 baseline less the recorded HC-23 moves (D-11 (a), D-49 (b)).
+    /// </summary>
+    [TestMethod]
+    public void HarnessStagesH0ToH6_AreClosedAndFullyActive()
+    {
+        const int FrozenH0Owed = 205;
+        const int Hc23Moves = 22;
+        string[] harness = ["stage-h0", "stage-h1", "stage-h2", "stage-h3", "stage-h4", "stage-h5", "stage-h6"];
+        var cases = SuiteFiles.Value.SelectMany(s => LedgerSuite.Parse(s.Name, s.Text).Cases).ToArray();
+        var ledger = StageLedger.Parse(File.ReadAllText(RepoPath.Resolve("tests/bdd/stages.yaml")));
+
+        foreach (var id in harness)
+        {
+            var stage = ledger.Find(id);
+            stage.Should().NotBeNull("{0} is in stages.yaml", id);
+            stage!.IsClosed.Should().BeTrue("{0} closed before the story closes", id);
+            stage.ClosedIn.Should().MatchRegex("^pr-[0-9]+$", "{0} names its closing PR", id);
+        }
+
+        cases.Where(c => c.Tags.Stages.Intersect(harness, StringComparer.Ordinal).Any())
+            .Where(c => c.Tags.Switches.Contains(TagSet.Pending, StringComparer.Ordinal))
+            .Select(c => c.Name)
+            .Should().BeEmpty("every harness-stage case is active once H1 to H6 close");
+        cases.Where(c => c.Tags.Switches.Contains(TagSet.Active, StringComparer.Ordinal))
+            .Where(c => !c.Tags.Stages.All(s => ledger.Find(s)?.IsClosed == true))
+            .Select(c => c.Name)
+            .Should().BeEmpty("an active case's stage is closed");
+        harness.Sum(id => ledger.Find(id)!.Owes).Should().Be(FrozenH0Owed - Hc23Moves);
+    }
+
+    /// <summary>
+    /// Stage 8.1 (NG-S1): the actions of the out-of-scope server, container and load areas stay stubs that throw
+    /// <see cref="NotImplementedException"/>, and none is listed in <see cref="OpaNetActions.Implemented"/>.
+    /// </summary>
+    [TestMethod]
+    public void OutOfScopeActions_StayStubsAndUnimplemented()
+    {
+        string[] outOfScope = ["server.start", "server.request", "server.signal", "server.logs", "container.start", "container.exec", "load.run"];
+        var handlers = new OpaNetExtension().Actions.ToDictionary(a => a.Name, a => a.Handler, StringComparer.Ordinal);
+
+        foreach (var name in outOfScope)
+        {
+            handlers.Should().ContainKey(name);
+            var invoke = () => handlers[name](FakeActionRequest.For(name));
+            invoke.Should().Throw<NotImplementedException>("{0} is out of scope for the harness", name);
+        }
+
+        OpaNetActions.Implemented.Should().NotIntersectWith(outOfScope);
+    }
+
     /// <summary>ProcessTextGuardTests (Stage 1.7, HD-10): the switch-on rule cannot silently leave the PR template or CLAUDE.md.</summary>
     [TestMethod]
     public void ProcessTextGuardTests_ThePrTemplateAndClaudeMd_StateTheStagePgSwitchOnRule()
