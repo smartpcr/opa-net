@@ -83,7 +83,7 @@ Feature: packed_tool_fuzz_and_repository_actions_h5_h5_case_switch_on
     @service:repo-tree @gate
     Scenario: Provider closure holds on the H5 candidate
         Given the checkout's HEAD commit
-        And the checked-out "tests/bdd/stages.yaml" has "stage-h5" closed with a closedIn matching "^pr-[0-9]+$" and owes 13
+        And the checked-out "tests/bdd/stages.yaml" has "stage-h5" closed in "pr-211" and owes 13
         And "stage-h5" provides "fuzz.run, repo.check, tool.install, tool.run, tool.uninstall"
         When the gate runs the acceptance projects on this leg
         Then every "AcceptanceGuardTests" test in the UnitTest TRX is "Passed", including "EveryGuardRule_HoldsOverTheCommittedTree"

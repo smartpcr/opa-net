@@ -448,14 +448,14 @@ public sealed class H5CaseSwitchOnSteps
         this.output.WriteLine($"HEAD {head.StdOut.Trim()}");
     }
 
-    [Given("the checked-out {string} has {string} closed with a closedIn matching {string} and owes {int}")]
-    public void GivenStageClosedOwes(string stages, string stage, string pattern, int owes)
+    [Given("the checked-out {string} has {string} closed in {string} and owes {int}")]
+    public void GivenStageClosedOwes(string stages, string stage, string closedIn, int owes)
     {
         File.Exists(RepoPath(stages)).Should().BeTrue();
         this.ThenStageOwes(stage, owes);
         var entry = Stage(stage);
         entry.IsClosed.Should().BeTrue("{0} is closed", stage);
-        entry.ClosedIn.Should().MatchRegex(pattern);
+        entry.ClosedIn.Should().Be(closedIn, "closedIn names the PR that closed {0} (D-14)", stage);
         this.output.WriteLine($"{stage}: closed in {entry.ClosedIn}, owes {entry.Owes}");
     }
 
