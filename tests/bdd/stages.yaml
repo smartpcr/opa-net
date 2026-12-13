@@ -63,10 +63,10 @@ stages:
     provides: [tool.install, tool.run, tool.uninstall, cli.start, cli.output, cli.stop, fuzz.run, repo.check, bench.run]
   - id: stage-h6
     kind: harness
-    status: open
-    closedIn: null
+    status: closed
+    closedIn: pr-214
     needs: [stage-h1]
-    owes: 10
+    owes: 8
     provides: []
     fixtures: [testdata/integration/]
   - id: stage-h7
@@ -94,9 +94,9 @@ stages:
     kind: product
     status: open
     closedIn: null
-    needs: [stage-h2, stage-h5]
-    owes: 4
-    cases: [BLT-010, BLT-011, CMP-014, FUZ-009]
+    needs: [stage-h2, stage-h5, stage-h6]
+    owes: 6
+    cases: [BLT-010, BLT-011, CMP-014, FUZ-009, AUTH-013, AUTH-014]
   - id: stage-pg-07
     kind: product
     status: open

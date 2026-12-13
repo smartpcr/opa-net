@@ -75,7 +75,6 @@ public sealed class ConformanceDriverTests
     }
 
     [TestMethod]
-    [DataRow("authz")]
     [DataRow("integration")]
     public void Run_SourceNotVendored_FailsNamingTheSource(string source)
     {

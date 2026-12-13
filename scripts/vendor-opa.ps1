@@ -227,6 +227,11 @@ except that the conformance corpus is packed into a single tar.gz archive.
 The golden files under goldens/ are output of the OPA $($Tag.TrimStart('v')) binary
 (scripts/regen-goldens.ps1) and are derived from the files above.
 
+tests/OpaNet.Conformance.Core/AuthzWorkload.cs is a C# port of
+v1/test/authz/testing.go at the same tag (Copyright 2019 The OPA Authors,
+Apache License, Version 2.0): upstream's policy.restauthz module verbatim and
+its dataset and input generators, served as the 'authz' conformance source.
+
 "@
 
     New-Item -ItemType Directory -Path $Destination -Force | Out-Null

@@ -321,11 +321,13 @@ public sealed partial class MissingGoldensAndVendoredTestdataSteps
         this.compileCases.Select(c => c.Id).Should().OnlyHaveUniqueItems();
     }
 
-    [Then(@"^the ""([^""]+)"" source still fails as not vendored$")]
-    public void ThenTheSourceIsNotVendored(string source)
+    [Then(@"^the ""([^""]+)"" source returns the six cases of the ported authz workload$")]
+    public void ThenTheAuthzSourceIsPorted(string source)
     {
-        var load = () => ConformanceCorpus.Load(Enum.Parse<ConformanceSource>(source, ignoreCase: true));
-        load.Should().Throw<InvalidOperationException>().WithMessage($"*'{source}' is not vendored*");
+        var cases = ConformanceCorpus.Load(Enum.Parse<ConformanceSource>(source, ignoreCase: true));
+        cases.Select(c => c.Id).Should().Equal(
+            "forbid-identity", "forbid-path", "forbid-method", "allow-10-paths", "allow-100-paths", "allow-1000-paths");
+        cases.Should().OnlyContain(c => c.Modules.Count == 1 && c.Modules[0].StartsWith("package policy.restauthz", StringComparison.Ordinal));
     }
 
     // ---------------- Scenario: CMP-020's golden is opa's template-string error ----------------
@@ -590,13 +592,11 @@ public sealed partial class MissingGoldensAndVendoredTestdataSteps
         this.run.Results.Should().NotContain(r => r.ClassName.EndsWith(".CiOnlyFilterCanaryProbe", StringComparison.Ordinal), "the gate default filter keeps ci-only tests out");
     }
 
-    [Then(@"^Run_SourceNotVendored_FailsNamingTheSource runs only its authz and integration rows$")]
+    [Then(@"^Run_SourceNotVendored_FailsNamingTheSource runs only its integration row$")]
     public void ThenOnlyTheUnvendoredRowsRun()
     {
         var rows = this.run!.Rows("Run_SourceNotVendored_FailsNamingTheSource");
-        rows.Should().HaveCount(2, this.run.Describe());
-        rows.Should().ContainSingle(r => r.TestName.Contains("authz", StringComparison.Ordinal));
-        rows.Should().ContainSingle(r => r.TestName.Contains("integration", StringComparison.Ordinal));
+        rows.Should().ContainSingle(this.run.Describe()).Which.TestName.Should().Contain("integration");
         rows.Should().OnlyContain(r => r.Outcome == "Passed");
     }
 

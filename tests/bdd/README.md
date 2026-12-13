@@ -101,7 +101,8 @@ each case and the `owes` scalars, so every other byte (comments, line ends, wrap
 $suiterun = 'tests/bdd/bindings/dotnet/OpaNet.Acceptance.Cli/bin/Debug/net10.0/suiterun.exe'   # from the repository root
 & $suiterun ledger apply                                  # add pending + derived stage tags (idempotent), refill owes
 & $suiterun ledger check                                  # tag counts, stage == derived stage, active => closed, owes,
-                                                          # one provider stage per action, one product stage per id
+                                                          # one provider stage per action, one product stage per id,
+                                                          # a product stage needs every harness stage whose fixtures it uses
 & $suiterun ledger report                                 # per-suite / per-stage table in the layout of table 7.1
 & $suiterun ledger report --stage stage-h4 --assume-closed  # HC-26 preflight before the closing candidate
 & $suiterun ledger report --stage stage-h4                  # the full HC-26 check against the committed stages.yaml
@@ -719,8 +720,12 @@ query once per engine through `IProductEngine.Prepare` (bridge `BridgeQuery`) an
 `IProductHost.RunConformance` (bridge `ProductBridgeHost.Conformance.cs`, harness contracts `ConformanceRunSpec`,
 `ConformanceRunOutcome`; the harness never references `OpaNet.Conformance.Core`, D-26 (d)):
 
-- `source` loads `ConformanceCorpus.Load(ConformanceSource)`; only `corpus` is embedded, so `compilecases`,
-  `scheduler`, `authz` and `integration` fail the step naming the source. `categories` (the corpus directory, the first
+- `source` loads `ConformanceCorpus.Load(ConformanceSource)`: `corpus`, `compilecases` and `scheduler` are embedded,
+  and `authz` is the port of upstream's `v1/test/authz` workload (`AuthzWorkload`, Stage 7.4; cases `forbid-identity`,
+  `forbid-path`, `forbid-method`, `allow-10-paths`, `allow-100-paths`, `allow-1000-paths`, datasets of 1,000 tokens
+  generated in memory once per process); `integration` fails the step naming the source. Its policy calls
+  `regex.match`, so AUTH-013 and AUTH-014 are `pending` in `stage-pg-06` (HC-23 moves 21 and 22, D-49 (b) answer A)
+  until PG-06 adds the `regex.*` builtins. `categories` (the corpus directory, the first
   segment of a case's file) and `cases` (case ids) select cases, unioned, and `all: true` selects every one; no
   selection, an unknown category or an unknown case id fails the step.
 - Each selected case runs through `ConformanceRunner` against `ConformanceCorpus.Target` (`FacadeConformanceTarget`)

@@ -34,6 +34,8 @@ public static class ConformanceCorpus
 
     private static readonly Lazy<IReadOnlyList<ConformanceCase>> LazyScheduler = new(() => [SchedulerCase.Load(TestAssembly)]);
 
+    private static readonly Lazy<IReadOnlyList<ConformanceCase>> LazyAuthz = new(AuthzWorkload.LoadCases);
+
     /// <summary>
     /// Gets the engine under test: compile cases (<see cref="ConformanceSource.CompileCases"/>) run through the compiler
     /// with their own settings, every other case through the public facade, <see cref="FacadeConformanceTarget"/>
@@ -58,18 +60,17 @@ public static class ConformanceCorpus
 
     /// <summary>Gets the cases of one embedded <paramref name="source"/>.</summary>
     /// <param name="source">The case set to read.</param>
-    /// <returns>Every case of <paramref name="source"/>, in file then position order.</returns>
-    /// <exception cref="InvalidOperationException">The testdata of <paramref name="source"/> is not vendored yet.</exception>
+    /// <returns>
+    /// Every case of <paramref name="source"/>, in file then position order; <see cref="ConformanceSource.Authz"/> is
+    /// the port of upstream's authz workload (<see cref="AuthzWorkload"/>), generated in memory.
+    /// </returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="source"/> is not a defined value.</exception>
     public static IReadOnlyList<ConformanceCase> Load(ConformanceSource source) => source switch
     {
         ConformanceSource.Corpus => Cases,
         ConformanceSource.CompileCases => LazyCompileCases.Value,
         ConformanceSource.Scheduler => LazyScheduler.Value,
-        ConformanceSource.Authz =>
-            throw new InvalidOperationException(
-                $"conformance source '{source.ToString().ToLowerInvariant()}' is not vendored in {TestAssembly.GetName().Name} yet; " +
-                "only 'corpus', 'compilecases' and 'scheduler' are embedded."),
+        ConformanceSource.Authz => LazyAuthz.Value,
         _ => throw new ArgumentOutOfRangeException(nameof(source), source, "Unknown conformance source."),
     };
 

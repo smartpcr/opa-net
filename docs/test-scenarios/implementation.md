@@ -218,14 +218,14 @@ whose coverage is *existing* (the behavior is proven today) need no product stag
 | [25-compatibility](../../tests/bdd/suites/25-compatibility.yml) | 0 | 0 | 2 | 0 | 2 | 0 | 6 | 3 | 3 | 16 |
 | [26-deployment-lifecycle](../../tests/bdd/suites/26-deployment-lifecycle.yml) | 0 | 0 | 2 | 0 | 1 | 0 | 2 | 3 | 13 | 21 |
 | [27-kubernetes-integration](../../tests/bdd/suites/27-kubernetes-integration.yml) | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 23 | 5 | 30 |
-| [28-application-and-authorization-integration](../../tests/bdd/suites/28-application-and-authorization-integration.yml) | 0 | 0 | 0 | 0 | 0 | 8 | 4 | 18 | 3 | 33 |
+| [28-application-and-authorization-integration](../../tests/bdd/suites/28-application-and-authorization-integration.yml) | 0 | 0 | 0 | 0 | 0 | 6 | 6 | 18 | 3 | 33 |
 | [29-extensibility-and-plugins](../../tests/bdd/suites/29-extensibility-and-plugins.yml) | 0 | 0 | 0 | 0 | 0 | 0 | 2 | 1 | 15 | 18 |
 | [30-fuzz-and-regression-testing](../../tests/bdd/suites/30-fuzz-and-regression-testing.yml) | 0 | 0 | 1 | 0 | 7 | 0 | 8 | 2 | 2 | 20 |
-| **Total** | **30** | **54** | **36** | **42** | **13** | **10** | **146** | **72** | **305** | **708** |
+| **Total** | **30** | **54** | **36** | **42** | **13** | **8** | **148** | **72** | **305** | **708** |
 
-185 cases close with the harness stages alone (H1 to H6); 146 wait for a product stage; 72 wait for the vote; 305
-are out of scope. Stage 2.4 moved three H1 cases, Stage 3.5 four H2 cases, Stage 4.4 seven H3 cases, Stage 5.6 five H4 cases and Stage 6.9 one H5 case to product
-stages under HC-23 (H1 33 to 30, H2 58 to 54, H3 43 to 36, H4 47 to 42, H5 14 to 13, product 126 to 146; 20 moves, within HC-23's 20):
+183 cases close with the harness stages alone (H1 to H6); 148 wait for a product stage; 72 wait for the vote; 305
+are out of scope. Stage 2.4 moved three H1 cases, Stage 3.5 four H2 cases, Stage 4.4 seven H3 cases, Stage 5.6 five H4 cases, Stage 6.9 one H5 case and Stage 7.4 two H6 cases to product
+stages under HC-23 (H1 33 to 30, H2 58 to 54, H3 43 to 36, H4 47 to 42, H5 14 to 13, H6 10 to 8, product 126 to 148; 22 moves, within HC-23's 20 plus moves 21 and 22, which answer A to Open Question `h6-hc23-escalation` allows for AUTH-013 and AUTH-014 only, D-49 (b)):
 
 | Case | Was | Now | Cause |
 | --- | --- | --- | --- |
@@ -249,6 +249,8 @@ stages under HC-23 (H1 33 to 30, H2 58 to 54, H3 43 to 36, H4 47 to 42, H5 14 to
 | DEP-016 (26) | H4 | PG-18 | The remainder runs `opanet eval -b r2.tar.gz -I` (input on stdin); the CLI has no `-I/--stdin-input` (CLI-eval-inputs (rest), PAR-CLI-01). |
 | PLG-017 (29) | H4 | PG-20 | The setup runs `opanet capabilities --current`; the CLI has no `capabilities` command (CLI-capabilities, CLI-012). |
 | FUZ-019 (30) | H5 | PG-18 | The off-gate differential run of 5,000 generated programs found 3,715 mismatches, all compile errors: `opa` 1.23.0 `eval` exits 2 where `opanet eval` exits 1 (PO-4, as EVA-005), and `opanet` writes each `rego_type_error` without the `details` object (`ref`, `have`, `want`) that `opa` writes. |
+| AUTH-013 (28) | H6 | PG-06 | `conformance.run` of the ported upstream authz workload (`v1/test/authz`): its `policy.restauthz` module calls `regex.match`, which the product does not implement yet (`opanet eval`: `rego_type_error` `undefined function regex.match`; `conformance.run` counts each case `unsupported_builtin`). It still copies `testdata/integration/authz`, so PG-06 also needs H6 (7.2). |
+| AUTH-014 (28) | H6 | PG-06 | The same workload and builtin as AUTH-013, for the `forbid-method` and `allow-10-paths` cases. |
 
 REGO-039 (01) stays in H2: it proves that `withkeyword` cases calling a builtin the product lacks are classified
 `unsupported_builtin`, not failed, which H2 can prove. Its expected unsupported count was corrected from 4, a count of
@@ -272,7 +274,7 @@ keep their id and in-scope steps as a remainder, and each gated part became a ne
 results needs a Wasm result (PAR-CMP-05, PG-32), and the native corpus run alone is PAR-ENG-01, which other cases
 already prove. With nothing in scope left, it went back to the vote and is one `out` case with no stage tag (Cover/Merge
 332 to 331). The remainders take the stage their remaining actions derive, which gave the harness totals
-33/58/43/47/14/10 (30/54/36/42/13/10 after the Stage 2.4, 3.5, 4.4, 5.6 and 6.9 moves above, as `tests/bdd/stages.yaml` mirrors):
+33/58/43/47/14/10 (30/54/36/42/13/8 after the Stage 2.4, 3.5, 4.4, 5.6, 6.9 and 7.4 moves above, as `tests/bdd/stages.yaml` mirrors):
 
 | Remainder (suite) | Gated part moved to the out case | Was | Now |
 | --- | --- | --- | --- |
@@ -300,7 +302,7 @@ a whole.
 | --- | ---: | --- | --- |
 | PG-04 | 4 | H1, H2, H3 | BLT-015, BLT-016, BLT-017, REGO-003 |
 | PG-05 | 4 | H1, H2, H5 | BLT-034, BLT-035, BLT-036, FUZ-012 |
-| PG-06 | 4 | H1, H2, H5 | BLT-010, BLT-011, CMP-014, FUZ-009 |
+| PG-06 | 6 | H1, H2, H5, H6 | BLT-010, BLT-011, CMP-014, FUZ-009, AUTH-013, AUTH-014 |
 | PG-07 | 4 | H2 | BLT-031, BLT-032, BLT-033, REGO-026 |
 | PG-08 | 4 | H1, H2, H6 | AUTH-017, BLT-024, BLT-025, BLT-026 |
 | PG-09 | 3 | H2, H3 | BLT-018, BLT-019, BLT-020 |

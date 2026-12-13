@@ -12,8 +12,8 @@ using OpaNet.Rego.Runtime;
 
 /// <summary>
 /// <see cref="ConformanceCorpus.Load(ConformanceSource)"/>: the <c>source</c> of a <c>conformance.run</c> step
-/// loads the vendored <c>compilecases</c> and <c>scheduler</c> testdata and reports a missing case set by its
-/// lower-case name.
+/// loads the vendored <c>compilecases</c> and <c>scheduler</c> testdata (the generated <c>authz</c> workload is
+/// covered by <see cref="AuthzWorkloadTests"/>) and rejects a value that names no source.
 /// </summary>
 [TestClass]
 public sealed class ConformanceCorpusLoadTests
@@ -24,16 +24,6 @@ public sealed class ConformanceCorpusLoadTests
         var cases = ConformanceCorpus.Load(ConformanceSource.Corpus);
 
         cases.Should().BeSameAs(ConformanceCorpus.Cases);
-    }
-
-    [TestMethod]
-    [DataRow(ConformanceSource.Authz, "authz")]
-    public void Load_NotVendoredSource_ThrowsNamingTheSource(ConformanceSource source, string name)
-    {
-        var act = () => ConformanceCorpus.Load(source);
-
-        act.Should().ThrowExactly<InvalidOperationException>()
-            .Which.Message.Should().Contain($"conformance source '{name}' is not vendored");
     }
 
     [TestMethod]

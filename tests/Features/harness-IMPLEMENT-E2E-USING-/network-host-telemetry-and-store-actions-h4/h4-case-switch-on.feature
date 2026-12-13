@@ -79,17 +79,17 @@ Feature: network_host_telemetry_and_store_actions_h4_h4_case_switch_on
         And active "stage-h4" cases reach "host.start, host.request, host.stop, host.lsp", each provided by "stage-h4"
         And with "stage-h4" reopened in memory the HC-26 rule reports each active "stage-h4" case's "host.start" as provided by a stage that is not closed
 
-    # H5 joins the active set in Stage 6.9 (D-19); its ci-only and off-gate cases stay off the gate, so ledgerCases is below the owes.
+    # H5 joins the active set in Stage 6.9 and H6 in Stage 7.4 (D-19); H5's ci-only and off-gate cases stay off the gate, so ledgerCases is below the owes.
     @service:vstest-trx @gate
     Scenario: Gate executed exactly the active set after H4
         Given the checked-out "tests/bdd/stages.yaml" has "stage-h1, stage-h2, stage-h3, stage-h4" closed with a closedIn matching "^pr-[0-9]+$"
-        And every case tagged "active" carries one of "stage-h1, stage-h2, stage-h3, stage-h4, stage-h5"
+        And every case tagged "active" carries one of "stage-h1, stage-h2, stage-h3, stage-h4, stage-h5, stage-h6"
         When the gate runs the acceptance projects on this leg
         And "scripts/verify-acceptance-run.ps1" verifies the gate's results directory
         Then the verifier exits 0 with no violation
-        And the verifier's "ledgerCases" equals the number of "gate"-tagged "stage-h1, stage-h2, stage-h3, stage-h4, stage-h5" cases, at most the "stage-h1, stage-h2, stage-h3, stage-h4, stage-h5" owes
+        And the verifier's "ledgerCases" equals the number of "gate"-tagged "stage-h1, stage-h2, stage-h3, stage-h4, stage-h5, stage-h6" cases, at most the "stage-h1, stage-h2, stage-h3, stage-h4, stage-h5, stage-h6" owes
         And the verifier's "missing", "unexpected", "duplicates" and "failed" lists are all empty
-        And every test in the acceptance TRX belongs to an "active" case of "stage-h1, stage-h2, stage-h3, stage-h4, stage-h5"
+        And every test in the acceptance TRX belongs to an "active" case of "stage-h1, stage-h2, stage-h3, stage-h4, stage-h5, stage-h6"
 
     @service:repo-tree @gate
     Scenario: H4's five HC-23 moves reach their product stages
@@ -107,5 +107,6 @@ Feature: network_host_telemetry_and_store_actions_h4_h4_case_switch_on
             | dep-016-upgrade-policy-independently-of-opa                | 26-deployment-lifecycle.yml     | stage-pg-18 | DEP-016 |
             | plg-017-custom-built-in-cancellation                       | 29-extensibility-and-plugins.yml | stage-pg-20 | PLG-017 |
         And each of "stage-h4, stage-pg-17, stage-pg-18, stage-pg-20" owes the number of cases tagged with it
-        And the HC-23 move table of "docs/test-scenarios/implementation.md" has 20 rows, at most 20, and lists each of those moves from "H4"
+        # The cap is 22, not 20: D-49 (b) answer A allows moves 21 and 22 (AUTH-013, AUTH-014) only.
+        And the HC-23 move table of "docs/test-scenarios/implementation.md" has 22 rows, at most 22, and lists each of those moves from "H4"
         And no suiterun run changed a file under "tests/bdd"

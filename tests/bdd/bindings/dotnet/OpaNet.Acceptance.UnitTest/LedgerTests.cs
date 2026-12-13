@@ -92,7 +92,7 @@ public sealed class LedgerTests
     private static readonly (string[] Cases, string Stage)[] ReconciledMoves =
     [
         (["DEP-010", "DEP-017"], "stage-h3"), // was one H3 and one H6; both use only H1/H3 actions and no integration fixture
-        (["AUTH-013", "AUTH-014"], "stage-h6"), // was H2; both copy testdata/integration/authz, which only H6 vendors
+        (["AUTH-013", "AUTH-014"], "stage-pg-06"), // was H2, then H6 (both copy testdata/integration/authz); HC-23 (Stage 7.4, D-49 (b) answer A): the authz workload's regex.match is not a builtin yet
         (["FUZ-005"], "stage-h3"), // was H5; bundle.write/bundle.read only, gate and in-process
         (["SEC-027"], "stage-pg-17"), // HC-23 (Stage 2.4, D-17 (d)): no facade TimeProvider seam
         (["CMP-014"], "stage-pg-06"), // HC-23 (Stage 2.4): no glob.match builtin
@@ -350,6 +350,27 @@ public sealed class LedgerTests
         ]);
     }
 
+    // Stage 7.4 (D-49 (b) answer A): a case moved to a product stage derives that stage from its catalog id, so the
+    // harness stage vendoring the fixtures it copies must be a declared need, or --reopen cannot see the dependency.
+    [TestMethod]
+    public void Check_ReportsAProductStageThatDoesNotNeedTheStageVendoringItsFixtures()
+    {
+        var suites = new[]
+        {
+            LedgerSuite.Parse("s", Suite(("TST-001", "cover", "gate", ["fixture.copy\n        from: testdata/integration/authz"], "stage-pg-19"))),
+        };
+        static IEnumerable<string> FixtureErrors(IReadOnlyList<LedgerSuite> suites, string stages) =>
+            LedgerReport.Check(suites, StageLedger.Parse(stages)).Where(e => e.Contains("vendors", StringComparison.Ordinal));
+
+        var needing = Stages.ReplaceLineEndings("\n")
+            .Replace("needs: [stage-h3]\n    owes: 0\n    cases:", "needs: [stage-h3, stage-h6]\n    owes: 0\n    cases:", StringComparison.Ordinal);
+
+        FixtureErrors(suites, Stages).Should().Equal(
+            "s: tst-001-x: uses testdata/integration/, which stage-h6 vendors, but stage-pg-19 does not need stage-h6");
+        StageLedger.Parse(needing).Find("stage-pg-19")!.Needs.Should().Equal("stage-h3", "stage-h6");
+        FixtureErrors(suites, needing).Should().BeEmpty();
+    }
+
     [TestMethod]
     public void Command_ReportAssumeClosed_ExitsWithTheViolations()
     {
@@ -587,9 +608,9 @@ public sealed class LedgerTests
         var votes = suites.SelectMany(s => s.Cases).GroupBy(c => c.Tags.Vote).ToDictionary(g => g.Key!, g => g.Count());
 
         var harness = ledger.Stages.Where(s => s.IsHarness).ToArray();
-        harness.Sum(s => s.Owes).Should().Be(185, "205 after the split (tech-spec 3.3), less the three Stage 2.4, four Stage 3.5, seven Stage 4.4, five Stage 5.6 and one Stage 6.9 HC-23 moves");
-        harness.Sum(s => counts.GetValueOrDefault(s.Id)).Should().Be(185, "185 cases carry a harness stage tag");
-        ledger.Stages.Where(s => !s.IsHarness).Sum(s => s.Owes).Should().Be(146, "the product stages owe 126 cases plus the 20 HC-23 moves");
+        harness.Sum(s => s.Owes).Should().Be(183, "205 after the split (tech-spec 3.3), less the three Stage 2.4, four Stage 3.5, seven Stage 4.4, five Stage 5.6, one Stage 6.9 and two Stage 7.4 HC-23 moves");
+        harness.Sum(s => counts.GetValueOrDefault(s.Id)).Should().Be(183, "183 cases carry a harness stage tag");
+        ledger.Stages.Where(s => !s.IsHarness).Sum(s => s.Owes).Should().Be(148, "the product stages owe 126 cases plus the 22 HC-23 moves (moves 21 and 22 by answer A to h6-hc23-escalation, D-49 (b))");
         ledger.Stages.Should().OnlyContain(s => s.Owes == counts.GetValueOrDefault(s.Id), "every stage owes its tag count");
         votes.GetValueOrDefault(LedgerReport.Defer).Should().Be(72);
         votes.GetValueOrDefault(LedgerReport.Out).Should().Be(305, "287 Out cases, the 17 split-off parts and WASM-013");

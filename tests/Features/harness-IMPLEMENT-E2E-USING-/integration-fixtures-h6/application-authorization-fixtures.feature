@@ -2,7 +2,8 @@
 Feature: integration_fixtures_h6_application_authorization_fixtures
     Application Authorization Fixtures, Stage 7.2 of Phase "Integration Fixtures H6" (story harness:IMPLEMENT-E2E-USING-).
     testdata/integration/authz holds the policy (app.rego, package app.authz) and the users, roles, groups and permissions
-    (data.json) that the stage-h6 cases of suite 28 (AUTH-001, -002, -004, -005, -007, -011, -013, -014) copy with
+    (data.json) that the stage-h6 cases of suite 28 (AUTH-001, -002, -004, -005, -007, -011; AUTH-013 and -014 until
+    Stage 7.4 moved them to stage-pg-06 under HC-23) copy with
     fixture.copy, and IntegrationFixtureTests (OpaNet.Acceptance.UnitTest) proves that the policy compiles through
     RegoEngineBuilder with OpaNet's registered builtins only, that every path those cases copy or name exists, and that
     the policy, copied into a workspace, allows and denies as the cases expect (ES-7.02).

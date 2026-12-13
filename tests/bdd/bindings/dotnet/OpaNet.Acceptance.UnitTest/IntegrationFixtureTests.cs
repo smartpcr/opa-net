@@ -38,7 +38,10 @@ public sealed partial class IntegrationFixtureTests
     private static readonly string[] AttributionFiles = ["NOTICE", "LICENSE"];
     private static readonly string[] InfrastructureDirectories = ["terraform", "cicd", "cloud"];
 
-    private static readonly string[] AuthorizationCases = ["AUTH-001", "AUTH-002", "AUTH-004", "AUTH-005", "AUTH-007", "AUTH-011", "AUTH-013", "AUTH-014"];
+    private static readonly string[] AuthorizationCases = ["AUTH-001", "AUTH-002", "AUTH-004", "AUTH-005", "AUTH-007", "AUTH-011"];
+
+    // Stage 7.4 moved these from stage-h6 to stage-pg-06 under HC-23 (D-49 (b) answer A); they still copy the authz fixtures.
+    private static readonly string[] MovedAuthorizationCases = ["AUTH-013", "AUTH-014"];
 
     // One allowed and one denied input per stage-h6 case of suite 28 that queries data.app.authz.allow, as the case writes it.
     private static readonly (string Case, string Input, bool Allowed)[] AllowInputs =
@@ -227,6 +230,13 @@ public sealed partial class IntegrationFixtureTests
         named.Select(n => n.Path).Distinct().Should().BeEquivalentTo("authz/app.rego", "authz/data.json");
         named.Where(n => !RepoPath.Exists($"{IntegrationRoot}/{n.Path}"))
             .Select(n => $"{n.Case}: {n.Step}: {n.Path}").Should().BeEmpty();
+
+        var moved = GuardRules.FixtureCopySources(suite, c => MovedAuthorizationCases.Contains(c.Tags.CatalogId));
+        moved.Select(s => s.Case.Tags.CatalogId).Distinct().Should().BeEquivalentTo(MovedAuthorizationCases);
+        moved.Should().OnlyContain(s => IsUnder(s.Path, $"{IntegrationRoot}/authz") && RepoPath.Exists(s.Path));
+        // HD-10: the PG-06 closing candidate flips these from pending to active; either state must pass here.
+        moved.Should().OnlyContain(s => s.Case.Tags.Stages.Single() == "stage-pg-06"
+            && (s.Case.Tags.Switches.Contains("pending") || s.Case.Tags.Switches.Contains("active")));
     }
 
     [TestMethod]

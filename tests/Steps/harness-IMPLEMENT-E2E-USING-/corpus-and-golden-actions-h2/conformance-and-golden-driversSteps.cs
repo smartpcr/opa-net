@@ -292,7 +292,7 @@ public sealed partial class ConformanceAndGoldenDriversSteps
     public void GivenTheSourceIsNotVendored(string source) =>
         ProductCore().GetManifestResourceNames().Should().NotContain(
             r => r.StartsWith($"opa-1.23.0/{source}/", StringComparison.OrdinalIgnoreCase),
-            "the {0} testdata is not vendored (Stage 3.4 vendored only compilecases and scheduler)", source)
+            "the {0} testdata is not vendored (Stage 3.4 vendored only compilecases and scheduler; Stage 7.4 generates authz in memory)", source)
             .And.Contain(r => r.StartsWith("opa-1.23.0/scheduler/", StringComparison.Ordinal), "vendored sources are embedded under opa-1.23.0/<source>/");
 
     [When(@"^conformance\.run runs with source ""([^""]+)"" and all true$")]
