@@ -64,7 +64,7 @@ stages:
   - id: stage-h6
     kind: harness
     status: closed
-    closedIn: pr-213
+    closedIn: pr-214
     needs: [stage-h1]
     owes: 8
     provides: []
