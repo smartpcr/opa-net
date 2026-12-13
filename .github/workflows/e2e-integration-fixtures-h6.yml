@@ -1,6 +1,6 @@
 # E2E for story harness:IMPLEMENT-E2E-USING-, Phase 7 "Integration Fixtures H6": Stage 7.1 Kubernetes Admission Fixtures,
-# Stage 7.2 Application Authorization Fixtures (testdata/integration/authz, suite 28, also engine.eval in-process)
-# and Stage 7.3 Infrastructure and Pipeline Fixtures.
+# Stage 7.2 Application Authorization Fixtures (testdata/integration/authz, suite 28, also engine.eval in-process),
+# Stage 7.3 Infrastructure and Pipeline Fixtures and Stage 7.4 H6 Case Switch On (h6-case-switch-on.feature).
 # Setup (docs/test-scenarios/implementation.md, Phase 7): Type compose, but no CI job runs docker or the compose file;
 # the fixtures are committed files read read-only from the checkout (service:repo-tree), and no Kubernetes cluster,
 # identity provider, cloud account or Terraform binary is involved. The scenarios load the built OpaNet.Acceptance.UnitTest
@@ -8,13 +8,23 @@
 # GuardRules and the case.*, fixture.*, engine.build and engine.eval handlers in-process; scratch copies, scratch git
 # repositories and case workspaces are TempDirFixtures under the OS temp directory (OPANET_E2E_FS_ROOT unset). Stage 7.3
 # runs `git check-attr` against the checkout, so the checkout keeps its git metadata. Nothing skips.
+# Stage 7.4 re-runs the real gate on each leg, once per test run: OpaNet.Acceptance.MsTest (its default filter
+# TestCategory=active&TestCategory=gate) and OpaNet.Acceptance.UnitTest (TestCategory!=ci-only) as child
+# `dotnet test --no-build` processes in this leg's configuration (built by the e2e project's build-order references),
+# with the TRX logger and OPANET_ACCEPTANCE_JOURNAL and OPANET_E2E_FS_ROOT (a TempDirFixture) set on those children only,
+# then scripts/verify-acceptance-run.ps1 via pwsh over their results. It also runs the built suiterun (ledger check,
+# ledger report --stage stage-h6) and reads git history: `git log --first-parent -S"closedIn: ..."` on
+# tests/bdd/stages.yaml and `git merge-base HEAD origin/main` (or main) for testdata/harness-baselines. So the job needs
+# dotnet, pwsh and git on PATH (all preinstalled on the GitHub-hosted images) and a full-history checkout with
+# origin/main, hence fetch-depth: 0; a missing tool, build output or main ref fails, it never skips.
 # GitHub-hosted runners only, nothing here publishes packages.
 # The only secret is the job's own GITHUB_TOKEN (permissions: packages: read), passed to NuGet as the credentials of
 # the GitHub Packages source in NuGet.config, which answers 401 to anonymous restores.
 #   - e2e: the Reqnroll scenarios of tests/Features/harness-IMPLEMENT-E2E-USING-/integration-fixtures-h6 on both OSes,
 #          Debug and Release.
-# The plain solution gate (IntegrationFixtureTests and the stage-h6 rehearsal) runs once, in the build-and-test job of
-# build.yml (Setup "CI runner"), so this workflow does not run the gate a second time.
+# The plain solution gate (IntegrationFixtureTests and the stage-h6 rehearsal) still runs in the build-and-test job of
+# build.yml (Setup "CI runner"); this workflow runs no separate gate step, but the Stage 7.4 scenarios re-run the gate
+# inside the e2e step, as above, to assert its TRX, journal and verifier output on every OS and configuration.
 name: E2E - Integration Fixtures H6
 
 on:
