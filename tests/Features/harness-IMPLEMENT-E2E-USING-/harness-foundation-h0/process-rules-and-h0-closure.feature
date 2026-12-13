@@ -80,7 +80,7 @@ Feature: harness_foundation_h0_process_rules_and_h0_closure
     @service:vstest-trx @gate @ES-1.23
     Scenario: H0 closes with the gate green
         Given the checked-out "tests/bdd/stages.yaml" has "stage-h0" at status "closed" with a closedIn matching "^pr-[0-9]+$" and owes 0
-        And the cases under "tests/bdd/suites" carrying the "active" tag are exactly the 176 cases of the closed stages in "tests/bdd/stages.yaml"
+        And the cases under "tests/bdd/suites" carrying the "active" tag are exactly the 175 cases of the closed stages in "tests/bdd/stages.yaml"
         And the built "suiterun ledger check" over the checkout exits 0
         When the gate's dotnet test runs "OpaNet.Acceptance.MsTest, OpaNet.Acceptance.UnitTest" with the TRX logger into a fresh results directory, with OPANET_ACCEPTANCE_JOURNAL set to "acceptance-executed.jsonl" there
         And "scripts/verify-acceptance-run.ps1" verifies the results directory

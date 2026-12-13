@@ -107,5 +107,5 @@ Feature: network_host_telemetry_and_store_actions_h4_h4_case_switch_on
             | dep-016-upgrade-policy-independently-of-opa                | 26-deployment-lifecycle.yml     | stage-pg-18 | DEP-016 |
             | plg-017-custom-built-in-cancellation                       | 29-extensibility-and-plugins.yml | stage-pg-20 | PLG-017 |
         And each of "stage-h4, stage-pg-17, stage-pg-18, stage-pg-20" owes the number of cases tagged with it
-        And the HC-23 move table of "docs/test-scenarios/implementation.md" has 19 rows, at most 20, and lists each of those moves from "H4"
+        And the HC-23 move table of "docs/test-scenarios/implementation.md" has 20 rows, at most 20, and lists each of those moves from "H4"
         And no suiterun run changed a file under "tests/bdd"

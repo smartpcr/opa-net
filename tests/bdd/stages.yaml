@@ -59,7 +59,7 @@ stages:
     status: closed
     closedIn: pr-208
     needs: [stage-h3]
-    owes: 14
+    owes: 13
     provides: [tool.install, tool.run, tool.uninstall, cli.start, cli.output, cli.stop, fuzz.run, repo.check, bench.run]
   - id: stage-h6
     kind: harness
@@ -165,9 +165,10 @@ stages:
     kind: product
     status: open
     closedIn: null
-    needs: [stage-h1, stage-h2, stage-h3, stage-h4]
-    owes: 13
-    cases: [CLI-017, CLI-019, CLI-020, CMP-013, EVA-018, EVA-028, OBS-020, OBS-019, EVA-005, EVA-010, DEP-016, EVA-030, CPT-018]
+    needs: [stage-h1, stage-h2, stage-h3, stage-h4, stage-h5]
+    owes: 14
+    cases: [CLI-017, CLI-019, CLI-020, CMP-013, EVA-018, EVA-028, OBS-020, OBS-019, EVA-005, EVA-010, DEP-016, EVA-030, CPT-018,
+      FUZ-019]
   - id: stage-pg-19
     kind: product
     status: open
