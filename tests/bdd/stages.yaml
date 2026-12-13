@@ -94,7 +94,7 @@ stages:
     kind: product
     status: open
     closedIn: null
-    needs: [stage-h2, stage-h5]
+    needs: [stage-h2, stage-h5, stage-h6]
     owes: 6
     cases: [BLT-010, BLT-011, CMP-014, FUZ-009, AUTH-013, AUTH-014]
   - id: stage-pg-07

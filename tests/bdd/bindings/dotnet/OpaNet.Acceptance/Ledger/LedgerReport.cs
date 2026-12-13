@@ -155,8 +155,9 @@ public static class LedgerReport
     /// <summary>
     /// The consistency rules of the ledger, for local use before the guard: well-formed tag sets with their switch and
     /// stage tags, each stage tag equal to the derived stage and present in the ledger, <c>active</c> only under a
-    /// closed stage, <c>owes</c> equal to the tagged count, no closed stage needing an open one, one provider stage per
-    /// action (HC-26) and one product stage per catalog id.
+    /// closed stage, <c>owes</c> equal to the tagged count, no closed stage needing an open one, a product stage needing
+    /// every harness stage whose <c>fixtures</c> its cases use, one provider stage per action (HC-26) and one product
+    /// stage per catalog id.
     /// </summary>
     /// <param name="suites">The suites.</param>
     /// <param name="ledger">The stage ledger.</param>
@@ -190,6 +191,19 @@ public static class LedgerReport
                 if (testCase.Tags.Switches.Contains(TagSet.Active, StringComparer.Ordinal) && stage is not { IsClosed: true })
                 {
                     errors.Add($"{where}: 'active' needs a closed stage, but {tagged ?? "(no stage)"} is not closed");
+                }
+
+                // A product stage's case derives its stage from the catalog id, not from the fixtures it copies, so the
+                // harness stage vendoring those fixtures must be a declared need for --reopen to see the dependency.
+                if (stage is { IsHarness: false })
+                {
+                    foreach (var vendor in ledger.Stages.Where(s => s.IsHarness && !stage.Needs.Contains(s.Id, StringComparer.Ordinal)))
+                    {
+                        if (vendor.Fixtures.FirstOrDefault(f => testCase.Values.Any(v => v.StartsWith(f, StringComparison.Ordinal))) is { } fixture)
+                        {
+                            errors.Add($"{where}: uses {fixture}, which {vendor.Id} vendors, but {stage.Id} does not need {vendor.Id}");
+                        }
+                    }
                 }
             }
         }

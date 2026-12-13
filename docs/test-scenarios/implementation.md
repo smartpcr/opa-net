@@ -249,7 +249,7 @@ stages under HC-23 (H1 33 to 30, H2 58 to 54, H3 43 to 36, H4 47 to 42, H5 14 to
 | DEP-016 (26) | H4 | PG-18 | The remainder runs `opanet eval -b r2.tar.gz -I` (input on stdin); the CLI has no `-I/--stdin-input` (CLI-eval-inputs (rest), PAR-CLI-01). |
 | PLG-017 (29) | H4 | PG-20 | The setup runs `opanet capabilities --current`; the CLI has no `capabilities` command (CLI-capabilities, CLI-012). |
 | FUZ-019 (30) | H5 | PG-18 | The off-gate differential run of 5,000 generated programs found 3,715 mismatches, all compile errors: `opa` 1.23.0 `eval` exits 2 where `opanet eval` exits 1 (PO-4, as EVA-005), and `opanet` writes each `rego_type_error` without the `details` object (`ref`, `have`, `want`) that `opa` writes. |
-| AUTH-013 (28) | H6 | PG-06 | `conformance.run` of the ported upstream authz workload (`v1/test/authz`): its `policy.restauthz` module calls `regex.match`, which the product does not implement yet (`opanet eval`: `rego_type_error` `undefined function regex.match`; `conformance.run` counts each case `unsupported_builtin`). |
+| AUTH-013 (28) | H6 | PG-06 | `conformance.run` of the ported upstream authz workload (`v1/test/authz`): its `policy.restauthz` module calls `regex.match`, which the product does not implement yet (`opanet eval`: `rego_type_error` `undefined function regex.match`; `conformance.run` counts each case `unsupported_builtin`). It still copies `testdata/integration/authz`, so PG-06 also needs H6 (7.2). |
 | AUTH-014 (28) | H6 | PG-06 | The same workload and builtin as AUTH-013, for the `forbid-method` and `allow-10-paths` cases. |
 
 REGO-039 (01) stays in H2: it proves that `withkeyword` cases calling a builtin the product lacks are classified
@@ -302,7 +302,7 @@ a whole.
 | --- | ---: | --- | --- |
 | PG-04 | 4 | H1, H2, H3 | BLT-015, BLT-016, BLT-017, REGO-003 |
 | PG-05 | 4 | H1, H2, H5 | BLT-034, BLT-035, BLT-036, FUZ-012 |
-| PG-06 | 6 | H1, H2, H5 | BLT-010, BLT-011, CMP-014, FUZ-009, AUTH-013, AUTH-014 |
+| PG-06 | 6 | H1, H2, H5, H6 | BLT-010, BLT-011, CMP-014, FUZ-009, AUTH-013, AUTH-014 |
 | PG-07 | 4 | H2 | BLT-031, BLT-032, BLT-033, REGO-026 |
 | PG-08 | 4 | H1, H2, H6 | AUTH-017, BLT-024, BLT-025, BLT-026 |
 | PG-09 | 3 | H2, H3 | BLT-018, BLT-019, BLT-020 |

@@ -350,6 +350,27 @@ public sealed class LedgerTests
         ]);
     }
 
+    // Stage 7.4 (D-49 (b) answer A): a case moved to a product stage derives that stage from its catalog id, so the
+    // harness stage vendoring the fixtures it copies must be a declared need, or --reopen cannot see the dependency.
+    [TestMethod]
+    public void Check_ReportsAProductStageThatDoesNotNeedTheStageVendoringItsFixtures()
+    {
+        var suites = new[]
+        {
+            LedgerSuite.Parse("s", Suite(("TST-001", "cover", "gate", ["fixture.copy\n        from: testdata/integration/authz"], "stage-pg-19"))),
+        };
+        static IEnumerable<string> FixtureErrors(IReadOnlyList<LedgerSuite> suites, string stages) =>
+            LedgerReport.Check(suites, StageLedger.Parse(stages)).Where(e => e.Contains("vendors", StringComparison.Ordinal));
+
+        var needing = Stages.ReplaceLineEndings("\n")
+            .Replace("needs: [stage-h3]\n    owes: 0\n    cases:", "needs: [stage-h3, stage-h6]\n    owes: 0\n    cases:", StringComparison.Ordinal);
+
+        FixtureErrors(suites, Stages).Should().Equal(
+            "s: tst-001-x: uses testdata/integration/, which stage-h6 vendors, but stage-pg-19 does not need stage-h6");
+        StageLedger.Parse(needing).Find("stage-pg-19")!.Needs.Should().Equal("stage-h3", "stage-h6");
+        FixtureErrors(suites, needing).Should().BeEmpty();
+    }
+
     [TestMethod]
     public void Command_ReportAssumeClosed_ExitsWithTheViolations()
     {
