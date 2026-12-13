@@ -17,7 +17,12 @@
 # FuzzFixtureReferenceTests checks in-process over the checkout and TempDirFixture trees. Stage 6.5 Differential Fuzz
 # Script: the committed scripts/fuzz-differential.ps1 under pwsh over fake opa/opanet shims in a TempDirFixture, the
 # matching Pester 5 test of scripts/tests/fuzz-differential.Tests.ps1 in a child pwsh, and the real FuzzDriver
-# in-process with an empty search path (no real opa).
+# in-process with an empty search path (no real opa). Stage 6.9 H5 Case Switch On: once per test run, the gate
+# (OpaNet.Acceptance.MsTest and OpaNet.Acceptance.UnitTest with their default filters, --no-build in this leg's
+# configuration, then scripts/verify-acceptance-run.ps1, with a TempDirFixture journal and fs root on those children
+# only), and the acceptance-process job's committed steps in a scratch git clone of HEAD with the job's env on each
+# child only (pack --no-build, publish the designer host, the ci-only selection wrapper, the ci-only UnitTest filter);
+# SDK-016's repo.check in-process over the checkout (read-only) and the ledger checks through the built suiterun.
 # Microsoft-hosted agents only: no lab pool, Key Vault, variable group or secret is needed, and no job runs docker
 # (docs/stories/harness-IMPLEMENT-E2E-USING/implementation-plan.md, Phase 6 Setup).
 trigger:
