@@ -236,6 +236,7 @@ tests:
         mutants: 0
         defined: true
         valuePattern: '1e400'
+        errorCode: ''
         errorContains: __no_error_expected__
         dataOk: true
         dataErrors: '"errors":\[\]'
@@ -247,6 +248,7 @@ tests:
         mutants: 0
         defined: true
         valuePattern: ^1234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890$
+        errorCode: ''
         errorContains: __no_error_expected__
         dataOk: false
         dataErrors: '"errors":\[\{"code":"opanet_invalid_argument","message":"[^"]*JSON object'
@@ -258,6 +260,7 @@ tests:
         mutants: 0
         defined: false
         valuePattern: .*
+        errorCode: opanet_invalid_json
         errorContains: surrogate
         dataOk: false
         dataErrors: '"errors":\[\{"code":"opanet_invalid_json","message":"[^"]*surrogate'
@@ -269,6 +272,7 @@ tests:
         mutants: 0
         defined: false
         valuePattern: .*
+        errorCode: opanet_invalid_json
         errorContains: depth
         dataOk: false
         dataErrors: '"errors":\[\{"code":"opanet_invalid_json","message":"[^"]*depth'
@@ -280,6 +284,7 @@ tests:
         mutants: 2000
         defined: true
         valuePattern: seed
+        errorCode: ''
         errorContains: __no_error_expected__
         dataOk: true
         dataErrors: '"errors":\[\]'
@@ -352,12 +357,15 @@ tests:
             equals: ${row.defined}
           - var: viaInput.value
             matches: ${row.valuePattern}
+      - and: a row that expects a rejection reports its code, and a row that expects none reports no error
+        action: core.noop
+        asserts:
+          - var: viaInput.error.code
+            equals: ${row.errorCode}
       - and: a read that fails is a typed JsonException naming the expected reason
         action: core.noop
         ifCapture: viaInput.error.code
         asserts:
-          - var: viaInput.error.code
-            equals: opanet_invalid_json
           - var: viaInput.error.message
             contains: ${row.errorContains}
       - and: no StackOverflowException, NullReferenceException or IndexOutOfRangeException escapes
