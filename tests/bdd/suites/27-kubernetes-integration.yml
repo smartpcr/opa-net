@@ -15,7 +15,7 @@ afterEach:
 tests:
   - name: k8s-001-allow-compliant-pod-creation
     description: 'K8S-001 Allow compliant Pod creation. OpaNet scenario(s): PAR-INT-01.'
-    tags: [K8S-001, p0, PAR-INT-01, in-process, gate, new, cover, pending, stage-h6]
+    tags: [K8S-001, p0, PAR-INT-01, in-process, gate, new, cover, active, stage-h6]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -97,7 +97,7 @@ tests:
     description: >-
       K8S-002 Deny noncompliant Pod creation. OpaNet scenario(s): PAR-INT-01. The AdmissionReview variants are inline copies
       of the compliant fixture with the one field the scenario names changed.
-    tags: [K8S-002, p0, PAR-INT-01, in-process, gate, new, cover, pending, stage-h6]
+    tags: [K8S-002, p0, PAR-INT-01, in-process, gate, new, cover, active, stage-h6]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace

@@ -18,7 +18,7 @@ afterEach:
 tests:
   - name: auth-001-role-based-access-control-rbac
     description: 'AUTH-001 Role-based access control (RBAC). OpaNet scenario(s): PAR-INT-09.'
-    tags: [AUTH-001, p0, PAR-INT-09, in-process, gate, new, cover, pending, stage-h6]
+    tags: [AUTH-001, p0, PAR-INT-09, in-process, gate, new, cover, active, stage-h6]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -126,7 +126,7 @@ tests:
             isFalse: true
   - name: auth-002-attribute-based-access-control-abac
     description: 'AUTH-002 Attribute-based access control (ABAC). OpaNet scenario(s): PAR-INT-09, E2E-P4-01.'
-    tags: [AUTH-002, p0, PAR-INT-09, E2E-P4-01, in-process, gate, new, cover, pending, stage-h6]
+    tags: [AUTH-002, p0, PAR-INT-09, E2E-P4-01, in-process, gate, new, cover, active, stage-h6]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -348,7 +348,7 @@ tests:
             contains: graph.reachable
   - name: auth-004-resource-ownership-validation
     description: 'AUTH-004 Resource ownership validation. OpaNet scenario(s): PAR-INT-09.'
-    tags: [AUTH-004, p0, PAR-INT-09, in-process, gate, new, cover, pending, stage-h6]
+    tags: [AUTH-004, p0, PAR-INT-09, in-process, gate, new, cover, active, stage-h6]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -437,7 +437,7 @@ tests:
             isFalse: true
   - name: auth-005-user-group-membership
     description: 'AUTH-005 User-group membership. OpaNet scenario(s): PAR-INT-09.'
-    tags: [AUTH-005, p0, PAR-INT-09, in-process, gate, new, cover, pending, stage-h6]
+    tags: [AUTH-005, p0, PAR-INT-09, in-process, gate, new, cover, active, stage-h6]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -658,7 +658,7 @@ tests:
             isTrue: true
   - name: auth-007-multiple-assigned-roles
     description: 'AUTH-007 Multiple assigned roles. OpaNet scenario(s): PAR-INT-09.'
-    tags: [AUTH-007, p0, PAR-INT-09, in-process, gate, new, cover, pending, stage-h6]
+    tags: [AUTH-007, p0, PAR-INT-09, in-process, gate, new, cover, active, stage-h6]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -1012,7 +1012,7 @@ tests:
             isTrue: true
   - name: auth-011-unknown-user-identity
     description: 'AUTH-011 Unknown user identity. OpaNet scenario(s): PAR-INT-11, PAR-ENG-05.'
-    tags: [AUTH-011, p0, PAR-INT-11, PAR-ENG-05, in-process, gate, new, cover, pending, stage-h6]
+    tags: [AUTH-011, p0, PAR-INT-11, PAR-ENG-05, in-process, gate, new, cover, active, stage-h6]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -1193,7 +1193,7 @@ tests:
             contains: cross-tenant access
   - name: auth-013-api-route-authorization
     description: 'AUTH-013 API route authorization. OpaNet scenario(s): PAR-ENG-05.'
-    tags: [AUTH-013, p0, PAR-ENG-05, in-process, gate, planned, cover, pending, stage-h6]
+    tags: [AUTH-013, p0, PAR-ENG-05, in-process, gate, planned, cover, pending, stage-pg-06]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace
@@ -1276,7 +1276,7 @@ tests:
             count: 0
   - name: auth-014-http-method-authorization
     description: 'AUTH-014 HTTP method authorization. OpaNet scenario(s): PAR-ENG-05.'
-    tags: [AUTH-014, p0, PAR-ENG-05, in-process, gate, planned, cover, pending, stage-h6]
+    tags: [AUTH-014, p0, PAR-ENG-05, in-process, gate, planned, cover, pending, stage-pg-06]
     setup:
       - given: a TempDirFixture workspace for this case
         action: fixture.workspace

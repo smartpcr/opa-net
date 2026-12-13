@@ -363,6 +363,15 @@ public sealed class ScopeGatedCaseSplitSteps
         this.ReconcileHarnessOwes(
             owes, preSplitOwes, [(moves, movedFrom), (moreMoves, moreMovedFrom), (thirdMoves, thirdMovedFrom), (fourthMoves, fourthMovedFrom), (lastMoves, lastMovedFrom)]);
 
+    [Then("the harness owes {string} are the pre-split owes {string} plus the remainder stages of the split ids, less the HC-23 moves {string} out of {string}, {string} out of {string}, {string} out of {string}, {string} out of {string}, {string} out of {string} and {string} out of {string}")]
+    public void ThenTheHarnessOwesReconcileSixStages(
+        string owes, string preSplitOwes, string moves, string movedFrom, string moreMoves, string moreMovedFrom, string thirdMoves, string thirdMovedFrom,
+        string fourthMoves, string fourthMovedFrom, string fifthMoves, string fifthMovedFrom, string lastMoves, string lastMovedFrom) =>
+        this.ReconcileHarnessOwes(
+            owes,
+            preSplitOwes,
+            [(moves, movedFrom), (moreMoves, moreMovedFrom), (thirdMoves, thirdMovedFrom), (fourthMoves, fourthMovedFrom), (fifthMoves, fifthMovedFrom), (lastMoves, lastMovedFrom)]);
+
     private void ReconcileHarnessOwes(string owes, string preSplitOwes, (string Moves, string From)[] groups)
     {
         var actual = this.HarnessOwes();

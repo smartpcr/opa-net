@@ -101,7 +101,7 @@ Feature: packed_tool_fuzz_and_repository_actions_h5_h5_case_switch_on
         And "fuz-019-differential-testing-across-opa-versions" in "30-fuzz-and-regression-testing.yml" carries "FUZ-019, off-gate, pending, stage-pg-18" and not "stage-h5, active"
         And "stage-h5" owes 13
         And "stage-pg-18" owes 14, needs "stage-h5" and lists "FUZ-019"
-        And the HC-23 move table of "docs/test-scenarios/implementation.md" has 20 rows and one starts "| FUZ-019 (30) | H5 | PG-18 |"
+        And the HC-23 move table of "docs/test-scenarios/implementation.md" has 22 rows and one starts "| FUZ-019 (30) | H5 | PG-18 |"
         When the built "suiterun expected --selection off-gate" projects the built "OpaNet.Acceptance.MsTest.dll"
         Then it exits 0 and every set of the off-gate manifest is empty
         And no suiterun run changed a file under "tests/bdd"

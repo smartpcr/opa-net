@@ -39,7 +39,7 @@ Feature: corpus_and_golden_actions_h2_missing_goldens_and_vendored_testdata
         When each source is enumerated
         Then each returns at least one case
         And the scheduler case is "scheduler_test.go#TestScheduler" and the compile cases cover imports, print and safety
-        And the "authz" source still fails as not vendored
+        And the "authz" source returns the six cases of the ported authz workload
 
     @golden @gate
     Scenario: CMP-020's golden is opa's template-string error
@@ -95,7 +95,7 @@ Feature: corpus_and_golden_actions_h2_missing_goldens_and_vendored_testdata
         And GoldenSidecar.cs declares GoldenEntry.Stream, GoldenSet.FindProblems() and GoldenSet.TryResolve
         When OpaNet.Acceptance.UnitTest runs on the gate
         Then it reports 0 failed
-        And Run_SourceNotVendored_FailsNamingTheSource runs only its authz and integration rows
+        And Run_SourceNotVendored_FailsNamingTheSource runs only its integration row
         And the unknown-kind row of Compare_UnknownGoldenOrInvalidStep_FailsTheStep fails its step with "no opa 1.23.0 goldens of kind 'differential'"
 
     @golden @gate

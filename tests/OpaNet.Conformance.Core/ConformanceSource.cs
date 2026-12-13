@@ -21,6 +21,6 @@ public enum ConformanceSource
     /// <summary>OPA's <c>scheduler</c> testdata (<c>scheduler</c>).</summary>
     Scheduler = 2,
 
-    /// <summary>The authorization integration testdata (<c>authz</c>).</summary>
+    /// <summary>The port of OPA's <c>v1/test/authz</c> workload, generated in memory (<c>authz</c>).</summary>
     Authz = 3,
 }
