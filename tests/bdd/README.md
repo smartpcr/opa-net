@@ -341,6 +341,10 @@ step fails; a non-zero `dotnet test` exit is excused only when the manifest's `e
 shows a clean run whose filter matched no test (VSTest's "No test matches the given testcase filter", nothing counted,
 errored or aborted), so a crashed or aborted test process always fails.
 
+FUZ-019 is `pending` in `stage-pg-18`: Stage 6.9 moved it out of `stage-h5` under HC-23 after its off-gate run found
+`opanet eval` exiting 1 where `opa` exits 2 on compile errors, so no case is `active` and `off-gate` and the off-gate
+selection is empty (its manifest's sets are empty) until PG-18 activates it.
+
 The off-gate FUZ-019 case (differential testing, `fuzz.run target: differential`) needs `pwsh`, `opa` exactly 1.23.0
 on `PATH` and `./packages` (it runs `tool.install`); `FuzzDriver` fails the step before starting anything, naming each
 one that is absent (HC-9). It writes `budget` programs of the seeded Rego program generator to `<workspace>/programs`
