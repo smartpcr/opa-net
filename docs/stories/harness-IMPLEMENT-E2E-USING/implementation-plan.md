@@ -24,6 +24,14 @@ working tree; `service:vstest-trx` = the gate's own TRX and journal; `service:lo
 
 **Plan-phase gate:** `harness-closure-recovery` (D-51 (a)) is unanswered. This revision is not ready to pass or merge until the binding answer is recorded and Stages 8.1 and 8.2 are specialized to it. Recommended answer B is not authorization; no implementation stage obtains that authorization.
 
+**Authorization scope of the open question:** answer B would authorize D-51's one-time exception to the failed-main
+reopen rule and the original evidence timing: retain the seven original closing PR identities, reconstruct their
+records in the recovery PR, explicitly mark unrecoverable historical fields `unavailable` with reasons, review any
+overrun notes after the original closures, and use the recovery merge's green run as their main confirmation.
+It would not turn any failed or cancelled historical leg into passing evidence. Answers A and C instead require
+fresh closures and records, in one recovery PR or separate dependency-ordered PRs respectively. This scope is
+submitted for a plan-phase answer now; none of these exceptions is settled by the earlier `closedin-pr-number` answer.
+
 This section is not a phase. It lists everything the stages need that this repository does not provide, and every
 choice a stage depends on, each with its settled answer. Implementation agents cannot ask the operator questions; if
 a stage finds something missing here, it reports a plan gap and the plan is revised before work resumes. One Open
