@@ -22,6 +22,8 @@ working tree; `service:vstest-trx` = the gate's own TRX and journal; `service:lo
 
 # Prerequisites and Decisions
 
+**Plan-phase gate:** `harness-closure-recovery` (D-51 (a)) is unanswered. This revision is not ready to pass or merge until the binding answer is recorded and Stages 8.1 and 8.2 are specialized to it. Recommended answer B is not authorization; no implementation stage obtains that authorization.
+
 This section is not a phase. It lists everything the stages need that this repository does not provide, and every
 choice a stage depends on, each with its settled answer. Implementation agents cannot ask the operator questions; if
 a stage finds something missing here, it reports a plan gap and the plan is revised before work resumes. One Open
