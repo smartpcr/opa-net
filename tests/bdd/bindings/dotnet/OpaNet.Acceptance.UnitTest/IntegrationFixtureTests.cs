@@ -234,7 +234,9 @@ public sealed partial class IntegrationFixtureTests
         var moved = GuardRules.FixtureCopySources(suite, c => MovedAuthorizationCases.Contains(c.Tags.CatalogId));
         moved.Select(s => s.Case.Tags.CatalogId).Distinct().Should().BeEquivalentTo(MovedAuthorizationCases);
         moved.Should().OnlyContain(s => IsUnder(s.Path, $"{IntegrationRoot}/authz") && RepoPath.Exists(s.Path));
-        moved.Should().OnlyContain(s => s.Case.Tags.Stages.Single() == "stage-pg-06" && s.Case.Tags.Switches.Contains("pending"));
+        // HD-10: the PG-06 closing candidate flips these from pending to active; either state must pass here.
+        moved.Should().OnlyContain(s => s.Case.Tags.Stages.Single() == "stage-pg-06"
+            && (s.Case.Tags.Switches.Contains("pending") || s.Case.Tags.Switches.Contains("active")));
     }
 
     [TestMethod]
