@@ -224,13 +224,18 @@ tests:
       FUZ-004 Fuzz JSON input. OpaNet scenario(s): PAR-FUZZ-04, E2E-P1-13. Each row writes its JSON text (rows 1-3, 5) or
       generates it (row 4); row 5 also runs the json fuzz target over 2,000 corpus mutants, and the other rows pass budget
       0, which runs none. A rejected input reports opanet_invalid_json, the code the bridge gives only a typed
-      JsonException. The data read rebuilds its own named engine, first built empty, so a non-object text (rows 2-4)
-      cannot stop the input eval: a valid object row (1, 5) must build and serve its text as data, and a rejected row
-      must report its code and reason and leave the empty engine serving the name.
+      JsonException. The data read mounts the row's dataText (data.json), or the generated nesting (row 4, in.json),
+      at the root of data, and only an object can be mounted there, so row 2 wraps its 400-digit integer as {"n": ...}
+      to carry it into RegoEngineBuilder.AddData. The data read rebuilds its own named engine, first built empty, so a
+      rejected text (rows 3-4) cannot stop the input eval: a valid object row (1, 2, 5) must build and serve its text as
+      data with its number intact, and a rejected row must report its code and reason and leave the empty engine
+      serving the name.
     tags: [FUZ-004, p1, PAR-FUZZ-04, E2E-P1-13, in-process, gate, new, cover, active, stage-h5]
     examples:
       - input: '{"n": 1e400}'
         text: '{"n": 1e400}'
+        dataText: '{"n": 1e400}'
+        dataPath: data.json
         depth: 1
         genPath: gen.json
         mutants: 0
@@ -243,6 +248,8 @@ tests:
         dataPattern: '^\{"n": ?1e400\}$'
       - input: a 400-digit integer
         text: '1234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890'
+        dataText: '{"n": 1234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890}'
+        dataPath: data.json
         depth: 1
         genPath: gen.json
         mutants: 0
@@ -250,11 +257,13 @@ tests:
         valuePattern: ^1234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890$
         errorCode: ''
         errorContains: __no_error_expected__
-        dataOk: false
-        dataErrors: '"errors":\[\{"code":"opanet_invalid_argument","message":"[^"]*JSON object'
-        dataPattern: '^\{\}$'
+        dataOk: true
+        dataErrors: '"errors":\[\]'
+        dataPattern: '^\{"n": ?1234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890\}$'
       - input: '"\ud800" (lone surrogate escape)'
         text: '"\ud800"'
+        dataText: '"\ud800"'
+        dataPath: data.json
         depth: 1
         genPath: gen.json
         mutants: 0
@@ -268,6 +277,8 @@ tests:
       - input: 10,000 levels of nested arrays
         text: '[]'
         depth: 10000
+        dataText: '[]'
+        dataPath: in.json
         genPath: in.json
         mutants: 0
         defined: false
@@ -279,6 +290,8 @@ tests:
         dataPattern: '^\{\}$'
       - input: 2,000 seeded mutants of corpus inputs
         text: '{"seed": 42}'
+        dataText: '{"seed": 42}'
+        dataPath: data.json
         depth: 1
         genPath: gen.json
         mutants: 2000
@@ -292,10 +305,11 @@ tests:
     steps:
       - given: the seeded JSON input <input>
         action: fixture.workspace
-      - and: its text in in.json
+      - and: its text in in.json, and its data text in data.json
         action: fixture.writeFiles
         files:
           in.json: ${row.text}
+          data.json: ${row.dataText}
       - and: generated nesting replaces it when the row asks for depth
         action: fixture.generate
         kind: json
@@ -312,11 +326,11 @@ tests:
         asserts:
           - var: viaDataEmpty.ok
             isTrue: true
-      - and: the data read rebuilds that engine with the text mounted at the root of data, so a rejected read keeps the
-          empty engine serving the name
+      - and: the data read rebuilds that engine with the row's data text mounted at the root of data, so a rejected
+          read keeps the empty engine serving the name
         action: engine.build
         name: viaData
-        dataPaths: [in.json]
+        dataPaths: ['${row.dataPath}']
         captureAs: viaData
         asserts:
           - var: viaData.ok
