@@ -220,12 +220,12 @@ whose coverage is *existing* (the behavior is proven today) need no product stag
 | [27-kubernetes-integration](../../tests/bdd/suites/27-kubernetes-integration.yml) | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 23 | 5 | 30 |
 | [28-application-and-authorization-integration](../../tests/bdd/suites/28-application-and-authorization-integration.yml) | 0 | 0 | 0 | 0 | 0 | 8 | 4 | 18 | 3 | 33 |
 | [29-extensibility-and-plugins](../../tests/bdd/suites/29-extensibility-and-plugins.yml) | 0 | 0 | 0 | 0 | 0 | 0 | 2 | 1 | 15 | 18 |
-| [30-fuzz-and-regression-testing](../../tests/bdd/suites/30-fuzz-and-regression-testing.yml) | 0 | 0 | 1 | 0 | 8 | 0 | 7 | 2 | 2 | 20 |
-| **Total** | **30** | **54** | **36** | **42** | **14** | **10** | **145** | **72** | **305** | **708** |
+| [30-fuzz-and-regression-testing](../../tests/bdd/suites/30-fuzz-and-regression-testing.yml) | 0 | 0 | 1 | 0 | 7 | 0 | 8 | 2 | 2 | 20 |
+| **Total** | **30** | **54** | **36** | **42** | **13** | **10** | **146** | **72** | **305** | **708** |
 
-186 cases close with the harness stages alone (H1 to H6); 145 wait for a product stage; 72 wait for the vote; 305
-are out of scope. Stage 2.4 moved three H1 cases, Stage 3.5 four H2 cases, Stage 4.4 seven H3 cases and Stage 5.6 five H4 cases to product
-stages under HC-23 (H1 33 to 30, H2 58 to 54, H3 43 to 36, H4 47 to 42, product 126 to 145; 19 moves, within HC-23's 20):
+185 cases close with the harness stages alone (H1 to H6); 146 wait for a product stage; 72 wait for the vote; 305
+are out of scope. Stage 2.4 moved three H1 cases, Stage 3.5 four H2 cases, Stage 4.4 seven H3 cases, Stage 5.6 five H4 cases and Stage 6.9 one H5 case to product
+stages under HC-23 (H1 33 to 30, H2 58 to 54, H3 43 to 36, H4 47 to 42, H5 14 to 13, product 126 to 146; 20 moves, within HC-23's 20):
 
 | Case | Was | Now | Cause |
 | --- | --- | --- | --- |
@@ -248,6 +248,7 @@ stages under HC-23 (H1 33 to 30, H2 58 to 54, H3 43 to 36, H4 47 to 42, product 
 | CPT-018 (25) | H4 | PG-18 | `opanet eval --format json` writes a non-BMP character as a `\uD83D\uDE00` surrogate pair; `opa` 1.23.0 writes it as UTF-8 (`strings.json` golden, PO-4). |
 | DEP-016 (26) | H4 | PG-18 | The remainder runs `opanet eval -b r2.tar.gz -I` (input on stdin); the CLI has no `-I/--stdin-input` (CLI-eval-inputs (rest), PAR-CLI-01). |
 | PLG-017 (29) | H4 | PG-20 | The setup runs `opanet capabilities --current`; the CLI has no `capabilities` command (CLI-capabilities, CLI-012). |
+| FUZ-019 (30) | H5 | PG-18 | The off-gate differential run of 5,000 generated programs found 3,715 mismatches, all compile errors: `opa` 1.23.0 `eval` exits 2 where `opanet eval` exits 1 (PO-4, as EVA-005), and `opanet` writes each `rego_type_error` without the `details` object (`ref`, `have`, `want`) that `opa` writes. |
 
 REGO-039 (01) stays in H2: it proves that `withkeyword` cases calling a builtin the product lacks are classified
 `unsupported_builtin`, not failed, which H2 can prove. Its expected unsupported count was corrected from 4, a count of
@@ -271,7 +272,7 @@ keep their id and in-scope steps as a remainder, and each gated part became a ne
 results needs a Wasm result (PAR-CMP-05, PG-32), and the native corpus run alone is PAR-ENG-01, which other cases
 already prove. With nothing in scope left, it went back to the vote and is one `out` case with no stage tag (Cover/Merge
 332 to 331). The remainders take the stage their remaining actions derive, which gave the harness totals
-33/58/43/47/14/10 (30/54/36/42/14/10 after the Stage 2.4, 3.5, 4.4 and 5.6 moves above, as `tests/bdd/stages.yaml` mirrors):
+33/58/43/47/14/10 (30/54/36/42/13/10 after the Stage 2.4, 3.5, 4.4, 5.6 and 6.9 moves above, as `tests/bdd/stages.yaml` mirrors):
 
 | Remainder (suite) | Gated part moved to the out case | Was | Now |
 | --- | --- | --- | --- |
@@ -309,7 +310,7 @@ a whole.
 | PG-13 | 3 | H1, H2, H5 | BLT-038, BLT-040, FUZ-013 |
 | PG-14 | 7 | H1, H2, H3, H4 | CMP-005, CMP-015, EVA-007, EVA-015, REGO-012, REGO-023, REGO-028 |
 | PG-17 | 15 | H1, H2, H3, H4 | BLT-042, BLT-043, CON-009, EVA-016, EVA-017, EVA-023, EVA-024, EVA-025, PLG-015, REL-012, REL-013, SDK-011, SEC-027, CMP-024, OBS-008 |
-| PG-18 | 13 | H1, H2, H3, H4 | CLI-017, CLI-019, CLI-020, CMP-013, EVA-018, EVA-028, OBS-020, OBS-019, EVA-005, EVA-010, DEP-016, EVA-030, CPT-018 |
+| PG-18 | 14 | H1, H2, H3, H4, H5 | CLI-017, CLI-019, CLI-020, CMP-013, EVA-018, EVA-028, OBS-020, OBS-019, EVA-005, EVA-010, DEP-016, EVA-030, CPT-018, FUZ-019 |
 | PG-19 | 21 | H3 | CLI-004, TST-001 to TST-019, TST-022 |
 | PG-20 | 14 | H2, H3, H4 | BND-035, CLI-009, CLI-011, CLI-012, CLI-013, CLI-015, CLI-016, CMP-006, CMP-011, PAR-003, PAR-011, PAR-012, REGO-040, PLG-017 |
 | PG-21 | 17 | H2, H3, H5 | BND-006, BND-009, BND-010, BND-013, BND-022, BND-023, BND-024, BND-025, BND-026, BND-027, CMP-020, CPT-010, CPT-014, CPT-017, FUZ-007, FUZ-008, SEC-015 |

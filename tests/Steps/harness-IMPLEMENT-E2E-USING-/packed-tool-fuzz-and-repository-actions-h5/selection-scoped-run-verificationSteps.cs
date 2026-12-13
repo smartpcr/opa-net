@@ -502,7 +502,7 @@ public sealed class SelectionScopedRunVerificationSteps
         ((string?)this.Manifest()["headSha"]).Should().Be(head, "{0} is stamped with the D-12 workstation head", file);
     }
 
-    // With no active off-gate case before Stage 6.9 both sides are empty; once one activates, an empty manifest fails here.
+    // With no active off-gate case (FUZ-019 is pending under stage-pg-18) both sides are empty; once one activates, an empty manifest fails here.
     [Then("the expectedTrxTests of {string} equal the generated methods of the built assembly carrying {string} and {string}")]
     public void ThenTheTestsEqualTheGeneratedMethods(string file, string active, string selection) =>
         this.ManifestTests().Order(StringComparer.Ordinal)

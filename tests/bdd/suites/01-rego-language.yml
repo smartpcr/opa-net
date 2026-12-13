@@ -1551,7 +1551,7 @@ tests:
   - name: rego-035-base-and-virtual-data-references
     description: >-
       REGO-035 Base and virtual data references. OpaNet scenario(s): E2E-P4-16, PAR-ENG-01, PAR-ENG-06.
-    tags: [REGO-035, p0, E2E-P4-16, PAR-ENG-01, PAR-ENG-06, in-process, gate, existing, cover, pending, stage-h5]
+    tags: [REGO-035, p0, E2E-P4-16, PAR-ENG-01, PAR-ENG-06, in-process, gate, existing, cover, active, stage-h5]
     steps:
       - given: corpus directories "virtualdocs" (76 files) and "baseandvirtualdocs"
         action: engine.build

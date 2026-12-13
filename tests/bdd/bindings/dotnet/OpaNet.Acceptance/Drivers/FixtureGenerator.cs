@@ -40,6 +40,9 @@ public sealed partial class FixtureGenerator
     private const string TokenAlphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
     private const int PaddingTokenLength = 64;
     private const int MaxKeys = 1_000_000;
+
+    // The deepest nesting also generated as a value: with shape.root it stays within Utf8JsonWriter's default 1000.
+    private const int MaxValueDepth = 999;
     private const int GzipOsByteOffset = 9;
     private const byte GzipOsUnknown = 0xFF;
 
@@ -142,6 +145,18 @@ public sealed partial class FixtureGenerator
             throw this.reader.Fail("shape.arrays applies to depth only");
         }
 
+        var root = shape.Value("root") switch
+        {
+            null => null,
+            string { Length: > 0 } name => name,
+            _ => throw this.reader.Fail("shape.root must be a non-empty string"),
+        };
+
+        if (sizing.FirstOrDefault() == "depth" && this.Positive("depth") is var deep and > MaxValueDepth)
+        {
+            return new GeneratedFixture(this.NestedText(deep, arrays is true, root), null);
+        }
+
         object? value = sizing.FirstOrDefault() switch
         {
             "depth" => this.Nested(this.Positive("depth"), arrays is true),
@@ -149,17 +164,11 @@ public sealed partial class FixtureGenerator
             _ => this.Items(this.reader.Has("count") ? this.Positive("count") : 10, reverse),
         };
 
-        switch (shape.Value("root"))
+        if (root is not null)
         {
-            case null:
-                break;
-            case string { Length: > 0 } root:
-                var wrapped = new OrderedMap();
-                wrapped.Set(root, value);
-                value = wrapped;
-                break;
-            default:
-                throw this.reader.Fail("shape.root must be a non-empty string");
+            var wrapped = new OrderedMap();
+            wrapped.Set(root, value);
+            value = wrapped;
         }
 
         return new GeneratedFixture(JsonText.Write(value, $"{this.reader.Action} value"), value);
@@ -328,7 +337,8 @@ public sealed partial class FixtureGenerator
     }
 
     // { array: name, element: { field: template } }: { name: [element(0), ..., element(count - 1)] }. A template "index"
-    // is the element's index as an integer; any other string has its <index> and <index mod N> placeholders replaced.
+    // is the element's index as an integer; any other string has its <index> and <index mod N> placeholders replaced,
+    // and a list of templates gives the list of their values.
     private OrderedMap ElementArray(OrderedMap shape)
     {
         var name = this.ShapeText(shape, "array") ?? throw this.reader.Fail("shape.array needs shape.element");
@@ -357,9 +367,14 @@ public sealed partial class FixtureGenerator
 
     private object Template(string field, object? template, int index)
     {
+        if (template is List<object?> items)
+        {
+            return items.Select((item, i) => (object?)this.Template($"{field}[{i}]", item, index)).ToList();
+        }
+
         if (template is not string text)
         {
-            throw this.reader.Fail($"shape.element.{field} must be a string template");
+            throw this.reader.Fail($"shape.element.{field} must be a string template or a list of them");
         }
 
         if (text == "index")
@@ -529,6 +544,39 @@ public sealed partial class FixtureGenerator
         }
 
         return value;
+    }
+
+    // Nesting deeper than MaxValueDepth (FUZ-004's 10,000 levels) is written as text without recursion: Utf8JsonWriter
+    // stops at depth 1000, and a value that deep would overflow whatever walks the capture. The draw matches Nested's,
+    // so a seed gives the same leaf at every depth, and the text is the compact form JsonText.Write gives shallower ones.
+    private string NestedText(int depth, bool arrays, string? root)
+    {
+        var leaf = this.random.Next(1000).ToString(CultureInfo.InvariantCulture);
+        var open = arrays ? "[" : "{\"next\":";
+        var close = arrays ? "]" : "}";
+        var text = new StringBuilder();
+        if (root is not null)
+        {
+            text.Append('{').Append(JsonText.Write(root, $"{this.reader.Action} shape.root")).Append(':');
+        }
+
+        for (var level = 0; level < depth; level++)
+        {
+            text.Append(open);
+        }
+
+        text.Append(leaf);
+        for (var level = 0; level < depth; level++)
+        {
+            text.Append(close);
+        }
+
+        if (root is not null)
+        {
+            text.Append('}');
+        }
+
+        return text.ToString();
     }
 
     private List<object?> Items(int count, bool reverse = false)

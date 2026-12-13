@@ -173,6 +173,15 @@ public sealed class SyntaxDriverTests
     }
 
     [TestMethod]
+    public void Read_NumberBeyondDouble_KeepsItsLiteral()
+    {
+        JsonText.Read("1e400").Should().BeOfType<JsonNumber>().Which.ToString().Should().Be("1e400");
+        JsonText.Write(JsonText.Read("{\"n\":-1E400}"), "big").Should().Be("{\"n\":-1E400}");
+        System.Text.Json.JsonSerializer.Serialize(JsonText.Read("[1e400]")).Should().Be("[1e400]");
+        JsonText.Read("1e300").Should().BeOfType<double>();
+    }
+
+    [TestMethod]
     [DataRow("range: { startLine: 3, endLine: 2 }", "before its start line")]
     [DataRow("range: { endLine: 2 }", "'range.startLine' is required")]
     [DataRow("range: { startLine: 1, columns: 2 }", "unknown key 'columns'")]

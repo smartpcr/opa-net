@@ -341,6 +341,10 @@ step fails; a non-zero `dotnet test` exit is excused only when the manifest's `e
 shows a clean run whose filter matched no test (VSTest's "No test matches the given testcase filter", nothing counted,
 errored or aborted), so a crashed or aborted test process always fails.
 
+FUZ-019 is `pending` in `stage-pg-18`: Stage 6.9 moved it out of `stage-h5` under HC-23 after its off-gate run found
+`opanet eval` exiting 1 where `opa` exits 2 on compile errors, so no case is `active` and `off-gate` and the off-gate
+selection is empty (its manifest's sets are empty) until PG-18 activates it.
+
 The off-gate FUZ-019 case (differential testing, `fuzz.run target: differential`) needs `pwsh`, `opa` exactly 1.23.0
 on `PATH` and `./packages` (it runs `tool.install`); `FuzzDriver` fails the step before starting anything, naming each
 one that is absent (HC-9). It writes `budget` programs of the seeded Rego program generator to `<workspace>/programs`
@@ -486,8 +490,8 @@ Every suite runs `case.begin` in `beforeEach` and `case.end` in `afterEach` (the
   destination even when the source is empty, and may target the workspace root (`to: .`).
 - `fixture.generate` (`FixtureGenerator`) draws from its own `System.Random(seed)`, so a seed gives the same bytes on
   every OS. It generates kinds `json`/`input` (one of `depth`, `count`, `size`; shape `arrays`, `root`, `reverse`, or
-  `count` with one record layout: `{ array, element }` whose templates are `index` or strings with `<index>` and
-  `<index mod N>`, `{ wrapIn, keys: 0..n, value: role, adminEvery }` as an array indexed by key, or
+  `count` with one record layout: `{ array, element }` whose templates are `index`, strings with `<index>` and
+  `<index mod N>`, or lists of those, `{ wrapIn, keys: 0..n, value: role, adminEvery }` as an array indexed by key, or
   `{ field, keys: a..b, distinct }` with integer keys), `module`
   (`count`; shape `package`, `rule`, `guard` with a `<value>` placeholder, `include`, `distinctValues`), `policySet`
   (shape `source: benchmark`) and `bundle` (a seeded one-root `.tar.gz` at `path`, with tar times, owners and modes

@@ -587,9 +587,9 @@ public sealed class LedgerTests
         var votes = suites.SelectMany(s => s.Cases).GroupBy(c => c.Tags.Vote).ToDictionary(g => g.Key!, g => g.Count());
 
         var harness = ledger.Stages.Where(s => s.IsHarness).ToArray();
-        harness.Sum(s => s.Owes).Should().Be(186, "205 after the split (tech-spec 3.3), less the three Stage 2.4, four Stage 3.5, seven Stage 4.4 and five Stage 5.6 HC-23 moves");
-        harness.Sum(s => counts.GetValueOrDefault(s.Id)).Should().Be(186, "186 cases carry a harness stage tag");
-        ledger.Stages.Where(s => !s.IsHarness).Sum(s => s.Owes).Should().Be(145, "the product stages owe 126 cases plus the 19 HC-23 moves");
+        harness.Sum(s => s.Owes).Should().Be(185, "205 after the split (tech-spec 3.3), less the three Stage 2.4, four Stage 3.5, seven Stage 4.4, five Stage 5.6 and one Stage 6.9 HC-23 moves");
+        harness.Sum(s => counts.GetValueOrDefault(s.Id)).Should().Be(185, "185 cases carry a harness stage tag");
+        ledger.Stages.Where(s => !s.IsHarness).Sum(s => s.Owes).Should().Be(146, "the product stages owe 126 cases plus the 20 HC-23 moves");
         ledger.Stages.Should().OnlyContain(s => s.Owes == counts.GetValueOrDefault(s.Id), "every stage owes its tag count");
         votes.GetValueOrDefault(LedgerReport.Defer).Should().Be(72);
         votes.GetValueOrDefault(LedgerReport.Out).Should().Be(305, "287 Out cases, the 17 split-off parts and WASM-013");

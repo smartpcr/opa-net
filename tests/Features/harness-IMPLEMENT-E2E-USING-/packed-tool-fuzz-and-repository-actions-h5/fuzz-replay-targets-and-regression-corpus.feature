@@ -35,12 +35,14 @@ Feature: packed_tool_fuzz_and_repository_actions_h5_fuzz_replay_targets_and_regr
         When FuzzRegressionTests' replay check runs with that root
         Then it fails with one problem naming "parser/regressions/a.rego", "expected ok" and "got error:rego_parse_error"
 
+    # Since Stage 6.9 FUZ-017 copies testdata/fuzz into its workspace with fixture.copy (fs.list resolves a relative path
+    # against the case's workspace, never the repository), so its corpus reference is a "from".
     @gate @service-repo-tree
     Scenario: Owed fuzz fixture references resolve
         Given the checked-out suite "tests/bdd/suites/30-fuzz-and-regression-testing.yml" and "testdata/fuzz", whose working tree is read and never written
         When FuzzFixtureReferenceTests runs its reference check over the checkout with the registered fuzz targets
         Then it reports no problems
-        And the "stage-h5" references include FUZ-001's "from" "testdata/fuzz/parser/seeds.txt" and FUZ-017's "path" "testdata/fuzz", and every "testdata/" reference resolves in the checkout
+        And the "stage-h5" references include FUZ-001's "from" "testdata/fuzz/parser/seeds.txt" and FUZ-017's "from" "testdata/fuzz", and every "testdata/" reference resolves in the checkout
         And FUZ-017's "requireMeta" glob "testdata/fuzz/*/regressions/*" matches inputs, each with a sibling ".meta.json", in all 15 target directories
         And the checkout's "testdata/fuzz" files are unchanged
 

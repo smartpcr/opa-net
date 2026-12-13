@@ -20,8 +20,9 @@ tests:
     description: >-
       CPT-001 Linux AMD64. OpaNet scenario(s): E2E-P9-01, E2E-P4-16, E2E-P9-10, PAR-CLI-17. The full dotnet test run is the
       CI leg itself; inside it the case checks the workflow leg, the conformance counts, test hygiene and the offline tool
-      install.
-    tags: [CPT-001, p0, E2E-P9-01, E2E-P4-16, E2E-P9-10, PAR-CLI-17, in-process, gate, existing, cover, pending, stage-h5]
+      install. It runs in acceptance-process, not on the gate: the offline install needs ./packages, which the gate's
+      dotnet test never has (H5 runner-tag move, ES-6.03).
+    tags: [CPT-001, p0, E2E-P9-01, E2E-P4-16, E2E-P9-10, PAR-CLI-17, in-process, ci-only, existing, cover, active, stage-h5]
     steps:
       - given: the build.yml leg on ubuntu-latest (x64), Debug and Release, with no docker, no opa on PATH and no network
           after restore
@@ -154,7 +155,7 @@ tests:
         toolPath: ${capture.tool.toolPath}
   - name: cpt-003-windows-amd64
     description: 'CPT-003 Windows AMD64. OpaNet scenario(s): E2E-P9-01, E2E-P1-01, E2E-P4-16.'
-    tags: [CPT-003, p0, E2E-P9-01, E2E-P1-01, E2E-P4-16, in-process, gate, existing, cover, pending, stage-h5]
+    tags: [CPT-003, p0, E2E-P9-01, E2E-P1-01, E2E-P4-16, in-process, gate, existing, cover, active, stage-h5]
     steps:
       - given: the build.yml leg on windows-latest (x64), Debug and Release
         action: repo.check

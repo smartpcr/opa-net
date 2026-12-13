@@ -49,17 +49,17 @@ Feature: harness_foundation_h0_process_rules_and_h0_closure
             | .github/PULL_REQUEST_TEMPLATE.md |
             | CLAUDE.md                        |
 
-    # stage-h5 is used since the H4 closing candidate (Stage 5.6; stage-h4 from Stage 4.4, stage-h3 from Stage 3.5, stage-h2 from Stage 2.4): reopening a closed
+    # stage-h6 is used since the H5 closing candidate (Stage 6.9; stage-h5 from Stage 5.6, stage-h4 from Stage 4.4, stage-h3 from Stage 3.5, stage-h2 from Stage 2.4): reopening a closed
     # stage in memory also breaks HC-26 for its active cases and the needs on it, so the closedIn rule is exercised on an
     # open stage that no closed stage needs.
     @in-process @gate @ES-1.23
     Scenario: closedIn must match closure
         Given the committed guard documents that AcceptanceGuardTests evaluates, in which GuardRules finds no violation
-        And an in-memory copy of the committed stages.yaml where "stage-h5" is "open" but closedIn is "pr-12"
+        And an in-memory copy of the committed stages.yaml where "stage-h6" is "open" but closedIn is "pr-12"
         When GuardRules evaluates the committed guard documents with the in-memory stages.yaml
         Then it reports exactly 1 violation
-        And the violation reads "stages.yaml: stage-h5 is open but closedIn is 'pr-12'; only a closed stage has one"
-        When the in-memory stages.yaml sets "stage-h5" to "open" with closedIn "null"
+        And the violation reads "stages.yaml: stage-h6 is open but closedIn is 'pr-12'; only a closed stage has one"
+        When the in-memory stages.yaml sets "stage-h6" to "open" with closedIn "null"
         And GuardRules evaluates the committed guard documents with the in-memory stages.yaml
         Then it reports no violation
 
@@ -80,16 +80,16 @@ Feature: harness_foundation_h0_process_rules_and_h0_closure
     @service:vstest-trx @gate @ES-1.23
     Scenario: H0 closes with the gate green
         Given the checked-out "tests/bdd/stages.yaml" has "stage-h0" at status "closed" with a closedIn matching "^pr-[0-9]+$" and owes 0
-        And the cases under "tests/bdd/suites" carrying the "active" tag are exactly the 162 cases of the closed stages in "tests/bdd/stages.yaml"
+        And the cases under "tests/bdd/suites" carrying the "active" tag are exactly the 175 cases of the closed stages in "tests/bdd/stages.yaml"
         And the built "suiterun ledger check" over the checkout exits 0
         When the gate's dotnet test runs "OpaNet.Acceptance.MsTest, OpaNet.Acceptance.UnitTest" with the TRX logger into a fresh results directory, with OPANET_ACCEPTANCE_JOURNAL set to "acceptance-executed.jsonl" there
         And "scripts/verify-acceptance-run.ps1" verifies the results directory
         Then every gate dotnet test run exited 0 and its TRX reports 0 failed
-        And the "OpaNet.Acceptance.MsTest.dll" TRX reports 198 executed and 0 not-executed
+        And the "OpaNet.Acceptance.MsTest.dll" TRX reports 213 executed and 0 not-executed
         And the "OpaNet.Acceptance.UnitTest.dll" TRX reports these "OpaNet.Acceptance.UnitTest.AcceptanceGuardTests" tests Passed:
             | test                                                                       |
             | ProcessTextGuardTests_ThePrTemplateAndClaudeMd_StateTheStagePgSwitchOnRule |
             | EveryGuardRule_HoldsOverTheCommittedTree                                   |
         And the verifier exits 0 with no violation
-        And the verifier prints "ledgerCases": 162 with empty "missing", "unexpected", "duplicates" and "failed"
-        And the verifier reports 198 journal lines and 198 TRX results
+        And the verifier prints "ledgerCases": 173 with empty "missing", "unexpected", "duplicates" and "failed"
+        And the verifier reports 213 journal lines and 213 TRX results

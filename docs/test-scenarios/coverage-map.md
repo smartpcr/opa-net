@@ -780,7 +780,7 @@ New scenarios added: **222** (144 in scope or deferred, 78 scope-gated), in trac
 
 | Catalog id | Priority | Scenario | Coverage | OpaNet scenario(s) | Tier / gating | Note |
 | --- | --- | --- | --- | --- | --- | --- |
-| CPT-001 | P0 | Linux AMD64 | existing | E2E-P9-01, E2E-P4-16, E2E-P9-10, PAR-CLI-17 | in-process / gate | build.yml runs the whole gate, including the corpus, on ubuntu-latest (x64); the packed tool is installed and run there (E2E-P9-10, ci-only). |
+| CPT-001 | P0 | Linux AMD64 | existing | E2E-P9-01, E2E-P4-16, E2E-P9-10, PAR-CLI-17 | in-process / ci-only | build.yml runs the whole gate, including the corpus, on ubuntu-latest (x64); the packed tool is installed and run in `acceptance-process` (E2E-P9-10), which packs `./packages`, so the case is `ci-only` (H5, ES-6.03). |
 | CPT-002 | P0 | Linux ARM64 | new | PAR-COMPAT-01 | in-process / ci-only | No CI leg runs on arm64. |
 | CPT-003 | P0 | Windows AMD64 | existing | E2E-P9-01, E2E-P1-01, E2E-P4-16 | in-process / gate | build.yml runs the gate on windows-latest (x64) in Debug and Release; E2E-P1-01 checks no net462 output on that leg. |
 | CPT-004 | P1 | macOS AMD64 | new | PAR-COMPAT-01 | in-process / ci-only | No CI leg runs on macOS. |

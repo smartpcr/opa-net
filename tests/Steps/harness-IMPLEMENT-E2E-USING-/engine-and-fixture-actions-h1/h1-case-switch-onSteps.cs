@@ -200,13 +200,15 @@ public sealed class H1CaseSwitchOnSteps
         JsonStrings(this.run.Verification["violations"]).Should().BeEmpty();
     }
 
-    [Then("the verifier's {string} equals the number of {string}-tagged {string} cases, which is the {string} owes")]
-    public void ThenLedgerCasesEqualsOwes(string field, string tag, string stages, string owesStages)
+    [Then("the verifier's {string} equals the number of {string}-tagged {string} cases, which is the {string} owes less their {int} active cases off the gate")]
+    public void ThenLedgerCasesEqualsOwes(string field, string tag, string stages, string owesStages, int offGate)
     {
         var ids = SplitList(stages);
         var cases = AllCases().Count(c => c.Tags.Contains(tag) && ids.Any(c.Tags.Contains));
         ((int)this.run!.Verification![field]!).Should().Be(cases, "the gate executed exactly the {0}-tagged {1} cases (D-19)", tag, stages);
-        cases.Should().Be(SplitList(owesStages).Sum(id => Stage(id).Owes));
+        AllCases().Count(c => c.Tags.Contains("active") && !c.Tags.Contains(tag) && ids.Any(c.Tags.Contains))
+            .Should().Be(offGate, "the ci-only and off-gate cases of {0} are active but not {1}-tagged", stages, tag);
+        cases.Should().Be(SplitList(owesStages).Sum(id => Stage(id).Owes) - offGate);
     }
 
     [Then("the verifier's {string}, {string}, {string} and {string} lists are all empty")]
@@ -470,12 +472,16 @@ public sealed class H1CaseSwitchOnSteps
         tagged.Should().BeEquivalentTo(ofStages).And.HaveCount(count);
     }
 
-    [Then("the cases tagged both {string} and {string} are the same {int} cases")]
-    public void ThenGateCasesAreTheSame(string tag, string gateTag, int count)
+    [Then("the cases tagged both {string} and {string} are those cases except {string}, {int} cases")]
+    public void ThenGateCasesAreTheActiveCasesExcept(string tag, string gateTag, string except, int count)
     {
-        var all = AllCases();
-        all.Where(c => c.Tags.Contains(tag) && c.Tags.Contains(gateTag)).Select(c => c.Key)
-            .Should().BeEquivalentTo(all.Where(c => c.Tags.Contains(tag)).Select(c => c.Key)).And.HaveCount(count);
+        var excepted = SplitList(except).ToList();
+        var active = AllCases().Where(c => c.Tags.Contains(tag)).ToList();
+        var outside = active.Where(c => excepted.Any(c.Tags.Contains)).ToList();
+        outside.Should().HaveCount(excepted.Count, "each of {0} is one {1} case", except, tag);
+        outside.Should().OnlyContain(c => !c.Tags.Contains(gateTag), "{0} are the {1} cases off the {2} runner", except, tag, gateTag);
+        active.Where(c => c.Tags.Contains(gateTag)).Select(c => c.Key)
+            .Should().BeEquivalentTo(active.Except(outside).Select(c => c.Key)).And.HaveCount(count);
     }
 
     [Then("the gate's {string} TRX executed {int} tests and the verifier counts {int} TRX results and {string} {int}")]

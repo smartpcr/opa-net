@@ -4,7 +4,7 @@ Feature: Compatibility
   OpaNet pins upstream OPA v1.23.0 (C-1, PD-1): corpus, capabilities and goldens come from that tag, and a re-sync is one
   reviewed change. OpaNet defaults to Rego v2 (D1) where upstream defaults to v1; v0 is rejected (C-2).
 
-  @CPT-001 @p0 @E2E-P9-01 @E2E-P4-16 @E2E-P9-10 @PAR-CLI-17 @in-process @gate @existing
+  @CPT-001 @p0 @E2E-P9-01 @E2E-P4-16 @E2E-P9-10 @PAR-CLI-17 @in-process @ci-only @existing
   Scenario: CPT-001 - Linux AMD64
     Given the build.yml leg on ubuntu-latest (x64), Debug and Release, with no docker, no opa on PATH and no network after restore
     When dotnet test OpaNet.sln -c Release runs

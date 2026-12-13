@@ -160,7 +160,7 @@ public sealed class FileSystemDriver : AcceptanceDriver
     /// <summary>
     /// <c>fixture.generate</c>: generates seeded data (<see cref="FixtureGenerator"/>) and writes it to <c>path</c> when
     /// given. <c>path</c> is empty when nothing was written; <c>value</c> is <see langword="null"/> above
-    /// <see cref="SmallValueLimit"/> bytes.
+    /// <see cref="SmallValueLimit"/> bytes, and for kind json or input nested deeper than 999 levels (text only).
     /// </summary>
     public OrderedMap Generate(StepReader reader)
     {
