@@ -618,6 +618,7 @@ public sealed class H5CaseSwitchOnSteps
 
             var unitInfo = TestStartInfo(RepoPath($"{BindingsDirectory}/{UnitTestProject}/{UnitTestProject}.csproj"), UnitTestProject, results);
             unitInfo.Environment[JournalVariable] = journal;
+            unitInfo.Environment[AcceptanceBinding.FsRootVariable] = fsRoot;
             var unitTest = await RunAsync(unitInfo, ProcessTimeout);
 
             var verifier = await RunAsync(StartInfo("pwsh", RepoRoot, ["-NoProfile", "-NonInteractive", "-File", RepoPath("scripts/verify-acceptance-run.ps1"), "-ResultsDirectory", results]), ProcessTimeout);
