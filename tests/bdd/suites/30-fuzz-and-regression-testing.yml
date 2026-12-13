@@ -1237,12 +1237,12 @@ tests:
   - name: fuz-018-regression-test-previously-fixed-defects
     description: >-
       FUZ-018 Regression test previously fixed defects. OpaNet scenario(s): E2E-P4-16, E2E-P9-03, E2E-P1-06, E2E-P4-18, PAR-ENG-06.
-      Single cases are file#note ids; the 5299 note "builtin: direct call, arity 0" mocks time.now_ns, which the product lacks
-      until PG-08, so it is not listed (D-16).
+      Single cases are file#note ids; the 5299 note "builtin: direct call, arity 0, rule replacement" mocks time.now_ns, which the product lacks
+      until PG-08, so it is not listed; the PG-08 closing PR adds it back (D-16 (4)).
     tags: [FUZ-018, p1, E2E-P4-16, E2E-P9-03, E2E-P1-06, E2E-P4-18, PAR-ENG-06, in-process, gate, existing, cover, active, stage-h5]
     steps:
       - given: the upstream fixed-defect corpus cases fix1863, partialsetdoc test-issue-3369, test-issue-3376 and test-issue-3819,
-          withkeyword test-with-function-mocks-issue-5299 and objectremoveidempotent
+          four notes of withkeyword test-with-function-mocks-issue-5299 and objectremoveidempotent
         action: core.set
         value:
           categories: [fix1863, objectremoveidempotent]
