@@ -502,27 +502,42 @@ public sealed class H2E2ELegRepairSteps
         }
     }
 
-    [Then("the {int} are the {int} of {string}'s tree and the {int} of {string}, added by {string}")]
-    public async Task ThenTheBranchAddsOnly(int total, int baseCount, string commit, int addedCount, string added, string addedBy)
+    // "added by" is a commit, or "this branch": the commit of HEAD's history that added the file.
+    [Then("the {int} are the {int} of {string}'s tree and these, each added by its commit:")]
+    public async Task ThenTheBranchAddsOnly(int total, int baseCount, string commit, DataTable added)
     {
         commit.Should().Be(this.scanBase);
         const string folder = "tests/e2e/";
         this.baseHits.Count(h => h.File.StartsWith(folder, StringComparison.Ordinal)).Should().Be(baseCount, "D-39 (b) counts {0} commands under {1} in {2}", baseCount, folder, commit);
-        var before = await this.Git("cat-file", "-e", $"{commit}:{added}");
-        before.ExitCode.Should().NotBe(0, "{0} is not in {1}'s tree", added, commit);
-        var introduced = await this.Git("cat-file", "-e", $"{addedBy}^:{added}");
-        introduced.ExitCode.Should().NotBe(0, "{0} is not in the tree of {1}'s parent", added, addedBy);
-        var after = await this.Git("cat-file", "-e", $"{addedBy}:{added}");
-        after.ExitCode.Should().Be(0, "{0} adds {1}: {2}", addedBy, added, after.Describe());
-        var contained = await this.Git("merge-base", "--is-ancestor", addedBy, "HEAD");
-        contained.ExitCode.Should().Be(0, "this branch contains {0}", addedBy);
 
         static Dictionary<string, int> PerFile(IEnumerable<(string File, string Line)> hits, string folder) =>
             hits.Where(h => h.File.StartsWith(folder, StringComparison.Ordinal)).GroupBy(h => h.File, StringComparer.Ordinal)
                 .ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
 
         var expected = PerFile(this.baseHits, folder);
-        expected[added] = addedCount;
+        foreach (var row in added.Rows)
+        {
+            var file = row["file"];
+            var addedBy = row["added by"];
+            if (addedBy == "this branch")
+            {
+                var adder = await this.Git("log", "--diff-filter=A", "--format=%H", "-1", "HEAD", "--", file);
+                adder.ExitCode.Should().Be(0, adder.Describe());
+                addedBy = adder.StdOut.Trim();
+                addedBy.Should().NotBeEmpty("a commit of this branch adds {0}", file);
+            }
+
+            var before = await this.Git("cat-file", "-e", $"{commit}:{file}");
+            before.ExitCode.Should().NotBe(0, "{0} is not in {1}'s tree", file, commit);
+            var introduced = await this.Git("cat-file", "-e", $"{addedBy}^:{file}");
+            introduced.ExitCode.Should().NotBe(0, "{0} is not in the tree of {1}'s parent", file, addedBy);
+            var after = await this.Git("cat-file", "-e", $"{addedBy}:{file}");
+            after.ExitCode.Should().Be(0, "{0} adds {1}: {2}", addedBy, file, after.Describe());
+            var contained = await this.Git("merge-base", "--is-ancestor", addedBy, "HEAD");
+            contained.ExitCode.Should().Be(0, "this branch contains {0}", addedBy);
+            expected[file] = int.Parse(row["commands"], CultureInfo.InvariantCulture);
+        }
+
         expected.Values.Sum().Should().Be(total);
         PerFile(this.hits, folder).Should().BeEquivalentTo(expected, "D-45 (a): the branch's commands under {0} are {1}'s and those of {2}", folder, commit, added);
     }

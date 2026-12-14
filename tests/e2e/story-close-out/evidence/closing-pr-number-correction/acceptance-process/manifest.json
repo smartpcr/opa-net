@@ -1,0 +1,36 @@
+{
+  "schema": "opanet.acceptance-process-record/v1",
+  "runId": 49263655821,
+  "attempt": 2,
+  "headSha": "5a95fbe425f335a742d135b297ab98850be08dc0",
+  "files": [
+    {
+      "path": "run-view.json",
+      "sha256": "cadfab01e16b6a20fd16f560024aa81b24c04588d97bdedade6bf4e1e6e377c0"
+    },
+    {
+      "path": "ubuntu-latest/acceptance-expected.json.gz",
+      "sha256": "a284a097d55e507816edf65404b433d2b9760922c4cef10d0b47855f862384a9"
+    },
+    {
+      "path": "ubuntu-latest/acceptance-executed.jsonl.gz",
+      "sha256": "8694a69b521c2ebecd9b08c4013ef261c822b2625f2365d61bee1e2ede8ee8ca"
+    },
+    {
+      "path": "ubuntu-latest/_runnervm5g69j_2026-12-14_10_39_44_net10.0.trx.gz",
+      "sha256": "98d60a8f2479cd7243cfd30a8ce9ab6cb258600162ecc707057491d6b788035e"
+    },
+    {
+      "path": "windows-latest/acceptance-expected.json.gz",
+      "sha256": "2b91bc3024ddf51c78d142b9402a1b4ed1913b7963a3a1e289bc07476eb76de6"
+    },
+    {
+      "path": "windows-latest/acceptance-executed.jsonl.gz",
+      "sha256": "8694a69b521c2ebecd9b08c4013ef261c822b2625f2365d61bee1e2ede8ee8ca"
+    },
+    {
+      "path": "windows-latest/runneradmin_runnervm97w80_2026-12-14_12_30_06_net10.0.trx.gz",
+      "sha256": "9fc9f37970228f0dff147b9cba699fa93e77e79e5dccaeb91a411978fe194a5b"
+    }
+  ]
+}

@@ -65,15 +65,19 @@ Feature: corpus_and_golden_actions_h2_h2_e2e_leg_repair
         Then the run exits 0, every scenario it ran is "Passed"
         And the sentinel is byte-unchanged
 
-    # D-45 (a): the count is 12, the 11 of ddfd7b7's tree (D-39 (b)) and
-    # tests/e2e/packed-tool-fuzz-and-repository-actions-h5/azure-pipeline.yml, added by #181 (9e88a8f). A PR that adds or
-    # removes a dotnet test of the E2E project under tests/e2e/ changes this count in the same PR.
+    # D-45 (a): the count is 13, the 11 of ddfd7b7's tree (D-39 (b)),
+    # tests/e2e/packed-tool-fuzz-and-repository-actions-h5/azure-pipeline.yml, added by #181 (9e88a8f), and
+    # tests/e2e/story-close-out/azure-pipeline.yml, added by the Stage 8.2 E2E. A PR that adds or removes a dotnet test of
+    # the E2E project under tests/e2e/ changes this count in the same PR.
     @service:repo-tree @gate
     Scenario: The opt-in scan accepts exactly the two Steps files that run the E2E project
         Given the committed files of this branch, which contains "ddfd7b7"
         When every "tests/e2e/" script and every "tests/Steps/" C# file is scanned for a "dotnet test" of the E2E project
-        Then the scan finds 12 commands under "tests/e2e/" and exactly 1 child in each of "h1-case-switch-onSteps.cs, h2-gate-recoverySteps.cs"
-        And the 12 are the 11 of "ddfd7b7"'s tree and the 1 of "tests/e2e/packed-tool-fuzz-and-repository-actions-h5/azure-pipeline.yml", added by "9e88a8f"
+        Then the scan finds 13 commands under "tests/e2e/" and exactly 1 child in each of "h1-case-switch-onSteps.cs, h2-gate-recoverySteps.cs"
+        And the 13 are the 11 of "ddfd7b7"'s tree and these, each added by its commit:
+            | file                                                                    | commands | added by    |
+            | tests/e2e/packed-tool-fuzz-and-repository-actions-h5/azure-pipeline.yml | 1        | 9e88a8f     |
+            | tests/e2e/story-close-out/azure-pipeline.yml                            | 1        | this branch |
         And each of them passes "-p:OpaNetRunE2E=true" with a "--filter"
         And no other Steps file has a hit
         And the scan started no child process other than "git"

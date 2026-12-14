@@ -1,0 +1,46 @@
+{
+  "schema": "opanet.gate-legs-record/v1",
+  "repo": "smartpcr/opa-net",
+  "workflow": "build.yml",
+  "event": "pull_request",
+  "headSha": "5a95fbe425f335a742d135b297ab98850be08dc0",
+  "headBranch": "ws/harness-IMPLEMENT-E2E-USING/phase-story-close-out-stage-closing-pr-number-correction",
+  "pullRequest": 221,
+  "runId": 49263655821,
+  "runUrl": "https://github.com/smartpcr/opa-net/actions/runs/49263655821",
+  "requiredE2ETest": [
+    "The environment read check waits in PG-13",
+    "The PG-13 owed count in the H3 feature matches the ledger again",
+    "Provider closure holds on the H5 candidate"
+  ],
+  "files": [
+    {
+      "path": "run-view.json",
+      "sha256": "eb5504556bb6c63f789bf11dad8e251409ee4ede8b5e53deb6218e9528e57845"
+    },
+    {
+      "path": "pr-view.json",
+      "sha256": "95fda5657e71bee1bee2d27baf0c9baab6b5ae43847fd2370f58890468aa7a76"
+    },
+    {
+      "path": "e2e-results-ubuntu-latest-Debug.trx.gz",
+      "sha256": "be8a582aa649acecdbf8214a86955d7d38767ffb9e8cd8d383bfc1e864a50dc2",
+      "trx": "_ip-10-0-142-144_2026-12-14_11_14_31_net10.0.trx"
+    },
+    {
+      "path": "e2e-results-ubuntu-latest-Release.trx.gz",
+      "sha256": "8f04e7c5c99bbac8cacf77e36210b87aaff0682ea008527934ef12384d0298e3",
+      "trx": "_runnervm5g69j_2026-12-14_11_14_15_net10.0.trx"
+    },
+    {
+      "path": "e2e-results-windows-latest-Debug.trx.gz",
+      "sha256": "26c37333b7ef37e989bf36023b01b72a07d6c808e7dc813473da92ca2c24717f",
+      "trx": "runneradmin_runnervm97w80_2026-12-14_11_16_02_net10.0.trx"
+    },
+    {
+      "path": "e2e-results-windows-latest-Release.trx.gz",
+      "sha256": "3662ee203fcaa53ff58d080840e0cc164ec5b5a0897c771883f9c40a19015a88",
+      "trx": "runneradmin_runnervm97w80_2026-12-14_10_47_18_net10.0.trx"
+    }
+  ]
+}

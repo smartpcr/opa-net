@@ -34,7 +34,7 @@ stages:
   - id: stage-h2
     kind: harness
     status: closed
-    closedIn: pr-173
+    closedIn: pr-183
     needs: [stage-h1]
     owes: 54
     provides: [conformance.run, golden.compare]
@@ -57,7 +57,7 @@ stages:
   - id: stage-h5
     kind: harness
     status: closed
-    closedIn: pr-208
+    closedIn: pr-211
     needs: [stage-h3]
     owes: 13
     provides: [tool.install, tool.run, tool.uninstall, cli.start, cli.output, cli.stop, fuzz.run, repo.check, bench.run]
