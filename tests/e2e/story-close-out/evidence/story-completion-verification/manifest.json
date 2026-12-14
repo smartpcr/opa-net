@@ -1,0 +1,107 @@
+{
+  "schema": "opanet.main-push-acceptance-record/v1",
+  "repo": "smartpcr/opa-net",
+  "workflow": "build.yml",
+  "event": "push",
+  "headSha": "eeceee920ac638dfd6fcb03d884102f5ff99ab14",
+  "headBranch": "main",
+  "runId": 49263806213,
+  "attempt": 1,
+  "runUrl": "https://github.com/smartpcr/opa-net/actions/runs/49263806213",
+  "files": [
+    {
+      "path": "run-view.json",
+      "sha256": "87156efb059a131efb66d7bb6c073ad1dbb3f7f2691a30d92b1ce5b8de5fcd9c"
+    },
+    {
+      "path": "build-and-test/ubuntu-latest-Debug/acceptance-expected.json.gz",
+      "sha256": "9f45e9d63e8aea327a2efda7cdef1750a94cfd32e870c8151c570de0f343363a",
+      "artifact": "test-results-ubuntu-latest-Debug"
+    },
+    {
+      "path": "build-and-test/ubuntu-latest-Debug/acceptance-executed.jsonl.gz",
+      "sha256": "18839d7339658c25607c39d5d95fb29be12a15ce98414c2d29f83dd8871953cb",
+      "artifact": "test-results-ubuntu-latest-Debug"
+    },
+    {
+      "path": "build-and-test/ubuntu-latest-Debug/_runnervm5g69j_2026-12-14_11_22_08_net10.0.trx.gz",
+      "sha256": "00961a4f06b059c7fd866f3f6888f5a070638628717311905be11bce6bec413b",
+      "artifact": "test-results-ubuntu-latest-Debug"
+    },
+    {
+      "path": "build-and-test/ubuntu-latest-Release/acceptance-expected.json.gz",
+      "sha256": "9f45e9d63e8aea327a2efda7cdef1750a94cfd32e870c8151c570de0f343363a",
+      "artifact": "test-results-ubuntu-latest-Release"
+    },
+    {
+      "path": "build-and-test/ubuntu-latest-Release/acceptance-executed.jsonl.gz",
+      "sha256": "18839d7339658c25607c39d5d95fb29be12a15ce98414c2d29f83dd8871953cb",
+      "artifact": "test-results-ubuntu-latest-Release"
+    },
+    {
+      "path": "build-and-test/ubuntu-latest-Release/_runnervm5g69j_2026-12-14_11_23_25_net10.0.trx.gz",
+      "sha256": "bfc57dfc3638db15e37773fc475de52a6cec8e3c3f289cf6665802b1c5e77366",
+      "artifact": "test-results-ubuntu-latest-Release"
+    },
+    {
+      "path": "build-and-test/windows-latest-Debug/acceptance-expected.json.gz",
+      "sha256": "d8aa0819dc0699ff014d83199b244b5ab469a80052e80c596334e70539f62fdf",
+      "artifact": "test-results-windows-latest-Debug"
+    },
+    {
+      "path": "build-and-test/windows-latest-Debug/acceptance-executed.jsonl.gz",
+      "sha256": "18839d7339658c25607c39d5d95fb29be12a15ce98414c2d29f83dd8871953cb",
+      "artifact": "test-results-windows-latest-Debug"
+    },
+    {
+      "path": "build-and-test/windows-latest-Debug/runneradmin_runnervm97w80_2026-12-14_11_24_33_net10.0.trx.gz",
+      "sha256": "a5fc9fe4672af3880f9bda1f7f3837d6ac818e62b8d1628387ccb42a920fef16",
+      "artifact": "test-results-windows-latest-Debug"
+    },
+    {
+      "path": "build-and-test/windows-latest-Release/acceptance-expected.json.gz",
+      "sha256": "d8aa0819dc0699ff014d83199b244b5ab469a80052e80c596334e70539f62fdf",
+      "artifact": "test-results-windows-latest-Release"
+    },
+    {
+      "path": "build-and-test/windows-latest-Release/acceptance-executed.jsonl.gz",
+      "sha256": "18839d7339658c25607c39d5d95fb29be12a15ce98414c2d29f83dd8871953cb",
+      "artifact": "test-results-windows-latest-Release"
+    },
+    {
+      "path": "build-and-test/windows-latest-Release/runneradmin_runnervm97w80_2026-12-14_11_23_14_net10.0.trx.gz",
+      "sha256": "9c6a5e8bd342fed17f26cd5fa7e41af132de1b00de7d063bfd7b994eed5f8515",
+      "artifact": "test-results-windows-latest-Release"
+    },
+    {
+      "path": "acceptance-process/ubuntu-latest/_runnervm5g69j_2026-12-14_11_18_13_net10.0.trx.gz",
+      "sha256": "abc45d11e214388a394bcd5d75b1f3c6a11d34e82d06bd4a8e962371c38f3a55",
+      "artifact": "acceptance-process-results-ubuntu-latest"
+    },
+    {
+      "path": "acceptance-process/ubuntu-latest/acceptance-executed.jsonl.gz",
+      "sha256": "8694a69b521c2ebecd9b08c4013ef261c822b2625f2365d61bee1e2ede8ee8ca",
+      "artifact": "acceptance-process-results-ubuntu-latest"
+    },
+    {
+      "path": "acceptance-process/ubuntu-latest/acceptance-expected.json.gz",
+      "sha256": "b82d34156fa62aac7709c55797f0cc47da93d82d21516b865cdb60194f162df3",
+      "artifact": "acceptance-process-results-ubuntu-latest"
+    },
+    {
+      "path": "acceptance-process/windows-latest/acceptance-executed.jsonl.gz",
+      "sha256": "8694a69b521c2ebecd9b08c4013ef261c822b2625f2365d61bee1e2ede8ee8ca",
+      "artifact": "acceptance-process-results-windows-latest"
+    },
+    {
+      "path": "acceptance-process/windows-latest/acceptance-expected.json.gz",
+      "sha256": "34351ffeed4e1e5780f583448ee387401b886b7d27621e75ac3c40d7dff15781",
+      "artifact": "acceptance-process-results-windows-latest"
+    },
+    {
+      "path": "acceptance-process/windows-latest/runneradmin_runnervm97w80_2026-12-14_11_24_47_net10.0.trx.gz",
+      "sha256": "0e19dc2e4fbed7c1c96929518ecd93542737836421d8790e01c13e93513a4b86",
+      "artifact": "acceptance-process-results-windows-latest"
+    }
+  ]
+}

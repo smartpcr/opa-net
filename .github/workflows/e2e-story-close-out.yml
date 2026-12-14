@@ -12,6 +12,12 @@
 # So the job needs dotnet, pwsh and git on PATH (all preinstalled on the GitHub-hosted images) and a full-history
 # checkout, hence fetch-depth: 0. The D-54 local-run reader is inconclusive on a hosted leg: its TRX files exist only in
 # the stage worktree. Nothing else skips.
+# Stage 8.1 Story Completion Verification (story-completion-verification.feature, same folder) runs in the same job: it
+# runs AcceptanceGuardTests over the checkout, replays the committed records of the story main confirmation's push run
+# (tests/e2e/story-close-out/evidence/story-completion-verification and tests/e2e/corpus-and-golden-actions-h2/evidence)
+# with verify-acceptance-run.ps1 -Selection gate|ci-only and verify-gate-legs.ps1 -FromRecord, parses
+# docs/test-scenarios/closing-evidence.md and the closing draft against the ledger and full history, and calls the
+# out-of-scope stub handlers in-process. It needs no gh, docker or network beyond the checkout and restore.
 # GitHub-hosted runners only, nothing here publishes packages.
 # The only secret is the job's own GITHUB_TOKEN (permissions: packages: read), passed to NuGet as the credentials of
 # the GitHub Packages source in NuGet.config, which answers 401 to anonymous restores.
@@ -53,7 +59,7 @@ jobs:
       - name: Run e2e scenarios
         env:
           NuGetPackageSourceCredentials_GitHub: Username=${{ github.actor }};Password=${{ secrets.GITHUB_TOKEN }}
-        run: dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj -p:OpaNetRunE2E=true --configuration ${{ matrix.configuration }} --filter "Category=e2e&TestCategory=stage-closing-pr-number-correction" --logger trx --logger "console;verbosity=detailed" --results-directory TestResults
+        run: dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj -p:OpaNetRunE2E=true --configuration ${{ matrix.configuration }} --filter "Category=e2e&(TestCategory=stage-closing-pr-number-correction|TestCategory=stage-story-completion-verification)" --logger trx --logger "console;verbosity=detailed" --results-directory TestResults
 
       - name: Upload test results
         if: always()

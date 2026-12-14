@@ -2,7 +2,10 @@
 # Story harness:IMPLEMENT-E2E-USING-, Phase "Story Close-Out", Stage 8.2 Closing PR Number Correction: the recovery
 # candidate's ledger, suites and git history read read-only from a full-history checkout (with refs/pull/221/head), the
 # built suiterun and OpaNet.Acceptance.UnitTest run as child processes, and the committed build.yml evidence under
-# tests/e2e/story-close-out/evidence/closing-pr-number-correction replayed offline.
+# tests/e2e/story-close-out/evidence/closing-pr-number-correction replayed offline. Stage 8.1 Story Completion
+# Verification runs in the same job: AcceptanceGuardTests over the checkout, the story main confirmation's push-run
+# records (tests/e2e/story-close-out/evidence/story-completion-verification, tests/e2e/corpus-and-golden-actions-h2/evidence)
+# replayed offline, the closing index and draft parsed against the ledger and full history, and the stub handlers in-process.
 # Microsoft-hosted agents only: no lab pool, Key Vault, variable group or secret is needed, and no job runs docker
 # (docs/test-scenarios/implementation.md, close-out Setup).
 trigger:
@@ -40,7 +43,7 @@ stages:
               packageType: sdk
               useGlobalJson: true
 
-          - script: dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj -p:OpaNetRunE2E=true --configuration $(configuration) --filter "Category=e2e&TestCategory=stage-closing-pr-number-correction" --logger trx --logger "console;verbosity=detailed" --results-directory $(Agent.TempDirectory)/TestResults
+          - script: dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj -p:OpaNetRunE2E=true --configuration $(configuration) --filter "Category=e2e&(TestCategory=stage-closing-pr-number-correction|TestCategory=stage-story-completion-verification)" --logger trx --logger "console;verbosity=detailed" --results-directory $(Agent.TempDirectory)/TestResults
             displayName: Run e2e scenarios
 
           - task: PublishTestResults@2
