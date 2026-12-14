@@ -652,7 +652,8 @@ public sealed class ClosingPrNumberCorrectionSteps
         files.Should().HaveCount(4, "the record holds the four {0} artifacts' TRX", prefix);
         foreach (var file in files)
         {
-            var trx = XDocument.Parse(Encoding.UTF8.GetString(Gunzip(Path.Combine(this.recordDirectory!, file))));
+            using var stream = new MemoryStream(Gunzip(Path.Combine(this.recordDirectory!, file)));
+            var trx = XDocument.Load(stream);
             Storages(trx).Should().Contain(s => s.EndsWith(assembly, StringComparison.OrdinalIgnoreCase), "{0} is the TRX of {1}", file, assembly);
             var results = ResultsWithClass(trx);
             results.Should().NotBeEmpty("{0} holds results", file);
