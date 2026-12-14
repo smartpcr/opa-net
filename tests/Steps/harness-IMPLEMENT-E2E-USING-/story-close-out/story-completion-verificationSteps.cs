@@ -375,12 +375,15 @@ public sealed class StoryCompletionVerificationSteps
     }
 
     [Then("on each OS every {string} {string} harness case has a result in the {string} TRX, every one {string}")]
-    public void ThenTheCiOnlyCasesPassed(string active, string ciOnly, string project, string passed)
+    public async Task ThenTheCiOnlyCasesPassed(string active, string ciOnly, string project, string passed)
     {
-        var ids = LedgerSnapshot.FromCheckout().HarnessCases()
+        static List<string> CiOnlyIds(LedgerSnapshot snapshot, string active, string ciOnly) => snapshot.HarnessCases()
             .Where(c => c.Tags.Contains(active) && c.Tags.Contains(ciOnly))
             .Select(c => c.CatalogId!).Distinct(StringComparer.Ordinal).ToList();
-        ids.Should().NotBeEmpty("the harness has {0} {1} cases", active, ciOnly);
+
+        var ids = CiOnlyIds(await LedgerSnapshot.AtCommitAsync(await MainConfirmation.Value), active, ciOnly);
+        ids.Should().NotBeEmpty("the harness has {0} {1} cases at the confirmation", active, ciOnly);
+        CiOnlyIds(LedgerSnapshot.FromCheckout(), active, ciOnly).Should().BeEquivalentTo(ids, "the harness {0} {1} set has not changed since the confirmation", active, ciOnly);
         foreach (var (os, results) in this.restored)
         {
             var all = ResultsWithClass(FindTrx(results, $"{project}.dll"));
