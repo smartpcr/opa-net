@@ -1,0 +1,63 @@
+# E2E for story harness:IMPLEMENT-E2E-USING-, Phase "Story Close-Out": Stage 8.2 Closing PR Number Correction
+# (closing-pr-number-correction.feature, tests/Features/harness-IMPLEMENT-E2E-USING-/story-close-out).
+# Setup (docs/test-scenarios/implementation.md, close-out): Type compose, but no CI job runs docker or the compose file of
+# tests/e2e/close-out. The scenarios read the checkout read-only (service:repo-tree): the recovery candidate is the
+# first-parent commit that wrote "closedIn: pr-183" to tests/bdd/stages.yaml, diffed against its first parent, and the
+# ledger and suites at each commit of its pull request's head (refs/pull/221/head, fetched below) are parsed with the
+# built OpaNet.Acceptance binding. They run the built suiterun (ledger check, ledger report --stage stage-hN) and the
+# built OpaNet.Acceptance.UnitTest (AcceptanceGuardTests) as child processes with a TempDirFixture journal, and replay
+# the committed evidence of the candidate's completed build.yml pull_request run (service:vstest-trx,
+# service:opanet-tool) under tests/e2e/story-close-out/evidence/closing-pr-number-correction through
+# scripts/verify-gate-legs.ps1 -FromRecord and scripts/verify-acceptance-run.ps1 -Selection ci-only, offline.
+# So the job needs dotnet, pwsh and git on PATH (all preinstalled on the GitHub-hosted images) and a full-history
+# checkout, hence fetch-depth: 0. The D-54 local-run reader is inconclusive on a hosted leg: its TRX files exist only in
+# the stage worktree. Nothing else skips.
+# GitHub-hosted runners only, nothing here publishes packages.
+# The only secret is the job's own GITHUB_TOKEN (permissions: packages: read), passed to NuGet as the credentials of
+# the GitHub Packages source in NuGet.config, which answers 401 to anonymous restores.
+name: E2E - Story Close-Out
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  e2e:
+    name: e2e (${{ matrix.os }}, ${{ matrix.configuration }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        configuration: [Debug, Release]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch the recovery candidate's pull request head
+        run: git fetch --no-tags origin +refs/pull/221/head:refs/remotes/origin/pull/221/head
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Run e2e scenarios
+        env:
+          NuGetPackageSourceCredentials_GitHub: Username=${{ github.actor }};Password=${{ secrets.GITHUB_TOKEN }}
+        run: dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj -p:OpaNetRunE2E=true --configuration ${{ matrix.configuration }} --filter "Category=e2e&TestCategory=stage-closing-pr-number-correction" --logger trx --logger "console;verbosity=detailed" --results-directory TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-story-close-out-${{ matrix.os }}-${{ matrix.configuration }}
+          path: TestResults/*.trx
