@@ -307,6 +307,36 @@ acceptance-process JSON only after offline replay, and writes the supplemental e
 settled now; the correction, reconstructed records, approvals, replay and green runs remain implementation work,
 not facts claimed by this plan. No product change, baseline change, extra HC-23 move or new operator step is allowed.
 
+## Superseded H0 Workstream and Iteration Boundary (D-53)
+
+**Reported state and decision (iteration 95).** The H0 recovery report followed iteration 93's reversal commit
+and subsequent re-close commit. Forge makes one commit per iteration, so that sequence published an interim head
+with a reported E2E failure. Read-only inspection found the old H0 branch at `ba75e93`, with H0 to H6 open and
+183 pending cases, plus the synthetic-fixture changes. The separate Closing PR Number Correction branch was at
+`00dfb56`, the iteration-94 plan merge, without that reversal. These are branch observations, not passing evidence.
+The operator's binding answer B and D-52 already supersede the H0 sequence; this report does not reinstate it or
+authorize an expected-failure exception. No second H0 re-closing commit or intermediate-state fixture work is needed.
+
+**Retirement and handoff owners.** The agent of `phase-story-close-out/stage-h0-closure-recovery` records its head,
+failure log and superseded scope in its Forge handoff, then stops that obsolete sequence. Forge's review crew
+records the old workstream as superseded, not passed; the PR creator closes any PR for it without merging.
+Leave its branch, commits and logs intact: no reset, amend, force-push or transfer of its reversal/fixture commits
+into the correction branch. This is retirement of obsolete work, not a dependency that waits for its tests to pass.
+The existing Stage 8.2 agent is the sole recovery implementation owner and continues from updated `origin/main`
+in its separate correction worktree. No other stage gains a dependency or waits for the operator.
+Stage 8.2 does not wait for the obsolete workstream's handoff or retirement record.
+
+**One iteration, one final state.** Stage 8.2 performs the entire H6-to-H2 reopen and H2-to-H6 reactivation round trip
+within one implementation iteration, before returning control for Forge's one end-of-iteration commit. It never
+ends an iteration after only the reopen half and never makes a manual reversal commit. The final ledger must have
+all seven original closures, 183 active cases and exactly the two identity corrections against `origin/main`.
+The original H0 branch's failing head is neither merged nor offered as current-head evidence. All fresh recovery
+checks in D-51 remain mandatory; no skip, exclusion, accepted red result or change to Forge's commit policy is needed.
+
+**Status now.** Settled by applying the existing answer B to the reported stale workstream and Forge's stated commit
+boundary. Retirement/handoff and the complete correction are agent/Forge steps after this revision, not claimed done.
+Stage 8.1 still depends only on Stage 8.2; its shared main confirmation and evidence obligations are unchanged.
+
 **Plan-gap log**
 
 - **G-1, Stage 1.4 "Scope Gated Case Split" (operator steering 1, 2026-12-08). Settled: no gap.** The report the
@@ -755,6 +785,12 @@ not facts claimed by this plan. No product change, baseline change, extra HC-23 
   late reviewed overrun notes, fresh green recovery checks and Forge's independent conformance replay. The six
   follow-on re-closing stages and synthetic-fixture work are removed. Stage 8.1 depends on Stage 8.2 and verifies
   its records and green main confirmation. No other stage changes and no implementation step waits on the operator.
+- **G-49 (H0 Closure Recovery report, iteration 95):** the retired iteration-93 sequence split reversal and re-close
+  over Forge's one-commit iterations and reported an interim E2E failure. D-53 applies the binding answer B instead:
+  the old agent hands off and stops, Forge's crew records supersession and the PR creator closes any obsolete PR
+  without merge. Stage 8.2 alone continues from updated main, without the old branch's reversal/fixture commits;
+  its complete ledger round trip must finish before Forge commits that iteration. The failing interim head is not
+  waived or required to turn green. No new stage, operator action or dependency is added.
 
 # Phase 1: Harness Foundation H0
 
@@ -1940,8 +1976,8 @@ not facts claimed by this plan. No product change, baseline change, extra HC-23 
 ## Stage 8.2: Closing PR Number Correction
 
 ### Implementation Steps
-- [ ] Apply the operator's binding answer B to `harness-closure-recovery` (D-51 (a)); do not reopen H0/H1 or create replacement closing identities. Merge `origin/main`, then verify D-51 (1) with read-only git/gh: find the first-parent commit that wrote each `closedIn:` with `git log --first-parent -G "closedIn: <value>" -1 --format=%H -- tests/bdd/stages.yaml` and resolve its PR with `gh api repos/smartpcr/opa-net/commits/<sha>/pulls`. Require H2's `pr-173` from `e700089` (#183), H5's `pr-208` from `8d52603` (#211), the other five matching #103/#118/#175/#206/#214, and owed counts 0/30/54/36/42/13/8. Any different result is a plan gap.
-- [ ] Build `OpaNet.Acceptance.Cli` and correct the two values through the probed ledger round trip (D-51 (5), (b)), never by hand. Run `suiterun ledger apply --reopen` for H6, H5, H4, H3 and H2, in that order. Then run `ledger apply --activate stage-h2 --closed-in pr-183`, `stage-h3 --closed-in pr-175`, `stage-h4 --closed-in pr-206`, `stage-h5 --closed-in pr-211` and `stage-h6 --closed-in pr-214`, in that order, using the full ledger command for each. Require every command and `suiterun ledger check` to exit 0. Commit the complete round trip atomically: `git diff origin/main -- tests/bdd/stages.yaml tests/bdd/suites` must show exactly H2's `pr-173` to `pr-183` and H5's `pr-208` to `pr-211`, with all 183 cases still active, unchanged owed counts and no suite change. Any refusal or additional diff is a plan gap, not permission for a manual edit.
+- [ ] Apply the operator's binding answer B to `harness-closure-recovery` (D-51 (a)) and the stale-workstream handoff of D-53. Continue in this stage's separate correction worktree, merge `origin/main` and do not import the superseded H0 branch or its reversal/fixture commits; do not reopen H0/H1 or create replacement closing identities. Verify D-51 (1) with read-only git/gh: find the first-parent commit that wrote each `closedIn:` with `git log --first-parent -G "closedIn: <value>" -1 --format=%H -- tests/bdd/stages.yaml` and resolve its PR with `gh api repos/smartpcr/opa-net/commits/<sha>/pulls`. Require H2's `pr-173` from `e700089` (#183), H5's `pr-208` from `8d52603` (#211), the other five matching #103/#118/#175/#206/#214, and owed counts 0/30/54/36/42/13/8. Any different result is a plan gap.
+- [ ] Build `OpaNet.Acceptance.Cli` and complete the entire probed ledger round trip in one implementation iteration before Forge's end-of-iteration commit (D-51 (5), (b), D-53), never by hand. Run `suiterun ledger apply --reopen` for H6, H5, H4, H3 and H2, in that order. In that same iteration run `ledger apply --activate stage-h2 --closed-in pr-183`, `stage-h3 --closed-in pr-175`, `stage-h4 --closed-in pr-206`, `stage-h5 --closed-in pr-211` and `stage-h6 --closed-in pr-214`, in that order, using the full ledger command for each. Require every command and `suiterun ledger check` to exit 0 before handing control back to Forge; make no manual reversal commit and do not stop between the two halves. Leave Forge one complete final diff: `git diff origin/main -- tests/bdd/stages.yaml tests/bdd/suites` must show exactly H2's `pr-173` to `pr-183` and H5's `pr-208` to `pr-211`, with all 183 cases still active, unchanged owed counts and no suite change. Any refusal or additional diff is a plan gap, not permission for a manual edit or a passing interim result.
 - [ ] Run `dotnet test OpaNet.sln` and `dotnet test tests/OpaNet.E2E.Tests/OpaNet.E2E.Tests.csproj -p:OpaNetRunE2E=true` on this branch. Repair only a stale E2E count/value pin whose changed premise is traced to another merged PR, as #198 did (D-51 (d)); record that PR and preserve the assertion. "Provider closure holds on the H5 candidate" must pass after the ledger correction without changing `h5-case-switch-on.feature`. Add no synthetic candidate fixture, skip or weakened outcome; any other failure is a plan gap.
 - [ ] Draft seven reconstructed records in `.forge/pr-description.md` from read-only git/gh, one for each of #103/H0, #118/H1, #183/H2, #175/H3, #206/H4, #211/H5 and #214/H6 (D-51 (e)). Include `stage`, corrected original `closedIn`, original `headSha`, historical `gateRuns[]` and `acceptanceProcessRun` with actual conclusions, `casesActivated[]`, `pendingByStage{}`, `movedCases[]`, `productDefects[]`, the two moves' `baselineCapture[]`, original `mergeCommit`, its push run/conclusion/cause, and the exception note citing the binding answer B and triggering runs. Use `unavailable` with an explicit reason only where historical data cannot be recovered; do not substitute this recovery head for an original head or relabel red/cancelled results. H2 also cites #167/#170's reversals and carries D-51 (g)'s independent conformance replay command in a `pending-review` block; H4 retains #164's designer verdict. Mark the shared `mainGateRun` as pending this recovery PR's PostMerge comment, not an invented result.
 - [ ] Reconstruct the four historical `gateDurations[]` entries per record from each closing PR's last pull_request run: download `test-results-<os>-<configuration>`, read the acceptance project's TRX `TestRun/Times` and record seconds or a specific unavailable reason (D-51 (f)). List every measured leg over 10 minutes with its slowest suites/cases for the PR creator's approved late notes; leave this recovery head's four durations `pending-ci`. Finish the draft with the correction commands/output, two-line diff and local TRX summaries. Before the PR exists the evaluator checks draft provenance and required fields, allowing only the explicitly future CI, review and PostMerge blocks; it does not demand results that Forge cannot yet have produced.
@@ -1953,5 +1989,6 @@ not facts claimed by this plan. No product change, baseline change, extra HC-23 
 ### Test Scenarios
 - [ ] Scenario: Corrected identities retain the original authorized closures -- Given the recovery candidate, When its ledger is read and diffed against origin/main, Then H0 to H6 remain closed under pr-103, pr-118, pr-183, pr-175, pr-206, pr-211 and pr-214 respectively, and the only changes under stages.yaml and suites are the two corrected closedIn lines [proof: service:repo-tree; deps: actions/checkout with full git history, read-only]
 - [ ] Scenario: The correction preserves ownership and provider closure -- Given the candidate, When ledger check and AcceptanceGuardTests run, Then there are zero errors, the 183 owed cases remain active with 181 gate and exactly CPT-001/DEP-009 ci-only, all 22 moved cases remain pending in their product stages, H1 to H6 still owe 30/54/36/42/13/8 and HC-26 has zero violations [proof: service:repo-tree; deps: actions/checkout and acceptance assemblies built from this candidate, read-only]
+- [ ] Scenario: No correction iteration publishes a reversal-only state -- Given the correction candidate's first-parent commits not already in origin/main, When the ledger and suite tags at each commit are inspected, Then every commit keeps H0 to H6 closed and all 183 owed cases active, with no null harness closedIn or pending harness case; the final diff is the two identity corrections, not the superseded H0 reversal [proof: service:repo-tree; deps: actions/checkout with full git history and the correction branch's commits, read-only]
 - [ ] Scenario: All recovery E2E legs pass without cancellation -- Given this head's completed build.yml run, When its four e2e-results artifacts are verified, Then each OpaNet.E2E.Tests TRX is green and has the three required scenarios from step 6 Passed, including Provider closure holds on the H5 candidate, with every E2E job successful and none cancelled [proof: service:vstest-trx; deps: completed pull_request run's four e2e-results TRX, read by the PR creator outside the producing suite]
 - [ ] Scenario: Both process legs verify the real ci-only cases on the recovery head -- Given the same completed head run, When acceptance-process executes run-acceptance-selection.ps1 -Selection ci-only -Configuration Release on both OSes, Then both jobs succeed without cancellation, CPT-001 and DEP-009 both pass with notExecuted zero, and verify-acceptance-run.ps1 -Selection ci-only exits 0 on each [proof: service:opanet-tool; deps: acceptance-process packs ./packages and publishes the designer host on each OS before running the existing verified selection wrapper]
