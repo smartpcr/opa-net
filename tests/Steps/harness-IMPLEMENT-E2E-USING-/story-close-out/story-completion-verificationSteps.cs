@@ -10,6 +10,7 @@ using System.Collections;
 using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Formats.Tar;
 using System.Globalization;
 using System.IO.Compression;
 using System.Reflection;
@@ -50,6 +51,7 @@ public sealed class StoryCompletionVerificationSteps
     private const string ConfirmationRemoved = "closedIn: pr-208";
     private const string ClosingIndex = "docs/test-scenarios/closing-evidence.md";
     private const double BudgetSeconds = 600;
+    private const string RecordArchive = "evidence.tar.gz";
 
     private static readonly string[] Legs = ["ubuntu-latest/Debug", "ubuntu-latest/Release", "windows-latest/Debug", "windows-latest/Release"];
     private static readonly TimeSpan ProcessTimeout = TimeSpan.FromMinutes(20);
@@ -262,10 +264,10 @@ public sealed class StoryCompletionVerificationSteps
     [Given("the record {string} of build.yml's push run on the story main confirmation, whose files match its manifest's SHA-256")]
     public void GivenTheMainPushRecord(string folder)
     {
-        this.recordDirectory = RepoPath(folder);
+        this.recordDirectory = this.MaterializeRecord(folder, "closing-draft");
         this.manifest = ReadJson(Path.Combine(this.recordDirectory, "manifest.json"));
         ((string?)this.manifest["schema"]).Should().Be(MainRecordSchema);
-        var count = VerifyRecordFiles(this.recordDirectory, this.manifest, "closing-draft");
+        var count = VerifyRecordFiles(this.recordDirectory, this.manifest, null);
         this.runView = ReadJson(Path.Combine(this.recordDirectory, "run-view.json"));
         this.output.WriteLine($"record of run {this.manifest["runId"]} on {this.manifest["headSha"]}: {count} file(s) match the manifest");
     }
@@ -629,7 +631,7 @@ public sealed class StoryCompletionVerificationSteps
     [Given("the closing draft, {string} when the worktree has one, else its copy in the record {string}, whose files match its manifest's SHA-256")]
     public void GivenTheClosingDraft(string local, string folder)
     {
-        this.recordDirectory = RepoPath(folder);
+        this.recordDirectory = this.MaterializeRecord(folder, null);
         this.manifest = ReadJson(Path.Combine(this.recordDirectory, "manifest.json"));
         ((string?)this.manifest["schema"]).Should().Be(DraftRecordSchema);
         var count = VerifyRecordFiles(this.recordDirectory, this.manifest, null);
@@ -916,6 +918,37 @@ public sealed class StoryCompletionVerificationSteps
             this.output.WriteLine($"{name}: {run.Describe()}");
             this.verifications[name] = (run, ParseLastJsonObject(run.StdOut)?.AsObject());
         }
+    }
+
+    // A record keeps its manifest and text files loose and its per-file evidence (the gzipped TRX, journals, manifests and
+    // run views the manifest names) in one evidence.tar.gz. The record is checked and replayed from a copy with that
+    // archive unpacked in place; an entry may not replace a loose file, and the excluded subfolder (a nested record) is left out.
+    private string MaterializeRecord(string folder, string? excluded)
+    {
+        var source = RepoPath(folder);
+        var archive = Path.Combine(source, RecordArchive);
+        File.Exists(archive).Should().BeTrue("{0} holds the record's evidence", archive);
+        var target = Directory.CreateDirectory(this.NewFixture().Combine("record")).FullName;
+        foreach (var file in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
+        {
+            var relative = Path.GetRelativePath(source, file).Replace('\\', '/');
+            if (relative == RecordArchive || (excluded is not null && relative.StartsWith(excluded + "/", StringComparison.Ordinal)))
+            {
+                continue;
+            }
+
+            var destination = Path.Combine([target, .. relative.Split('/')]);
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            File.Copy(file, destination);
+        }
+
+        using (var stream = File.OpenRead(archive))
+        using (var gzip = new GZipStream(stream, CompressionMode.Decompress))
+        {
+            TarFile.ExtractToDirectory(gzip, target, overwriteFiles: false);
+        }
+
+        return target;
     }
 
     // Every file under the record, except manifest.json and the excluded subfolder, is named once with the SHA-256 of its

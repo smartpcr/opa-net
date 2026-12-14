@@ -8,7 +8,8 @@ Feature: story_close_out_story_completion_verification
     child process, "--no-build" in this configuration, with its results in a TempDirFixture (service:repo-tree). The
     push run's build-and-test and acceptance-process artifacts were recorded once, after the run completed, with
     read-only "gh run view" and "gh run download" under tests/e2e/story-close-out/evidence/story-completion-verification
-    (SHA-256 manifest) and are replayed offline with verify-acceptance-run.ps1 (service:vstest-trx, service:opanet-tool).
+    (SHA-256 manifest; the files it names are packed in the record's evidence.tar.gz, unpacked into a TempDirFixture
+    before they are checked) and are replayed offline with verify-acceptance-run.ps1 (service:vstest-trx, service:opanet-tool).
     The gate-legs record of the same run, committed by Stage 8.1's impl under
     tests/e2e/corpus-and-golden-actions-h2/evidence, is replayed with verify-gate-legs.ps1 -FromRecord. The closing
     draft is the stage worktree's .forge/pr-description.md when present, else its committed copy in the closing-draft
