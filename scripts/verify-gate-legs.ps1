@@ -44,7 +44,10 @@
     pwsh scripts/verify-gate-legs.ps1 -HeadSha <pr-head> -PullRequest <n> -RequiredE2ETest 'The environment read check waits in PG-13' -RecordDirectory <dir>
 
 .EXAMPLE
-    pwsh scripts/verify-gate-legs.ps1 -HeadSha <Stage 3.7 merge commit> -Event push -RunId <run> -RequiredE2ETest 'The environment read check waits in PG-13,The PG-13 owed count in the H3 feature matches the ledger again' -RecordDirectory tests/e2e/corpus-and-golden-actions-h2/evidence/h2-gate-recovery
+    pwsh scripts/verify-gate-legs.ps1 -HeadSha <Stage 8.2 merge commit> -Event push -RunId <run> -RequiredE2ETest 'The environment read check waits in PG-13,The PG-13 owed count in the H3 feature matches the ledger again,Provider closure holds on the H5 candidate' -RecordDirectory tests/e2e/corpus-and-golden-actions-h2/evidence/h2-gate-recovery
+
+.EXAMPLE
+    pwsh scripts/verify-gate-legs.ps1 -HeadSha eeceee920ac638dfd6fcb03d884102f5ff99ab14 -Event push -RequiredE2ETest 'The environment read check waits in PG-13,The PG-13 owed count in the H3 feature matches the ledger again,Provider closure holds on the H5 candidate' -FromRecord tests/e2e/corpus-and-golden-actions-h2/evidence/h2-gate-recovery
 #>
 [CmdletBinding()]
 param(
