@@ -1,0 +1,186 @@
+{
+  "schema": "opanet.closing-draft-record/v1",
+  "note": "Rebuilt by Stage 8.1's E2E agent with read-only gh/git (D-55 (b)); #224 merged without publishing its draft. TRX files are the OpaNet.Acceptance.MsTest TRX of each leg's test-results artifact, gzipped; sha256 is of the uncompressed bytes.",
+  "files": [
+    {
+      "path": "pr-description.md",
+      "sha256": "0accd3e5948140fec5480af397494727921c9567d875cd4cb1ea710e3b72ac11"
+    },
+    {
+      "path": "runs/48234366157.json",
+      "sha256": "e5cf6099cc81f301639c8b3872c53f8e7264cdfa7d48e6ddc76a9cbdf6392cff"
+    },
+    {
+      "path": "runs/48235878995.json",
+      "sha256": "c00fb8ad7baef528e32a902dce0b029285cdd93bc0edd536464246e9cbf45b9d"
+    },
+    {
+      "path": "durations/103/ubuntu-latest-Debug.trx.gz",
+      "sha256": "596e70d328a4c484cca20dbf341fb99f8600b01e00b46e6976d2ae6e63b07dba"
+    },
+    {
+      "path": "durations/103/ubuntu-latest-Release.trx.gz",
+      "sha256": "0c10837dd2297d1195cc141c01774bb7f9a94bc03d086888c8e5f0b5a3e3a7a7"
+    },
+    {
+      "path": "durations/103/windows-latest-Debug.trx.gz",
+      "sha256": "f93a4d117dd51240e87b6bac6c7ffdb983f977b54c7aade9d2ae74278f076464"
+    },
+    {
+      "path": "durations/103/windows-latest-Release.trx.gz",
+      "sha256": "747b6b8de0a738cf25f3ac7de16f758f30524a6a090fae95967a6d775e42066d"
+    },
+    {
+      "path": "runs/48451105963.json",
+      "sha256": "69c3f80511b3c84c4ebe71cbf22e8a4d656d927548b823f3b48fb9a55d2fcf6c"
+    },
+    {
+      "path": "runs/48453265257.json",
+      "sha256": "2cce9731859fd8fd729efcfa77bbdef060a69f059e0c537d3758de90b03d0a6f"
+    },
+    {
+      "path": "runs/48945015684.json",
+      "sha256": "b4311a64c0584a50b47a502eec94054987a73e9dffdfb6242024f69e5bf8a817"
+    },
+    {
+      "path": "runs/48945019748.json",
+      "sha256": "048717eb3b6998c0c521b2a1c5a0475d3b806ff1cad7a3f58a9f1ab386d9bc75"
+    },
+    {
+      "path": "durations/183/ubuntu-latest-Debug.trx.gz",
+      "sha256": "1087d9fae90cef429ab90cdad5ffd279904365c156b1b4db52d12a9fb63616b3"
+    },
+    {
+      "path": "durations/183/ubuntu-latest-Release.trx.gz",
+      "sha256": "b03547b42ffa63df77fa8b627f99ecbe4da291ec5c21477d1437f3ec0cde3edb"
+    },
+    {
+      "path": "durations/183/windows-latest-Debug.trx.gz",
+      "sha256": "f55e01098bdf5d0fdae1931644608972b4e80ea28830f7313cf8ccd1edabbb8b"
+    },
+    {
+      "path": "durations/183/windows-latest-Release.trx.gz",
+      "sha256": "4ec8503ad1068acc0064d3c74d39ee8e946dd88b24d6433b84af1a2cd5f4a5ab"
+    },
+    {
+      "path": "runs/48933246428.json",
+      "sha256": "d1e21ee40e3176db2b6fbcae6ece352a342867758933f796d18f8fc25b62c724"
+    },
+    {
+      "path": "runs/48933393069.json",
+      "sha256": "e5b8c239587c96b27f73fe6db05f4baeffedb5b7b1ff79c02d92cd8db448d15d"
+    },
+    {
+      "path": "durations/175/ubuntu-latest-Debug.trx.gz",
+      "sha256": "ee6173d291ff178aa744565e1d2741e008c43e597250e452d37b01f297c46eb3"
+    },
+    {
+      "path": "durations/175/ubuntu-latest-Release.trx.gz",
+      "sha256": "293ec174c0cbcd0210fb0ef8b4483377cbc188d4d0822666b8bcb4ea00cfa18a"
+    },
+    {
+      "path": "durations/175/windows-latest-Debug.trx.gz",
+      "sha256": "dfe151ed170521300a8b971177dbc3020dbac831ff40f143e49b80ac5c2d296e"
+    },
+    {
+      "path": "durations/175/windows-latest-Release.trx.gz",
+      "sha256": "7eb5757a142bfeca40f0c72804a57fc5963ad5e6de5cca262107ecae592e059c"
+    },
+    {
+      "path": "runs/49026478511.json",
+      "sha256": "02f47bc6a01b56ffb0c562711bd462b6324c6bdb7001a9409f26b87a7b0173ee"
+    },
+    {
+      "path": "runs/49026762442.json",
+      "sha256": "8a025f44d2f4984eaa624cfa3ca2da6a0085be33dd17a912680b323db5478b81"
+    },
+    {
+      "path": "durations/206/ubuntu-latest-Debug.trx.gz",
+      "sha256": "de3d5a5da3b918cb4952da991457f3244cc1103a06ffeae6ed059c5a9df9b5d0"
+    },
+    {
+      "path": "durations/206/ubuntu-latest-Release.trx.gz",
+      "sha256": "e1d919f1ddb2458a9c822479b6c82a033ac2f91d1eed6a18976bbdc543638143"
+    },
+    {
+      "path": "durations/206/windows-latest-Debug.trx.gz",
+      "sha256": "16442c619713258a246fb53cc83e2b3f51fe0445905f65440daf104abb73f22b"
+    },
+    {
+      "path": "durations/206/windows-latest-Release.trx.gz",
+      "sha256": "b66810f123eb79a306c73e5b9cadafd3eeb7b0d021486208a1d82591ce968f09"
+    },
+    {
+      "path": "runs/49102619591.json",
+      "sha256": "b6b80535ee499d56ceaeb497630544ceb8103d09a7ab33139ad3230fed2c749d"
+    },
+    {
+      "path": "runs/49102909282.json",
+      "sha256": "03c71e1e52123e847c7e2720bc796fd2eae3d3be19187ed8d6f06b27b2cc8d87"
+    },
+    {
+      "path": "durations/211/ubuntu-latest-Debug.trx.gz",
+      "sha256": "cbf7851b79b9120ab6f28b188e477b4318d746b25ab9d7f122d2d1852ae5d638"
+    },
+    {
+      "path": "durations/211/ubuntu-latest-Release.trx.gz",
+      "sha256": "1abe71388a7e0c7f08b7312d192d597c69a96d16df6d85a43c1e02e851f551a9"
+    },
+    {
+      "path": "durations/211/windows-latest-Debug.trx.gz",
+      "sha256": "aa89fe252c506f26d21543d021f581707cd371ecc4f5e8e03cc748b11d4c43a3"
+    },
+    {
+      "path": "durations/211/windows-latest-Release.trx.gz",
+      "sha256": "59136d54bad21a9b3c5dc27f4a215a351f9c17b90ad4f8a609ea8e6a0ccdbf3b"
+    },
+    {
+      "path": "runs/49119089882.json",
+      "sha256": "7f7b0f6a5bfeb8b4a28924919d13e8ed08961619c074298a36e28794dcbec59c"
+    },
+    {
+      "path": "runs/49119393331.json",
+      "sha256": "a1e797a8fabe02b6b39de0445ba31ee7cf0472f0a45ce9347827b136652c475a"
+    },
+    {
+      "path": "durations/214/ubuntu-latest-Debug.trx.gz",
+      "sha256": "a62f113fe99e95eb8f2f8d7e7c47a4414230974ff909f41c11408aaf8e78a64d"
+    },
+    {
+      "path": "durations/214/ubuntu-latest-Release.trx.gz",
+      "sha256": "630ea3462c8769d55361d964c8dbdb81feb0b910916de8474e9e3b0e91cec1c2"
+    },
+    {
+      "path": "durations/214/windows-latest-Debug.trx.gz",
+      "sha256": "aa0bb9635b93884a1f637a20882109df469cd06ba0c610b8a31870d457e7012c"
+    },
+    {
+      "path": "durations/214/windows-latest-Release.trx.gz",
+      "sha256": "adda4f4cac6d8035bab6ff527356d19d73f59fab67d7f5e2946ca142534f264b"
+    },
+    {
+      "path": "durations/221/ubuntu-latest-Debug.trx.gz",
+      "sha256": "af6e772e92932a38de36d1e313bed1bb8127396bda113dfc91722fca1800e703"
+    },
+    {
+      "path": "durations/221/ubuntu-latest-Release.trx.gz",
+      "sha256": "a6e768eed6bb6f7213250a45ecde67433206532893c032906db80f87885a23d7"
+    },
+    {
+      "path": "durations/221/windows-latest-Debug.trx.gz",
+      "sha256": "aad36ea7b9d9002fd263b64d54e437b5e77a4b5f347f342a32b77f111e121137"
+    },
+    {
+      "path": "durations/221/windows-latest-Release.trx.gz",
+      "sha256": "87caca57e2f595beb7252c5b691519bfc9c0a43d718c5198a91e53d643c5bcee"
+    },
+    {
+      "path": "runs/49263655821.json",
+      "sha256": "5cf19e87cfb2cf0df03e27566909e94c1475223e9d6788df0b38383dc7d5c850"
+    },
+    {
+      "path": "runs/49263806213.json",
+      "sha256": "d9fdac295e603935b0608a2d9c40a556a863de6e72af7f1ab0fa6bc76f6004f6"
+    }
+  ]
+}
