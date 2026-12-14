@@ -11,7 +11,8 @@ the `acceptance-process` job. 148 cases are `pending` until their product stage 
 PG-07 4, PG-08 4, PG-09 3, PG-10 10, PG-11 4, PG-12 11, PG-13 3, PG-14 7, PG-17 15, PG-18 14, PG-19 21, PG-20 14,
 PG-21 17, PG-22 1, PG-37 3, PG-40 3. The 72 Defer cases wait for H7 (open), and the 305 Out cases are never switched
 on. `AcceptanceGuardTests` checks the closed harness stages and the out-of-scope stubs (`server.*`, `container.*`,
-`load.run`).
+`load.run`). `docs/test-scenarios/closing-evidence.md` indexes the seven harness closures and the #221 recovery; the
+records themselves are in Stage 8.1's PR description and #221's post-merge comment.
 
 - **Test host.** `OpaNet.Acceptance.MsTest` generates one MSTest test per case or examples row at every build. A plain
   `dotnet test OpaNet.sln` runs only the cases tagged `active` and `gate`; everything else is filtered out before
