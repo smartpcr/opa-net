@@ -7,6 +7,7 @@
 namespace OpaNet.Acceptance.UnitTest;
 
 using System.Globalization;
+using System.Text.Json;
 using Bdd.Suite.Actions;
 using Bdd.Suite.Run;
 using FluentAssertions;
@@ -163,6 +164,38 @@ public sealed class AcceptanceGuardTests
         }
 
         OpaNetActions.Implemented.Should().NotIntersectWith(outOfScope);
+    }
+
+    /// <summary>
+    /// Stage 8.1 (D-51 (c), (h)): the committed <c>acceptance-process</c> check of the story main confirmation names the
+    /// same run, merge commit, <c>push</c> event and <c>main</c> branch as the verifier record beside it, and lists
+    /// exactly the ubuntu and Windows <c>acceptance-process</c> jobs, both completed and successful.
+    /// </summary>
+    [TestMethod]
+    public void StoryMainConfirmation_ProcessLegsMatchTheRecordedRun()
+    {
+        const string Evidence = "tests/e2e/corpus-and-golden-actions-h2/evidence";
+        using var manifest = JsonDocument.Parse(File.ReadAllText(RepoPath.Resolve($"{Evidence}/h2-gate-recovery/manifest.json")));
+        using var process = JsonDocument.Parse(File.ReadAllText(RepoPath.Resolve($"{Evidence}/h2-gate-recovery-acceptance-process.json")));
+        var record = manifest.RootElement;
+        var check = process.RootElement;
+
+        record.GetProperty("event").GetString().Should().Be("push");
+        record.GetProperty("headBranch").GetString().Should().Be("main");
+        check.GetProperty("runId").GetInt64().Should().Be(record.GetProperty("runId").GetInt64());
+        check.GetProperty("headSha").GetString().Should().MatchRegex("^[0-9a-f]{40}$")
+            .And.Be(record.GetProperty("headSha").GetString());
+        check.GetProperty("event").GetString().Should().Be("push");
+        check.GetProperty("headBranch").GetString().Should().Be("main");
+
+        var jobs = check.GetProperty("jobs").EnumerateArray().ToArray();
+        jobs.Select(j => j.GetProperty("name").GetString())
+            .Should().BeEquivalentTo("acceptance-process (ubuntu-latest)", "acceptance-process (windows-latest)");
+        jobs.Should().AllSatisfy(j =>
+        {
+            j.GetProperty("status").GetString().Should().Be("completed");
+            j.GetProperty("conclusion").GetString().Should().Be("success");
+        });
     }
 
     /// <summary>ProcessTextGuardTests (Stage 1.7, HD-10): the switch-on rule cannot silently leave the PR template or CLAUDE.md.</summary>

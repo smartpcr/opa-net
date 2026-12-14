@@ -1,0 +1,42 @@
+{
+  "schema": "opanet.gate-legs-record/v1",
+  "repo": "smartpcr/opa-net",
+  "workflow": "build.yml",
+  "event": "push",
+  "headSha": "eeceee920ac638dfd6fcb03d884102f5ff99ab14",
+  "headBranch": "main",
+  "pullRequest": null,
+  "runId": 49263806213,
+  "runUrl": "https://github.com/smartpcr/opa-net/actions/runs/49263806213",
+  "requiredE2ETest": [
+    "The environment read check waits in PG-13",
+    "The PG-13 owed count in the H3 feature matches the ledger again",
+    "Provider closure holds on the H5 candidate"
+  ],
+  "files": [
+    {
+      "path": "run-view.json",
+      "sha256": "21dc1e9d099a414a1a4c34facfcb1085318e489b4f8de661709e948aac866f90"
+    },
+    {
+      "path": "e2e-results-ubuntu-latest-Debug.trx.gz",
+      "sha256": "d59b1f601e51f913b9d88c8a541304a250a267e900fc00d5aa0b34f99c523a13",
+      "trx": "_runnervm5g69j_2026-12-14_11_18_03_net10.0.trx"
+    },
+    {
+      "path": "e2e-results-ubuntu-latest-Release.trx.gz",
+      "sha256": "04d119f23b240f98924248e5ef92e7f890fa4a151d88d9fcc2d4c8f240ef4d40",
+      "trx": "_ip-10-0-129-192_2026-12-14_11_20_00_net10.0.trx"
+    },
+    {
+      "path": "e2e-results-windows-latest-Debug.trx.gz",
+      "sha256": "02de188ff9ef95349bf77e9b109c5ea534920416d1db359b15e5402dc0e252d7",
+      "trx": "runneradmin_runnervm97w80_2026-12-14_11_22_14_net10.0.trx"
+    },
+    {
+      "path": "e2e-results-windows-latest-Release.trx.gz",
+      "sha256": "c5529388985d9e408ef3837493124c3d61dfcd3cde0381cbd97f17f533b78986",
+      "trx": "runneradmin_runnervm97w80_2026-12-14_11_21_19_net10.0.trx"
+    }
+  ]
+}
